@@ -71,13 +71,18 @@ namespace {
     }
 
     // A host keeps its end, the part that names the site: «bank.example.com.attacker.net» must not read «bank.example…».
-    QString crownImportShortHost(const QString &host) {
+    // A host with letters beyond ASCII as punycode: «myvрn.com» with a Cyrillic «р» must not pass for «myvpn.com».
+    QString crownImportAsciiHost(const QString &host) {
         QString line = crownImportLine(host);
-        // A name with letters beyond ASCII is shown as punycode: «myvрn.com» with a Cyrillic «р» must not pass for «myvpn.com».
         const bool ascii = std::all_of(line.cbegin(), line.cend(), [](QChar c) { return c.unicode() < 0x80; });
         if (!ascii) {
             if (const QByteArray ace = QUrl::toAce(line); !ace.isEmpty()) line = QString::fromLatin1(ace);
         }
+        return line;
+    }
+
+    QString crownImportShortHost(const QString &host) {
+        const QString line = crownImportAsciiHost(host);
         return line.size() <= crownImportMaxShown ? line : QChar(0x2026) + line.right(crownImportMaxShown - 1);
     }
 
@@ -282,8 +287,8 @@ namespace Crown::Ui {
     // ---- The queue ----
 
     void Importer::enqueue(const Request &request) {
-        // Otherwise nothing shows that the request waits.
-        if (m_slowSubscription) notify(tr("Waiting for the previous subscription to load"));
+        // The busy dialog closed (Esc, or the download is past its wait): otherwise nothing shows that the request waits.
+        if (m_subscribing && (m_busy == nullptr || m_busy->isHidden())) notify(tr("Waiting for the previous subscription to load"));
         m_queue << request;
         next();
     }
@@ -371,8 +376,10 @@ namespace Crown::Ui {
     void Importer::subscribe(const Import::Plan &plan) {
         Engine::GroupService::NewGroup spec;
         // The name came with the link: one clean line of sane length, as everywhere it is shown later.
-        const QString name = crownImportLine(plan.name).left(crownImportMaxName);
-        spec.name = name.isEmpty() ? crownImportLine(Import::Text::HostOf(plan.url)) : name;
+        QString name = crownImportLine(plan.name).left(crownImportMaxName);
+        if (!name.isEmpty() && name.back().isHighSurrogate()) name.chop(1);
+        // Without a name, the host as the confirmation showed it.
+        spec.name = name.isEmpty() ? crownImportAsciiHost(Import::Text::HostOf(plan.url)) : name;
         spec.url = plan.url;
         int gid = -1;
         if (const auto refusal = Engine::GroupService::Add(spec, &gid)) {
@@ -380,6 +387,7 @@ namespace Crown::Ui {
             done();
             return;
         }
+        m_subscribing = true;
         showBusy(tr("Loading the subscription…"));
 
         // The queue waits for the download however long it takes: until then the group is neither "already added" to a second
@@ -389,7 +397,6 @@ namespace Crown::Ui {
             if (*finished) return;
             LOG_WARN(QStringLiteral("crown import: the first download of a subscription takes over %1 s").arg(crownImportSubscribeTimeoutMs / 1000));
             closeBusy();
-            m_slowSubscription = true;
             notify(tr("The subscription is still loading. It is added once it loads"));
         });
 
@@ -401,7 +408,7 @@ namespace Crown::Ui {
                 const bool loaded = outcome.ok();
                 if (!loaded) crownImportDropGroup(gid);
                 if (guard == nullptr) return;
-                guard->m_slowSubscription = false;
+                guard->m_subscribing = false;
                 guard->closeBusy();
                 if (loaded) {
                     guard->notify(guard->tr("Subscription added: %n server(s)", nullptr, outcome.added + outcome.updated + outcome.kept));
@@ -549,7 +556,8 @@ namespace Crown::Ui {
 
     bool Importer::dialogOpen() const {
         const auto dialogs = m_window->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly);
-        return std::any_of(dialogs.cbegin(), dialogs.cend(), [](const InWindowDialog *d) { return d->isVisible(); });
+        // Not hidden rather than visible: while the window is in the tray its dialogs are open all the same (as open() sees them).
+        return std::any_of(dialogs.cbegin(), dialogs.cend(), [](const InWindowDialog *d) { return !d->isHidden(); });
     }
 
     void Importer::present(InWindowDialog *dialog) {
@@ -562,7 +570,7 @@ namespace Crown::Ui {
         if (m_pending.isEmpty()) return;
         const auto dialogs = m_window->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly);
         for (auto *open : dialogs) {
-            if (!open->isVisible()) continue;
+            if (open->isHidden()) continue;
             // Queued: the closed dialog is hidden by then.
             connect(open, &InWindowDialog::closed, this, &Importer::showPending,
                     static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));

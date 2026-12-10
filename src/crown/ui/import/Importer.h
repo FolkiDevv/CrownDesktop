@@ -85,8 +85,8 @@ namespace Crown::Ui {
         bool m_running = false;
         QPointer<InWindowDialog> m_busy;
         QList<QPointer<InWindowDialog>> m_pending;
-        // The first download of the subscription being added took longer than the busy dialog waits.
-        bool m_slowSubscription = false;
+        // A subscription is being added: its first download runs.
+        bool m_subscribing = false;
         // The clipboard text checked last (Import::Text::Digest), kept in memory only: it is not checked again.
         QString m_seen;
         bool m_checkScheduled = false;
