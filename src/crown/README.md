@@ -1,0 +1,93 @@
+# src/crown — код Crown
+
+Код Crown живёт отдельно от кода Throne (ADR 0001). В общих файлах Throne — только точки подключения: вызов, регистрация, условие. **Простой интерфейс** написан на Qt Widgets (ADR 0004). Источник правды по виду — макет `docs/design/desktop-mockup/`.
+
+## Раскладка
+
+| Путь | Что там |
+|---|---|
+| `crown.cmake` | Исходники Crown по секциям задач этапа 1, ресурсы, перевод. Подключается одной строкой из `CMakeLists.txt`. |
+| `CrownSettings.*` | Собственные настройки Crown: `crown.json` в каталоге данных. Ключи Throne сюда не попадают. |
+| `CheckConfig.*` | `wlKeywords` и `whitelistDns` из `res/crown/config.json` (копия **Конфигурации проверок** Crown для Android до этапа 2). |
+| `ui/CrownUi.*` | Точки подключения к Throne и переключение интерфейсов. |
+| `ui/SimpleWindow.*` | Окно: навигация слева, страница справа. |
+| `ui/NavRail.*` | Боковая навигация «Добавить / Главная / Серверы / Настройки», на узком окне — колонка иконок. |
+| `ui/pages/` | Страницы. `HomePage` и `SettingsPage` состоят из точек вставки. |
+| `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
+| `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
+
+Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
+
+## Точки подключения в коде Throne
+
+| Файл | Что |
+|---|---|
+| `CMakeLists.txt` | `include(src/crown/crown.cmake)` |
+| `cmake/EngineBoundary.cmake` | `src/crown/ui/` считается кодом UI: ему можно подключать `include/ui/...` (правило E5) |
+| `src/main.cpp` | `Crown::Ui::Install(window)` сразу после `UI_InitMainWindow()` |
+| `src/ui/mainWindow/mainwindow_setup.cpp` | `MainWindow` показывает себя при запуске только при `Crown::Ui::ClassicActive()`; `Crown::Ui::AddReturnAction(ui->menu_program)`; «Show window» в трее и значок в Dock открывают `Crown::Ui::ShowActive(this)` |
+| `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` |
+| `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) открывает `Crown::Ui::ShowActive(this)` |
+| `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` рядом с переводчиком Throne |
+
+## Переключение интерфейсов
+
+- Каждый запуск открывает **Простой интерфейс**. `MainWindow` создаётся как раньше, но остаётся скрытым. Флаг `start_minimal` (`-tray`) уважается: ни одно окно не показывается.
+- «Настройки › Для опытных › Расширенный режим» показывает последним пунктом «Классический интерфейс». Диалог подтверждения → `Crown::Ui::OpenClassic()`.
+- «Программа › Новый интерфейс» в классическом интерфейсе → `Crown::Ui::OpenSimple()`.
+- Выбор не запоминается: он живёт только в памяти процесса.
+- Клик по трею, повторный запуск и «Show window» открывают активный интерфейс. Крестик простого окна прячет его в трей. Если трей выключен в настройках Throne, крестик закрывает приложение, как в классическом интерфейсе.
+
+## Точки вставки
+
+Каждая задача этапа 1 заменяет только строку `// (free)` под своим заголовком в `fillSlots()`. Заголовки не меняются. Так параллельные PR не правят одни и те же строки.
+
+**Главная** (`ui/pages/HomePage.cpp`), `setSlot(HomePage::Slot, QWidget *)`:
+
+| Слот | Задача |
+|---|---|
+| `ConnectButton` | #36: кнопка подключения и состояние |
+| `ProblemBanner` | #36: баннер «Сервер … перестал отвечать» |
+| `Messages` | #44: сообщения подписки |
+| `ServerCard` | #40: карточка сервера |
+| `ModeCard` | #41: карточка режима трафика |
+| `Welcome` | #37: «Добро пожаловать» без серверов. Переключение — `showWelcome(bool)` |
+
+Пока все слоты главной пусты, вместо них показывается заглушка.
+
+**Настройки** (`ui/pages/SettingsPage.cpp`), `addRow(SettingsPage::Slot, QWidget *)`. Строки одного слота идут в порядке добавления, независимо от того, какая задача влилась раньше:
+
+| Слот | Задача |
+|---|---|
+| `TrafficMode` | #41: «Режим трафика», первая строка «Подключения» |
+| `ConnectionMethod` | #38: способ подключения и переключатели «Подключения» |
+| `Transfer` | #38: «Перенос на другой компьютер» в «Общих» |
+| `Updates` | #38: раздел «Обновления» |
+| `AdvancedScreens` | #39: экраны «Расширенного режима» над «Классическим интерфейсом», видны только в расширенном режиме |
+
+Состояние расширенного режима — `SettingsPage::AdvancedMode()`, изменение — `CrownSettings::changed(SettingsPage::AdvancedModeKey)`.
+
+**Страницы целиком**: «Серверы» (`ServersPage`) — #40, «Добавить» (`AddPage`) — #37. Задача заменяет заглушку в конструкторе.
+
+**Сборка**: файлы задачи — в её секцию `crown.cmake`.
+
+## Как добавить экран
+
+1. Класс страницы — в `ui/pages/`, наследник `Page` (прокрутка, колонка до 720 px, заголовок).
+2. Файлы — в секцию своей задачи в `crown.cmake`.
+3. Цвета — только из `Colors()` (`ui/theme/SimpleTheme.h`). Рисованные виджеты перерисовываются по `SimpleTheme::changed`. У `Pressable` это уже сделано.
+4. Тексты — через `MakeText(text, TextRole::...)`: размеры и цвета ролей задаёт таблица стилей окна.
+5. Подтверждения — `InWindowDialog`, короткие сообщения — `Snackbar::Show`. `QMessageBox` в простом интерфейсе не используется.
+6. Иконки — `Icons::Paint` или `Icons::Icon`. Новую иконку скопируйте из таблицы `P` макета в `ui/widgets/Icons.cpp`.
+7. Unity-сборка MSVC склеивает файлы Crown с файлами Throne: вспомогательные функции — в анонимном пространстве имён, с уникальными именами (префикс `crown…`). `<windows.h>` — только в отдельном файле с `SKIP_UNITY_BUILD_INCLUSION`, как `ui/NativeTitleBar.cpp`.
+
+## Как добавить строку перевода
+
+1. В коде — `tr("English text")` в классе с `Q_OBJECT` или `QCoreApplication::translate("Crown::Ui::…", "…")` вне класса.
+2. `cmake --build build --target crown_lupdate` обновляет `res/translations/crown_ru_RU.ts`. Нужен Qt 6.7+. lupdate Throne файлы `src/crown` пропускает.
+3. Впишите перевод в `<translation>` и уберите `type="unfinished"`.
+4. Конфликт в `crown_ru_RU.ts` после rebase не правьте руками: возьмите версию `dev`, перезапустите `crown_lupdate` и впишите свои переводы заново.
+
+## Хранилище Crown
+
+`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, способ подключения) меняются через `Engine::SettingsService`, а не здесь.

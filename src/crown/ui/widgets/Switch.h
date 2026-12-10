@@ -1,0 +1,80 @@
+#pragma once
+
+#include "src/crown/ui/widgets/Pressable.h"
+
+class QVariantAnimation;
+
+namespace Crown::Ui {
+
+    // A Material 3 switch: 52x32 track, the thumb grows and slides when on.
+    class Switch : public Pressable {
+        Q_OBJECT
+
+    public:
+        explicit Switch(QWidget *parent = nullptr);
+
+        bool isChecked() const { return m_checked; }
+        // Without animation and without `toggled`: for loading a stored value.
+        void setChecked(bool checked);
+        // As a click does: animates and emits `toggled`.
+        void toggle();
+
+        QSize sizeHint() const override { return {52, 32}; }
+        QSize minimumSizeHint() const override { return sizeHint(); }
+
+    signals:
+        // Only for a change the user made.
+        void toggled(bool checked);
+
+    protected:
+        void activate() override;
+        void paintEvent(QPaintEvent *event) override;
+
+    private:
+        bool m_checked = false;
+        qreal m_progress = 0;
+        QVariantAnimation *m_animation;
+    };
+
+    // A Material 3 segmented button: an outlined pill of options, one selected.
+    class SegmentedButton : public QWidget {
+        Q_OBJECT
+
+    public:
+        explicit SegmentedButton(QWidget *parent = nullptr);
+
+        void addOption(const QString &id, const QString &text, const QString &icon = {});
+        void setCurrent(const QString &id);
+        QString current() const;
+
+        QSize sizeHint() const override;
+        QSize minimumSizeHint() const override { return sizeHint(); }
+
+    signals:
+        // Only for a change the user made.
+        void currentChanged(const QString &id);
+
+    protected:
+        void paintEvent(QPaintEvent *event) override;
+        void mouseMoveEvent(QMouseEvent *event) override;
+        void mouseReleaseEvent(QMouseEvent *event) override;
+        void leaveEvent(QEvent *event) override;
+        void keyPressEvent(QKeyEvent *event) override;
+        void focusInEvent(QFocusEvent *event) override;
+        void focusOutEvent(QFocusEvent *event) override;
+
+    private:
+        struct Option {
+            QString id, text, icon;
+        };
+        int segmentAt(const QPoint &pos) const;
+        QVector<int> segmentWidths() const;
+        void choose(int index);
+
+        QVector<Option> m_options;
+        int m_current = -1;
+        int m_hovered = -1;
+        bool m_keyboardFocus = false;
+    };
+
+}

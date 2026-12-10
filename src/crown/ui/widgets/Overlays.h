@@ -1,0 +1,101 @@
+#pragma once
+
+#include <functional>
+
+#include <QWidget>
+
+#include "src/crown/ui/widgets/Buttons.h"
+
+class QHBoxLayout;
+class QLabel;
+class QTimer;
+class QVBoxLayout;
+
+namespace Crown::Ui {
+
+    // A Material 3 dialog inside the window: the window dims and a card with a title, text and buttons sits in the
+    // middle. Every confirmation of the simple interface uses it, never QMessageBox. One per window: opening a dialog
+    // closes the one already open. It deletes itself when closed.
+    class InWindowDialog : public QWidget {
+        Q_OBJECT
+
+    public:
+        // Any widget of the target window.
+        explicit InWindowDialog(QWidget *inWindow);
+
+        void setTitle(const QString &title);
+        void addParagraph(const QString &text);
+        // For content beyond paragraphs; it goes above the buttons.
+        QVBoxLayout *contentLayout() const { return m_content; }
+
+        // Buttons line up on the right in the order added. Clicking one closes the dialog, then runs `action`.
+        TextButton *addButton(const QString &text, const std::function<void()> &action = {},
+                              TextButton::Style style = TextButton::Style::Text);
+        // What Esc and a click on the dimmed area do besides closing; nothing more by default.
+        void setDismissAction(const std::function<void()> &action) { m_onDismiss = action; }
+
+        // Shows the dialog and focuses `focus`, or its first button.
+        void open(QWidget *focus = nullptr);
+        void dismiss();
+
+    signals:
+        void closed();
+
+    protected:
+        void paintEvent(QPaintEvent *event) override;
+        void mousePressEvent(QMouseEvent *event) override;
+        void keyPressEvent(QKeyEvent *event) override;
+        bool eventFilter(QObject *watched, QEvent *event) override;
+        bool focusNextPrevChild(bool next) override;
+
+    private:
+        void finish(const std::function<void()> &then);
+        void place();
+
+        QWidget *m_host;
+        QWidget *m_card;
+        QLabel *m_title;
+        QVBoxLayout *m_content;
+        QHBoxLayout *m_actions;
+        QList<TextButton *> m_buttons;
+        std::function<void()> m_onDismiss;
+        bool m_finished = false;
+    };
+
+    // A snackbar at the bottom of the window: a short message, an optional action («Вернуть»). It hides itself after a
+    // few seconds; a new one replaces the one shown.
+    class Snackbar : public QWidget {
+        Q_OBJECT
+
+    public:
+        static Snackbar *Show(QWidget *inWindow, const QString &text, const QString &actionText = {},
+                              const std::function<void()> &action = {});
+
+    protected:
+        void paintEvent(QPaintEvent *event) override;
+        bool eventFilter(QObject *watched, QEvent *event) override;
+
+    private:
+        Snackbar(QWidget *host, const QString &text, const QString &actionText, const std::function<void()> &action);
+        void place();
+
+        QWidget *m_host;
+        QTimer *m_timer;
+    };
+
+    // A named place in a screen that a later task fills (see src/crown/README.md). Hidden while empty.
+    class ContentSlot : public QWidget {
+        Q_OBJECT
+
+    public:
+        explicit ContentSlot(QWidget *parent = nullptr);
+
+        // Replaces the content; nullptr empties the slot. Takes ownership.
+        void setContent(QWidget *content);
+        QWidget *content() const { return m_content; }
+
+    private:
+        QWidget *m_content = nullptr;
+    };
+
+}

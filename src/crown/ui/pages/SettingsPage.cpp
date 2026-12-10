@@ -1,0 +1,134 @@
+#include "src/crown/ui/pages/SettingsPage.h"
+
+#include <QLabel>
+#include <QVBoxLayout>
+
+#include "src/crown/CrownSettings.h"
+#include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Overlays.h"
+#include "src/crown/ui/widgets/SettingsRow.h"
+#include "src/crown/ui/widgets/Switch.h"
+
+namespace {
+
+    // A place in a group that rows go in front of; never shown itself.
+    QWidget *crownSettingsAnchor(Crown::Ui::SettingsSection *section) {
+        auto *anchor = new QWidget(section);
+        anchor->setFixedSize(0, 0);
+        anchor->hide();
+        section->addRow(anchor);
+        return anchor;
+    }
+
+}
+
+namespace Crown::Ui {
+
+    const QString SettingsPage::AdvancedModeKey = QStringLiteral("advanced_mode");
+
+    bool SettingsPage::AdvancedMode() {
+        return CrownSettings::instance()->boolValue(AdvancedModeKey, false);
+    }
+
+    SettingsPage::SettingsPage(QWidget *parent) : Page(tr("Settings"), Placement::Left, parent) {
+        column()->setSpacing(0);
+
+        m_connection = new SettingsSection(tr("Connection"), this);
+        m_trafficModeAnchor = crownSettingsAnchor(m_connection);
+        m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
+        column()->addWidget(m_connection);
+
+        m_general = new SettingsSection(tr("General"), this);
+        auto *themeRow = new SettingsRow(tr("Theme"), tr("Crown's crimson palette"), this);
+        auto *theme = new SegmentedButton(themeRow);
+        theme->setAccessibleName(tr("Theme"));
+        theme->addOption(QStringLiteral("system"), tr("As in the system"));
+        theme->addOption(QStringLiteral("light"), tr("Light"));
+        theme->addOption(QStringLiteral("dark"), tr("Dark"));
+        switch (SimpleTheme::instance()->mode()) {
+            case ThemeMode::System: theme->setCurrent(QStringLiteral("system")); break;
+            case ThemeMode::Light: theme->setCurrent(QStringLiteral("light")); break;
+            case ThemeMode::Dark: theme->setCurrent(QStringLiteral("dark")); break;
+        }
+        connect(theme, &SegmentedButton::currentChanged, this, [](const QString &id) {
+            SimpleTheme::instance()->setMode(id == QLatin1String("light") ? ThemeMode::Light
+                                             : id == QLatin1String("dark") ? ThemeMode::Dark
+                                                                           : ThemeMode::System);
+        });
+        themeRow->setTrailing(theme);
+        m_general->addRow(themeRow);
+        m_transferAnchor = crownSettingsAnchor(m_general);
+        column()->addWidget(m_general);
+
+        m_updates = new SettingsSection(tr("Updates"), this);
+        m_updatesAnchor = crownSettingsAnchor(m_updates);
+        column()->addWidget(m_updates);
+
+        m_advanced = new SettingsSection(tr("Advanced"), this);
+        auto *advancedRow = new SettingsRow(tr("Advanced mode"), tr("Show the technical screens of the classic interface here"), this);
+        m_advancedSwitch = advancedRow->addSwitch(AdvancedMode());
+        connect(m_advancedSwitch, &Switch::toggled, this, [](bool on) { CrownSettings::instance()->setValue(AdvancedModeKey, on); });
+        m_advanced->addRow(advancedRow);
+        m_classicRow = new SettingsRow(tr("Classic interface"),
+                                       tr("Only when support asks you to. The next start opens the new interface again."), this);
+        m_classicRow->setChevron(true);
+        connect(m_classicRow, &SettingsRow::clicked, this, &SettingsPage::askClassic);
+        m_advanced->addRow(m_classicRow);
+        column()->addWidget(m_advanced);
+        column()->addStretch(1);
+
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == AdvancedModeKey) applyAdvancedMode(AdvancedMode());
+        });
+        fillSlots();
+        applyAdvancedMode(AdvancedMode());
+    }
+
+    // Insertion points of the settings. Each task replaces only the "(free)" line under its own header, so parallel
+    // PRs never touch the same lines; the headers stay as they are.
+    void SettingsPage::fillSlots() {
+        // #41 «Режим трафика»: Slot::TrafficMode.
+        // (free)
+        // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
+        // (free)
+        // #38 «Перенос на другой компьютер»: Slot::Transfer.
+        // (free)
+        // #38 «Обновления»: Slot::Updates.
+        // (free)
+        // #39 Screens of the advanced mode: Slot::AdvancedScreens.
+        // (free)
+    }
+
+    void SettingsPage::addRow(Slot slot, QWidget *row) {
+        switch (slot) {
+            case Slot::TrafficMode: m_connection->insertRow(row, m_trafficModeAnchor); break;
+            case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
+            case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
+            case Slot::Updates: m_updates->insertRow(row, m_updatesAnchor); break;
+            case Slot::AdvancedScreens:
+                m_advanced->insertRow(row, m_classicRow);
+                m_advancedRows << row;
+                row->setVisible(AdvancedMode());
+                break;
+        }
+    }
+
+    void SettingsPage::applyAdvancedMode(bool advanced) {
+        if (m_advancedSwitch->isChecked() != advanced) m_advancedSwitch->setChecked(advanced);
+        for (auto *row : std::as_const(m_advancedRows)) row->setVisible(advanced);
+        m_classicRow->setVisible(advanced);
+    }
+
+    void SettingsPage::askClassic() {
+        auto *dialog = new InWindowDialog(this);
+        dialog->setTitle(tr("Open the classic interface?"));
+        dialog->addParagraph(tr("Use the classic interface only if support asked you to. Changing settings in it can break the "
+                                "new interface for good: connection, modes and servers will stop working as they should."));
+        dialog->addParagraph(tr("The choice is not remembered: the next start opens the new interface."));
+        dialog->addButton(tr("Cancel"));
+        dialog->addButton(tr("Open anyway"), [] { OpenClassic(); });
+        dialog->open();
+    }
+
+}

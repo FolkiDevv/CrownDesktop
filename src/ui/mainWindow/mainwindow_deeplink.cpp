@@ -34,6 +34,7 @@
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/ui/setting/Icon.hpp"
 #include "include/ui/utils/ProfilesTableModel.h"
+#include "src/crown/ui/CrownUi.h"
 
 namespace {
 
@@ -385,7 +386,7 @@ void MainWindow::dialog_message_impl(MwMessage cmd, const QStringList &) {
         exitController()->requestExit(ExitReason::Restart, false);
         break;
     case MwMessage::Raise:
-        ActivateWindow(this);
+        Crown::Ui::ShowActive(this);
         break;
     }
 }

@@ -28,6 +28,7 @@
 #include "include/engine/app/ExitCodes.h"
 #include "include/engine/app/InstanceServer.h"
 #include "include/engine/headless/HeadlessMain.h"
+#include "src/crown/ui/CrownUi.h"
 #include "include/sys/Process.hpp"
 #include "include/sys/ServiceManager.hpp"
 #include "include/ui/app/GuiStartup.h"
@@ -200,6 +201,7 @@ int main(int argc, char* argv[]) {
     Configs_sys::SetIsolatedChildren(true);
     Engine::EngineHost::create();
     auto *window = UI_InitMainWindow();
+    Crown::Ui::Install(window);
     Engine::host()->init(window, window);
     GuiStartup::WarnAboutHeadless();
 

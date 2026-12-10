@@ -1,0 +1,112 @@
+# Crown's C++ code (ADR 0001): its sources, resources and translation, included once from CMakeLists.txt after the
+# Throne target exists. One section per stage 1 task: a task adds files only to its own section, so parallel PRs do not
+# touch the same lines. Unity builds (MSVC) batch these files with each other and with Throne's: helpers go in anonymous
+# namespaces with names unique across the whole tree.
+
+# ---- #35 Skeleton: the window, the theme, the components, CrownSettings, the interface switch ----
+set(CROWN_SOURCES_SKELETON
+        src/crown/CheckConfig.h
+        src/crown/CheckConfig.cpp
+        src/crown/CrownSettings.h
+        src/crown/CrownSettings.cpp
+        src/crown/ui/CrownUi.h
+        src/crown/ui/CrownUi.cpp
+        src/crown/ui/NativeTitleBar.h
+        src/crown/ui/NativeTitleBar.cpp
+        src/crown/ui/NavRail.h
+        src/crown/ui/NavRail.cpp
+        src/crown/ui/SimpleWindow.h
+        src/crown/ui/SimpleWindow.cpp
+        src/crown/ui/pages/HomePage.h
+        src/crown/ui/pages/HomePage.cpp
+        src/crown/ui/pages/Page.h
+        src/crown/ui/pages/Page.cpp
+        src/crown/ui/pages/SettingsPage.h
+        src/crown/ui/pages/SettingsPage.cpp
+        src/crown/ui/pages/StubPages.h
+        src/crown/ui/pages/StubPages.cpp
+        src/crown/ui/theme/SimpleTheme.h
+        src/crown/ui/theme/SimpleTheme.cpp
+        src/crown/ui/widgets/Buttons.h
+        src/crown/ui/widgets/Buttons.cpp
+        src/crown/ui/widgets/Card.h
+        src/crown/ui/widgets/Card.cpp
+        src/crown/ui/widgets/Icons.h
+        src/crown/ui/widgets/Icons.cpp
+        src/crown/ui/widgets/Overlays.h
+        src/crown/ui/widgets/Overlays.cpp
+        src/crown/ui/widgets/Pressable.h
+        src/crown/ui/widgets/Pressable.cpp
+        src/crown/ui/widgets/SettingsRow.h
+        src/crown/ui/widgets/SettingsRow.cpp
+        src/crown/ui/widgets/Switch.h
+        src/crown/ui/widgets/Switch.cpp
+)
+
+# ---- #36 Home: the connect button, its states and the problem banner ----
+set(CROWN_SOURCES_HOME
+)
+
+# ---- #37 Import: «Добавить», the clipboard, QR codes, files and crown:// links ----
+set(CROWN_SOURCES_IMPORT
+)
+
+# ---- #38 Settings: the connection method, autostart, the transfer, updates ----
+set(CROWN_SOURCES_SETTINGS
+)
+
+# ---- #39 Advanced mode: the classic interface's screens ----
+set(CROWN_SOURCES_ADVANCED
+)
+
+# ---- #40 Servers: «Авто», countries, «Мои серверы», «Для белых списков», warm pings ----
+set(CROWN_SOURCES_SERVERS
+)
+
+# ---- #41 Traffic modes: «Умный» and «Белые списки» as managed profiles ----
+set(CROWN_SOURCES_MODES
+)
+
+# ---- #42, #45 Tray ----
+set(CROWN_SOURCES_TRAY
+)
+
+# ---- #43, #44 Subscriptions ----
+set(CROWN_SOURCES_SUBSCRIPTIONS
+)
+
+set(CROWN_SOURCES
+        ${CROWN_SOURCES_SKELETON}
+        ${CROWN_SOURCES_HOME}
+        ${CROWN_SOURCES_IMPORT}
+        ${CROWN_SOURCES_SETTINGS}
+        ${CROWN_SOURCES_ADVANCED}
+        ${CROWN_SOURCES_SERVERS}
+        ${CROWN_SOURCES_MODES}
+        ${CROWN_SOURCES_TRAY}
+        ${CROWN_SOURCES_SUBSCRIPTIONS}
+)
+target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
+
+# <windows.h> stays in its own translation unit.
+set_property(SOURCE src/crown/ui/NativeTitleBar.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+if (WIN32)
+    target_link_libraries(Throne PRIVATE dwmapi)
+endif ()
+
+# Crown's own translation, apart from Throne's, so neither lupdate rewrites the other's files. Throne's lupdate skips
+# src/crown; `cmake --build build --target crown_lupdate` refreshes res/translations/crown_ru_RU.ts (Qt 6.7+).
+set(CROWN_TS_FILES res/translations/crown_ru_RU.ts)
+set_property(TARGET Throne APPEND PROPERTY QT_EXCLUDE_SOURCES_FROM_TRANSLATION "${CMAKE_CURRENT_SOURCE_DIR}/src/crown/*")
+if (Qt6_VERSION VERSION_GREATER_EQUAL 6.7.0)
+    qt_add_lupdate(TS_FILES ${CROWN_TS_FILES}
+            SOURCES ${CROWN_SOURCES}
+            INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
+            LUPDATE_TARGET crown_lupdate
+            OPTIONS -locations none -no-obsolete)
+endif ()
+qt_add_lrelease(Throne TS_FILES ${CROWN_TS_FILES} QM_FILES_OUTPUT_VARIABLE CROWN_QM_FILES)
+qt_add_resources(Throne crown_translations
+        PREFIX /crown/i18n
+        BASE ${CMAKE_CURRENT_BINARY_DIR}
+        FILES ${CROWN_QM_FILES})
