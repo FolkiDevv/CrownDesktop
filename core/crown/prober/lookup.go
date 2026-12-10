@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -220,8 +219,6 @@ func fallbackServers(entries []string) []netip.AddrPort {
 	return servers
 }
 
-var ipv4Text = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,3}){3}$`)
-
 // plainServer is a whitelistDns entry the fallback lookup speaks to: an IP address, optionally with udp:// and a port.
 // The other kinds (DoH, DoT, a host name) are not. DnsMessage.plainServer of Kotlin.
 func plainServer(entry string) (netip.AddrPort, bool) {
@@ -252,7 +249,7 @@ func plainServer(entry string) (netip.AddrPort, bool) {
 		return netip.AddrPort{}, false
 	}
 	ip, err := netip.ParseAddr(host)
-	if err != nil || ip.Zone() != "" || ip.Is4() != ipv4Text.MatchString(host) {
+	if err != nil || ip.Zone() != "" {
 		return netip.AddrPort{}, false
 	}
 	return netip.AddrPortFrom(ip, uint16(number)), true

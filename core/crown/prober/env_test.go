@@ -154,7 +154,7 @@ type testNetwork struct {
 func (n *testNetwork) Control() control.Func {
 	return func(network, address string, _ syscall.RawConn) error {
 		n.mu.Lock()
-		n.bound = append(n.bound, network)
+		n.bound = append(n.bound, network+" "+address)
 		err := n.refused[address]
 		n.mu.Unlock()
 		if strings.HasPrefix(network, "tcp") {
@@ -177,7 +177,7 @@ func (n *testNetwork) refuse(address string, err error) {
 	n.refused[address] = err
 }
 
-func (n *testNetwork) boundNetworks() []string {
+func (n *testNetwork) boundSockets() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return append([]string(nil), n.bound...)

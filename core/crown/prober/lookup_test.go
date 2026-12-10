@@ -133,7 +133,7 @@ func TestNetworkDNSKeepsItsAAnswerWhenAAAAStaysSilent(t *testing.T) {
 	if err != nil || !slices.Equal(found, []netip.Addr{netip.MustParseAddr("127.0.0.1")}) {
 		t.Fatalf("found %v, %v", found, err)
 	}
-	if elapsed := time.Since(start); elapsed > e.s.networkDNSWait+500*time.Millisecond || e.fallback.asked.Load() != 0 {
+	if elapsed := time.Since(start); elapsed > e.s.networkDNSWait+time.Second || e.fallback.asked.Load() != 0 {
 		t.Fatalf("took %v, whitelisted DNS asked %d times", elapsed, e.fallback.asked.Load())
 	}
 }

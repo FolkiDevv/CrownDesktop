@@ -41,9 +41,7 @@ func TestAnsweringBlockedAddressIsNormalAndEndsTheCheck(t *testing.T) {
 	e := newEnv(t)
 	// Long times: the check must end on the answer, not on a timeout.
 	e.s.readTimeout, e.s.deadline = time.Minute, time.Minute
-	var hanging atomic.Int32
 	hang := func(_ http.ResponseWriter, r *http.Request) {
-		hanging.Add(1)
 		<-r.Context().Done()
 	}
 	e.cfg.ProbesAllowed = []string{e.server("allowed0.test", hang), e.server("allowed1.test", hang)}
@@ -169,11 +167,15 @@ func TestSocketsAreBoundToTheNetwork(t *testing.T) {
 	if result := e.probe(false); result.Allowed[0] != regime.Reachable {
 		t.Fatalf("allowed %v", result.Allowed)
 	}
-	bound := e.network.boundNetworks()
+	bound := e.network.boundSockets()
 	// The network's DNS, the whitelisted DNS and the connection.
-	for _, network := range []string{"udp4", "tcp4"} {
-		if !slices.Contains(bound, network) {
-			t.Errorf("no %s socket bound: %v", network, bound)
+	for _, socket := range []string{
+		"udp4 " + e.dns.addr().String(),
+		"udp4 " + e.fallback.addr().String(),
+		"tcp4 " + hostPort(t, e.cfg.ProbesAllowed[0]),
+	} {
+		if !slices.Contains(bound, socket) {
+			t.Errorf("socket %s not bound: %v", socket, bound)
 		}
 	}
 	if e.dns.asked.Load() == 0 || e.fallback.asked.Load() == 0 {
@@ -295,6 +297,23 @@ func TestSilentServerTimesOutAtTheReadTimeout(t *testing.T) {
 	within(t, time.Since(start), e.s.readTimeout)
 }
 
+func TestServerWithoutAnswerTimesOutAtTheReadTimeout(t *testing.T) {
+	e := newEnv(t)
+	e.s.readTimeout = 300 * time.Millisecond
+	// Completes the TLS handshake and never sends the response headers.
+	e.cfg.ProbesAllowed = []string{e.server("allowed0.test", func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})}
+
+	start := time.Now()
+	result := e.probe(false)
+
+	if result.Allowed[0] != regime.Timeout {
+		t.Fatalf("allowed %v", result.Allowed)
+	}
+	within(t, time.Since(start), e.s.readTimeout)
+}
+
 func TestStalledConnectionTimesOutAtTheConnectTimeout(t *testing.T) {
 	e := newEnv(t)
 	e.s.connectTimeout = 300 * time.Millisecond
@@ -313,8 +332,8 @@ func TestStalledConnectionTimesOutAtTheConnectTimeout(t *testing.T) {
 
 func TestSilentDNSEndsTheLookupAtItsBudget(t *testing.T) {
 	e := newEnv(t)
-	// 100 ms for the network's DNS, 300 for the A question: the AAAA one gets only what is left of the budget.
-	e.s.networkDNSWait, e.s.fallbackDNSWait = 100*time.Millisecond, 300*time.Millisecond
+	// 100 ms for the network's DNS, then the A question gets what is left of the budget, not its 2 s.
+	e.s.networkDNSWait, e.s.fallbackDNSWait = 100*time.Millisecond, 2*time.Second
 	e.s.lookupBudget = 500 * time.Millisecond
 	e.dns.silent.Store(true)
 	e.fallback.silent.Store(true)
