@@ -973,4 +973,8 @@ namespace API {
         }
     }
 
+    int Client::CallCrown(const QString &method, const std::string &request, std::vector<uint8_t> &rsp, int timeoutMs) const {
+        return channel->Call(method, request, rsp, timeoutMs);
+    }
+
 } // namespace API
