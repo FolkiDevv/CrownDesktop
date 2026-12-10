@@ -186,6 +186,7 @@ namespace Stats
     void AutoSelectorMonitor::Clear()
     {
         PersistHealth();
+        Crown::AutoSelector::NoteAnswered(-1);
         QMutexLocker lock(&mutex);
         active = false;
         view = AutoSelectorView{};

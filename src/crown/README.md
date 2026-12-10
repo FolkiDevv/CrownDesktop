@@ -49,7 +49,7 @@
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
 | `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |
 | `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
-| `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
+| `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 
 ## Переключение интерфейсов

@@ -57,7 +57,7 @@ namespace Crown::AutoSelector {
     // keeps running, so no connection drops, and probes them all now; KeptExhausted holds until a member answers.
     void KeepExhausted(int selectorID);
 
-    // The monitor's thread: a member answered, or the selector stopped (-1 for any).
+    // Any thread: a member of selectorID answered, or the selector stopped (-1: every selector).
     void NoteAnswered(int selectorID);
 
     // Any thread: whether the status window says that the core is kept and its members are checked again.

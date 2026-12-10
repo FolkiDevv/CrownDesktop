@@ -307,13 +307,17 @@ namespace Engine {
         }
 
         // Crown (#34): no restart that cannot run other members, and no new test of a failure found in this pause.
+        const auto keep = [=, this] {
+            if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
+            runOnNewThread([profileID] { Crown::AutoSelector::KeepExhausted(profileID); });
+        };
         autoSelectorQueue([=, this] {
             const auto rebuild = Crown::AutoSelector::PlanRebuild(ent, pauseSecs);
-            if (!rebuild.canChange) {
-                Crown::AutoSelector::KeepExhausted(profileID);
-                return;
-            }
             QMetaObject::invokeMethod(this, [=, this] {
+                if (!rebuild.canChange) {
+                    keep();
+                    return;
+                }
                 if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
                 MW_show_log(MainWindowTr::tr("[Auto selector] Every running profile stopped working — rebuilding from the "
                                              "next best candidates."));
@@ -326,11 +330,11 @@ namespace Engine {
                     const bool startedEarly = rank(ent, false, rebuild.retested, restart);
                     // Crown (#34): reranked into the members that ran, the restart would change nothing.
                     const bool same = !startedEarly && Crown::AutoSelector::RerankedSame(ent);
-                    if (same) Crown::AutoSelector::KeepExhausted(profileID);
                     runOnUiThread([=, this] {
                         --rankingInFlight_;
                         if (startedEarly) finishEarlySweep(running);
-                        else if (!same) restart();
+                        else if (same) keep();
+                        else restart();
                     });
                 });
             }, Qt::QueuedConnection);

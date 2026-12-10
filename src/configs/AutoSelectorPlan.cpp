@@ -203,7 +203,7 @@ namespace Configs
         constexpr qsizetype kMemberLoadChunk = 512;
 
         MemberSnapshot eligibleMembers(const std::shared_ptr<Profile> &ent, const autoSelector *selector, qint64 now,
-                                       AutoSelectorPlan *plan)
+                                       AutoSelectorPlan *plan, bool withCutoff)
         {
             MemberSnapshot members;
             if (selector->gids.isEmpty()) {
@@ -223,7 +223,8 @@ namespace Configs
                 return members;
             }
             const auto filters = buildFilters(selector);
-            members.cutoff = Crown::AutoSelector::WarmCutoff(ent->id, now);
+            // Crown (#34): only where the order is decided; it may call the core.
+            if (withCutoff) members.cutoff = Crown::AutoSelector::WarmCutoff(ent->id, now);
             QMap<AutoSelectorSkip, int> skips;
             QSet<int> seen;
             for (const auto &group : groups) {
@@ -403,7 +404,7 @@ namespace Configs
             plan.poolCapUsed = autoSelector::kPoolCap;
             plan.buildLimitUsed = selector->buildLimit;
 
-            auto members = eligibleMembers(ent, selector, QDateTime::currentSecsSinceEpoch(), &plan);
+            auto members = eligibleMembers(ent, selector, QDateTime::currentSecsSinceEpoch(), &plan, true);
             if (plan.error.isEmpty()) planMembers(plan, members, selector);
             return members;
         }
@@ -480,7 +481,7 @@ namespace Configs
     {
         const auto settings = normalizedSettings(ent);
         if (!settings) return {};
-        return eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr).ids;
+        return eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr, false).ids;
     }
 
     QList<int> AutoSelectorUnmeasuredCandidates(const std::shared_ptr<Profile> &ent, const QList<int> &stale, int *working)
@@ -489,7 +490,7 @@ namespace Configs
         const auto settings = normalizedSettings(ent);
         if (!settings) return {};
 
-        const auto candidates = eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr);
+        const auto candidates = eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr, false);
         const QSet<int> staleSet(stale.begin(), stale.end());
         QList<int> needed;
         for (int id : candidates.ids) {
@@ -522,7 +523,7 @@ namespace Configs
         auto settings = normalizedSettings(ent);
         if (!settings) return false;
         AutoSelectorPlan plan;
-        const auto members = eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), &plan);
+        const auto members = eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), &plan, true);
         settings->pool = rerankPool(ent, &*settings, members, {});
         if (ranked != nullptr) *ranked = settings->pool;
         if (plan.error.isEmpty()) planMembers(plan, members, &*settings);
@@ -544,7 +545,7 @@ namespace Configs
     {
         const auto settings = normalizedSettings(ent);
         if (!settings) return {};
-        return rerankPool(ent, &*settings, eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr),
+        return rerankPool(ent, &*settings, eligibleMembers(ent, &*settings, QDateTime::currentSecsSinceEpoch(), nullptr, true),
                           untrusted);
     }
 
