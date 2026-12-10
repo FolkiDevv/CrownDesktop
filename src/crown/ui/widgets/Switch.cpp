@@ -216,12 +216,28 @@ namespace Crown::Ui {
         QWidget::mouseMoveEvent(event);
     }
 
-    void SegmentedButton::mouseReleaseEvent(QMouseEvent *event) {
-        if (event->button() == Qt::LeftButton) {
-            m_keyboardFocus = false;
-            choose(segmentAt(event->position().toPoint()));
+    // The press is taken here, not passed to the row behind; the release picks only the segment it started on.
+    void SegmentedButton::mousePressEvent(QMouseEvent *event) {
+        if (event->button() != Qt::LeftButton) {
+            QWidget::mousePressEvent(event);
+            return;
         }
-        QWidget::mouseReleaseEvent(event);
+        m_pressed = segmentAt(event->position().toPoint());
+        event->accept();
+    }
+
+    void SegmentedButton::mouseReleaseEvent(QMouseEvent *event) {
+        if (event->button() != Qt::LeftButton) {
+            QWidget::mouseReleaseEvent(event);
+            return;
+        }
+        const int released = segmentAt(event->position().toPoint());
+        if (m_pressed >= 0 && released == m_pressed) {
+            m_keyboardFocus = false;
+            choose(released);
+        }
+        m_pressed = -1;
+        event->accept();
     }
 
     void SegmentedButton::leaveEvent(QEvent *event) {
@@ -232,7 +248,7 @@ namespace Crown::Ui {
 
     void SegmentedButton::keyPressEvent(QKeyEvent *event) {
         const bool rtl = layoutDirection() == Qt::RightToLeft;
-        if (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right) {
+        if ((event->key() == Qt::Key_Left || event->key() == Qt::Key_Right) && !m_options.isEmpty()) {
             const bool forward = (event->key() == Qt::Key_Right) != rtl;
             choose(qBound(0, m_current + (forward ? 1 : -1), int(m_options.size()) - 1));
             return;

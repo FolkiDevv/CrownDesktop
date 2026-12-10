@@ -90,7 +90,7 @@ namespace Crown::Ui {
     void SimpleWindow::closeEvent(QCloseEvent *event) {
         event->ignore();
         // Without a tray icon there is no way back to a hidden window, so closing quits, as in the classic interface.
-        if (Configs::dataManager->settingsRepo->disable_tray) {
+        if (!TrayVisible()) {
             QTimer::singleShot(0, this, [] { QuitApp(); });
             return;
         }

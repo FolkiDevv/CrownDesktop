@@ -20,10 +20,6 @@ namespace Crown::Ui {
         // Narrow window: smaller paddings.
         virtual void setCompact(bool compact);
 
-    protected:
-        // A title and a muted line: what a screen shows until its task fills it.
-        QWidget *makeStub(const QString &title, const QString &text);
-
     private:
         QWidget *m_body;
         QVBoxLayout *m_column;

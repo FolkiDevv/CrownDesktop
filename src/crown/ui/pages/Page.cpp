@@ -41,14 +41,4 @@ namespace Crown::Ui {
         else m_body->layout()->setContentsMargins(28, 22, 28, 28);
     }
 
-    QWidget *Page::makeStub(const QString &title, const QString &text) {
-        auto *stub = new QWidget;
-        auto *layout = new QVBoxLayout(stub);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(6);
-        if (!title.isEmpty()) layout->addWidget(MakeText(title, TextRole::Page, stub));
-        layout->addWidget(MakeText(text, TextRole::Sub, stub));
-        return stub;
-    }
-
 }

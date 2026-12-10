@@ -29,6 +29,7 @@ namespace Crown::Ui {
     protected:
         bool isHovered() const { return m_hovered; }
         bool isPressed() const { return m_pressed; }
+        bool isKeyboardFocused() const { return m_keyboardFocus && hasFocus(); }
         // Draws the focus ring just outside `rect` when the widget got focus from the keyboard.
         void paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius) const;
         virtual void activate();

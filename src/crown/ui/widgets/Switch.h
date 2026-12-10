@@ -19,7 +19,8 @@ namespace Crown::Ui {
         // As a click does: animates and emits `toggled`.
         void toggle();
 
-        QSize sizeHint() const override { return {52, 32}; }
+        // Room around the 52x32 track for the 20 px hover halo and the focus ring.
+        QSize sizeHint() const override { return {60, 40}; }
         QSize minimumSizeHint() const override { return sizeHint(); }
 
     signals:
@@ -57,6 +58,7 @@ namespace Crown::Ui {
     protected:
         void paintEvent(QPaintEvent *event) override;
         void mouseMoveEvent(QMouseEvent *event) override;
+        void mousePressEvent(QMouseEvent *event) override;
         void mouseReleaseEvent(QMouseEvent *event) override;
         void leaveEvent(QEvent *event) override;
         void keyPressEvent(QKeyEvent *event) override;
@@ -74,6 +76,7 @@ namespace Crown::Ui {
         QVector<Option> m_options;
         int m_current = -1;
         int m_hovered = -1;
+        int m_pressed = -1;
         bool m_keyboardFocus = false;
     };
 

@@ -84,6 +84,16 @@ namespace {
             return true;
         }
 
+        // An arc flag is one character, so "a9 9 0 11-12.77.04" reads as large=1, sweep=1.
+        bool flag(bool &out) {
+            if (!skipSeparators()) return false;
+            const QChar c = m_d.at(m_pos);
+            if (c != '0' && c != '1') return false;
+            out = c == '1';
+            m_pos++;
+            return true;
+        }
+
         bool point(bool rel, QPointF &out) {
             qreal x = 0, y = 0;
             if (!number(x) || !number(y)) return false;
@@ -149,10 +159,11 @@ namespace {
                     return true;
                 }
                 case 'A': {
-                    qreal rx = 0, ry = 0, rotation = 0, large = 0, sweep = 0;
+                    qreal rx = 0, ry = 0, rotation = 0;
+                    bool large = false, sweep = false;
                     QPointF p;
-                    if (!number(rx) || !number(ry) || !number(rotation) || !number(large) || !number(sweep) || !point(rel, p)) return false;
-                    arcTo(qAbs(rx), qAbs(ry), large != 0, sweep != 0, p);
+                    if (!number(rx) || !number(ry) || !number(rotation) || !flag(large) || !flag(sweep) || !point(rel, p)) return false;
+                    arcTo(qAbs(rx), qAbs(ry), large, sweep, p);
                     return true;
                 }
                 default:

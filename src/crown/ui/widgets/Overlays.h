@@ -81,6 +81,7 @@ namespace Crown::Ui {
 
         QWidget *m_host;
         QTimer *m_timer;
+        bool m_acted = false;
     };
 
     // A named place in a screen that a later task fills (see src/crown/README.md). Hidden while empty.

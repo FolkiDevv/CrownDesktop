@@ -39,6 +39,7 @@ namespace Crown::Ui {
         : QWidget(inWindow->window()), m_host(inWindow->window()), m_card(new CrownDialogCard(this)) {
         setObjectName(QStringLiteral("CrownInWindowDialog"));
         setAttribute(Qt::WA_NoMousePropagation);
+        setFocusPolicy(Qt::ClickFocus);
         auto *layout = new QVBoxLayout(m_card);
         layout->setContentsMargins(22, 22, 22, 14);
         layout->setSpacing(10);
@@ -80,14 +81,17 @@ namespace Crown::Ui {
     }
 
     void InWindowDialog::open(QWidget *focus) {
-        for (auto *other : m_host->findChildren<InWindowDialog *>(Qt::FindDirectChildrenOnly)) {
+        // The name argument keeps this building on Qt 6.2: the options-only overload is 6.3+.
+        for (auto *other : m_host->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
             if (other != this) other->dismiss();
         }
         place();
         show();
         raise();
         if (focus == nullptr && !m_buttons.isEmpty()) focus = m_buttons.first();
-        if (focus != nullptr) focus->setFocus(Qt::OtherFocusReason);
+        // Without a button the dialog itself takes focus, so Esc reaches it and keys stop reaching the page behind.
+        if (focus == nullptr) focus = this;
+        focus->setFocus(Qt::OtherFocusReason);
     }
 
     void InWindowDialog::dismiss() {
@@ -150,7 +154,10 @@ namespace Crown::Ui {
 
     Snackbar *Snackbar::Show(QWidget *inWindow, const QString &text, const QString &actionText, const std::function<void()> &action) {
         auto *host = inWindow->window();
-        for (auto *old : host->findChildren<Snackbar *>(Qt::FindDirectChildrenOnly)) old->deleteLater();
+        for (auto *old : host->findChildren<Snackbar *>(QString(), Qt::FindDirectChildrenOnly)) {
+            old->hide();
+            old->deleteLater();
+        }
         auto *bar = new Snackbar(host, text, actionText, action);
         bar->place();
         bar->show();
@@ -176,6 +183,11 @@ namespace Crown::Ui {
             button->setOnInverse(true);
             layout->addWidget(button);
             connect(button, &TextButton::clicked, this, [this, action] {
+                // Once only: a second click lands before deleteLater runs.
+                if (m_acted) return;
+                m_acted = true;
+                m_timer->stop();
+                hide();
                 deleteLater();
                 if (action) action();
             });
@@ -216,8 +228,10 @@ namespace Crown::Ui {
     }
 
     void ContentSlot::setContent(QWidget *content) {
+        if (content == m_content) return;
         if (m_content != nullptr) {
             layout()->removeWidget(m_content);
+            m_content->hide();
             m_content->deleteLater();
         }
         m_content = content;

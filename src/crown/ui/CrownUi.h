@@ -31,6 +31,9 @@ namespace Crown::Ui {
     // «Show window», the macOS dock icon. Brings up the active interface.
     void ShowActive(QWidget *classic);
 
+    // MainWindow::request_unattended_exit: whether the active interface is hidden, so a restart stays in the tray.
+    bool ActiveHidden(const QWidget *classic);
+
     // The program menu of the classic interface: adds «Новый интерфейс» on top.
     void AddReturnAction(QMenu *programMenu);
 
@@ -46,5 +49,7 @@ namespace Crown::Ui {
     void OpenSimple();
     // Quits Crown the way the tray's «Выход» does.
     void QuitApp();
+    // Whether the tray icon is shown: without it a hidden window has no way back, so closing quits.
+    bool TrayVisible();
 
 }

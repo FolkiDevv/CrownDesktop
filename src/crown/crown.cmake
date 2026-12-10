@@ -105,8 +105,20 @@ if (Qt6_VERSION VERSION_GREATER_EQUAL 6.7.0)
             LUPDATE_TARGET crown_lupdate
             OPTIONS -locations none -no-obsolete)
 endif ()
-qt_add_lrelease(Throne TS_FILES ${CROWN_TS_FILES} QM_FILES_OUTPUT_VARIABLE CROWN_QM_FILES)
+# lrelease by hand: before Qt 6.7 a second qt_add_lrelease(Throne ...) clashes on the Throne_lrelease target.
+set(CROWN_QM_DIR ${CMAKE_CURRENT_BINARY_DIR}/crown_i18n)
+file(MAKE_DIRECTORY ${CROWN_QM_DIR})
+set(CROWN_QM_FILES)
+foreach (crown_ts ${CROWN_TS_FILES})
+    get_filename_component(crown_qm_name ${crown_ts} NAME_WE)
+    set(crown_qm ${CROWN_QM_DIR}/${crown_qm_name}.qm)
+    add_custom_command(OUTPUT ${crown_qm}
+            COMMAND Qt6::lrelease -silent ${CMAKE_CURRENT_SOURCE_DIR}/${crown_ts} -qm ${crown_qm}
+            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${crown_ts}
+            VERBATIM)
+    list(APPEND CROWN_QM_FILES ${crown_qm})
+endforeach ()
 qt_add_resources(Throne crown_translations
         PREFIX /crown/i18n
-        BASE ${CMAKE_CURRENT_BINARY_DIR}
+        BASE ${CROWN_QM_DIR}
         FILES ${CROWN_QM_FILES})

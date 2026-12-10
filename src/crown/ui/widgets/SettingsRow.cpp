@@ -157,9 +157,11 @@ namespace Crown::Ui {
         p.setBrush(hot ? c.container : c.containerLow);
         const auto shape = crownRowShape(QRectF(rect()), m_roundTop, m_roundBottom);
         p.drawPath(shape);
-        if (hasFocus()) {
-            p.setClipPath(shape);
-            paintFocusRing(p, rect(), 0);
+        if (isKeyboardFocused()) {
+            // Follows the row's own corners, which a plain rectangle would cut off.
+            p.setPen(QPen(c.primary, 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(crownRowShape(QRectF(rect()).adjusted(1, 1, -1, -1), m_roundTop, m_roundBottom));
         }
     }
 

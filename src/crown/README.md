@@ -27,8 +27,9 @@
 | `src/main.cpp` | `Crown::Ui::Install(window)` сразу после `UI_InitMainWindow()` |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | `MainWindow` показывает себя при запуске только при `Crown::Ui::ClassicActive()`; `Crown::Ui::AddReturnAction(ui->menu_program)`; «Show window» в трее и значок в Dock открывают `Crown::Ui::ShowActive(this)` |
 | `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` |
-| `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) открывает `Crown::Ui::ShowActive(this)` |
-| `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` рядом с переводчиком Throne |
+| `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)` |
+| `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
+| `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
 
 ## Переключение интерфейсов
 
@@ -90,4 +91,4 @@
 
 ## Хранилище Crown
 
-`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, способ подключения) меняются через `Engine::SettingsService`, а не здесь.
+`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, способ подключения) меняются через `Engine::SettingsService`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.

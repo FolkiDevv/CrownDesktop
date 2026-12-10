@@ -6,8 +6,11 @@
 #include <QPointer>
 #include <QTranslator>
 
+#include "include/engine/EngineHost.h"
+#include "include/engine/app/ExitController.h"
 #include "include/global/Configs.hpp"
 #include "include/ui/mainwindow.h"
+#include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/ui/SimpleWindow.h"
 
 namespace {
@@ -33,6 +36,10 @@ namespace Crown::Ui {
         s.classic = classic;
         s.classicActive = false;
         s.simple = new SimpleWindow;
+        // As MainWindow hides itself and the tray: the window would otherwise stay on screen, frozen, through shutdown.
+        QObject::connect(Engine::host()->exitController(), &Engine::ExitController::coreShutDown, s.simple, [] {
+            if (auto *simple = crownUiState().simple.data()) HideWindow(simple);
+        });
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
     }
 
@@ -51,6 +58,12 @@ namespace Crown::Ui {
         auto &s = crownUiState();
         if (s.simple != nullptr && !s.classicActive) ActivateWindow(s.simple);
         else ActivateWindow(classic);
+    }
+
+    bool ActiveHidden(const QWidget *classic) {
+        auto &s = crownUiState();
+        if (s.simple != nullptr && !s.classicActive) return s.simple->isHidden();
+        return classic->isHidden();
     }
 
     void AddReturnAction(QMenu *programMenu) {
@@ -100,6 +113,13 @@ namespace Crown::Ui {
 
     void QuitApp() {
         if (auto *classic = crownUiState().classic.data()) classic->on_menu_exit_triggered();
+    }
+
+    bool TrayVisible() {
+        auto *classic = crownUiState().classic.data();
+        if (classic == nullptr) return false;
+        const auto *tray = classic->findChild<TrayIcon *>(QString(), Qt::FindDirectChildrenOnly);
+        return tray != nullptr && tray->isVisible();
     }
 
 }

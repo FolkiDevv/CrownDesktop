@@ -62,9 +62,13 @@ namespace Crown {
     }
 
     void CrownSettings::setValue(const QString &key, const QJsonValue &value) {
-        if (m_values.value(key) == value) return;
-        if (value.isUndefined() || value.isNull()) m_values.remove(key);
-        else m_values.insert(key, value);
+        if (value.isUndefined() || value.isNull()) {
+            if (!m_values.contains(key)) return;
+            m_values.remove(key);
+        } else {
+            if (m_values.value(key) == value) return;
+            m_values.insert(key, value);
+        }
         save();
         emit changed(key);
     }

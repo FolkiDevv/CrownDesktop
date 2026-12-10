@@ -133,8 +133,9 @@ namespace {
         if (loadOK) {
             QCoreApplication::installTranslator(guiStartupTranslator);
         }
-        Crown::Ui::LoadTranslator(locale);
         Crown::Brand::Install(loadOK ? guiStartupTranslator : nullptr, loadOK ? locale : QString());
+        // After the brand translator, so it sits on top: Crown's own strings are found here, Throne's fall through.
+        Crown::Ui::LoadTranslator(locale);
     }
 
 #ifdef Q_OS_WIN
