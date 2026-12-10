@@ -169,6 +169,21 @@ func TestTracker(t *testing.T) {
 			},
 		},
 		{
+			name: "a default route of a family without an address is no network, and a gateway change there is noticed",
+			steps: []step{
+				// IPv4 without a default route, and an IPv6 router that gave no global address.
+				{snapshot: snap(4, with(ethernet, func(it *Interface) { it.Gateways = addrs("fe80::1") })), current: "", networks: map[int]string{}},
+				{snapshot: snap(4, with(ethernet, func(it *Interface) {
+					it.Addresses = append(it.Addresses, netip.MustParsePrefix("2001:db8::20/64"))
+					it.Gateways = addrs("fe80::1")
+				})), current: "a", networks: map[int]string{4: "a"}, changed: true},
+				{snapshot: snap(4, with(ethernet, func(it *Interface) {
+					it.Addresses = append(it.Addresses, netip.MustParsePrefix("2001:db8::20/64"))
+					it.Gateways = addrs("fe80::2")
+				})), current: "b", networks: map[int]string{4: "b"}, changed: true},
+			},
+		},
+		{
 			name: "an on-link default route is a network",
 			steps: []step{
 				{snapshot: snap(9, Interface{

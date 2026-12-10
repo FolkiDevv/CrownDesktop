@@ -42,6 +42,7 @@ func start() {
 	updates, monitor, finder = updMonitor, defaultMonitor, interfaceFinder
 	if err = updMonitor.Start(); err != nil {
 		fmt.Println("Could not start updMonitor")
+		updates = nil
 		return
 	}
 	if err = defaultMonitor.Start(); err != nil {
@@ -52,6 +53,7 @@ func start() {
 
 // UpdateMonitor reports every route and interface change, not only a change of the default interface, and before
 // Monitor settles on the new default: core/crown/netwatch needs it to see an interface that is not the default reconnect.
+// nil also when it could not be started.
 func UpdateMonitor() tun.NetworkUpdateMonitor {
 	return updates
 }

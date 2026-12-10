@@ -79,10 +79,13 @@ type Watcher struct {
 	tracker     tracker
 	subscribers map[int]func(Event)
 	lastID      int
+	// The addresses of TUN and VPN interfaces at the last snapshot: a DNS server in them is not the physical network's.
+	virtual []netip.Prefix
 
-	wake chan struct{}
-	done chan struct{}
-	stop func()
+	wake    chan struct{}
+	done    chan struct{}
+	stopped chan struct{}
+	stop    func()
 }
 
 // pollInterval is how often a Watcher looks when its source cannot report changes.
@@ -96,12 +99,13 @@ func newWatcher(src source, now func() time.Time, logf func(format string, args 
 		subscribers: map[int]func(Event){},
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
+		stopped:     make(chan struct{}),
 	}
 }
 
-// start takes the first snapshot before it returns, so Current is right from the start.
+// start takes the first snapshot before it returns, so Current is right from the start. It watches first: a change
+// during the first snapshot waits in wake for the loop.
 func (w *Watcher) start() {
-	w.refresh()
 	stop, err := w.source.watch(w.poke)
 	if err != nil {
 		w.logf("crown netwatch: no change notifications (%v), looking every %v", err, pollInterval)
@@ -123,14 +127,17 @@ func (w *Watcher) start() {
 		}
 	}
 	w.stop = stop
+	w.refresh()
 	go w.loop()
 }
 
+// close returns once the watcher's goroutine has ended: no snapshot, log line or event comes after it.
 func (w *Watcher) close() {
 	if w.stop != nil {
 		w.stop()
 	}
 	close(w.done)
+	<-w.stopped
 }
 
 // poke asks for a new snapshot; changes that come while one is taken are folded into one more.
@@ -142,12 +149,18 @@ func (w *Watcher) poke() {
 }
 
 func (w *Watcher) loop() {
+	defer close(w.stopped)
 	for {
 		select {
-		case <-w.wake:
-			w.refresh()
 		case <-w.done:
 			return
+		case <-w.wake:
+			select {
+			case <-w.done:
+				return
+			default:
+				w.refresh()
+			}
 		}
 	}
 }
@@ -165,6 +178,12 @@ func (w *Watcher) refresh() {
 	changed := w.tracker.apply(snapshot, w.now())
 	current := w.tracker.current
 	after := w.tracker.networks
+	w.virtual = w.virtual[:0]
+	for _, ifc := range snapshot.Interfaces {
+		if ifc.Virtual {
+			w.virtual = append(w.virtual, ifc.Addresses...)
+		}
+	}
 	for index, handle := range before {
 		if known := after[index]; known == nil || known.Handle != handle {
 			w.logf("crown netwatch: network %d (interface %d) is gone", handle, index)
@@ -251,6 +270,8 @@ func (w *Watcher) lookup(h Handle) (name string, index int, ok bool) {
 }
 
 // Control binds a socket to the interface of network h. When the network is gone, the dial fails with ErrGone.
+// Binding to the interface is all it does: on Linux under auto_redirect the caller adds the TUN's output mark
+// (control.RoutingMark), as internal/rpc's scanEgress does, or nftables still redirects the socket into the TUN.
 func (w *Watcher) Control(h Handle) control.Func {
 	return func(network, address string, conn syscall.RawConn) error {
 		name, index, ok := w.lookup(h)
@@ -272,10 +293,15 @@ func (w *Watcher) DNSServers(h Handle) []netip.Addr {
 	if !ok {
 		return nil
 	}
+	w.access.Lock()
+	virtual := slices.Clone(w.virtual)
+	w.access.Unlock()
 	var servers []netip.Addr
 	for _, server := range w.source.dnsServers(index, name) {
 		server = server.Unmap()
-		if usableDNS(server) && !slices.Contains(servers, server) {
+		// Linux falls back to resolv.conf, where a VPN may have put its own resolver.
+		inTunnel := slices.ContainsFunc(virtual, func(prefix netip.Prefix) bool { return prefix.Contains(server) })
+		if usableDNS(server) && !inTunnel && !slices.Contains(servers, server) {
 			servers = append(servers, server)
 		}
 	}

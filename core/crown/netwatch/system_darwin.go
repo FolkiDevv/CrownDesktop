@@ -32,6 +32,10 @@ func defaultRoutes() ([]route, error) {
 		if !ok || message.Flags&unix.RTF_UP == 0 || len(message.Addrs) <= unix.RTAX_NETMASK {
 			continue
 		}
+		// A route that drops packets leads nowhere; a host route to 0.0.0.0 is not a default.
+		if message.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE|unix.RTF_HOST) != 0 {
+			continue
+		}
 		if !unspecifiedAddr(message.Addrs[unix.RTAX_DST]) {
 			continue
 		}

@@ -141,9 +141,10 @@ func TestWatcherPollsWithoutNotifications(t *testing.T) {
 
 func TestWatcherCellularAndDNS(t *testing.T) {
 	modem := Interface{Index: 9, Name: "Cellular", Up: true, Cellular: true, Addresses: prefixes("100.64.12.7/32"), Gateways: addrs("0.0.0.0")}
-	src, w := startFake(t, snap(9, modem, wifi))
+	// A VPN that put its resolver (10.8.0.1) into resolv.conf, which Linux falls back to.
+	src, w := startFake(t, snap(9, modem, wifi, otherVPN))
 	src.dns = map[int][]netip.Addr{
-		9: addrs("10.177.0.34", "127.0.0.53", "fec0:0:0:ffff::1", "fe80::1", "10.177.0.34", "::ffff:10.177.0.35", "2001:4860:4860::8888"),
+		9: addrs("10.177.0.34", "10.8.0.1", "127.0.0.53", "fec0:0:0:ffff::1", "fe80::1", "10.177.0.34", "::ffff:10.177.0.35", "2001:4860:4860::8888"),
 	}
 	h := w.Current().Handle
 	if !w.Cellular(h) {

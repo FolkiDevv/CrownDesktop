@@ -47,38 +47,47 @@ func identityOf(ifc Interface) (identity, bool) {
 	}
 	var id identity
 	for _, prefix := range ifc.Addresses {
-		addr := prefix.Addr().Unmap()
+		bits := prefix.Bits()
+		if prefix.Addr().Is4In6() {
+			bits -= 96
+		}
+		addr := prefix.Addr().Unmap().WithZone("")
 		if !addr.IsValid() || addr.IsUnspecified() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
 			continue
 		}
-		bits := prefix.Bits()
 		f := &id.v4
 		if addr.Is6() {
 			// A host changes its temporary IPv6 addresses within the same /64, as sing-tun's InterfaceChanged assumes.
 			bits = min(bits, 64)
 			f = &id.v6
 		}
-		if *f == nil {
-			*f = &family{}
-		}
-		masked, err := addr.WithZone("").Prefix(bits)
+		masked, err := addr.Prefix(bits)
 		if err != nil {
 			continue
 		}
+		if *f == nil {
+			*f = &family{}
+		}
 		(*f).prefixes = append((*f).prefixes, masked)
 	}
-	if id.v4 == nil && id.v6 == nil {
-		return identity{}, false
-	}
+	routed := false
 	for _, gateway := range ifc.Gateways {
-		gateway = gateway.Unmap()
+		gateway = gateway.Unmap().WithZone("")
+		if !gateway.IsValid() {
+			continue
+		}
 		f := id.v4
 		if gateway.Is6() {
 			f = id.v6
 		}
+		// A default route of a family the interface has no address of leads nowhere.
 		if f != nil {
 			f.gateways = append(f.gateways, gateway)
+			routed = true
 		}
+	}
+	if !routed {
+		return identity{}, false
 	}
 	for _, f := range []*family{id.v4, id.v6} {
 		if f == nil {
