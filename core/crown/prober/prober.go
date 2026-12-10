@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"ThroneCore/crown/checkconfig"
+	"ThroneCore/crown/netwatch"
 	"ThroneCore/crown/regime"
 
 	"github.com/sagernet/sing/common/control"
@@ -48,7 +49,7 @@ const (
 	UserAgent = "Mozilla/5.0"
 )
 
-// Network is the physical network a check runs on. netwatch gives the real one.
+// Network is the physical network a check runs on; Physical gives the real one.
 type Network interface {
 	// Control binds a socket to the network, past the Tun. Once the network is gone it fails with an error that
 	// regime.IsNetworkGone recognizes.
@@ -58,6 +59,15 @@ type Network interface {
 	// Alive reports whether the network is still there.
 	Alive() bool
 }
+
+// Physical is the physical network h of netwatch.
+func Physical(h netwatch.Handle) Network { return physical(h) }
+
+type physical netwatch.Handle
+
+func (h physical) Control() control.Func    { return netwatch.Control(netwatch.Handle(h)) }
+func (h physical) DNSServers() []netip.Addr { return netwatch.DNSServers(netwatch.Handle(h)) }
+func (h physical) Alive() bool              { return netwatch.Alive(netwatch.Handle(h)) }
 
 // Result is what one check found.
 type Result struct {

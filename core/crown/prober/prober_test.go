@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/regime"
 )
 
@@ -364,6 +365,17 @@ func TestDeadlineEndsTheRequest(t *testing.T) {
 		t.Fatalf("allowed %v", result.Allowed)
 	}
 	within(t, time.Since(start), e.s.deadline)
+}
+
+func TestNetworkThatNetwatchNoLongerKnowsIsGone(t *testing.T) {
+	// Handle 0 is no network: netwatch refuses to bind any socket to it, before anything is sent.
+	cfg := checkconfig.Config{ProbesAllowed: []string{"https://allowed0.test/"}, WhitelistDNS: []string{"127.0.0.1"}}
+
+	result := Probe(t.Context(), Physical(0), cfg, false)
+
+	if !slices.Equal(result.Allowed, []regime.ProbeOutcome{regime.NetworkGone}) || !result.LinkLost {
+		t.Fatalf("allowed %v, link lost %v", result.Allowed, result.LinkLost)
+	}
 }
 
 func TestDefaultTimes(t *testing.T) {
