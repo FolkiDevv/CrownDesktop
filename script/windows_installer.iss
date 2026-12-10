@@ -44,10 +44,11 @@ SetupIconFile=res\crown\Crown.ico
 UninstallDisplayName=Crown
 UninstallDisplayIcon={app}\Crown.exe
 WizardStyle=modern
-; Program Files only: the core elevation grant trusts Crown.exe and ThroneCore.exe because only administrators can replace them.
+; Program Files only (PrepareToInstall refuses any other /DIR): the core elevation grant trusts Crown.exe and ThroneCore.exe
+; because only administrators can replace them there.
 PrivilegesRequired=admin
 DefaultDirName={autopf}\Crown
-DirExistsWarning=no
+DisableDirPage=yes
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -72,11 +73,9 @@ LZMABlockSize=118784
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
-[Messages]
-en.SelectDirBrowseLabel=To continue, click Next. If the folder you choose is not named Crown, Setup creates a Crown folder inside it, so uninstalling only ever removes Crown's own folder.
-ru.SelectDirBrowseLabel=Нажмите «Далее», чтобы продолжить. Если выбранная папка называется не Crown, программа установки создаст в ней папку Crown: при удалении удаляется только она.
-
 [CustomMessages]
+en.NotProgramFiles=Crown can only be installed into a folder inside %1.
+ru.NotProgramFiles=Crown можно установить только в папку внутри %1.
 en.AutoStart=Start Crown when I sign in to Windows
 ru.AutoStart=Запускать Crown при входе в Windows
 en.GrantStatus=Allowing Crown to connect in TUN mode without asking for administrator rights...
@@ -114,7 +113,7 @@ Type: files; Name: "{app}\updater.old"
 Filename: "{app}\Crown.exe"; Parameters: "--elevated-helper grant {code:GrantUserSid}"; StatusMsg: "{cm:GrantStatus}"; Flags: runhidden waituntilterminated; Check: CanGrantCore
 ; A silent update starts again the Crown it closed, in the tray as it was.
 Filename: "{app}\Crown.exe"; Parameters: "-tray"; Flags: nowait runasoriginaluser; Check: RestartAfterSilentUpdate
-Filename: "{app}\Crown.exe"; Description: "{cm:LaunchProgram,Crown}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Crown.exe"; Description: "{cm:LaunchProgram,Crown}"; Flags: postinstall nowait skipifsilent; Check: CanStartAsUser
 
 [UninstallRun]
 ; Removes every user's elevated-core task and protected ThroneCore copy for this install, and this user's autostart task.
@@ -137,7 +136,9 @@ type
 
 var
   CrownWasRunning: Boolean;
-  UserSidRead: Boolean;
+  OriginalUserRead: Boolean;
+  OriginalUserElevated: Boolean;
+  InstallFinished: Boolean;
   UserSid: String;
   SessionTargets: TPidList;
 
@@ -290,58 +291,120 @@ begin
   Sleep(500);
 end;
 
+// Only administrators can write below Program Files, which the core elevation grant relies on.
+function InProgramFiles: Boolean;
+var
+  Root, App: String;
+begin
+  Root := Lowercase(AddBackslash(ExpandConstant('{commonpf64}')));
+  App := Lowercase(AddBackslash(ExpandConstant('{app}')));
+  Result := (Pos(Root, App) = 1) and (Length(App) > Length(Root));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  CrownWasRunning := CloseCrown;
   Result := '';
+  if not InProgramFiles then
+  begin
+    Result := FmtMessage(CustomMessage('NotProgramFiles'), [ExpandConstant('{commonpf64}')]);
+    Exit;
+  end;
+  CrownWasRunning := CloseCrown;
 end;
 
-function RestartAfterSilentUpdate: Boolean;
+function IsSid(const S: String): Boolean;
+var
+  I: Integer;
 begin
-  Result := WizardSilent and CrownWasRunning;
+  Result := (Length(S) > 4) and (Copy(S, 1, 4) = 'S-1-') and (S[Length(S)] <> '-');
+  if Result then
+    for I := 5 to Length(S) do
+      if ((S[I] < '0') or (S[I] > '9')) and (S[I] <> '-') then
+      begin
+        Result := False;
+        Exit;
+      end;
 end;
 
-// The SID of the user who started Setup: the elevated core's scheduled task must run as that user, and the grant helper refuses
-// any other. The file goes to the elevated account's %TEMP%, not to {tmp}, which only administrators can write: when another
-// administrator elevated Setup over the shoulder, the original user cannot write there, and no grant is made for the wrong account.
-function GrantUserSid(Param: String): String;
+// The user who started Setup: the elevated core's scheduled task must run as that user, and the grant helper refuses any other.
+// The file goes to the elevated account's %TEMP%, not to {tmp}, which only administrators can write: when another administrator
+// elevated Setup over the shoulder, the original user cannot write there, and no grant is made for the wrong account.
+procedure ReadOriginalUser;
 var
   OutFile, Line: String;
   Lines: TArrayOfString;
-  Code, P: Integer;
+  Code, P, I: Integer;
   Read: Boolean;
 begin
-  if not UserSidRead then
+  if OriginalUserRead then
+    Exit;
+  OriginalUserRead := True;
+  OutFile := AddBackslash(GetTempDir) + 'crown-setup-user-' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0) + '.csv';
+  Read := ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c (whoami /user /fo csv /nh & whoami /groups /fo csv /nh) > "' + OutFile + '"',
+                             '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) and LoadStringsFromFile(OutFile, Lines);
+  DeleteFile(OutFile);
+  if Read and (GetArrayLength(Lines) > 0) then
   begin
-    UserSidRead := True;
-    OutFile := AddBackslash(GetTempDir) + 'crown-setup-sid-' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0) + '.csv';
-    Read := ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c whoami /user /fo csv /nh > "' + OutFile + '"', '', SW_HIDE,
-                               ewWaitUntilTerminated, Code) and (Code = 0) and LoadStringsFromFile(OutFile, Lines);
-    DeleteFile(OutFile);
-    if Read and (GetArrayLength(Lines) > 0) then
+    // "computer\user","S-1-5-21-..."
+    Line := Trim(Lines[0]);
+    P := Pos(',"S-1-', Line);
+    if P > 0 then
     begin
-      // "computer\user","S-1-5-21-..."
-      Line := Trim(Lines[0]);
-      P := Pos(',"S-1-', Line);
-      if P > 0 then
-      begin
-        Line := Copy(Line, P + 2, Length(Line));
-        if (Length(Line) > 0) and (Line[Length(Line)] = '"') then
-          SetLength(Line, Length(Line) - 1);
+      Line := Copy(Line, P + 2, Length(Line));
+      if (Length(Line) > 0) and (Line[Length(Line)] = '"') then
+        SetLength(Line, Length(Line) - 1);
+      if IsSid(Line) then
         UserSid := Line;
-      end;
     end;
-    if UserSid = '' then
-      Log('Could not read the SID of the user who started Setup; Crown will ask for TUN rights itself')
-    else
-      Log('Granting the elevated core to ' + UserSid);
+    // High or System mandatory level: Setup was started from an elevated process, so runasoriginaluser would start Crown elevated.
+    for I := 1 to GetArrayLength(Lines) - 1 do
+      if (Pos('"S-1-16-12288"', Lines[I]) > 0) or (Pos('"S-1-16-16384"', Lines[I]) > 0) then
+        OriginalUserElevated := True;
   end;
+  if UserSid = '' then
+    Log('Could not read the SID of the user who started Setup; Crown will ask for TUN rights itself')
+  else
+    Log('Granting the elevated core to ' + UserSid);
+  if OriginalUserElevated then
+    Log('Setup was started elevated; Crown is not started afterwards, as it would keep asking for administrator rights');
+end;
+
+function GrantUserSid(Param: String): String;
+begin
+  ReadOriginalUser;
   Result := UserSid;
 end;
 
 function CanGrantCore: Boolean;
 begin
   Result := GrantUserSid('') <> '';
+end;
+
+// An elevated Crown remembers it (windows_set_admin) and asks for UAC at every later start.
+function CanStartAsUser: Boolean;
+begin
+  ReadOriginalUser;
+  Result := not OriginalUserElevated;
+end;
+
+function RestartAfterSilentUpdate: Boolean;
+begin
+  Result := WizardSilent and CrownWasRunning and CanStartAsUser;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    InstallFinished := True;
+end;
+
+// An install that failed or was cancelled after PrepareToInstall closed Crown would otherwise leave the user without VPN.
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if CrownWasRunning and not InstallFinished and CanStartAsUser and FileExists(ExpandConstant('{app}\Crown.exe')) then
+    ExecAsOriginalUser(ExpandConstant('{app}\Crown.exe'), '-tray', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 // Crown writes these at runtime; an entry that points at another copy by now belongs to that copy.
@@ -394,6 +457,35 @@ begin
     RegDeleteKeyIncludingSubkeys(HKEY_LOCAL_MACHINE, SubKey);
 end;
 
+// As the uninstalling user without administrator rights: the folder is the user's own, so an elevated delete could be steered
+// through a junction swapped in mid-way into folders only administrators may change. A limited-rights task runs it instead.
+procedure DeleteAsUser(const Dir: String);
+var
+  Task, Schtasks: String;
+  Code, I: Integer;
+begin
+  if not DirExists(Dir) then
+    Exit;
+  Task := 'Crown uninstall ' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0);
+  Schtasks := ExpandConstant('{sys}\schtasks.exe');
+  if not Exec(Schtasks, '/Create /F /TN "' + Task + '" /SC ONCE /ST 00:00 /RL LIMITED /TR "cmd.exe /d /c rd /s /q \"' + Dir + '\""',
+              '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  begin
+    Log('Could not schedule the removal of ' + Dir);
+    Exit;
+  end;
+  if Exec(Schtasks, '/Run /TN "' + Task + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    for I := 1 to 120 do
+    begin
+      if not DirExists(Dir) then
+        Break;
+      Sleep(250);
+    end;
+  Exec(Schtasks, '/Delete /F /TN "' + Task + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if DirExists(Dir) then
+    Log('Could not remove ' + Dir);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   App: String;
@@ -409,23 +501,10 @@ begin
     if SuppressibleMsgBox(CustomMessage('DeleteUserData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin
       // Where Crown keeps its data when its own folder is not writable, as under Program Files (Qt's AppConfigLocation).
-      DelTree(ExpandConstant('{localappdata}\Crown'), True, True, True);
-      // Only an elevated Crown can have written its config next to the exe.
+      DeleteAsUser(ExpandConstant('{localappdata}\Crown'));
+      // Only an elevated Crown can have written its config next to the exe; under Program Files only administrators can.
       if FileExists(App + '\config\crown.db') then
         DelTree(App + '\config', True, True, True);
     end;
   end;
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-var
-  Dir: String;
-begin
-  Result := True;
-  if CurPageID <> wpSelectDir then
-    Exit;
-  Dir := RemoveBackslashUnlessRoot(WizardDirValue);
-  // Uninstalling can delete <dir>\config, so Crown must get a folder of its own.
-  if CompareText(ExtractFileName(Dir), 'Crown') <> 0 then
-    WizardForm.DirEdit.Text := AddBackslash(Dir) + 'Crown';
 end;
