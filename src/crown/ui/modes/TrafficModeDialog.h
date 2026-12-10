@@ -41,6 +41,10 @@ namespace Crown::Ui {
     public:
         explicit TrafficModeRow(QWidget *parent = nullptr);
 
+    protected:
+        // Back from the classic interface, whose routing menu reports nothing.
+        void showEvent(QShowEvent *event) override;
+
     private:
         void refresh();
     };

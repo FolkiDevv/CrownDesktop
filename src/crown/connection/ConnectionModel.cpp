@@ -160,17 +160,23 @@ namespace Crown {
         const quint64 serial = connection->nextStartSerial();
         const quint64 previousSerial = m_pendingSerial;
         const bool previousReconnecting = m_reconnecting;
-        // Set before the call: the engine may report the start's state from inside it.
+        const bool previousStopping = m_userStopping;
+        const QString previousError = m_startError;
+        const int previousStartingId = m_startingId;
+        // Set before the call: the engine may report the start, or its failure, from inside it.
         m_pendingSerial = serial;
         m_reconnecting = live;
-        if (!restart(serial)) {
-            m_pendingSerial = previousSerial;
-            m_reconnecting = previousReconnecting;
-            return false;
-        }
         m_userStopping = false;
         m_startError.clear();
         if (running != nullptr) m_startingId = running->id;
+        if (!restart(serial)) {
+            m_pendingSerial = previousSerial;
+            m_reconnecting = previousReconnecting;
+            m_userStopping = previousStopping;
+            m_startError = previousError;
+            m_startingId = previousStartingId;
+            return false;
+        }
         onState(connection->connectionState());
         return true;
     }

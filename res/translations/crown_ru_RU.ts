@@ -133,6 +133,10 @@
         <translation>Свои правила задаются в классическом интерфейсе.</translation>
     </message>
     <message>
+        <source>Wait until the connection is set up or stopped, then choose the mode.</source>
+        <translation>Дождитесь, пока подключение установится или остановится, и выберите режим.</translation>
+    </message>
+    <message>
         <source>Close the routing settings of the classic interface first.</source>
         <translation>Сначала закройте настройки маршрутизации в классическом интерфейсе.</translation>
     </message>

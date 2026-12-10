@@ -127,6 +127,11 @@ namespace Crown::Ui {
         refresh();
     }
 
+    void TrafficModeRow::showEvent(QShowEvent *event) {
+        SettingsRow::showEvent(event);
+        TrafficModes::instance()->refresh();
+    }
+
     void TrafficModeRow::refresh() {
         const auto mode = TrafficModes::instance()->current();
         setValue(TrafficModes::title(mode));

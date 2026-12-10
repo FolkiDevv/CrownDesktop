@@ -26,8 +26,9 @@ namespace Crown {
             QString description;
         };
 
-        // Created on the first call; Engine::host() must exist by then. On a clean profile it applies «Умный» right away,
-        // and at each start it updates «Умный»'s content at most once a day (SmartRoute).
+        // Created on the first call; Engine::host() must exist by then. On a clean profile it applies «Умный» right away
+        // (an existing setup of the classic interface stays «Свои правила»), and at each start it updates «Умный»'s
+        // content at most once a day (SmartRoute).
         static TrafficModes *instance();
 
         // The modes the user can choose, in the order of the mockup's MODES (without «Авто» until #33).
@@ -41,7 +42,7 @@ namespace Crown {
         // Puts a mode into effect (Smart or Whitelist): brings its routing profile back if it was deleted or edited in the
         // classic interface, drops the server group's own routing profile and makes the mode's profile the current one
         // (ConnectionManager::chooseRoute). With the VPN on that is a reconnection, «Переподключение…» on the button.
-        // False with *error when the mode could not be applied; nothing is changed then.
+        // Refused while a connection is being set up or stopped. False with *error when the mode could not be applied.
         bool select(Mode mode, QString *error = nullptr);
 
         // Reads the routing in effect again: the classic interface does not report every switch of the routing profile.
@@ -58,8 +59,8 @@ namespace Crown {
         // The routing profile in effect for the server Crown would run, against the managed ones. Pure, for tests.
         static Mode Resolve(int effectiveRouteId, int smartRouteId, int whitelistRouteId);
 
-        // CrownSettings keys: the mode last chosen ("smart" / "whitelist"; absent until a mode was first applied) and
-        // the ids of the managed routing profiles.
+        // CrownSettings keys: the mode last chosen ("smart" / "whitelist"; "custom" when the first start found routing of
+        // the classic interface and kept it; absent until then) and the ids of the managed routing profiles.
         static const QString ModeKey;
         static const QString SmartRouteKey;
         static const QString WhitelistRouteKey;
@@ -70,6 +71,12 @@ namespace Crown {
     private:
         explicit TrafficModes(QObject *parent = nullptr);
         void start();
+        // A clean profile gets «Умный»; routing set up in the classic interface before stays «Свои правила».
+        void applyFirstMode();
+        // A start or stop in flight: select() waits for it.
+        static bool Busy();
+        // Throne's fresh routing: its one default routing profile, no group with its own.
+        static bool Untouched();
         void onSmartLinkChanged(const QString &previousLink);
 
         Mode m_current = Mode::Smart;

@@ -32,10 +32,14 @@ namespace {
     }
 
     // The checks of a subscription's routing profile (RouteUpdate::ParseSubscriptionRoute): nothing that names a local
-    // server, rewrites the destination or needs an endpoint.
+    // server, rewrites the destination or needs an endpoint. Rule sets only by the names of Throne's list: a URL would
+    // make the core fetch from wherever the download says.
     bool crownSmartSafeRule(const Configs::RouteRule &rule) {
         if (rule.type == Configs::endpointPreferredBy) return false;
         if (!rule.override_address.isEmpty() || !rule.override_port.isEmpty()) return false;
+        for (const auto &entry : rule.rule_set) {
+            if (Configs::is_rule_set_url(entry) || Configs::rule_set_list_url(entry.trimmed()).isEmpty()) return false;
+        }
         if (rule.action == QLatin1String("route") || rule.action == QLatin1String("bypass")) return crownSmartBuiltinExit(rule.outboundID);
         static const QStringList safe = {QStringLiteral("reject"), QStringLiteral("hijack-dns"), QStringLiteral("sniff"),
                                          QStringLiteral("resolve"), QStringLiteral("route-options")};
@@ -66,8 +70,11 @@ namespace Crown::SmartRoute {
             *error = fatal.isEmpty() ? QStringLiteral("not a routing profile") : fatal.trimmed();
             return nullptr;
         }
+        // Its own DNS would send every lookup where the download says; anything but the proxy by default would take the
+        // VPN off for whatever no rule matches.
         if (wasOldArray || profile->isRaw || profile->Rules.isEmpty() || !profile->endpointProfileIDs.isEmpty() ||
-            !crownSmartBuiltinExit(profile->defaultOutboundID)) {
+            !profile->innerHopEndpointIDs.isEmpty() || profile->customDns || profile->dns.has_value() ||
+            profile->defaultOutboundID != Configs::proxyID) {
             *error = QStringLiteral("not a plain routing profile");
             return nullptr;
         }
@@ -99,6 +106,8 @@ namespace Crown::SmartRoute {
         runOnNewThread([guard = QPointer<QObject>(context), changed, url] {
             Configs_network::HttpGetOptions options;
             options.maxBytes = kMaxBytes;
+            // Whatever "net_insecure" says: the download replaces routing rules without asking.
+            options.strictTls = true;
             const auto response = Configs_network::NetworkRequestHelper::HttpGet(url, options);
             runOnUiThread([guard, changed, response] {
                 if (guard == nullptr) return;

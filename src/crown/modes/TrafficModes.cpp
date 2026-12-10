@@ -123,11 +123,46 @@ namespace Crown {
     }
 
     void TrafficModes::start() {
-        if (CrownSettings::instance()->value(ModeKey).isUndefined()) {
-            QString error;
-            if (!select(Mode::Smart, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the smart mode: %1").arg(error));
-        }
         SmartRoute::UpdateIfDue(this, [this](const QString &previousLink) { onSmartLinkChanged(previousLink); });
+        applyFirstMode();
+    }
+
+    bool TrafficModes::Busy() {
+        const auto phase = ConnectionModel::instance()->phase();
+        return phase == ConnectionModel::Phase::Connecting || phase == ConnectionModel::Phase::Reconnecting ||
+               phase == ConnectionModel::Phase::Disconnecting;
+    }
+
+    bool TrafficModes::Untouched() {
+        // Throne's fresh database holds one routing profile, and no group has a routing profile of its own.
+        if (Configs::dataManager->routesRepo->GetAllRouteProfileIds().size() > 1) return false;
+        for (const int gid : Configs::dataManager->groupsRepo->GetGroupsTabOrder()) {
+            const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
+            if (group != nullptr && group->route_id >= 0) return false;
+        }
+        return true;
+    }
+
+    void TrafficModes::applyFirstMode() {
+        if (!CrownSettings::instance()->value(ModeKey).isUndefined()) return;
+        // Routing the user set up in the classic interface before Crown chose a mode stays «Свои правила».
+        if (!Untouched()) {
+            MW_show_log(QStringLiteral("[Crown] Routing profiles of the classic interface found: the traffic mode stays as it is"));
+            CrownSettings::instance()->setValue(ModeKey, QStringLiteral("custom"));
+            return;
+        }
+        // A connection on start may be on its way: choose once it settled.
+        if (Busy()) {
+            auto *once = new QObject(this);
+            connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, once, [this, once] {
+                if (Busy()) return;
+                once->deleteLater();
+                applyFirstMode();
+            });
+            return;
+        }
+        QString error;
+        if (!select(Mode::Smart, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the smart mode: %1").arg(error));
     }
 
     void TrafficModes::onSmartLinkChanged(const QString &previousLink) {
@@ -214,6 +249,8 @@ namespace Crown {
         if (mode == Mode::Custom) return fail(tr("Own rules are set in the classic interface."));
 
         auto *model = ConnectionModel::instance();
+        // A start or stop in flight may have built its config already, and chooseRoute would not restart it.
+        if (Busy()) return fail(tr("Wait until the connection is set up or stopped, then choose the mode."));
         const auto target = model->targetProfile();
         auto group = target != nullptr ? Configs::dataManager->groupsRepo->GetGroup(target->gid) : nullptr;
         const bool ownGroupRoute = group != nullptr && group->route_id >= 0 && Configs::dataManager->routesRepo->HasRouteProfile(group->route_id);
@@ -241,9 +278,7 @@ namespace Crown {
         // A new routing profile means a new core config, so a running VPN reconnects («Переподключение…»). Switching
         // without a reconnection needs the core's clash mode instead (#22, the Crown core API of #63); «Авто» (#33)
         // switches that way.
-        const auto phase = model->phase();
-        const bool live = phase == ConnectionModel::Phase::Connecting || phase == ConnectionModel::Phase::Protected ||
-                          phase == ConnectionModel::Phase::Reconnecting;
+        const bool live = model->phase() == ConnectionModel::Phase::Protected;
         bool restarted = false;
         if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) {
             const int routeId = ensured.id;
