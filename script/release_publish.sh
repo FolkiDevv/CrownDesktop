@@ -26,8 +26,15 @@ DRAFT="${RELEASE_DRAFT:-false}"
 VERSION="${TAG#v}"
 ASSETS=(Crown-Setup-windows-x64.exe Crown-linux-x64.zip Crown-macos-arm64.zip)
 
-DRAFT_FLAG=()
-if [ "$DRAFT" = true ]; then DRAFT_FLAG=(--draft); fi
+case "$DRAFT" in true | false) ;; *) echo "RELEASE_DRAFT must be true or false" >&2; exit 2 ;; esac
+case "$CHANNEL" in
+stable) KIND=(--latest) ;;
+preview) KIND=(--prerelease --latest=false) ;;
+*)
+    echo "$USAGE" >&2
+    exit 2
+    ;;
+esac
 
 # Every asset and its checksum, before anything is published.
 for asset in "${ASSETS[@]}"; do
@@ -36,21 +43,17 @@ done
 (cd "$DIST" && sha256sum -c SHA256SUMS)
 FILES=("${ASSETS[@]/#/$DIST/}" "$DIST/SHA256SUMS")
 
-case "$CHANNEL" in
-stable)
-    gh release create "$TAG" "${FILES[@]}" "${DRAFT_FLAG[@]}" --latest --target "$GITHUB_SHA" --title "Crown $VERSION" \
+# A rerun of a publish that failed after this step finds the release in place and goes on with the rest. gh creates a
+# release as a draft, uploads the files and publishes it last, so a run killed during the upload leaves a draft: it goes.
+existing="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+if [ "$DRAFT" = false ] && [ "$existing" = false ]; then
+    echo "$TAG is already published: a rerun, only the steps after it run"
+else
+    if [ "$DRAFT" = false ] && [ "$existing" = true ]; then gh release delete "$TAG" --yes; fi
+    gh release create "$TAG" "${FILES[@]}" --draft="$DRAFT" "${KIND[@]}" --target "$GITHUB_SHA" --title "Crown $VERSION" \
         --notes-file "$NOTES"
-    exit 0
-    ;;
-preview)
-    gh release create "$TAG" "${FILES[@]}" "${DRAFT_FLAG[@]}" --prerelease --latest=false --target "$GITHUB_SHA" \
-        --title "Crown $VERSION" --notes-file "$NOTES"
-    ;;
-*)
-    echo "$USAGE" >&2
-    exit 2
-    ;;
-esac
+fi
+[ "$CHANNEL" = preview ] || exit 0
 
 # The preview release: the same files and SHA256SUMS, with a link to the release of $TAG.
 NOTES_PREVIEW="$(mktemp)"
@@ -74,7 +77,7 @@ else
         gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$PREVIEW_TAG"
     fi
 fi
-gh release create "$PREVIEW_TAG" "${FILES[@]}" "${DRAFT_FLAG[@]}" --prerelease --latest=false --target "$GITHUB_SHA" \
+gh release create "$PREVIEW_TAG" "${FILES[@]}" --draft="$DRAFT" --prerelease --latest=false --target "$GITHUB_SHA" \
     --title "Crown preview ($TAG)" --notes-file "$NOTES_PREVIEW"
 
 # The newest $KEEP_PREVIEWS published previews stay; drafts and the preview release are not counted.
