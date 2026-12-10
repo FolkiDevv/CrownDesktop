@@ -1,6 +1,7 @@
 #include "src/crown/ui/widgets/Buttons.h"
 
 #include <QPainter>
+#include <QTextDocument>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Icons.h"
@@ -101,7 +102,8 @@ namespace Crown::Ui {
     IconButton::IconButton(const QString &icon, const QString &accessibleText, Style style, QWidget *parent)
         : Pressable(parent), m_icon(icon), m_style(style) {
         setAccessibleName(accessibleText);
-        setToolTip(accessibleText);
+        // A tooltip renders what looks like markup; the text may carry a server's name.
+        setToolTip(accessibleText.isEmpty() ? QString() : Qt::convertFromPlainText(accessibleText, Qt::WhiteSpaceNormal));
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     }
 

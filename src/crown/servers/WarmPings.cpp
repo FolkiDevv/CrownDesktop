@@ -56,7 +56,8 @@ namespace Crown::Servers {
     void WarmPings::tick() {
         // Results grown older than LatencyFreshness::kMaxAgeSecs go; before they do, a new round measures them again.
         emit reloadWanted();
-        if (m_recordValid && m_record.due(QDateTime::currentMSecsSinceEpoch(), kRefreshRoundMs)) startRound();
+        // No round yet: the first one found the runner busy, so it is tried again.
+        if (!m_recordValid || m_record.due(QDateTime::currentMSecsSinceEpoch(), kRefreshRoundMs)) startRound();
     }
 
     void WarmPings::startRound() {
@@ -115,6 +116,7 @@ namespace Crown::Servers {
         if (tests->isRunning()) return false;
         const quint64 gen = ++m_gen;
         m_session = kind;
+        m_stopped = false;
         m_sessionIds = ids;
         m_results.clear();
         m_testing = QSet<int>(ids.cbegin(), ids.cend());
@@ -152,9 +154,8 @@ namespace Crown::Servers {
         m_session = Session::None;
         if (kind == Session::Round && m_recordValid) {
             // What the round still has to test: nothing after a whole session, else those without a result (stopped when
-            // the section hid).
-            const bool whole = !Engine::host()->tests()->stopRequested();
-            if (whole) {
+            // the section hid). The runner's own stop flag is not read here: by now another session may have reset it.
+            if (!m_stopped) {
                 for (const int id : std::as_const(m_sessionIds)) m_record.left.remove(id);
             } else {
                 m_record.left -= m_results;
@@ -182,6 +183,7 @@ namespace Crown::Servers {
             auto *tests = Engine::host()->tests();
             if (tests->isRunning()) {
                 qInfo() << "crown servers: hidden, stopping the background check";
+                m_stopped = true;
                 tests->stop();
             }
         }

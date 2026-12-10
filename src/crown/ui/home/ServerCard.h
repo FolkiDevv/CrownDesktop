@@ -15,6 +15,9 @@ namespace Crown::Ui {
     public:
         explicit ServerCard(QWidget *parent = nullptr);
 
+    protected:
+        void showEvent(QShowEvent *event) override;
+
     private:
         void refresh();
 

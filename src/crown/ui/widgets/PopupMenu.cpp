@@ -12,7 +12,9 @@ namespace Crown::Ui::PopupMenu {
     void Show(QWidget *anchor, const QList<Item> &items) {
         if (anchor == nullptr || items.isEmpty()) return;
         const auto &c = Colors();
-        auto *menu = new QMenu(anchor);
+        // The window owns it: the rows of a page can be rebuilt while it is open, its anchor with them.
+        QWidget *host = anchor->window();
+        auto *menu = new QMenu(host);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->setAttribute(Qt::WA_TranslucentBackground);
         menu->setWindowFlags(menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
@@ -27,9 +29,9 @@ QMenu::item:disabled { color: %5; }
         for (const auto &item : items) {
             auto *action = menu->addAction(item.text);
             const auto run = item.action;
-            QObject::connect(action, &QAction::triggered, anchor, [run] {
+            QObject::connect(action, &QAction::triggered, host, [run, host] {
                 // After the menu closed, so a dialog the action opens takes the focus.
-                if (run) QTimer::singleShot(0, run);
+                if (run) QTimer::singleShot(0, host, run);
             });
         }
         const QPoint below = anchor->mapToGlobal(QPoint(anchor->width(), anchor->height()));

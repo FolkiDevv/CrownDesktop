@@ -1,5 +1,6 @@
 #include "src/crown/servers/ServerChoice.h"
 
+#include <QSet>
 #include <QtDebug>
 
 #include "include/configs/outbounds/autoselector.h"
@@ -67,11 +68,16 @@ namespace {
         return changed;
     }
 
-    // «Авто»'s groups: every subscription; without one, the own servers' groups.
+    // «Авто»'s groups: every subscription with servers; without one, the own servers' groups. Empty groups stay out: an
+    // empty subscription must not hide the own servers, and no servers at all is no «Авто».
     QList<int> crownAutoGroups(const Crown::Servers::ServerCatalog::Snapshot &snapshot) {
+        QSet<int> filled;
+        for (const auto &server : snapshot.servers) filled.insert(server.groupId);
         QList<int> subscriptions;
         QList<int> own;
-        for (const auto &group : snapshot.groups) (group.subscription ? subscriptions : own) << group.id;
+        for (const auto &group : snapshot.groups) {
+            if (filled.contains(group.id)) (group.subscription ? subscriptions : own) << group.id;
+        }
         return subscriptions.isEmpty() ? own : subscriptions;
     }
 
@@ -114,14 +120,20 @@ namespace Crown::Servers {
         if (Stats::autoSelectorMonitor != nullptr) {
             // Emitted on the monitor's poll thread: queued to this object's.
             connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, [this] {
-                static int lastPick = -2;
                 const auto pick = runningPick();
                 const int id = pick != nullptr ? pick->id : -1;
-                if (id == lastPick) return;
-                lastPick = id;
+                if (id == m_lastPick) return;
+                m_lastPick = id;
                 emit runningPickChanged();
             }, Qt::QueuedConnection);
         }
+        // The monitor says nothing when a connection ends: the pick is gone then, and the next connection's first one,
+        // even the same server, is news.
+        connect(Engine::host()->connection(), &Engine::ConnectionManager::connectionStateChanged, this, [this](Engine::ConnectionState state) {
+            if (state == Engine::ConnectionState::Running || m_lastPick == -2) return;
+            m_lastPick = -2;
+            emit runningPickChanged();
+        });
     }
 
     Choice ServerChoice::current() const {
@@ -220,10 +232,10 @@ namespace Crown::Servers {
         const bool on = phase == ConnectionModel::Phase::Connecting || phase == ConnectionModel::Phase::Protected ||
                         phase == ConnectionModel::Phase::Reconnecting;
         if (on) {
-            const auto running = Engine::host()->connection()->runningSnapshot();
-            // The same choice that already runs: nothing to restart. Another country reuses the country selector's id,
-            // so a new choice restarts even then.
-            if (!same || running == nullptr || running->id != id) model->reconnect(id);
+            // The same choice that already runs or starts: nothing to restart. Another country reuses the country
+            // selector's id, so a new choice restarts even then.
+            const auto target = model->targetProfile();
+            if (!same || target == nullptr || target->id != id) model->reconnect(id);
         }
         emit changed();
         return true;

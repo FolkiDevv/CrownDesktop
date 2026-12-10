@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -50,6 +51,38 @@ namespace {
         if (latency == Crown::Servers::LatencyFreshness::kConnectOnly) return {ServerRow::Ping::Kind::ConnectOnly, 0};
         if (Configs::Profile::IsUnavailable(latency)) return {ServerRow::Ping::Kind::NoAnswer, 0};
         return {};
+    }
+
+    // «Обновлено …» of a subscription.
+    QString crownServersUpdated(qint64 updatedAt) {
+        if (updatedAt <= 0) return {};
+        const qint64 ago = QDateTime::currentSecsSinceEpoch() - updatedAt;
+        if (ago < 60) return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated just now");
+        if (ago < 3600) return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated %n min ago", "", static_cast<int>(ago / 60));
+        if (ago < 86400) return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated %n h ago", "", static_cast<int>(ago / 3600));
+        return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated %1")
+            .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(updatedAt).date(), QLocale::ShortFormat));
+    }
+
+    // What the rows show apart from the pings and the choice: equal signatures need no new rows.
+    QString crownServersLayout(const Crown::Servers::ServerSections &sections) {
+        QStringList parts;
+        const auto add = [&parts](const QList<Crown::Servers::ServerEntry> &servers) {
+            for (const auto &server : servers) parts << QString::number(server.id) << server.name;
+        };
+        for (const auto &section : sections.subscriptions) {
+            parts << QStringLiteral("g") << QString::number(section.group.id) << section.group.name
+                  << crownServersUpdated(section.group.updatedAt) << QString::number(section.whitelistCount);
+            for (const auto &row : section.countries) {
+                parts << QStringLiteral("c") << row.code;
+                add(row.servers);
+            }
+        }
+        parts << QStringLiteral("m");
+        add(sections.mine);
+        parts << QStringLiteral("w");
+        add(sections.whitelist);
+        return parts.join(QChar(0x1F));
     }
 
     // A name dialog: «Переименовать» of a server or a subscription. done gets the trimmed new name, never an empty or
@@ -183,6 +216,14 @@ namespace Crown::Ui {
         m_reloadTimer->stop();
         m_snapshot = Servers::ServerCatalog::Load();
         m_live.clear();
+        const auto layout = crownServersLayout(m_snapshot.sections);
+        if (m_content != nullptr && layout == m_layout) {
+            // Only the pings (or their age) changed: the rows stay, and so does a menu or a scroll position.
+            updateSelection();
+            updatePings();
+            return;
+        }
+        m_layout = layout;
         rebuild();
     }
 
@@ -196,6 +237,7 @@ namespace Crown::Ui {
         m_autoRow = nullptr;
         m_serverRows.clear();
         m_countryRows.clear();
+        m_refreshButtons.clear();
 
         m_content = new QWidget(this);
         auto *layout = new QVBoxLayout(m_content);
@@ -204,7 +246,8 @@ namespace Crown::Ui {
         column()->insertWidget(1, m_content);
 
         const auto &sections = m_snapshot.sections;
-        if (sections.isEmpty()) {
+        // A subscription without servers still shows its card: it is how one updates or deletes it.
+        if (sections.isEmpty() && sections.subscriptions.isEmpty()) {
             auto *empty = new QWidget(m_content);
             auto *emptyLayout = new QVBoxLayout(empty);
             emptyLayout->setContentsMargins(16, 40, 16, 40);
@@ -219,7 +262,7 @@ namespace Crown::Ui {
             emptyLayout->addWidget(add, 0, Qt::AlignHCenter);
             layout->addWidget(empty);
         } else {
-            buildAuto(m_content, layout);
+            if (!sections.isEmpty()) buildAuto(m_content, layout);
             for (const auto &section : sections.subscriptions) buildSubscription(section, m_content, layout);
             buildMine(m_content, layout);
             buildWhitelist(m_content, layout);
@@ -244,15 +287,7 @@ namespace Crown::Ui {
     }
 
     void ServersPage::buildSubscription(const Servers::SubscriptionSection &section, QWidget *host, QVBoxLayout *layout) {
-        QString updated;
-        if (section.group.updatedAt > 0) {
-            const qint64 ago = QDateTime::currentSecsSinceEpoch() - section.group.updatedAt;
-            if (ago < 60) updated = tr("Updated just now");
-            else if (ago < 3600) updated = tr("Updated %n min ago", "", static_cast<int>(ago / 60));
-            else if (ago < 86400) updated = tr("Updated %n h ago", "", static_cast<int>(ago / 3600));
-            else updated = tr("Updated %1").arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(section.group.updatedAt).date(), QLocale::ShortFormat));
-        }
-        layout->addWidget(new ServerSectionHeader(tr("Subscription"), updated, host));
+        layout->addWidget(new ServerSectionHeader(tr("Subscription"), crownServersUpdated(section.group.updatedAt), host));
 
         QString counts = tr("%n server(s)", "", section.serverCount()) + QLatin1Char(' ') + tr("in %n country(ies)", "", section.countryCount());
         if (section.whitelistCount > 0) counts += QStringLiteral(" · ") + tr("%n for whitelists", "", section.whitelistCount);
@@ -260,7 +295,8 @@ namespace Crown::Ui {
         const int gid = section.group.id;
         auto *refresh = card->refreshButton();
         refresh->setEnabled(!m_updating.contains(gid));
-        connect(refresh, &IconButton::clicked, this, [this, gid, refresh] { updateSubscription(gid, refresh); });
+        m_refreshButtons.insert(gid, refresh);
+        connect(refresh, &IconButton::clicked, this, [this, gid] { updateSubscription(gid); });
         auto *more = card->moreButton();
         connect(more, &IconButton::clicked, this, [this, gid, more] { subscriptionMenu(gid, more); });
         layout->addWidget(card);
@@ -368,12 +404,14 @@ namespace Crown::Ui {
             ref.children.clear();
             ref.expand->setIconName(QStringLiteral("chevD"));
             ref.expand->setAccessibleName(tr("Show the servers: %1").arg(name));
+            ref.expand->setToolTip(ref.expand->accessibleName());
             ref.group->updateCorners();
             return;
         }
         m_expanded.insert(key);
         ref.expand->setIconName(QStringLiteral("chevU"));
         ref.expand->setAccessibleName(tr("Hide the servers: %1").arg(name));
+        ref.expand->setToolTip(ref.expand->accessibleName());
         openCountry(key, ref);
         updateSelection();
         updatePings();
@@ -565,22 +603,25 @@ namespace Crown::Ui {
         });
     }
 
-    void ServersPage::updateSubscription(int groupId, QWidget *button) {
+    void ServersPage::updateSubscription(int groupId) {
         if (m_updating.contains(groupId)) return;
         m_updating.insert(groupId);
-        if (button != nullptr) button->setEnabled(false);
+        // The button of the moment: a reload while the update runs makes a new one.
+        const auto setEnabled = [this, groupId](bool enabled) {
+            if (auto *button = m_refreshButtons.value(groupId)) button->setEnabled(enabled);
+        };
+        setEnabled(false);
         QPointer<ServersPage> self(this);
-        QPointer<QWidget> guard(button);
-        const auto refusal = Engine::GroupService::Update(groupId, [self, guard, groupId](const Subscription::UpdateOutcome &outcome) {
+        const auto refusal = Engine::GroupService::Update(groupId, [self, groupId](const Subscription::UpdateOutcome &outcome) {
             if (self == nullptr) return;
             self->m_updating.remove(groupId);
-            if (guard) guard->setEnabled(true);
+            if (auto *button = self->m_refreshButtons.value(groupId)) button->setEnabled(true);
             if (outcome.ok()) Snackbar::Show(self, tr("The subscription is updated"));
             else Snackbar::Show(self, tr("Could not update the subscription: %1").arg(outcome.error));
         });
         if (refusal.has_value()) {
             m_updating.remove(groupId);
-            if (guard) guard->setEnabled(true);
+            setEnabled(true);
             Snackbar::Show(this, tr("Could not update the subscription: %1").arg(refusal->message));
         }
     }
@@ -610,7 +651,16 @@ namespace Crown::Ui {
         dialog->addButton(tr("Delete"), [self, groupId] {
             if (self == nullptr) return;
             const auto running = Engine::host()->connection()->runningSnapshot();
-            if (running != nullptr && running->gid == groupId) {
+            // Its server runs directly, or Crown's selector runs on it: «Авто» on one of its servers, or its country.
+            auto *choice = Servers::ServerChoice::instance();
+            bool busy = running != nullptr && running->gid == groupId;
+            if (running != nullptr && choice->isManagedSelector(running->id)) {
+                const auto pick = choice->runningPick();
+                const auto current = choice->current();
+                busy = busy || (pick != nullptr && pick->gid == groupId) ||
+                       (running->id == choice->countryProfileId() && current.kind == Choice::Kind::Country && current.groupId == groupId);
+            }
+            if (busy) {
                 Snackbar::Show(self, tr("Disconnect first: a server of this subscription is connected."));
                 return;
             }

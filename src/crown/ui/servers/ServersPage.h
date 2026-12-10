@@ -68,7 +68,7 @@ namespace Crown::Ui {
 
         void serverMenu(int profileId, QWidget *anchor);
         void subscriptionMenu(int groupId, QWidget *anchor);
-        void updateSubscription(int groupId, QWidget *button);
+        void updateSubscription(int groupId);
         void renameServer(int profileId);
         void shareServer(int profileId);
         void deleteServer(int profileId);
@@ -90,6 +90,10 @@ namespace Crown::Ui {
         ServerRow *m_autoRow = nullptr;
         QHash<int, ServerRow *> m_serverRows;
         QHash<QString, CountryRowRef> m_countryRows;
+        // Each subscription card's «Обновить» of the current rows.
+        QHash<int, IconButton *> m_refreshButtons;
+        // What the current rows show (crownServersLayout): a reload with the same one keeps them.
+        QString m_layout;
 
         QTimer *m_reloadTimer;
         QTimer *m_shownTimer;

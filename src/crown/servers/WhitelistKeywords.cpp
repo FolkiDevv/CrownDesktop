@@ -7,8 +7,8 @@ namespace Crown::Servers::WhitelistKeywords {
     QString Regex(const QStringList &keywords) {
         QStringList words;
         for (const auto &keyword : keywords) {
-            const auto word = keyword.trimmed();
-            if (!word.isEmpty() && !words.contains(word)) words << QRegularExpression::escape(word);
+            const auto word = QRegularExpression::escape(keyword.trimmed());
+            if (!word.isEmpty() && !words.contains(word)) words << word;
         }
         if (words.isEmpty()) return QStringLiteral("(?!)");
         return QStringLiteral("(?<!\\p{L})(?:%1)(?!\\p{L})").arg(words.join(QLatin1Char('|')));

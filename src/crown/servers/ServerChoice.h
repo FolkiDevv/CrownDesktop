@@ -107,6 +107,9 @@ namespace Crown::Servers {
         int ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error);
         int ensure(const Choice &choice, QString *error);
         void store(const Choice &choice);
+
+        // The last pick runningPickChanged() reported; -2 = none since the last connection.
+        int m_lastPick = -2;
     };
 
 }

@@ -67,7 +67,15 @@ namespace Crown::Ui {
             return tr("Ping not measured yet");
         };
 
-        if (profile->id == choice->autoProfileId()) {
+        // Off, the card names the choice of «Серверы» itself: its selector may not exist yet (made on the first
+        // connection) or may have been deleted in the classic interface; connectNow() makes it either way.
+        const bool off = phase == ConnectionModel::Phase::Off;
+        const auto current = choice->current();
+        const bool autoCard = off ? current.kind == Servers::Choice::Kind::Auto : profile->id == choice->autoProfileId();
+        const bool countryCard = off ? current.kind == Servers::Choice::Kind::Country
+                                     : profile->id == choice->countryProfileId() && current.kind == Servers::Choice::Kind::Country;
+
+        if (autoCard) {
             if (starting) {
                 setContent(icon, label, tr("Auto · checking the servers"), tr("Picking the fastest one"));
                 return;
@@ -88,8 +96,7 @@ namespace Crown::Ui {
             return;
         }
 
-        if (profile->id == choice->countryProfileId() && choice->current().kind == Servers::Choice::Kind::Country) {
-            const auto current = choice->current();
+        if (countryCard) {
             const auto name = Servers::Countries::Name(current.code);
             int latency = 0;
             if (phase == ConnectionModel::Phase::Protected) {
@@ -107,6 +114,12 @@ namespace Crown::Ui {
         }
 
         setContent(icon, label, choice->displayName(profile), pingText(crownCardLatency(*profile)));
+    }
+
+    void ServerCard::showEvent(QShowEvent *event) {
+        Card::showEvent(event);
+        // Pings measured meanwhile («Серверы», the classic interface) come with no event of their own.
+        refresh();
     }
 
 }

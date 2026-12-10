@@ -76,6 +76,8 @@ namespace Crown::Servers {
         RoundRecord m_record;
         bool m_recordValid = false;
         bool m_testAgain = false;
+        // This section stopped its running session.
+        bool m_stopped = false;
         // Rows asked for, and those asked for since the last full round.
         QList<int> m_wanted;
         QSet<int> m_shownAsked;
