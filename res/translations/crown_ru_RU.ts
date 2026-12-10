@@ -359,6 +359,65 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::CrownTray</name>
+    <message>
+        <source>Open Crown</source>
+        <translation>Открыть Crown</translation>
+    </message>
+    <message>
+        <source>Exit</source>
+        <translation>Выход</translation>
+    </message>
+    <message>
+        <source>Crown is running in the tray</source>
+        <translation>Crown работает в трее</translation>
+    </message>
+    <message>
+        <source>Closing the window does not turn the VPN off. Open Crown with its tray icon; you can quit from its menu.</source>
+        <translation>VPN не выключается при закрытии окна. Откройте Crown значком в трее, а выйти можно из его меню.</translation>
+    </message>
+    <message>
+        <source>VPN is off</source>
+        <translation>VPN выключен</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Подключение…</translation>
+    </message>
+    <message>
+        <source>Protected</source>
+        <translation>Защищено</translation>
+    </message>
+    <message>
+        <source>Protected · %1</source>
+        <translation>Защищено · %1</translation>
+    </message>
+    <message>
+        <source>Reconnecting…</source>
+        <translation>Переподключение…</translation>
+    </message>
+    <message>
+        <source>Disconnecting…</source>
+        <translation>Отключение…</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Подключить</translation>
+    </message>
+    <message>
+        <source>Add server…</source>
+        <translation>Добавить сервер…</translation>
+    </message>
+    <message>
+        <source>Cancel connection</source>
+        <translation>Отменить подключение</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Отключить</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::HomePage</name>
     <message>
         <source>Home</source>
