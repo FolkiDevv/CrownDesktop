@@ -60,6 +60,13 @@ jobs:
       - name: go test
         working-directory: core
         run: go test ./...
+      # The tests that need a core with the Clash API (core/crown/overlay), as script/build_go.sh builds it; without the
+      # tag they skip.
+      - name: go vet, go test with with_clash_api
+        working-directory: core
+        run: |
+          go vet -tags with_clash_api ./crown/...
+          go test -tags with_clash_api ./crown/...
 
   # The core of the Windows and Linux app builds, as upstream's build-go; cached by everything that goes into it. The
   # macOS app job builds its own: macOS runners are scarce, and the other builds must not wait for one.
