@@ -90,6 +90,9 @@ func (w *Watcher) Attach(r Running) {
 
 // Detach forgets the core: it stopped.
 func (w *Watcher) Detach() {
+	// After a switch in flight: none reaches the stopped core after Detach.
+	w.syncAccess.Lock()
+	defer w.syncAccess.Unlock()
 	w.access.Lock()
 	had := w.core != nil
 	w.core, w.whitelistRules = nil, false
@@ -113,20 +116,13 @@ func (w *Watcher) wantedLocked() string {
 		// Asks netwatch nothing: outside «Авто» the network does not matter.
 		return overlay.ModeDefault
 	}
+	// The network the session's results are taken for. Without a session there is none: netwatch is not asked (and
+	// not started) for a state no check follows.
 	held := w.session != nil && w.session.held != nil
 	var network *netwatch.Handle
-	if !held {
-		var h netwatch.Handle
-		if w.session != nil {
-			h = w.session.network
-		}
-		if h == 0 {
-			// The watcher's own network first: it is the one results are taken for.
-			h = w.network.Current().Handle
-		}
-		if h != 0 {
-			network = &h
-		}
+	if !held && w.session != nil && w.session.network != 0 {
+		h := w.session.network
+		network = &h
 	}
 	if regime.HoldWhitelistRules(w.record, held, network) {
 		return overlay.ModeWhitelist

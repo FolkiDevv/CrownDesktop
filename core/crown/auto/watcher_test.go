@@ -265,6 +265,27 @@ func TestPartialWhitelistsGetASecondLook(t *testing.T) {
 	})
 }
 
+// «No internet» rules a rebuild out only while the watcher checks: after a change to «Умный» nothing checks it again.
+func TestNetworkUnusableOnlyWhileChecking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.prober.set(netA, answer{result: noInternet})
+		h.w.StartSession()
+		synctest.Wait()
+		if !h.w.State().NetworkUnusable {
+			t.Fatal("no internet in «Авто» does not make the network unusable")
+		}
+		h.w.SetTrafficMode(&smart, 2, false)
+		if h.w.State().NetworkUnusable {
+			t.Fatal("a finding outside the checks rules a rebuild out")
+		}
+		h.w.SetTrafficMode(&smart, 3, true)
+		if !h.w.State().NetworkUnusable {
+			t.Fatal("a server for whitelists is checked, its finding counts")
+		}
+	})
+}
+
 // A retry that finds the network working takes its verdict; a network change cancels a retry waiting.
 func TestRetryFindsTheNetworkWorkingAndNetworkChangeCancelsRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

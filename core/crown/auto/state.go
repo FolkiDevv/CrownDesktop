@@ -70,7 +70,9 @@ func (w *Watcher) State() State {
 	state.NetworkSince = s.since
 	if s.lastResult != nil && s.lastResult.Network == s.network {
 		state.Verdict, state.VerdictAt = s.lastResult.Regime, s.lastResultTime
-		state.NetworkUnusable = regime.NetworkUnusable(s.lastResult.Regime, w.monoMs()-s.lastResultMs)
+		// Only while the watcher checks: a finding left from before a mode change is never checked again.
+		checks := w.mode != nil && *w.mode == regime.ModeAuto || state.ZoneUse != ""
+		state.NetworkUnusable = checks && regime.NetworkUnusable(s.lastResult.Regime, w.monoMs()-s.lastResultMs)
 	}
 	network := s.network
 	state.Warn = w.core != nil && regime.WhitelistZoneWarns(state.ZoneUse, w.record, &network)

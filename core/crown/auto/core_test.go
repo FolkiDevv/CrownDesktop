@@ -42,10 +42,13 @@ func TestBoxCoreSwitchesTheModeManager(t *testing.T) {
 // A core whose config does not carry the overlay routes by its profile: sync leaves it and says the whitelist rules
 // do not run.
 func TestSyncLeavesACoreWithoutTheOverlay(t *testing.T) {
-	network := &fakeNetwork{}
-	network.set(netA)
-	w := New(Options{Network: network, Logf: t.Logf})
+	w := New(Options{Network: &fakeNetwork{}, Logf: t.Logf})
 	w.SetTrafficMode(&auto, 1, false)
+	if w.WantedMode() != overlay.ModeDefault {
+		t.Fatal("whitelist rules without a session")
+	}
+	// A session in network A that found whitelists there, without its goroutines.
+	w.session = &session{network: netA}
 	w.record = &regime.Record[netwatch.Handle]{Regime: ptr(regime.Whitelist), Network: netA}
 	if w.WantedMode() != overlay.ModeWhitelist {
 		t.Fatal("whitelists found here do not ask for the whitelist rules")
