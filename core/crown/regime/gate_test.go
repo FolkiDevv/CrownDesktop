@@ -121,9 +121,22 @@ func TestReturningToTheSameNetworkStillNeedsTheLatestCheck(t *testing.T) {
 	assertVerdict(t, Accepted, &gate, back, netPtr[int64](1), auto, 0)
 }
 
-// The mode is compared by value, not by pointer: the caller reads it afresh for every verdict.
+// The mode is compared by value, and the ticket keeps the mode at the start even when the caller's variable changes.
 func TestTheModeIsComparedByValue(t *testing.T) {
 	var gate Gate[string]
 	ticket := gate.Begin(wifi, 0, modePtr(ModeAuto))
 	assertVerdict(t, Accepted, &gate, ticket, netPtr(wifi), modePtr(ModeAuto), 0)
+
+	stored := ModeAuto
+	ticket = gate.Begin(wifi, 0, &stored)
+	stored = ModeSmart
+	assertVerdict(t, ModeChanged, &gate, ticket, netPtr(wifi), &stored, 0)
+}
+
+func TestATicketTheGateDidNotHandOutIsNeverLatest(t *testing.T) {
+	var gate Gate[string]
+	if gate.IsLatest(Ticket[string]{}) {
+		t.Error("the zero ticket is the latest on a fresh gate")
+	}
+	assertVerdict(t, Superseded, &gate, Ticket[string]{}, netPtr(""), nil, 0)
 }

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
 
@@ -35,33 +36,41 @@ func dialError(errno syscall.Errno) error {
 	return fmt.Errorf("probe https://ya.ru: %w", op)
 }
 
+// The errno sets of Linux (Android) and Windows, each checked as the core built for that OS sees it.
 func TestNetworkGoneErrnosOfLinuxAndWindows(t *testing.T) {
 	for _, c := range []struct {
+		goos  string
 		name  string
 		errno syscall.Errno
 		want  bool
 	}{
-		{"ENETUNREACH", 101, true},
-		{"ENETDOWN", 100, true},
-		{"ECONNABORTED", 103, true},
-		{"EADDRNOTAVAIL", 99, true},
-		{"ENONET", 64, true},
-		{"WSAENETUNREACH", wsaeNetUnreach, true},
-		{"WSAENETDOWN", wsaeNetDown, true},
-		{"WSAECONNABORTED", wsaeConnAborted, true},
-		{"WSAEADDRNOTAVAIL", wsaeAddrNotAvail, true},
-		{"ECONNREFUSED", 111, false},
-		{"ETIMEDOUT", 110, false},
-		{"ECONNRESET", 104, false},
-		{"WSAECONNREFUSED", wsaeConnRefused, false},
-		{"WSAETIMEDOUT", wsaeTimedOut, false},
+		{"linux", "ENETUNREACH", 101, true},
+		{"linux", "ENETDOWN", 100, true},
+		{"linux", "ECONNABORTED", 103, true},
+		{"linux", "EADDRNOTAVAIL", 99, true},
+		{"linux", "ENONET", 64, true},
+		{"android", "ENONET", 64, true},
+		{"windows", "WSAENETUNREACH", wsaeNetUnreach, true},
+		{"windows", "WSAENETDOWN", wsaeNetDown, true},
+		{"windows", "WSAECONNABORTED", wsaeConnAborted, true},
+		{"windows", "WSAEADDRNOTAVAIL", wsaeAddrNotAvail, true},
+		{"linux", "ECONNREFUSED", 111, false},
+		{"linux", "ETIMEDOUT", 110, false},
+		{"linux", "ECONNRESET", 104, false},
+		{"windows", "WSAECONNREFUSED", wsaeConnRefused, false},
+		{"windows", "WSAETIMEDOUT", wsaeTimedOut, false},
 	} {
-		if got := IsNetworkGone(dialError(c.errno)); got != c.want {
-			t.Errorf("%s (%d) wrapped in *net.OpError: IsNetworkGone = %v, want %v", c.name, c.errno, got, c.want)
+		if got := networkGone(dialError(c.errno), 0, c.goos); got != c.want {
+			t.Errorf("%s %s (%d) wrapped in *net.OpError: network gone = %v, want %v", c.goos, c.name, c.errno, got, c.want)
 		}
-		if got := IsNetworkGone(c.errno); got != c.want {
-			t.Errorf("bare %s (%d): IsNetworkGone = %v, want %v", c.name, c.errno, got, c.want)
+		if got := networkGone(c.errno, 0, c.goos); got != c.want {
+			t.Errorf("bare %s %s (%d): network gone = %v, want %v", c.goos, c.name, c.errno, got, c.want)
 		}
+	}
+	// A number of one OS means something else on another: 64 is ENONET on Linux, EHOSTDOWN (one host) on macOS.
+	// Its text on a Linux host still reads as ENONET, so this only holds off Linux.
+	if runtime.GOOS != "linux" && runtime.GOOS != "android" && networkGone(syscall.Errno(64), 0, "darwin") {
+		t.Error("errno 64 is network gone on darwin")
 	}
 	// The constants of the OS the core is built for.
 	for _, errno := range []syscall.Errno{syscall.ENETUNREACH, syscall.ENETDOWN, syscall.ECONNABORTED, syscall.EADDRNOTAVAIL} {
@@ -113,7 +122,7 @@ func TestBindingToAVanishedInterfaceIsNetworkGone(t *testing.T) {
 }
 
 func TestTheChainIsWalkedEightLevelsDeep(t *testing.T) {
-	var err error = syscall.Errno(101)
+	var err error = syscall.ENETUNREACH
 	for range 7 {
 		err = wrapped{err}
 	}

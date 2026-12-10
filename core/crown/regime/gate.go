@@ -49,6 +49,11 @@ func (g *Gate[N]) Begin(network N, modeRevision int64, mode *Mode) Ticket[N] {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.generation++
+	if mode != nil {
+		// The ticket keeps the mode at the start, not the caller's variable, which may change later.
+		started := *mode
+		mode = &started
+	}
 	return Ticket[N]{Generation: g.generation, Network: network, ModeRevision: modeRevision, Mode: mode}
 }
 
@@ -59,11 +64,12 @@ func (g *Gate[N]) Invalidate() {
 	g.generation++
 }
 
-// IsLatest reports whether no check began and nothing was invalidated since ticket was handed out.
+// IsLatest reports whether no check began and nothing was invalidated since ticket was handed out. A ticket that
+// Begin did not hand out (generation 0) is never the latest.
 func (g *Gate[N]) IsLatest(ticket Ticket[N]) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return ticket.Generation == g.generation
+	return ticket.Generation != 0 && ticket.Generation == g.generation
 }
 
 // Verdict says whether ticket's result may be applied now: it is the latest check, currentNetwork (the physical
