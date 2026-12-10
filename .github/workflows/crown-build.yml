@@ -21,8 +21,20 @@ env:
   CRONET_GO_REF: "a95ae18edac8608c1b9ba8584344c04b2933e513"
   # Qt of the app, as upstream builds it: throneproj/buildqt releases on Windows and Linux, install-qt-action on macOS.
   QT_VERSION: "6.12.1"
-  # Part of the Qt archive cache keys: bump it whenever throneproj/buildqt republishes a Qt_<version> release.
-  QT_BUILD_REV: "1"
+  # Every download of the app builds is pinned: a file whose SHA-256 differs from its pin fails the build
+  # (script/verify_sha256.sh) before anything uses it. The cache keys carry the pins, so a new pin never restores an old
+  # file. When QT_VERSION changes or upstream republishes a file, update the URL and its pin together
+  # (docs/agents/upstream-sync.md).
+  QT_WINDOWS_URL: https://github.com/throneproj/buildqt/releases/download/Qt_6.12.1/Qt_6.12.1_x64.7z
+  QT_WINDOWS_SHA256: 4db955f70d3df4b44b05ff5773791e443c7386d191c2f92ca91a4b2c908685c0
+  QT_LINUX_URL: https://github.com/throneproj/buildqt/releases/download/Qt_6.12.1/Qt_6.12.1_linux_x86_64.tar.xz
+  QT_LINUX_SHA256: bec3df5f61e8c71820bb1a21b726caccc3c86d617059d64709ae2e62af511492
+  # throneproj/env_windows_legacy publishes OpenSSL only under the moving tag latest, so the hash is the pin.
+  OPENSSL_WINDOWS_URL: https://github.com/throneproj/env_windows_legacy/releases/download/latest/openssl_x64.7z
+  OPENSSL_WINDOWS_SHA256: 0cc10ca8bd88a08f1f4275edf8c3f285c5988803e693d4dc8a12a85a9e544412
+  # The rule-set list of the route settings, from a fixed commit of throneproj/routeprofiles (branch rule-set).
+  SRSLIST_URL: https://raw.githubusercontent.com/throneproj/routeprofiles/cf78eaac980a88ed279098ee869b5ff49fa487ed/srslist.h
+  SRSLIST_SHA256: a5be47374eb2c4e21bf31b705821c5451399a1de74e59f98ea503c4e8702edde
   # How long the app builds of a run stay downloadable.
   ARTIFACT_DAYS: 7
   # The version of the app and of the installer (inputs.version).
@@ -173,13 +185,21 @@ jobs:
           path: |
             qt.7z
             openssl.7z
-          key: WinQt-${{ env.QT_VERSION }}-x64-${{ env.QT_BUILD_REV }}
+          key: WinQt-${{ env.QT_WINDOWS_SHA256 }}-${{ env.OPENSSL_WINDOWS_SHA256 }}
       - name: Downloading Qt and OpenSSL
         if: steps.cache-qt.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          curl -fLo qt.7z "https://github.com/throneproj/buildqt/releases/download/Qt_$QT_VERSION/Qt_${QT_VERSION}_x64.7z"
-          curl -fLo openssl.7z https://github.com/throneproj/env_windows_legacy/releases/download/latest/openssl_x64.7z
+          set -euo pipefail
+          curl -fLo qt.7z "$QT_WINDOWS_URL"
+          curl -fLo openssl.7z "$OPENSSL_WINDOWS_URL"
+      # Restored from the cache or just downloaded: checked either way, before anything unpacks them.
+      - name: Checking Qt and OpenSSL
+        shell: bash
+        run: |
+          set -euo pipefail
+          script/verify_sha256.sh "$QT_WINDOWS_SHA256" qt.7z "Qt for Windows"
+          script/verify_sha256.sh "$OPENSSL_WINDOWS_SHA256" openssl.7z "OpenSSL for Windows"
       - name: Downloading the core
         uses: actions/download-artifact@v8.0.2
         with:
@@ -195,7 +215,8 @@ jobs:
           export OPENSSL_ROOT_DIR=$PWD/openssl
           mkdir build
           cd build
-          curl -fLso srslist.h "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h"
+          curl -fLso srslist.h "$SRSLIST_URL"
+          ../script/verify_sha256.sh "$SRSLIST_SHA256" srslist.h srslist.h
           cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ..
           ninja
           cd ..
@@ -267,10 +288,13 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: qt.tar.xz
-          key: LinuxQt-${{ env.QT_VERSION }}-x86_64-${{ env.QT_BUILD_REV }}
+          key: LinuxQt-${{ env.QT_LINUX_SHA256 }}
       - name: Downloading Qt
         if: steps.cache-qt.outputs.cache-hit != 'true'
-        run: curl -fLo qt.tar.xz "https://github.com/throneproj/buildqt/releases/download/Qt_$QT_VERSION/Qt_${QT_VERSION}_linux_x86_64.tar.xz"
+        run: curl -fLo qt.tar.xz "$QT_LINUX_URL"
+      # Restored from the cache or just downloaded: checked either way, before it is unpacked.
+      - name: Checking Qt
+        run: script/verify_sha256.sh "$QT_LINUX_SHA256" qt.tar.xz "Qt for Linux"
       - name: Downloading the core
         uses: actions/download-artifact@v8.0.2
         with:
@@ -286,7 +310,8 @@ jobs:
           export DEST=$GITHUB_WORKSPACE/deployment/linux-amd64
           mkdir build
           cd build
-          curl -fLso srslist.h "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h"
+          curl -fLso srslist.h "$SRSLIST_URL"
+          ../script/verify_sha256.sh "$SRSLIST_SHA256" srslist.h srslist.h
           cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
           cmake --build .
           cd ..
@@ -359,7 +384,8 @@ jobs:
           key: darwin-arm64-${{ env.QT_VERSION }}
           max-size: 500M
       - name: Installing Qt
-        uses: jurplel/install-qt-action@v4.5.0
+        # aqtinstall inside checks the Qt archives against the hashes the Qt mirrors publish; the action is pinned by commit.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           setup-python: true
@@ -370,7 +396,8 @@ jobs:
           set -euo pipefail
           mkdir build
           cd build
-          curl -fLso srslist.h "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h"
+          curl -fLso srslist.h "$SRSLIST_URL"
+          ../script/verify_sha256.sh "$SRSLIST_SHA256" srslist.h srslist.h
           cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNKR_PACKAGE_MACOS=1 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
           ninja
           cd ..
