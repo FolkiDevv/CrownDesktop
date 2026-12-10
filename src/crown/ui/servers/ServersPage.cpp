@@ -68,7 +68,7 @@ namespace {
     QString crownServersLayout(const Crown::Servers::ServerSections &sections) {
         QStringList parts;
         const auto add = [&parts](const QList<Crown::Servers::ServerEntry> &servers) {
-            for (const auto &server : servers) parts << QString::number(server.id) << server.name;
+            for (const auto &server : servers) parts << QString::number(server.id) << server.name << server.country;
         };
         for (const auto &section : sections.subscriptions) {
             parts << QStringLiteral("g") << QString::number(section.group.id) << section.group.name
