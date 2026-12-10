@@ -7,9 +7,9 @@
 #include "include/configs/outbounds/autoselector.h"
 #include "include/database/entities/Profile.h"
 #include "include/stats/StatsSink.hpp"
+#include "src/crown/autoselector/PollPacer.h"
 
 #include <QDateTime>
-#include <QThread>
 
 namespace Stats
 {
@@ -17,8 +17,6 @@ namespace Stats
 
     namespace
     {
-        constexpr int kPollIntervalMs = 2000;
-
         QString elapsedText(qint64 sinceMs)
         {
             if (sinceMs <= 0) return QObject::tr("never");
@@ -107,6 +105,7 @@ namespace Stats
             }
         }
 
+        Crown::AutoSelector::Pacer()->Kick();
         QMutexLocker lock(&mutex);
         tagToProfile.clear();
         tagToName.clear();
@@ -220,6 +219,7 @@ namespace Stats
         }
         bool ok = false;
         API::defaultClient->AutoSelectorAction(&ok, tag, "recheck");
+        Crown::AutoSelector::Pacer()->Kick();
     }
 
     QString AutoSelectorMonitor::RequestSelect(const QString &member)
@@ -239,6 +239,7 @@ namespace Stats
         }
         bool ok = false;
         const auto error = API::defaultClient->AutoSelectorAction(&ok, tag, "select", member);
+        Crown::AutoSelector::Pacer()->Kick();
         if (!ok) return QObject::tr("Could not reach the core.");
         if (!error.isEmpty()) return error;
 
@@ -255,7 +256,14 @@ namespace Stats
     void AutoSelectorMonitor::Loop()
     {
         while (true) {
-            QThread::msleep(kPollIntervalMs);
+            QString phase;
+            bool exhausting = false;
+            {
+                QMutexLocker lock(&mutex);
+                if (active) phase = view.phase;
+                exhausting = exhaustedSince != 0;
+            }
+            Crown::AutoSelector::Pacer()->Sleep(phase, exhausting);
             if (!Active()) continue;
             poll();
         }

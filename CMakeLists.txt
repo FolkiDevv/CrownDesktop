@@ -95,6 +95,8 @@ set(PROJECT_SOURCES
         src/main.cpp
         src/crown/brand/Brand.h
         src/crown/brand/Brand.cpp
+        src/crown/autoselector/PollPacer.h
+        src/crown/autoselector/PollPacer.cpp
         src/global/Configs.cpp
         src/global/Utils.cpp
         include/global/LogBuffer.hpp

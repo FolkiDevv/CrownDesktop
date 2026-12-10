@@ -2,6 +2,7 @@
 
 #include "include/ui/utils/GuiUtils.hpp"
 #include "include/ui/utils/ItemViewFit.h"
+#include "src/crown/autoselector/PollPacer.h"
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -154,6 +155,7 @@ namespace
 DialogAutoSelector::DialogAutoSelector(QWidget *parent) : QDialog(parent)
 {
     setWindowTitle(tr("Auto Selector Stats"));
+    Crown::AutoSelector::Pacer()->Watch(this);
 
     auto *layout = new QVBoxLayout(this);
 
