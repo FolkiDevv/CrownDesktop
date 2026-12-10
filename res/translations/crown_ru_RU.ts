@@ -978,20 +978,12 @@
         <translation>Проверить обновления</translation>
     </message>
     <message>
-        <source>Development build</source>
-        <translation>Сборка для разработки</translation>
+        <source>Check automatically</source>
+        <translation>Проверять автоматически</translation>
     </message>
     <message>
-        <source>Version %1</source>
-        <translation>Версия %1</translation>
-    </message>
-    <message>
-        <source>This build does not check for updates</source>
-        <translation>Эта сборка не проверяет обновления</translation>
-    </message>
-    <message>
-        <source>Checking for updates…</source>
-        <translation>Проверяем обновления…</translation>
+        <source>When Crown starts and twice a day</source>
+        <translation>При запуске Crown и дважды в день</translation>
     </message>
     <message>
         <source>Pre-release versions</source>
@@ -1019,6 +1011,109 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::UpdateUi</name>
+    <message>
+        <source>Crown %1 is available (preview)</source>
+        <translation>Доступна Crown %1 (предварительная версия)</translation>
+    </message>
+    <message>
+        <source>Crown %1 is available</source>
+        <translation>Доступна Crown %1</translation>
+    </message>
+    <message>
+        <source>A preview version can have bugs.</source>
+        <translation>Предварительная версия может содержать ошибки.</translation>
+    </message>
+    <message>
+        <source>Crown closes, installs the update and starts again. Windows asks for administrator rights.</source>
+        <translation>Crown закроется, установит обновление и запустится снова. Windows запросит права администратора.</translation>
+    </message>
+    <message>
+        <source>Crown downloads the archive and checks it. Then replace Crown with its contents yourself.</source>
+        <translation>Crown скачает архив и проверит его. Затем замените Crown его содержимым сами.</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Позже</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Скачать</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>ОК</translation>
+    </message>
+    <message>
+        <source>The update was not installed</source>
+        <translation>Обновление не установлено</translation>
+    </message>
+    <message>
+        <source>Quit Crown, unpack the archive and move Crown.app to Applications in place of the old one.</source>
+        <translation>Закройте Crown, распакуйте архив и перенесите Crown.app в «Программы» вместо старого.</translation>
+    </message>
+    <message>
+        <source>Quit Crown, unpack the archive and replace the files of the Crown folder with the ones from it.</source>
+        <translation>Закройте Crown, распакуйте архив и замените файлы в папке Crown файлами из него.</translation>
+    </message>
+    <message>
+        <source>The archive matches the release&apos;s checksum and is saved as %1.</source>
+        <translation>Архив совпал с контрольной суммой релиза и сохранён в %1.</translation>
+    </message>
+    <message>
+        <source>The update is downloaded</source>
+        <translation>Обновление скачано</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>Открыть папку</translation>
+    </message>
+    <message>
+        <source>Checking for updates…</source>
+        <translation>Проверяем обновления…</translation>
+    </message>
+    <message>
+        <source>Downloading Crown %1…</source>
+        <translation>Скачиваем Crown %1…</translation>
+    </message>
+    <message>
+        <source>Installing Crown %1…</source>
+        <translation>Устанавливаем Crown %1…</translation>
+    </message>
+    <message>
+        <source>Development build</source>
+        <translation>Сборка для разработки</translation>
+    </message>
+    <message>
+        <source>Version %1 · Crown %2 is available</source>
+        <translation>Версия %1 · доступна Crown %2</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Версия %1</translation>
+    </message>
+    <message>
+        <source>Could not check for updates: %1</source>
+        <translation>Не удалось проверить обновления: %1</translation>
+    </message>
+    <message>
+        <source>Crown is up to date</source>
+        <translation>Установлена последняя версия Crown</translation>
+    </message>
+    <message>
+        <source>This build does not check for updates</source>
+        <translation>Эта сборка не проверяет обновления</translation>
+    </message>
+    <message>
+        <source>Crown update</source>
+        <translation>Обновление Crown</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::WelcomePane</name>
     <message>
         <source>Where do I get a link?</source>
@@ -1035,6 +1130,53 @@
     <message>
         <source>To connect, add a server. The quickest way is a link from your VPN service.</source>
         <translation>Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Update::Updater</name>
+    <message>
+        <source>Could not save the update to %1</source>
+        <translation>Не удалось сохранить обновление в %1</translation>
+    </message>
+    <message>
+        <source>This build does not check for updates</source>
+        <translation>Эта сборка не проверяет обновления</translation>
+    </message>
+    <message>
+        <source>Could not create the folder %1</source>
+        <translation>Не удалось создать папку %1</translation>
+    </message>
+    <message>
+        <source>The download has %1 bytes instead of %2</source>
+        <translation>Скачано %1 байт вместо %2</translation>
+    </message>
+    <message>
+        <source>Could not read the download</source>
+        <translation>Не удалось прочитать скачанный файл</translation>
+    </message>
+    <message>
+        <source>The downloaded file does not match the checksum of the release</source>
+        <translation>Скачанный файл не совпадает с контрольной суммой релиза</translation>
+    </message>
+    <message>
+        <source>The update was installed, but not over this copy of Crown: start the installed Crown</source>
+        <translation>Обновление установлено, но не поверх этой копии Crown: запустите установленный Crown</translation>
+    </message>
+    <message>
+        <source>The installer could not start</source>
+        <translation>Установщик не смог запуститься</translation>
+    </message>
+    <message>
+        <source>The installation was cancelled</source>
+        <translation>Установка отменена</translation>
+    </message>
+    <message>
+        <source>The installer stopped with code %1</source>
+        <translation>Установщик завершился с кодом %1</translation>
+    </message>
+    <message>
+        <source>Could not start the installer (error %1)</source>
+        <translation>Не удалось запустить установщик (ошибка %1)</translation>
     </message>
 </context>
 </TS>

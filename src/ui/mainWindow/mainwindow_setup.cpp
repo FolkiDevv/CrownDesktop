@@ -87,6 +87,7 @@
 #include "include/global/DeviceDetailsHelper.hpp"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/import/Importer.h"
+#include "src/crown/update/Updater.h"
 
 MainWindow *UI_InitMainWindow() {
     auto *window = new MainWindow;
@@ -385,7 +386,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
             }
         });
     });
-    if (!QFile::exists(QApplication::applicationDirPath() + "/updater") && !QFile::exists(QApplication::applicationDirPath() + "/updater.exe"))
+    // Crown: the release check of #9 (src/crown/update) needs a version and a platform with a release, not an updater file.
+    if (!Crown::Update::Updater::Supported())
     {
         ui->actionCheck_For_Update->setDisabled(true);
     }

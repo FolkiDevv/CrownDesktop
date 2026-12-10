@@ -10101,6 +10101,10 @@ Error: %2</source>
         <translation>Загрузка не удалась: файл получен не полностью.</translation>
     </message>
     <message>
+        <source>Download failed: the file is larger than %1 bytes.</source>
+        <translation>Загрузка не удалась: файл больше %1 байт.</translation>
+    </message>
+    <message>
         <source>Could not open file.</source>
         <translation>Не удалось открыть файл.</translation>
     </message>

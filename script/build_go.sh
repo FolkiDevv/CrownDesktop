@@ -59,11 +59,8 @@ legacy_modfile() {
   go mod edit -go="$legacy" -toolchain=none "$LEGACY_WORK/go.mod"
 }
 
-if [[ "$GOOS" == "windows" || "$GOOS" == "linux" ]]; then
-    FILE=$([[ "$GOOS" == "windows" ]] && echo "updater-windows-x${GOARCH: -2}.exe" || echo "updater-linux-$GOARCH")
-    curl -fLso "$DEST/updater$([[ "$GOOS" == "windows" ]] && echo ".exe")" "https://github.com/throneproj/updater/releases/latest/download/$FILE"
-    [[ "$GOOS" == "linux" ]] && chmod +x "$DEST/updater"
-fi
+# Crown: no updater of Throne's: Windows updates through the installer, Linux and macOS save the verified archive
+# (src/crown/update, FolkiDevv/CrownDesktop#9, #80).
 
 case "$GOOS" in
   windows)

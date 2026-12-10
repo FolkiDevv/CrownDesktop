@@ -45,4 +45,9 @@ namespace Crown::API {
     // Downloads the check configuration now and returns the version in effect after it; a failed download is an
     // error, and the configuration in effect stays.
     int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
+    // Looks for a Crown release newer than request.current_version (FolkiDevv/CrownDesktop#9): found is false without
+    // one. A failed download of the release list or of SHA256SUMS is an error; the call can take up to 45 s.
+    crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
+                                           QString *coreError = nullptr);
 } // namespace Crown::API

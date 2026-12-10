@@ -1,0 +1,363 @@
+#include "src/crown/update/Updater.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTimer>
+
+#include <algorithm>
+#include <utility>
+
+#include "NkrVersion.h"
+#include "include/api/RPC.h"
+#include "include/crown/api/CrownApi.h"
+#include "include/engine/EngineEvents.h"
+#include "include/engine/services/SettingsService.h"
+#include "include/global/Configs.hpp"
+#include "include/global/HTTPRequestHelper.hpp"
+#include "include/global/Utils.hpp"
+#include "src/crown/CrownSettings.h"
+#ifdef Q_OS_WIN
+#include "src/crown/update/Installer.h"
+#endif
+
+namespace Crown::Update {
+
+    namespace {
+
+        // The first background check waits for the start to settle; then twice a day.
+        constexpr int kCrownUpdateFirstCheckMs = 60 * 1000;
+        constexpr int kCrownUpdateIntervalMs = 12 * 60 * 60 * 1000;
+        // CrownSettings: the user changed allow_beta_update themselves, so the build's default no longer applies.
+        constexpr auto kCrownUpdatePreviewChosenKey = "update_preview_chosen";
+        // Where a release's files come from on GitHub: core/crown/update GitHub.DownloadURL, a v<version> tag.
+        constexpr auto kCrownUpdateDownloadPrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/download/v";
+        constexpr auto kCrownUpdatePagePrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/tag/v";
+        // The download stops past the size the release states, or past this when it states none.
+        constexpr qint64 kCrownUpdateMaxBytes = qint64(1) << 30;
+        constexpr auto kCrownUpdateDir = "update";
+
+        // A build configured with -DCROWN_UPDATE_TEST_SOURCE=ON reads releases from CROWN_UPDATE_SOURCE, a local server
+        // (core/crown/update TestSource): to try an update without publishing a release. Release builds never do.
+        QString crownUpdateSource() {
+#ifdef CROWN_UPDATE_TEST_SOURCE
+            return qEnvironmentVariable("CROWN_UPDATE_SOURCE").trimmed();
+#else
+            return {};
+#endif
+        }
+
+        QString crownUpdateFileFor(const QString &platform) {
+            if (platform == QLatin1String("windows-x64")) return QStringLiteral("Crown-Setup-windows-x64.exe");
+            if (platform == QLatin1String("linux-x64")) return QStringLiteral("Crown-linux-x64.zip");
+            if (platform == QLatin1String("macos-arm64")) return QStringLiteral("Crown-macos-arm64.zip");
+            return {};
+        }
+
+        QString crownUpdateText(const std::optional<std::string> &value) {
+            return QString::fromStdString(value.value_or(std::string()));
+        }
+
+        // What the core answered must name this platform's file of a FolkiDevv/CrownDesktop release (or of the test
+        // source), with a SHA-256: the download is what runs as the installer.
+        QString crownUpdateOfferProblem(const Offer &offer) {
+            static const QRegularExpression sha256(QStringLiteral("^[0-9a-f]{64}$"));
+            static const QRegularExpression version(QStringLiteral(R"(^\d+\.\d+\.\d+(-pre\.\d+)?$)"));
+            if (!version.match(offer.version).hasMatch()) return QStringLiteral("the core offered the version «%1»").arg(offer.version);
+            if (offer.file != crownUpdateFileFor(Updater::Platform())) return QStringLiteral("the core offered the file «%1»").arg(offer.file);
+            if (!sha256.match(offer.sha256).hasMatch()) return QStringLiteral("the core offered no SHA-256");
+            const auto source = crownUpdateSource();
+            const QString root = source.endsWith('/') ? source.chopped(1) : source;
+            const QString prefix = source.isEmpty() ? QString::fromLatin1(kCrownUpdateDownloadPrefix) : root + QStringLiteral("/download/v");
+            const QString pagePrefix = source.isEmpty() ? QString::fromLatin1(kCrownUpdatePagePrefix) : root + QStringLiteral("/tag/v");
+            if (offer.fileUrl != prefix + offer.version + QLatin1Char('/') + offer.file) {
+                return QStringLiteral("the core offered the address «%1»").arg(offer.fileUrl);
+            }
+            // The page opens in the browser.
+            if (offer.pageUrl != pagePrefix + offer.version) return QStringLiteral("the core offered the page «%1»").arg(offer.pageUrl);
+            return {};
+        }
+
+        // The SHA-256 of a file, lowercase hex; empty when it cannot be read.
+        QString crownUpdateSha256(const QString &path) {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) return {};
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            if (!hash.addData(&file)) return {};
+            return QString::fromLatin1(hash.result().toHex());
+        }
+
+        // Without an installer of its own (Linux, macOS: FolkiDevv/CrownDesktop#80) the verified archive goes to the
+        // downloads folder for the user to unpack, named with its version and never over a file already there.
+        QString crownUpdateSaveToDownloads(const QString &path, const Offer &offer, QString *error) {
+            QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+            if (dir.isEmpty() || !QDir().mkpath(dir)) dir = QDir::homePath();
+            const QFileInfo info(offer.file);
+            const QString stem = info.completeBaseName() + QLatin1Char('-') + offer.version;
+            const QString suffix = info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix();
+            QString target = dir + QLatin1Char('/') + stem + suffix;
+            for (int n = 2; QFileInfo::exists(target); ++n) target = dir + QLatin1Char('/') + stem + QStringLiteral(" (%1)").arg(n) + suffix;
+            // The data folder can be on another file system than the downloads: a copy then.
+            if (!QFile::rename(path, target) && !QFile::copy(path, target)) {
+                *error = QCoreApplication::translate("Crown::Update::Updater", "Could not save the update to %1").arg(QDir::toNativeSeparators(dir));
+                QFile::remove(path);
+                return {};
+            }
+            QFile::remove(path);
+            return target;
+        }
+
+    }
+
+    Updater *Updater::instance() {
+        static auto *updater = new Updater;
+        return updater;
+    }
+
+    Updater::Updater(QObject *parent) : QObject(parent) {
+        connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, [this](const QStringList &keys) {
+            if (!keys.contains(QStringLiteral("allow_beta_update"))) return;
+            // What was found belongs to the other channel: the next check finds it again if this one offers it too.
+            if (m_state == State::Idle && m_offer) {
+                m_offer.reset();
+                emit stateChanged();
+            }
+            if (m_state == State::Checking) m_channelChanged = true;
+            const bool now = AllowPreview();
+            if (m_appliedPreviewDefault.has_value() && *m_appliedPreviewDefault == now) {
+                m_appliedPreviewDefault.reset();
+                return;
+            }
+            m_appliedPreviewDefault.reset();
+            CrownSettings::instance()->setValue(QString::fromLatin1(kCrownUpdatePreviewChosenKey), true);
+        });
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == QLatin1String(AutoCheckKey)) scheduleAuto();
+        });
+    }
+
+    QString Updater::Platform() {
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        return QStringLiteral("windows-x64");
+#elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
+        return QStringLiteral("linux-x64");
+#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+        return QStringLiteral("macos-arm64");
+#else
+        return {};
+#endif
+    }
+
+    QString Updater::CurrentVersion() {
+        return QStringLiteral(NKR_VERSION).trimmed();
+    }
+
+    bool Updater::Supported() {
+        return !CurrentVersion().isEmpty() && !Platform().isEmpty();
+    }
+
+    bool Updater::PreviewBuild() {
+        const auto version = CurrentVersion();
+        return version.isEmpty() || version.contains(QLatin1Char('-'));
+    }
+
+    bool Updater::AllowPreview() {
+        return Configs::dataManager->settingsRepo->allow_beta_update;
+    }
+
+    bool Updater::AutoCheck() {
+        return CrownSettings::instance()->boolValue(QString::fromLatin1(AutoCheckKey), true);
+    }
+
+    void Updater::start() {
+        if (m_started) return;
+        m_started = true;
+        // What an earlier update left: the installer that ran, or a download cut short. Only the known names, never the
+        // folder: the data folder is the user's, a link there must not steer a recursive delete.
+        const QString dir = Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir) + QLatin1Char('/');
+        if (const auto file = crownUpdateFileFor(Platform()); !file.isEmpty()) {
+            QFile::remove(dir + file);
+            QFile::remove(dir + file + QStringLiteral(".tmp"));
+        }
+        applyPreviewDefault();
+        m_autoTimer = new QTimer(this);
+        m_autoTimer->setSingleShot(true);
+        connect(m_autoTimer, &QTimer::timeout, this, [this] {
+            check(false);
+            m_autoTimer->start(kCrownUpdateIntervalMs);
+        });
+        scheduleAuto();
+    }
+
+    void Updater::applyPreviewDefault() {
+        if (CrownSettings::instance()->boolValue(QString::fromLatin1(kCrownUpdatePreviewChosenKey), false)) return;
+        const bool wanted = PreviewBuild();
+        if (AllowPreview() == wanted) return;
+        m_appliedPreviewDefault = wanted;
+        const auto error = Engine::SettingsService::Update([wanted](Configs::SettingsValues &values) { values.allow_beta_update = wanted; });
+        if (error) {
+            m_appliedPreviewDefault.reset();
+            MW_show_log(QStringLiteral("Crown update: could not set the preview channel default: %1").arg(error->message));
+        }
+    }
+
+    void Updater::scheduleAuto() {
+        if (m_autoTimer == nullptr) return;
+        if (!AutoCheck() || !Supported()) {
+            m_autoTimer->stop();
+            return;
+        }
+        // Turning the check back on counts as a start: the next check comes a minute later, then the interval.
+        if (!m_autoTimer->isActive()) m_autoTimer->start(kCrownUpdateFirstCheckMs);
+    }
+
+    void Updater::check(bool manual) {
+        if (manual) m_manualPending = true;
+        if (m_state != State::Idle) {
+            // A running check answers for this one too; a download or installation already acts on an offer, and the
+            // callers do not ask then.
+            if (m_state != State::Checking) m_manualPending = false;
+            return;
+        }
+        if (!Supported()) {
+            m_manualPending = false;
+            emit checked(manual, false, tr("This build does not check for updates"));
+            return;
+        }
+        setState(State::Checking);
+        crown::CheckUpdateRequest request;
+        request.current_version = CurrentVersion().toStdString();
+        request.allow_preview = AllowPreview();
+        request.platform = Platform().toStdString();
+        if (const auto source = crownUpdateSource(); !source.isEmpty()) request.source = source.toStdString();
+        runOnNewThread([this, request] {
+            bool rpcOK = false;
+            QString error;
+            const auto reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
+            std::optional<Offer> offer;
+            if (rpcOK && reply.found.value_or(false)) {
+                offer = Offer{
+                    .version = crownUpdateText(reply.version),
+                    .preview = reply.preview.value_or(false),
+                    .notes = crownUpdateText(reply.notes),
+                    .pageUrl = crownUpdateText(reply.page_url),
+                    .file = crownUpdateText(reply.file),
+                    .fileUrl = crownUpdateText(reply.file_url),
+                    .sha256 = crownUpdateText(reply.sha256),
+                    .size = reply.size.value_or(0),
+                };
+                if (const auto problem = crownUpdateOfferProblem(*offer); !problem.isEmpty()) {
+                    rpcOK = false;
+                    error = problem;
+                    offer.reset();
+                }
+            }
+            QMetaObject::invokeMethod(this, [this, rpcOK, error, offer] { finishCheck(rpcOK, error, offer); }, Qt::QueuedConnection);
+        });
+    }
+
+    void Updater::finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer) {
+        if (std::exchange(m_channelChanged, false)) {
+            // The answer is for the channel just left: ask again, for the same caller.
+            MW_show_log(QStringLiteral("Crown update: the channel changed during the check, checking again"));
+            m_offer.reset();
+            setState(State::Idle);
+            check(false);
+            return;
+        }
+        const bool manual = std::exchange(m_manualPending, false);
+        // A failed check keeps what an earlier one found: the release did not go away because GitHub did not answer.
+        if (ok) m_offer = offer;
+        if (ok) {
+            MW_show_log(offer ? QStringLiteral("Crown update: %1 is available").arg(offer->version)
+                              : QStringLiteral("Crown update: %1 is the latest version").arg(CurrentVersion()));
+        } else {
+            MW_show_log(QStringLiteral("Crown update: the check failed: %1").arg(error));
+        }
+        setState(State::Idle);
+        emit checked(manual, ok, error);
+    }
+
+    bool Updater::InstallsItself() {
+#ifdef Q_OS_WIN
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    void Updater::install() {
+        if (m_state != State::Idle || !m_offer || !Supported()) return;
+        const Offer offer = *m_offer;
+        setState(State::Downloading);
+        MW_show_log(QStringLiteral("Crown update: downloading %1 of %2").arg(offer.file, offer.version));
+        runOnNewThread([this, offer] {
+            const QString dir = Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir);
+            const QString relative = QLatin1String(kCrownUpdateDir) + QLatin1Char('/') + offer.file;
+            const QString path = dir + QLatin1Char('/') + offer.file;
+            QString error;
+            if (!QDir().mkpath(dir)) {
+                error = tr("Could not create the folder %1").arg(QDir::toNativeSeparators(dir));
+            } else {
+                QFile::remove(path);
+                // The way any request of Crown goes (the proxy while one is set, the kill switch's rules); TLS is never
+                // relaxed for it.
+                error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true,
+                                                            offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
+            }
+            if (error.isEmpty()) {
+                const auto size = QFileInfo(path).size();
+                const auto sum = crownUpdateSha256(path);
+                if (offer.size > 0 && size != offer.size) {
+                    error = tr("The download has %1 bytes instead of %2").arg(size).arg(offer.size);
+                } else if (sum.isEmpty()) {
+                    error = tr("Could not read the download");
+                } else if (sum != offer.sha256) {
+                    MW_show_log(QStringLiteral("Crown update: SHA-256 of %1 is %2, SHA256SUMS of %3 says %4")
+                                    .arg(offer.file, sum, offer.version, offer.sha256));
+                    error = tr("The downloaded file does not match the checksum of the release");
+                }
+                if (!error.isEmpty()) QFile::remove(path);
+            }
+            QString result = path;
+            if (error.isEmpty() && !InstallsItself()) result = crownUpdateSaveToDownloads(path, offer, &error);
+            QMetaObject::invokeMethod(this, [this, result, error] { finishDownload(result, error); }, Qt::QueuedConnection);
+        });
+    }
+
+    void Updater::finishDownload(const QString &path, const QString &error) {
+        if (!error.isEmpty()) {
+            failInstall(error);
+            return;
+        }
+        MW_show_log(QStringLiteral("Crown update: %1 matches its SHA-256").arg(QDir::toNativeSeparators(path)));
+#ifdef Q_OS_WIN
+        setState(State::Installing);
+        const auto started = Installer::Start(path, this, [this](const QString &failure) {
+            failInstall(failure.isEmpty() ? tr("The update was installed, but not over this copy of Crown: start the installed Crown")
+                                          : failure);
+        });
+        if (!started.isEmpty()) failInstall(started);
+#else
+        setState(State::Idle);
+        emit saved(path);
+#endif
+    }
+
+    void Updater::failInstall(const QString &error) {
+        MW_show_log(QStringLiteral("Crown update: not installed: %1").arg(error));
+        setState(State::Idle);
+        emit installFailed(error);
+    }
+
+    void Updater::setState(State state) {
+        if (m_state == state) return;
+        m_state = state;
+        emit stateChanged();
+    }
+
+}

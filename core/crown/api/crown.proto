@@ -34,6 +34,12 @@ service CrownService {
   // Downloads the check configuration now (core/crown/checkconfig Store.Refresh); the core also does it at its start
   // and every 12 hours. A failed download is the call's error; the configuration in effect stays.
   rpc CrownRefreshCheckConfig(RefreshCheckConfigRequest) returns (RefreshCheckConfigResponse);
+
+  // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) and reads
+  // the SHA-256 of the platform's file from that release's SHA256SUMS. The client downloads the file itself and
+  // compares its SHA-256 with sha256 before it runs anything. A failed download of the list or of SHA256SUMS is the
+  // call's error.
+  rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
 }
 
 message PrepareStartRequest {
@@ -160,4 +166,33 @@ message RefreshCheckConfigResponse {
   // The version of the check configuration in effect after the download: the one before when the download was not
   // newer.
   int32 version = 1;
+}
+
+message CheckUpdateRequest {
+  // The running version, NKR_VERSION: 1.0.0-pre.3 or 1.0.0.
+  string current_version = 1;
+  // Previews too; otherwise stable releases only.
+  bool allow_preview = 2;
+  // "windows-x64", "linux-x64" or "macos-arm64": which file of the release (docs/agents/release.md).
+  string platform = 3;
+  // Empty for FolkiDevv/CrownDesktop on GitHub. A test build sets a local server here, http://<loopback>:<port>
+  // (core/crown/update TestSource); any other address is refused.
+  string source = 4;
+}
+
+message CheckUpdateResponse {
+  // A newer release was found; the other fields are empty without one.
+  bool found = 1;
+  // The version without the v: 1.0.0-pre.4 or 1.0.0.
+  string version = 2;
+  bool preview = 3;
+  // The release's changes, Markdown, without the download section.
+  string notes = 4;
+  string page_url = 5;
+  // The platform's file: its name, where to download it, its SHA-256 from the release's SHA256SUMS (lowercase hex)
+  // and its size in bytes from the release list (0 when unknown).
+  string file = 6;
+  string file_url = 7;
+  string sha256 = 8;
+  int64 size = 9;
 }

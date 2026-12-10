@@ -115,6 +115,20 @@ set(CROWN_SOURCES_AUTOSELECTOR
         src/crown/autoselector/WarmCutoff.cpp
 )
 
+# ---- #9 Updates: the check, the download with its SHA-256, the silent installer on Windows ----
+set(CROWN_SOURCES_UPDATES
+        src/crown/update/Updater.h
+        src/crown/update/Updater.cpp
+        src/crown/ui/update/UpdateUi.h
+        src/crown/ui/update/UpdateUi.cpp
+)
+if (WIN32)
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp)
+endif ()
+# A test build reads releases from a local server named by CROWN_UPDATE_SOURCE (src/crown/update/Updater.cpp); release
+# builds never do.
+option(CROWN_UPDATE_TEST_SOURCE "Read Crown releases from CROWN_UPDATE_SOURCE, a local test server" OFF)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -126,11 +140,15 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
         ${CROWN_SOURCES_AUTOSELECTOR}
+        ${CROWN_SOURCES_UPDATES}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
 # <windows.h> stays in its own translation unit.
-set_property(SOURCE src/crown/ui/NativeTitleBar.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+if (CROWN_UPDATE_TEST_SOURCE)
+    target_compile_definitions(Throne PRIVATE CROWN_UPDATE_TEST_SOURCE)
+endif ()
 if (WIN32)
     target_link_libraries(Throne PRIVATE dwmapi)
 endif ()
