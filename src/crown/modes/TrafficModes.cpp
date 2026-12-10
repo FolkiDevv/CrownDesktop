@@ -299,7 +299,10 @@ namespace Crown {
             if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) return fail(tr("Could not switch the routing profile."));
         }
         // The same routing profile with new content, or without the group's own one: the running config is stale too.
-        if (!restarted && live && target != nullptr && (ensured.changed || groupChanged)) model->reconnect(target->id);
+        // Read again: saving the group and the profile emits engine signals before this point.
+        if (const auto running = model->targetProfile(); !restarted && live && running != nullptr && (ensured.changed || groupChanged)) {
+            model->reconnect(running->id);
+        }
         refresh();
         return true;
     }
