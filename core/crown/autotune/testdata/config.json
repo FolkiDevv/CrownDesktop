@@ -1,0 +1,54 @@
+{
+  "log": {"level": "warn"},
+  "outbounds": [
+    {"type": "direct", "tag": "direct"},
+    {"type": "direct", "tag": "pool-0"},
+    {"type": "direct", "tag": "pool-1"},
+    {"type": "direct", "tag": "pool-2"},
+    {
+      "type": "auto-selector",
+      "tag": "Авто",
+      "outbounds": ["pool-0", "pool-1", "pool-2"],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "60s",
+      "bench_interval": "600s",
+      "watch_interval": "15s",
+      "active_size": 3,
+      "sampling": 10,
+      "tolerance": 100,
+      "expected": 3,
+      "dial_retries": 2,
+      "strategy": "priority",
+      "tiers": [["pool-0", "pool-1"]],
+      "connectivity_url": "https://blocked.example/",
+      "passive": {"enabled": true},
+      "warm": [
+        {"tag": "pool-0", "rtt": 40, "age": 600},
+        {"tag": "pool-1", "rtt": 0, "age": 600},
+        {"tag": "pool-2", "rtt": 55, "age": 60}
+      ]
+    },
+    {
+      "type": "auto-selector",
+      "tag": "Авто · белые списки",
+      "outbounds": ["pool-0", "pool-1"],
+      "interval": "3s",
+      "connectivity_url": "https://blocked.example/",
+      "passive": {"enabled": true}
+    },
+    {
+      "type": "auto-selector",
+      "tag": "mine",
+      "outbounds": ["pool-0", "pool-1", "pool-2"],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "120s",
+      "watch_interval": "15s",
+      "connectivity_url": "https://blocked.example/",
+      "warm": [
+        {"tag": "pool-0", "rtt": 40, "age": 600},
+        {"tag": "pool-2", "rtt": 55, "age": 60}
+      ]
+    }
+  ],
+  "route": {"final": "Авто"}
+}
