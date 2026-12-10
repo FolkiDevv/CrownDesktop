@@ -162,8 +162,10 @@ namespace Crown::Ui {
             if (simple != nullptr) Snackbar::Show(simple, tr("Close the open settings window first"));
             return;
         }
-        classic->setDialogInUse(true);
         QDialog *dialog = createDialog(screen);
+        if (dialog == nullptr) return;
+        // Freed in finished, which every close of a QDialog emits (done() and closeEvent() both go through it).
+        classic->setDialogInUse(true);
         m_dialog = dialog;
         connect(dialog, &QDialog::finished, this, [this, dialog] {
             dialog->deleteLater();
