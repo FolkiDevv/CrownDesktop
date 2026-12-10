@@ -36,9 +36,13 @@ type PrepareStartRequest struct {
 	// The routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer AAAA queries empty.
 	OverlayRemoteDnsDisableIpv6 bool `protobuf:"varint,5,opt,name=overlay_remote_dns_disable_ipv6,json=overlayRemoteDnsDisableIpv6,proto3" json:"overlay_remote_dns_disable_ipv6,omitempty"`
 	// The config's own tags the overlay names; required with overlay.
-	OverlayTags   *OverlayTags `protobuf:"bytes,6,opt,name=overlay_tags,json=overlayTags,proto3" json:"overlay_tags,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OverlayTags *OverlayTags `protobuf:"bytes,6,opt,name=overlay_tags,json=overlayTags,proto3" json:"overlay_tags,omitempty"`
+	// The tags of the managed «Авто» and «Авто · белые списки» selectors in the config, "" for none: the «Авто» watcher
+	// reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
+	AutoSelectorTag          string `protobuf:"bytes,7,opt,name=auto_selector_tag,json=autoSelectorTag,proto3" json:"auto_selector_tag,omitempty"`
+	AutoWhitelistSelectorTag string `protobuf:"bytes,8,opt,name=auto_whitelist_selector_tag,json=autoWhitelistSelectorTag,proto3" json:"auto_whitelist_selector_tag,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *PrepareStartRequest) Reset() {
@@ -111,6 +115,20 @@ func (x *PrepareStartRequest) GetOverlayTags() *OverlayTags {
 		return x.OverlayTags
 	}
 	return nil
+}
+
+func (x *PrepareStartRequest) GetAutoSelectorTag() string {
+	if x != nil {
+		return x.AutoSelectorTag
+	}
+	return ""
+}
+
+func (x *PrepareStartRequest) GetAutoWhitelistSelectorTag() string {
+	if x != nil {
+		return x.AutoWhitelistSelectorTag
+	}
+	return ""
 }
 
 // The tags of the client's generator (the desktop's are in include/configs/generate_internal.h).
@@ -344,18 +362,607 @@ func (x *GetCheckConfigResponse) GetConnectivityUrl() string {
 	return ""
 }
 
+type SetSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Active        bool                   `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionRequest) Reset() {
+	*x = SetSessionRequest{}
+	mi := &file_crown_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionRequest) ProtoMessage() {}
+
+func (x *SetSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionRequest.ProtoReflect.Descriptor instead.
+func (*SetSessionRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SetSessionRequest) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
+}
+
+type SetSessionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionResponse) Reset() {
+	*x = SetSessionResponse{}
+	mi := &file_crown_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionResponse) ProtoMessage() {}
+
+func (x *SetSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionResponse.ProtoReflect.Descriptor instead.
+func (*SetSessionResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{6}
+}
+
+type SetTrafficModeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "auto", "smart" or "whitelist"; "" while the user never chose one. Another value is refused.
+	Mode string `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
+	// Grows with every choice of the user: a check that started under another mode or revision is discarded.
+	Revision int64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	// A plain server for whitelists (not an auto-selector) is selected by hand: in any mode the network is then checked
+	// for the hint outside the whitelist zone.
+	WhitelistServerSelected bool `protobuf:"varint,3,opt,name=whitelist_server_selected,json=whitelistServerSelected,proto3" json:"whitelist_server_selected,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *SetTrafficModeRequest) Reset() {
+	*x = SetTrafficModeRequest{}
+	mi := &file_crown_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTrafficModeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTrafficModeRequest) ProtoMessage() {}
+
+func (x *SetTrafficModeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTrafficModeRequest.ProtoReflect.Descriptor instead.
+func (*SetTrafficModeRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SetTrafficModeRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *SetTrafficModeRequest) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SetTrafficModeRequest) GetWhitelistServerSelected() bool {
+	if x != nil {
+		return x.WhitelistServerSelected
+	}
+	return false
+}
+
+type SetTrafficModeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTrafficModeResponse) Reset() {
+	*x = SetTrafficModeResponse{}
+	mi := &file_crown_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTrafficModeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTrafficModeResponse) ProtoMessage() {}
+
+func (x *SetTrafficModeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTrafficModeResponse.ProtoReflect.Descriptor instead.
+func (*SetTrafficModeResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{8}
+}
+
+type CheckNetworkRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Why, for the journal and AutoState.last_check_reason: the core keeps at most 128 bytes of it, escaped.
+	Reason        string `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckNetworkRequest) Reset() {
+	*x = CheckNetworkRequest{}
+	mi := &file_crown_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckNetworkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckNetworkRequest) ProtoMessage() {}
+
+func (x *CheckNetworkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckNetworkRequest.ProtoReflect.Descriptor instead.
+func (*CheckNetworkRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CheckNetworkRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type CheckNetworkResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckNetworkResponse) Reset() {
+	*x = CheckNetworkResponse{}
+	mi := &file_crown_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckNetworkResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckNetworkResponse) ProtoMessage() {}
+
+func (x *CheckNetworkResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckNetworkResponse.ProtoReflect.Descriptor instead.
+func (*CheckNetworkResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{10}
+}
+
+type QueryAutoStateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// With wait_ms > 0 the core answers once the state's revision differs from known_revision, or after wait_ms,
+	// whichever comes first; 0 answers at once. The core caps wait_ms at 20000, under the client's 30-second call
+	// timeout.
+	KnownRevision int64 `protobuf:"varint,1,opt,name=known_revision,json=knownRevision,proto3" json:"known_revision,omitempty"`
+	WaitMs        int32 `protobuf:"varint,2,opt,name=wait_ms,json=waitMs,proto3" json:"wait_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryAutoStateRequest) Reset() {
+	*x = QueryAutoStateRequest{}
+	mi := &file_crown_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryAutoStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryAutoStateRequest) ProtoMessage() {}
+
+func (x *QueryAutoStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryAutoStateRequest.ProtoReflect.Descriptor instead.
+func (*QueryAutoStateRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *QueryAutoStateRequest) GetKnownRevision() int64 {
+	if x != nil {
+		return x.KnownRevision
+	}
+	return 0
+}
+
+func (x *QueryAutoStateRequest) GetWaitMs() int32 {
+	if x != nil {
+		return x.WaitMs
+	}
+	return 0
+}
+
+// The «Авто» watcher's snapshot (core/crown/auto State). Times are unix ms, 0 for none.
+type AutoState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Changes whenever another field does. Compare it for a difference, not for order: a new core process starts from
+	// another number.
+	Revision int64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// A session runs, from «Подключение» to the disconnect.
+	Session bool `protobuf:"varint,2,opt,name=session,proto3" json:"session,omitempty"`
+	// The physical network the session sees, 0 for none; an id lives as long as the core process.
+	Network uint64 `protobuf:"varint,3,opt,name=network,proto3" json:"network,omitempty"`
+	// netwatch's word on the network, for the journal only: on the desktop every network may be mobile.
+	Cellular bool `protobuf:"varint,4,opt,name=cellular,proto3" json:"cellular,omitempty"`
+	// What this session's checks last found in network: "normal", "whitelist" or "no_internet"; "" when nothing yet.
+	Verdict     string `protobuf:"bytes,5,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	VerdictAtMs int64  `protobuf:"varint,6,opt,name=verdict_at_ms,json=verdictAtMs,proto3" json:"verdict_at_ms,omitempty"`
+	// The rules in force are held over a network change.
+	Held bool `protobuf:"varint,7,opt,name=held,proto3" json:"held,omitempty"`
+	// The running core routes by the whitelist rules now.
+	WhitelistRules bool `protobuf:"varint,8,opt,name=whitelist_rules,json=whitelistRules,proto3" json:"whitelist_rules,omitempty"`
+	// The clash mode the state asks for: "Rule", or "whitelist" while «Авто» found whitelists.
+	WantedMode string `protobuf:"bytes,9,opt,name=wanted_mode,json=wantedMode,proto3" json:"wanted_mode,omitempty"`
+	// A check runs now; the last check started in this session and why.
+	Checking        bool   `protobuf:"varint,10,opt,name=checking,proto3" json:"checking,omitempty"`
+	LastCheckAtMs   int64  `protobuf:"varint,11,opt,name=last_check_at_ms,json=lastCheckAtMs,proto3" json:"last_check_at_ms,omitempty"`
+	LastCheckReason string `protobuf:"bytes,12,opt,name=last_check_reason,json=lastCheckReason,proto3" json:"last_check_reason,omitempty"`
+	// When the session saw network arrive.
+	NetworkSinceMs int64 `protobuf:"varint,13,opt,name=network_since_ms,json=networkSinceMs,proto3" json:"network_since_ms,omitempty"`
+	// What of the configuration is for whitelists: "mode", "server" or "" for nothing.
+	ZoneUse string `protobuf:"bytes,14,opt,name=zone_use,json=zoneUse,proto3" json:"zone_use,omitempty"`
+	// Show the hint outside the whitelist zone: a configuration for whitelists in a network the last check found without
+	// them, while a core runs.
+	Warn bool `protobuf:"varint,15,opt,name=warn,proto3" json:"warn,omitempty"`
+	// No internet was found in network a short while ago: a rebuild of an exhausted auto-selector cannot help.
+	NetworkUnusable bool `protobuf:"varint,16,opt,name=network_unusable,json=networkUnusable,proto3" json:"network_unusable,omitempty"`
+	// The version of the check configuration in effect.
+	ConfigVersion int32 `protobuf:"varint,17,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AutoState) Reset() {
+	*x = AutoState{}
+	mi := &file_crown_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AutoState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AutoState) ProtoMessage() {}
+
+func (x *AutoState) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AutoState.ProtoReflect.Descriptor instead.
+func (*AutoState) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AutoState) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *AutoState) GetSession() bool {
+	if x != nil {
+		return x.Session
+	}
+	return false
+}
+
+func (x *AutoState) GetNetwork() uint64 {
+	if x != nil {
+		return x.Network
+	}
+	return 0
+}
+
+func (x *AutoState) GetCellular() bool {
+	if x != nil {
+		return x.Cellular
+	}
+	return false
+}
+
+func (x *AutoState) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *AutoState) GetVerdictAtMs() int64 {
+	if x != nil {
+		return x.VerdictAtMs
+	}
+	return 0
+}
+
+func (x *AutoState) GetHeld() bool {
+	if x != nil {
+		return x.Held
+	}
+	return false
+}
+
+func (x *AutoState) GetWhitelistRules() bool {
+	if x != nil {
+		return x.WhitelistRules
+	}
+	return false
+}
+
+func (x *AutoState) GetWantedMode() string {
+	if x != nil {
+		return x.WantedMode
+	}
+	return ""
+}
+
+func (x *AutoState) GetChecking() bool {
+	if x != nil {
+		return x.Checking
+	}
+	return false
+}
+
+func (x *AutoState) GetLastCheckAtMs() int64 {
+	if x != nil {
+		return x.LastCheckAtMs
+	}
+	return 0
+}
+
+func (x *AutoState) GetLastCheckReason() string {
+	if x != nil {
+		return x.LastCheckReason
+	}
+	return ""
+}
+
+func (x *AutoState) GetNetworkSinceMs() int64 {
+	if x != nil {
+		return x.NetworkSinceMs
+	}
+	return 0
+}
+
+func (x *AutoState) GetZoneUse() string {
+	if x != nil {
+		return x.ZoneUse
+	}
+	return ""
+}
+
+func (x *AutoState) GetWarn() bool {
+	if x != nil {
+		return x.Warn
+	}
+	return false
+}
+
+func (x *AutoState) GetNetworkUnusable() bool {
+	if x != nil {
+		return x.NetworkUnusable
+	}
+	return false
+}
+
+func (x *AutoState) GetConfigVersion() int32 {
+	if x != nil {
+		return x.ConfigVersion
+	}
+	return 0
+}
+
+type RefreshCheckConfigRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshCheckConfigRequest) Reset() {
+	*x = RefreshCheckConfigRequest{}
+	mi := &file_crown_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshCheckConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshCheckConfigRequest) ProtoMessage() {}
+
+func (x *RefreshCheckConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshCheckConfigRequest.ProtoReflect.Descriptor instead.
+func (*RefreshCheckConfigRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{13}
+}
+
+type RefreshCheckConfigResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The version of the check configuration in effect after the download: the one before when the download was not
+	// newer.
+	Version       int32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshCheckConfigResponse) Reset() {
+	*x = RefreshCheckConfigResponse{}
+	mi := &file_crown_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshCheckConfigResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshCheckConfigResponse) ProtoMessage() {}
+
+func (x *RefreshCheckConfigResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshCheckConfigResponse.ProtoReflect.Descriptor instead.
+func (*RefreshCheckConfigResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RefreshCheckConfigResponse) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
 var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
 	"\n" +
-	"\vcrown.proto\x12\x05crown\"\xbc\x02\n" +
+	"\vcrown.proto\x12\x05crown\"\xa7\x03\n" +
 	"\x13PrepareStartRequest\x12\x18\n" +
 	"\aoverlay\x18\x01 \x01(\bR\aoverlay\x12.\n" +
 	"\x13overlay_route_index\x18\x02 \x01(\x05R\x11overlayRouteIndex\x12*\n" +
 	"\x11overlay_dns_index\x18\x03 \x01(\x05R\x0foverlayDnsIndex\x122\n" +
 	"\x15managed_selector_tags\x18\x04 \x03(\tR\x13managedSelectorTags\x12D\n" +
 	"\x1foverlay_remote_dns_disable_ipv6\x18\x05 \x01(\bR\x1boverlayRemoteDnsDisableIpv6\x125\n" +
-	"\foverlay_tags\x18\x06 \x01(\v2\x12.crown.OverlayTagsR\voverlayTags\"\x96\x01\n" +
+	"\foverlay_tags\x18\x06 \x01(\v2\x12.crown.OverlayTagsR\voverlayTags\x12*\n" +
+	"\x11auto_selector_tag\x18\a \x01(\tR\x0fautoSelectorTag\x12=\n" +
+	"\x1bauto_whitelist_selector_tag\x18\b \x01(\tR\x18autoWhitelistSelectorTag\"\x96\x01\n" +
 	"\vOverlayTags\x12\x16\n" +
 	"\x06direct\x18\x01 \x01(\tR\x06direct\x12\x14\n" +
 	"\x05proxy\x18\x02 \x01(\tR\x05proxy\x12\x1d\n" +
@@ -372,10 +979,52 @@ const file_crown_proto_rawDesc = "" +
 	"wlKeywords\x124\n" +
 	"\x16whitelist_tier_pattern\x18\x03 \x01(\tR\x14whitelistTierPattern\x122\n" +
 	"\x15ordinary_tier_pattern\x18\x04 \x01(\tR\x13ordinaryTierPattern\x12)\n" +
-	"\x10connectivity_url\x18\x05 \x01(\tR\x0fconnectivityUrl2\xb0\x01\n" +
+	"\x10connectivity_url\x18\x05 \x01(\tR\x0fconnectivityUrl\"+\n" +
+	"\x11SetSessionRequest\x12\x16\n" +
+	"\x06active\x18\x01 \x01(\bR\x06active\"\x14\n" +
+	"\x12SetSessionResponse\"\x83\x01\n" +
+	"\x15SetTrafficModeRequest\x12\x12\n" +
+	"\x04mode\x18\x01 \x01(\tR\x04mode\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x03R\brevision\x12:\n" +
+	"\x19whitelist_server_selected\x18\x03 \x01(\bR\x17whitelistServerSelected\"\x18\n" +
+	"\x16SetTrafficModeResponse\"-\n" +
+	"\x13CheckNetworkRequest\x12\x16\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\"\x16\n" +
+	"\x14CheckNetworkResponse\"W\n" +
+	"\x15QueryAutoStateRequest\x12%\n" +
+	"\x0eknown_revision\x18\x01 \x01(\x03R\rknownRevision\x12\x17\n" +
+	"\await_ms\x18\x02 \x01(\x05R\x06waitMs\"\xaf\x04\n" +
+	"\tAutoState\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x18\n" +
+	"\asession\x18\x02 \x01(\bR\asession\x12\x18\n" +
+	"\anetwork\x18\x03 \x01(\x04R\anetwork\x12\x1a\n" +
+	"\bcellular\x18\x04 \x01(\bR\bcellular\x12\x18\n" +
+	"\averdict\x18\x05 \x01(\tR\averdict\x12\"\n" +
+	"\rverdict_at_ms\x18\x06 \x01(\x03R\vverdictAtMs\x12\x12\n" +
+	"\x04held\x18\a \x01(\bR\x04held\x12'\n" +
+	"\x0fwhitelist_rules\x18\b \x01(\bR\x0ewhitelistRules\x12\x1f\n" +
+	"\vwanted_mode\x18\t \x01(\tR\n" +
+	"wantedMode\x12\x1a\n" +
+	"\bchecking\x18\n" +
+	" \x01(\bR\bchecking\x12'\n" +
+	"\x10last_check_at_ms\x18\v \x01(\x03R\rlastCheckAtMs\x12*\n" +
+	"\x11last_check_reason\x18\f \x01(\tR\x0flastCheckReason\x12(\n" +
+	"\x10network_since_ms\x18\r \x01(\x03R\x0enetworkSinceMs\x12\x19\n" +
+	"\bzone_use\x18\x0e \x01(\tR\azoneUse\x12\x12\n" +
+	"\x04warn\x18\x0f \x01(\bR\x04warn\x12)\n" +
+	"\x10network_unusable\x18\x10 \x01(\bR\x0fnetworkUnusable\x12%\n" +
+	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersion\"\x1b\n" +
+	"\x19RefreshCheckConfigRequest\"6\n" +
+	"\x1aRefreshCheckConfigResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion2\xc1\x04\n" +
 	"\fCrownService\x12L\n" +
 	"\x11CrownPrepareStart\x12\x1a.crown.PrepareStartRequest\x1a\x1b.crown.PrepareStartResponse\x12R\n" +
-	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
+	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponse\x12F\n" +
+	"\x0fCrownSetSession\x12\x18.crown.SetSessionRequest\x1a\x19.crown.SetSessionResponse\x12R\n" +
+	"\x13CrownSetTrafficMode\x12\x1c.crown.SetTrafficModeRequest\x1a\x1d.crown.SetTrafficModeResponse\x12L\n" +
+	"\x11CrownCheckNetwork\x12\x1a.crown.CheckNetworkRequest\x1a\x1b.crown.CheckNetworkResponse\x12E\n" +
+	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12^\n" +
+	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
 
 var (
 	file_crown_proto_rawDescOnce sync.Once
@@ -389,25 +1038,45 @@ func file_crown_proto_rawDescGZIP() []byte {
 	return file_crown_proto_rawDescData
 }
 
-var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_crown_proto_goTypes = []any{
-	(*PrepareStartRequest)(nil),    // 0: crown.PrepareStartRequest
-	(*OverlayTags)(nil),            // 1: crown.OverlayTags
-	(*PrepareStartResponse)(nil),   // 2: crown.PrepareStartResponse
-	(*GetCheckConfigRequest)(nil),  // 3: crown.GetCheckConfigRequest
-	(*GetCheckConfigResponse)(nil), // 4: crown.GetCheckConfigResponse
+	(*PrepareStartRequest)(nil),        // 0: crown.PrepareStartRequest
+	(*OverlayTags)(nil),                // 1: crown.OverlayTags
+	(*PrepareStartResponse)(nil),       // 2: crown.PrepareStartResponse
+	(*GetCheckConfigRequest)(nil),      // 3: crown.GetCheckConfigRequest
+	(*GetCheckConfigResponse)(nil),     // 4: crown.GetCheckConfigResponse
+	(*SetSessionRequest)(nil),          // 5: crown.SetSessionRequest
+	(*SetSessionResponse)(nil),         // 6: crown.SetSessionResponse
+	(*SetTrafficModeRequest)(nil),      // 7: crown.SetTrafficModeRequest
+	(*SetTrafficModeResponse)(nil),     // 8: crown.SetTrafficModeResponse
+	(*CheckNetworkRequest)(nil),        // 9: crown.CheckNetworkRequest
+	(*CheckNetworkResponse)(nil),       // 10: crown.CheckNetworkResponse
+	(*QueryAutoStateRequest)(nil),      // 11: crown.QueryAutoStateRequest
+	(*AutoState)(nil),                  // 12: crown.AutoState
+	(*RefreshCheckConfigRequest)(nil),  // 13: crown.RefreshCheckConfigRequest
+	(*RefreshCheckConfigResponse)(nil), // 14: crown.RefreshCheckConfigResponse
 }
 var file_crown_proto_depIdxs = []int32{
-	1, // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
-	0, // 1: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
-	3, // 2: crown.CrownService.CrownGetCheckConfig:input_type -> crown.GetCheckConfigRequest
-	2, // 3: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
-	4, // 4: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	1,  // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
+	0,  // 1: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
+	3,  // 2: crown.CrownService.CrownGetCheckConfig:input_type -> crown.GetCheckConfigRequest
+	5,  // 3: crown.CrownService.CrownSetSession:input_type -> crown.SetSessionRequest
+	7,  // 4: crown.CrownService.CrownSetTrafficMode:input_type -> crown.SetTrafficModeRequest
+	9,  // 5: crown.CrownService.CrownCheckNetwork:input_type -> crown.CheckNetworkRequest
+	11, // 6: crown.CrownService.CrownQueryAutoState:input_type -> crown.QueryAutoStateRequest
+	13, // 7: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
+	2,  // 8: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
+	4,  // 9: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
+	6,  // 10: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
+	8,  // 11: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
+	10, // 12: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
+	12, // 13: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
+	14, // 14: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
+	8,  // [8:15] is the sub-list for method output_type
+	1,  // [1:8] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_crown_proto_init() }
@@ -421,7 +1090,7 @@ func file_crown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_crown_proto_rawDesc), len(file_crown_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -422,3 +422,26 @@ func TestRunRefreshesAtStartAndLogsFailure(t *testing.T) {
 	}
 	assertVersion(t, store, Bundled().Version)
 }
+
+// A store in memory takes a newer download, keeps no file, and refuses an older one as the file store does.
+func TestMemoryStore(t *testing.T) {
+	b := &body{text: versioned(5)}
+	server := httptest.NewServer(http.HandlerFunc(b.handler))
+	t.Cleanup(server.Close)
+	store := NewMemoryStore()
+	store.URL = server.URL + "/config.json"
+	if store.Path() != "" {
+		t.Fatalf("path %q", store.Path())
+	}
+	assertVersion(t, store, Bundled().Version)
+	mustRefresh(t, store)
+	assertVersion(t, store, 5)
+	b.set(versioned(4))
+	mustRefresh(t, store)
+	assertVersion(t, store, 5)
+	b.set("{")
+	if err := store.Refresh(context.Background()); err == nil {
+		t.Fatal("a damaged download was taken")
+	}
+	assertVersion(t, store, 5)
+}

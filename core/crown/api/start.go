@@ -18,6 +18,8 @@ import (
 type Start struct {
 	overlay     *overlay.Params
 	managedTags []string
+	// The managed selectors whose state the «Авто» watcher reads for its hints.
+	autoTag, autoWhitelistTag string
 
 	// Set by Adjust.
 	mode string
@@ -32,7 +34,11 @@ var (
 // PrepareStart answers CrownPrepareStart: it keeps the request for the next Start, replacing an earlier one. A request
 // the overlay cannot take fails here, and the earlier one stays.
 func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStartResponse, error) {
-	start := &Start{managedTags: slices.Clone(request.GetManagedSelectorTags())}
+	start := &Start{
+		managedTags:      slices.Clone(request.GetManagedSelectorTags()),
+		autoTag:          request.GetAutoSelectorTag(),
+		autoWhitelistTag: request.GetAutoWhitelistSelectorTag(),
+	}
 	if request.GetOverlay() {
 		tags := request.GetOverlayTags()
 		if request.GetOverlayRouteIndex() < 0 || request.GetOverlayDnsIndex() < 0 {

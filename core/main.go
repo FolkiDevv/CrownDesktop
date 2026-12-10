@@ -15,6 +15,7 @@ import (
 
 	"github.com/xtls/xray-core/core"
 
+	crownapi "ThroneCore/crown/api"
 	"ThroneCore/internal/boxmain"
 	"ThroneCore/internal/capcheck"
 	"ThroneCore/internal/elevation"
@@ -161,6 +162,8 @@ func RunCore(attached *elevation.Attached) {
 	}
 
 	fmt.Println("Core Has Successfully Connected to Crown!")
+	// Crown: the check configuration lives in the client's data directory and refreshes in the background.
+	crownapi.Setup(os.Getenv("XRAY_LOCATION_ASSET"))
 	rpc.Serve(conn, debug)
 	sysdns.Release()
 	log.Fatal("IPC connection dropped, exiting")
