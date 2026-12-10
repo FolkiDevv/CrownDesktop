@@ -970,6 +970,7 @@ qt_add_lrelease(Throne TS_FILES ${TS_FILES} QM_FILES_OUTPUT_VARIABLE QM_FILES)
 
 configure_file(res/translations/translations.qrc ${CMAKE_BINARY_DIR} COPYONLY)
 target_sources(Throne PRIVATE ${CMAKE_BINARY_DIR}/translations.qrc)
+include(src/crown/crown.cmake)  # Crown, ADR 0001: its sources, resources and translation
 
 # Target Link
 

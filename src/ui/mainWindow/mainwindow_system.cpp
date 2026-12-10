@@ -50,6 +50,7 @@
 #include "include/ui/setting/RawRouteItem.h"
 #include "include/ui/setting/RouteItem.h"
 #include "include/database/RoutesRepo.h"
+#include "src/crown/ui/CrownUi.h"
 
 #ifdef Q_OS_WIN
 #include "3rdparty/WinCommander.hpp"
@@ -232,7 +233,7 @@ void MainWindow::on_menu_exit_triggered() {
 void MainWindow::request_unattended_exit(ExitReason reason) {
     if (Configs::dataManager->settingsRepo->prepare_exit || exitController()->exitInProgress()) return;
     m_exitUnattended = true;
-    m_exitKeepTray = isHidden();
+    m_exitKeepTray = Crown::Ui::ActiveHidden(this);
     exit_reason = reason;
     on_menu_exit_triggered();
 }

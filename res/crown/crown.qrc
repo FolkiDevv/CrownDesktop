@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/crown">
+        <file>config.json</file>
+    </qresource>
+</RCC>

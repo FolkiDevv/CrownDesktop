@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QString>
+
+class MainWindow;
+class QMenu;
+class QWidget;
+
+// The simple and the classic interface in one app (ADR 0004, FolkiDevv/Crown#38): every start opens the simple one;
+// the classic one opens only from the advanced mode, after a warning, and the choice is not remembered. MainWindow is
+// still created at every start (EnginePolicy, exit and hotkeys live on it) but stays hidden while the simple
+// interface is active.
+namespace Crown::Ui {
+
+    class SimpleWindow;
+
+    // ---- Hooks: each is a single call or condition in Throne's code (listed in src/crown/README.md). ----
+
+    // main.cpp, right after UI_InitMainWindow(): creates the simple window and shows it unless Throne starts in the
+    // tray (start_minimal, -tray).
+    void Install(MainWindow *classic);
+
+    // MainWindow::trayClickEvent: true when the simple interface took the click (it is the active one).
+    bool HandleTrayClick();
+
+    // In place of ActivateWindow(MainWindow) where the user asks for "the window": a second launch, the tray menu's
+    // «Show window», the macOS dock icon. Brings up the active interface.
+    void ShowActive(QWidget *classic);
+
+    // MainWindow::request_unattended_exit: whether the active interface is hidden, so a restart stays in the tray.
+    bool ActiveHidden(const QWidget *classic);
+
+    // The program menu of the classic interface: adds «Новый интерфейс» on top.
+    void AddReturnAction(QMenu *programMenu);
+
+    // GuiStartup, next to Throne's translator: res/translations/crown_<locale>.ts; an empty locale is English.
+    void LoadTranslator(const QString &locale);
+
+    // ---- For the simple interface. ----
+
+    SimpleWindow *Window();
+    // Hides the simple window and shows the classic interface; until the next start or «Новый интерфейс».
+    void OpenClassic();
+    // Hides the classic interface and shows the simple window.
+    void OpenSimple();
+    // Quits Crown the way the tray's «Выход» does.
+    void QuitApp();
+    // Whether the tray icon is shown: without it a hidden window has no way back, so closing quits.
+    bool TrayVisible();
+
+}

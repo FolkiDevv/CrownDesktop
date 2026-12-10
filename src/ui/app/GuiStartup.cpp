@@ -17,6 +17,7 @@
 #include "include/global/Notice.hpp"
 #include "include/sys/HostPresence.hpp"
 #include "src/crown/brand/Brand.h"
+#include "src/crown/ui/CrownUi.h"
 
 #ifdef Q_OS_WIN
 #include <3rdparty/WinCommander.hpp>
@@ -133,6 +134,8 @@ namespace {
             QCoreApplication::installTranslator(guiStartupTranslator);
         }
         Crown::Brand::Install(loadOK ? guiStartupTranslator : nullptr, loadOK ? locale : QString());
+        // After the brand translator, so it sits on top: Crown's own strings are found here, Throne's fall through.
+        Crown::Ui::LoadTranslator(locale);
     }
 
 #ifdef Q_OS_WIN

@@ -34,6 +34,7 @@
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/ui/setting/Icon.hpp"
 #include "include/ui/utils/ProfilesTableModel.h"
+#include "src/crown/ui/CrownUi.h"
 
 namespace {
 
@@ -200,7 +201,7 @@ void MainWindow::handle_import_route(const QString &url) {
     }
     const auto name = profile->name.trimmed().isEmpty() ? tr("Imported profile") : profile->name;
 
-    ActivateWindow(this);
+    Crown::Ui::ShowActive(this);
     if (newEndpoints > 0 && !importTargetAccepted(tr("Import routing profile"))) return;
 
     auto prompt = tr("Add this routing profile?\n\nName: %1").arg(name);
@@ -233,7 +234,7 @@ void MainWindow::handle_add_remote_routes(const QString &url) {
         return;
     }
 
-    ActivateWindow(this);
+    Crown::Ui::ShowActive(this);
 
     QString prompt = tr("Add these remote routing profiles?") + "\n";
     for (int i = 0; i < profiles.size(); ++i) {
@@ -280,7 +281,7 @@ void MainWindow::handle_addsub(const QString &url, const QString &name) {
         return;
     }
 
-    ActivateWindow(this);
+    Crown::Ui::ShowActive(this);
 
     const QString groupName = FIRST_OR_SECOND(name, QUrl(url).host());
     const auto prompt = tr("Add this subscription?\n\nName: %1\nURL: %2")
@@ -385,7 +386,7 @@ void MainWindow::dialog_message_impl(MwMessage cmd, const QStringList &) {
         exitController()->requestExit(ExitReason::Restart, false);
         break;
     case MwMessage::Raise:
-        ActivateWindow(this);
+        Crown::Ui::ShowActive(this);
         break;
     }
 }
