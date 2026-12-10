@@ -141,7 +141,8 @@ namespace Stats
     signals:
         void updated();
         // Emitted only once every member has been unusable for the grace period while the local network is fine.
-        void poolExhausted(int profileID);
+        // pauseSecs: the backoff waited since the previous one of this outage, 0 on its first.
+        void poolExhausted(int profileID, int pauseSecs);
 
     private:
         void poll();

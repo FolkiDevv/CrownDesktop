@@ -9,6 +9,7 @@
 #include "include/database/ProfilesRepo.h"
 #include "include/database/entities/Group.h"
 #include "include/database/entities/Profile.h"
+#include "src/crown/autoselector/WarmCutoff.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -186,6 +187,9 @@ namespace Configs
         {
             QList<int> ids;
             QHash<int, int> latency;
+            // Crown (#34): what the order goes by, latency without the results of another network (a managed «Авто»).
+            QHash<int, int> ranking;
+            qint64 cutoff = 0;
         };
 
         void sortByLatency(QList<int> &ids, const QHash<int, int> &latency, const autoSelector *selector)
@@ -219,6 +223,7 @@ namespace Configs
                 return members;
             }
             const auto filters = buildFilters(selector);
+            members.cutoff = Crown::AutoSelector::WarmCutoff(ent->id, now);
             QMap<AutoSelectorSkip, int> skips;
             QSet<int> seen;
             for (const auto &group : groups) {
@@ -263,7 +268,9 @@ namespace Configs
                         const int latency = effectiveLatency(member, now);
                         members.ids << id;
                         members.latency.insert(id, latency);
-                        if (plan != nullptr && latency > 0) plan->rankedByTest++;
+                        const int ranking = member->latency_at >= members.cutoff ? latency : 0;
+                        members.ranking.insert(id, ranking);
+                        if (plan != nullptr && ranking > 0) plan->rankedByTest++;
                     }
                 }
             }
@@ -292,11 +299,11 @@ namespace Configs
             for (int id : members.ids) {
                 if (!placed.contains(id)) newcomers << id;
             }
-            sortByLatency(newcomers, members.latency, selector);
+            sortByLatency(newcomers, members.ranking, selector);
             ordered << newcomers;
 
             const auto demotion = [&members, selector](int id) {
-                const int latency = members.latency.value(id);
+                const int latency = members.ranking.value(id);
                 return latency < 0 ? 2 : overCap(latency, selector) ? 1 : 0;
             };
             std::stable_sort(ordered.begin(), ordered.end(),
@@ -359,7 +366,9 @@ namespace Configs
                 return;
             }
 
-            auto ordered = orderMembers(members, selector->pool, selector);
+            // Crown (#34): a pool ranked by the results of another network is no prior.
+            const bool stalePool = members.cutoff > 0 && selector->poolRankedAt < members.cutoff;
+            auto ordered = orderMembers(members, stalePool ? QList<int>{} : selector->pool, selector);
             const int noTier = static_cast<int>(selector->tiers.size());
             plan.truncated = ordered.size() > autoSelector::kPoolCap;
             if (selector->Prioritized()) {
@@ -404,9 +413,9 @@ namespace Configs
                               const QList<int> &untrusted)
         {
             for (int id : untrusted) {
-                if (const auto it = members.latency.find(id); it != members.latency.end()) *it = 0;
+                if (const auto it = members.ranking.find(id); it != members.ranking.end()) *it = 0;
             }
-            sortByLatency(members.ids, members.latency, settings);
+            sortByLatency(members.ids, members.ranking, settings);
             if (members.ids.size() > autoSelector::kPoolCap) members.ids = members.ids.mid(0, autoSelector::kPoolCap);
 
             auto *selector = ent->AutoSelector();
@@ -526,7 +535,7 @@ namespace Configs
         }
         // The build drops members that fail validation, so an unbuilt one counts only when it is known to work.
         for (int id : next) {
-            if (!built.contains(id) && qualifyingLatency(members.latency.value(id), &*settings)) return true;
+            if (!built.contains(id) && qualifyingLatency(members.ranking.value(id), &*settings)) return true;
         }
         return false;
     }

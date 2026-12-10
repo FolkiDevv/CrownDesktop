@@ -107,6 +107,14 @@ set(CROWN_SOURCES_TRAY
 set(CROWN_SOURCES_SUBSCRIPTIONS
 )
 
+# ---- #34 Auto selector: no idle restarts of an exhausted pool, no ranking by another network ----
+set(CROWN_SOURCES_AUTOSELECTOR
+        src/crown/autoselector/ExhaustedPool.h
+        src/crown/autoselector/ExhaustedPool.cpp
+        src/crown/autoselector/WarmCutoff.h
+        src/crown/autoselector/WarmCutoff.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -117,6 +125,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_MODES}
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
+        ${CROWN_SOURCES_AUTOSELECTOR}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 

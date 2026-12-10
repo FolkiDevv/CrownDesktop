@@ -6932,6 +6932,14 @@ Remove that endpoint from this routing profile as well?</source>
 <context>
     <name>DialogAutoSelector</name>
     <message>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>هیچ سروری پاسخ نمی‌دهد — اتصال قطع نمی‌شود و سرورها دوباره بررسی می‌شوند.</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>در حال حاضر هیچ‌چیز کار نمی‌کند — انتخابگر بررسی این پروفایل‌ها را ادامه می‌دهد و به اولین پروفایلی که پاسخ دهد می‌رود؛ فقط وقتی پروفایل‌های دیگری قابل اجرا باشند بازسازی می‌کند.</translation>
+    </message>
+    <message>
         <source>%1 ok / %2 failed</source>
         <translation>%1 موفق / %2 ناموفق</translation>
     </message>

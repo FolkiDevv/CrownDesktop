@@ -41,6 +41,8 @@ namespace Configs
         QList<QPair<QString, std::shared_ptr<Profile>>> members;
         // Members dial through chain hops in front of the selector.
         bool upstream = false;
+        // Crown (#34): the members of the plan's build left out of it, as they would be again.
+        QList<int> rejected;
     };
 
     class BuildConfigResult {

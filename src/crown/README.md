@@ -22,6 +22,9 @@
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
 | `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
 | `ui/tray/` | #42: `CrownTray` — значок Crown в трее и его меню. Подробнее — «Трей». |
+| `autoselector/PollPacer.*` | #24: как часто монитор автовыбора Throne читает состояние ядра. |
+| `autoselector/ExhaustedPool.*` | #34: автовыбор, у которого не отвечает ни один сервер, — пересборка только если она запустит другие серверы, иначе перепроверка без перезапуска ядра. |
+| `autoselector/WarmCutoff.*` | #34: управляемые «Авто» (`IsManaged`) ранжируют серверы только по проверкам текущей сети. |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -43,6 +46,11 @@
 | `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
 | `src/ui/app/GuiStartup.cpp` | #37: `Deeplink_IsLink` вместо `throne://` для ссылки от второго экземпляра и `QFileOpenEvent` macOS |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
+| `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
+| `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |
+| `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
+| `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
+| `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 
 ## Переключение интерфейсов
 
@@ -140,6 +148,20 @@
 ## Хранилище Crown
 
 `CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Ключи импорта (#37): `import_clipboard_seen` (SHA-256 последнего предложенного буфера; пишется, только когда в буфере подписка или серверы, — прочий текст проверяется в памяти) и `import_clipboard_declined` (до 20 отпечатков отклонённых предложений); самого текста там нет. Настройки Throne (`remember_*`, `sub_auto_update`, `allow_beta_update`) меняются через `Engine::SettingsService`, режимы TUN и прокси — через `ConnectionManager`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.
+
+## Автовыбор без пустых перезапусков
+
+`autoselector/ExhaustedPool.h`, порт `S/autoselector/ExhaustedPool.kt` (Crown#138). Монитор Throne сообщает об исчерпанном пуле (все серверы не отвечают 20 с, сеть есть) с паузой 60 → 120 → 240 → 480 → 600 с. Тогда:
+
+- если последняя проверка сети «Авто» нашла «нет интернета» (`CrownQueryAutoState.network_unusable`, правило считает ядро) — ничего;
+- если пересборка не запустит других серверов (весь пул уже в сборке, или план и после переранжирования собирает тот же набор) — ядро не перезапускается: `AutoSelectorAction(tag, "recheck")`, строка в журнале и в окне состояния;
+- иначе пересборка, как в Throne, но серверы, провал которых записан за текущую паузу, заново не тестируются.
+
+Паузу сбрасывает только ответивший сервер (`ok`, `degraded`, `suspect`), а не «ещё не проверен».
+
+## Управляемые «Авто»
+
+`autoselector/WarmCutoff.h`, порт `S/autoselector/WarmCutoff.kt` (Crown#142). Ключи `managed_auto_selector` и `managed_auto_whitelist_selector` в `CrownSettings` — id управляемых автовыборов; их пишет клиент, который эти автовыборы создаёт (#32). Для них план ранжирует серверы только по проверкам, сделанным после `CrownQueryAutoState.network_since_ms`; без сессии «Авто» или сети — ни по одной, порядок как в группе. Лишних проверок перед подключением срез не добавляет. Тёплые результаты (`warm`) тех же автовыборов срезает ядро при Start (#28).
 
 ## Способ подключения
 
