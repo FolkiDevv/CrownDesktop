@@ -17,6 +17,8 @@
 | `ui/pages/` | Страницы. `HomePage` и `SettingsPage` состоят из точек вставки. |
 | `ui/advanced/` | Экраны «Расширенного режима» (#39): `ClassicScreens` открывает диалоги Throne поверх простого окна, `LogWindow` и `ConnectionsWindow` — окна журнала и соединений. |
 | `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
+| `import/` | Импорт без UI (#37): `CrownLinks` — разбор `crown://`, `ImportText` — правила текста (вид, нормализация, отпечаток), `ImportPlan` — что текст добавит, через парсер Throne. |
+| `ui/import/` | `Importer` — импорт простого интерфейса: очередь, подтверждения, предложение из буфера, QR, файлы, перетаскивание, хуки ссылок. `ImportViews` — «Добавить» и «Добро пожаловать». |
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
 | `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
 
@@ -37,6 +39,9 @@
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
 | `src/ui/mainWindow/mainwindow_policy.cpp` | `requestCorePrivileges` без подтверждения сначала отдаёт вопрос `Crown::Ui::ConnectionMethod::AskCorePrivileges()`: в простом интерфейсе диалоги Throne о правах не показываются |
 | `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
+| `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
+| `src/ui/app/GuiStartup.cpp` | #37: `Deeplink_IsLink` вместо `throne://` для ссылки от второго экземпляра и `QFileOpenEvent` macOS |
+| `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 
 ## Переключение интерфейсов
 
@@ -122,9 +127,18 @@
 3. Впишите перевод в `<translation>` и уберите `type="unfinished"`.
 4. Конфликт в `crown_ru_RU.ts` после rebase не правьте руками: возьмите версию `dev`, перезапустите `crown_lupdate` и впишите свои переводы заново.
 
+## Импорт
+
+- Один вход для любого текста: `Importer::importText`. Формат определяет `Import::MakePlan` через `Subscription::ParseText` Throne: одна http(s)-ссылка, `throne://addsub`, `clash://install-config` и формы `crown://addsub` — подписка (новая группа; группа, чья первая загрузка не удалась, удаляется; дольше 120 с загрузка идёт дальше под снекбаром, очередь её ждёт и говорит об этом); share-ссылки и конфиги — серверы в первую группу без подписки (нет такой — «Мои серверы»); остальное — «Это не ссылка VPN-сервиса».
+- Подтверждение «Добавить подписку?» / «Добавить серверы?» — для всего, что пришло из другой программы: ссылка `crown://` или `throne://`, файл из аргументов запуска. До ответа ничего не скачивается. Кнопки и затемнённый фон принимают нажатие через 0,8 с после показа (`InWindowDialog::setArmDelay`), хост показывается с конца, символы форматирования (bidi) из имени и хоста убираются. Многострочная ссылка отбрасывается.
+- Диалоги импорта не вытесняют друг друга: следующий ждёт, пока закроют открытый (`Importer::present`). Подтверждение, вытесненное диалогом другой страницы, возвращается после него (`InWindowDialog::setReplacedAction`).
+- Буфер обмена только предлагается, при активации окна, один раз на содержимое. Отказ («Не сейчас», Esc) запоминается по отпечатку; вытесненное другим диалогом предложение отказом не считается.
+- Ссылки маршрутов (`route`, `remoteroute`) уходят в классический интерфейс: он подтверждает их сам.
+- Пока активен классический интерфейс, `throne://` обрабатывается им как прежде. `crown://` переписывается в `throne://`, но доходит до него только с командами, которые он подтверждает сам (`addsub`, `route`, `remoteroute`). `add` он добавляет без вопроса, поэтому `crown://add` отбрасывается с записью в журнал.
+
 ## Хранилище Crown
 
-`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, `allow_beta_update`) меняются через `Engine::SettingsService`, режимы TUN и прокси — через `ConnectionManager`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.
+`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Ключи импорта (#37): `import_clipboard_seen` (SHA-256 последнего предложенного буфера; пишется, только когда в буфере подписка или серверы, — прочий текст проверяется в памяти) и `import_clipboard_declined` (до 20 отпечатков отклонённых предложений); самого текста там нет. Настройки Throne (`remember_*`, `sub_auto_update`, `allow_beta_update`) меняются через `Engine::SettingsService`, режимы TUN и прокси — через `ConnectionManager`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.
 
 ## Способ подключения
 

@@ -9,6 +9,7 @@
 #include "src/crown/ui/home/ModeCard.h"
 #include "src/crown/ui/home/ProblemBanner.h"
 #include "src/crown/ui/home/ServerCard.h"
+#include "src/crown/ui/import/ImportViews.h"
 #include "src/crown/ui/pages/Page.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -103,7 +104,7 @@ namespace Crown::Ui {
         // #41 Traffic mode card.
         setSlot(Slot::ModeCard, new ModeCard(this)); // #36 stand-in: «Умный»
         // #37 «Добро пожаловать» without servers; the task also decides when to call showWelcome().
-        // (free)
+        setSlot(Slot::Welcome, new WelcomePane(this));
     }
 
     void HomePage::setSlot(Slot slot, QWidget *content) {

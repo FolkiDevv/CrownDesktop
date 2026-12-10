@@ -12,7 +12,7 @@ namespace Crown::Ui {
         explicit ServersPage(QWidget *parent = nullptr);
     };
 
-    // «Добавить»: the import task (#37) replaces the stub.
+    // «Добавить» (#37): its content is FillAddPage in ui/import/ImportViews.cpp.
     class AddPage : public Page {
         Q_OBJECT
 

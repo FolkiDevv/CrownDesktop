@@ -59,6 +59,16 @@ set(CROWN_SOURCES_HOME
 
 # ---- #37 Import: «Добавить», the clipboard, QR codes, files and crown:// links ----
 set(CROWN_SOURCES_IMPORT
+        src/crown/import/CrownLinks.h
+        src/crown/import/CrownLinks.cpp
+        src/crown/import/ImportPlan.h
+        src/crown/import/ImportPlan.cpp
+        src/crown/import/ImportText.h
+        src/crown/import/ImportText.cpp
+        src/crown/ui/import/Importer.h
+        src/crown/ui/import/Importer.cpp
+        src/crown/ui/import/ImportViews.h
+        src/crown/ui/import/ImportViews.cpp
 )
 
 # ---- #38 Settings: the connection method, autostart, the transfer, updates ----
