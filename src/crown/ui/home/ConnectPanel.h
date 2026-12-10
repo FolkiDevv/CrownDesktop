@@ -33,7 +33,7 @@ namespace Crown::Ui {
         void paintEvent(QPaintEvent *event) override;
 
     private:
-        // The disc is 168 px; the halo and the ring reach 12 px beyond it.
+        // The disc is 168 px; the halo reaches 12 px beyond it and the busy focus ring 13 px, so kSide keeps 14.
         static constexpr int kDisc = 168;
         static constexpr int kSide = kDisc + 2 * 14;
 
