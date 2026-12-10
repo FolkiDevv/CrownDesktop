@@ -25,7 +25,7 @@ gh repo set-default FolkiDevv/CrownDesktop
 
 ## Как сливать
 
-1. Обновить обе стороны и посмотреть, есть ли что сливать:
+1. Проверить, что `gh repo set-default --view` печатает `FolkiDevv/CrownDesktop` (иначе — раздел выше). Обновить обе стороны и посмотреть, есть ли что сливать:
 
    ```bash
    git fetch origin dev
@@ -43,22 +43,29 @@ gh repo set-default FolkiDevv/CrownDesktop
      --format='%(refname:lstrip=2)' refs/upstream-tags
    ```
 
-   Если после этого тега в `upstream/dev` есть ещё коммиты, версия записывается как `<тег>+<короткий SHA upstream/dev>`, например `1.4.6+8ef707e1`.
+   Если после этого тега в `upstream/dev` есть ещё коммиты, версия записывается как `<тег>+<короткий SHA upstream/dev>`, например `1.4.6+8ef707e1`. Тег — чужие данные: если он не похож на `1.4.6` (только цифры и точки), вместо него взять короткий SHA `upstream/dev`. Версию в командах писать в одинарных кавычках.
 
-3. Ветка от свежего `dev` и merge без rebase и без squash:
+3. Ветка от свежего `dev` и merge без rebase, без squash и без автокоммита:
 
    ```bash
    git switch -c chore/upstream-sync-$(date +%Y-%m-%d) origin/dev
-   git merge --no-ff upstream/dev -m "Слияние с Throne <версия>"
+   git merge --no-ff --no-commit upstream/dev
    ```
 
    Заранее увидеть конфликты, ничего не трогая в рабочем дереве: `git merge-tree --write-tree --name-only origin/dev upstream/dev`. Код выхода 0 — merge чистый, 1 — после первой строки (id дерева) идёт список файлов с конфликтами.
 
-4. Разрешить конфликты (раздел ниже), затем `git diff --check --cached` (ловит забытые маркеры `<<<<<<<`; `git commit` их не ловит) и `git commit --no-edit`.
+4. Вернуть `.github/` к нашей версии. Это обязательно и при чистом merge: новый или изменённый workflow апстрима не даёт конфликта, но запустится в нашем репозитории с нашими секретами.
 
-5. Проверки после merge (раздел ниже), запись в `CROWN_CHANGELOG.md`, отдельным коммитом в той же ветке.
+   ```bash
+   git rm -r -q -f .github && git checkout HEAD -- .github
+   git diff --cached --name-status HEAD -- .github   # должно быть пусто
+   ```
 
-6. PR в `dev`. Мерджить **merge-коммитом**, не squash и не rebase: иначе связь с историей апстрима теряется и следующий sync снова принесёт те же коммиты с конфликтами.
+5. Разрешить остальные конфликты (раздел ниже), затем `git diff --check --cached` (ловит забытые маркеры `<<<<<<<`; `git commit` их не ловит) и `git commit -m 'Слияние с Throne <версия>'`.
+
+6. Проверки после merge (раздел ниже), запись в `CROWN_CHANGELOG.md`, отдельным коммитом в той же ветке.
+
+7. PR в `dev` (раздел «PR»). Мерджить **merge-коммитом**, не squash и не rebase: иначе связь с историей апстрима теряется и следующий sync снова принесёт те же коммиты с конфликтами.
 
 ## Типовые конфликты
 
@@ -72,13 +79,11 @@ gh repo set-default FolkiDevv/CrownDesktop
 CONFLICT (modify/delete): .github/workflows/build.yml deleted in HEAD and modified in upstream/dev.  Version upstream/dev of .github/workflows/build.yml left in tree.
 ```
 
-Разрешение — оставить файл удалённым:
+Разрешение — оставить файл удалённым. Шаг 4 «Как сливать» делает это для всего `.github/` разом; для одного файла:
 
 ```bash
 git rm .github/workflows/build.yml
 ```
-
-То же для любого другого workflow апстрима, удалённого у нас, и для нового workflow, который апстрим добавил: `git rm` его в этом же merge, иначе он запустится в нашем репозитории.
 
 ### Брендинг: оставляем свою версию
 
@@ -124,7 +129,7 @@ project(Throne VERSION 0.2)
 1. **Патчи sing-box.** Посмотреть, обновил ли апстрим sing-box:
 
    ```bash
-   git diff ORIG_HEAD HEAD -- core/go.mod | grep -E 'sing-box|sagernet/sing '
+   git diff origin/dev HEAD -- core/go.mod | grep -E 'sing-box|sagernet/sing '
    ```
 
    Наши патчи лежат в `core-patches/sing-box/` и накладываются `core-patches/apply.sh` при `script/build_go.sh` (CrownDesktop#5). Сборка ядра (шаг 2) падает, если патч не встал. Если версия sing-box (`require` или `replace` на `throneproj/sing-box`) изменилась — перечитать каждый патч: апстрим мог уже исправить то же самое (тогда патч удалить) или изменить код рядом (тогда обновить патч).
@@ -132,7 +137,7 @@ project(Throne VERSION 0.2)
 2. **Ядро.** Сборка генерирует `core/gen/*.pb.go`; без них `go test` в `core/` падает с `package ThroneCore/gen is not in std`. Нужны `protoc` и плагины версий из CI (`.github/workflows/`).
 
    ```bash
-   GOOS=<os> GOARCH=amd64 ./script/build_go.sh
+   DEST="$PWD/deployment/<os>-amd64" GOOS=<os> GOARCH=amd64 ./script/build_go.sh
    cd core && go vet ./... && go test ./...
    ```
 
@@ -150,5 +155,6 @@ project(Throne VERSION 0.2)
 
 ## PR
 
+- Создавать с явным репозиторием: `gh pr create -R FolkiDevv/CrownDesktop --base dev`.
 - Заголовок: `Синхронизация с Throne <версия>`.
 - В теле: диапазон `origin/dev..upstream/dev` (сколько коммитов), список конфликтов и как каждый разрешён, обновился ли sing-box и что стало с патчами.
