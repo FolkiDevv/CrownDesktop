@@ -120,7 +120,8 @@ namespace Crown::Ui {
                 return;
             }
 #ifdef Q_OS_MACOS
-            // A login item starts the app without -tray (Windows and Linux pass it): start_minimal keeps the window closed.
+            // A login item starts the app without -tray (the Windows task and the Linux autostart entry pass it): start_minimal
+            // keeps the window closed.
             Engine::SettingsService::Update([on](Configs::SettingsValues &values) { values.start_minimal = on; });
 #endif
         });
