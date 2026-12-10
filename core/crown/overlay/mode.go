@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
@@ -19,9 +20,9 @@ func Sync(ctx context.Context, wanted string) error {
 	return err
 }
 
-// SetMode switches the running core, whose context is ctx, to mode and closes every connection, so the apps reconnect
-// by the new rules; the core and the TUN stay. A core whose config does not carry the overlay stays in ModeDefault.
-// Without a change nothing is closed.
+// SetMode switches the running core, whose context is ctx, to mode (empty is ModeDefault) and closes every connection,
+// so the apps reconnect by the new rules; the core and the TUN stay. A core whose config does not carry the overlay
+// is left as it is: its mode list lacks ModeWhitelist, it routes by its profile. Without a change nothing is closed.
 func SetMode(ctx context.Context, mode string) (changed bool, err error) {
 	manager := service.PtrFromContext[clashmode.Manager](ctx)
 	if manager == nil {
@@ -29,20 +30,27 @@ func SetMode(ctx context.Context, mode string) (changed bool, err error) {
 		return false, nil
 	}
 	modes := manager.ModeList()
-	target := ModeDefault
-	if hasMode(modes, ModeWhitelist) {
-		target = mode
-	}
-	if !hasMode(modes, target) {
-		return false, E.New("clash mode ", strconv.Quote(target), " is not one of the core's ", strings.Join(modes, ", "))
-	}
-	if strings.EqualFold(manager.Mode(), target) {
+	if !hasMode(modes, ModeWhitelist) {
 		return false, nil
 	}
-	manager.SetMode(target)
+	if mode == "" {
+		mode = ModeDefault
+	}
+	if !hasMode(modes, mode) {
+		return false, E.New("clash mode ", strconv.Quote(mode), " is not one of the core's ", strings.Join(modes, ", "))
+	}
+	// The manager does not guard its mode: the check, the switch and the reset go as one.
+	setModeAccess.Lock()
+	defer setModeAccess.Unlock()
+	if strings.EqualFold(manager.Mode(), mode) {
+		return false, nil
+	}
+	manager.SetMode(mode)
 	resetConnections(ctx)
 	return true, nil
 }
+
+var setModeAccess sync.Mutex
 
 func hasMode(modes []string, mode string) bool {
 	for _, it := range modes {

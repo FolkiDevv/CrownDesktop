@@ -219,7 +219,7 @@ func TestOwnDNSSectionKeepsItsResolverAndRules(t *testing.T) {
 	if len(options.DNS.Rules) != 1 || !reflect.DeepEqual(asJSON(t, options.DNS.Rules[0]), markerJSON) {
 		t.Fatalf("DNS rules: %v", rulesJSON(t, options.DNS.Rules))
 	}
-	if !carriesOverlay(options.Route.Rules) {
+	if options.Route.Rules[fixtureRouteIndex].DefaultOptions.ClashMode != ModeWhitelist {
 		t.Fatal("no route rules of the overlay")
 	}
 }
@@ -362,5 +362,30 @@ func TestCoreListsBothModes(t *testing.T) {
 		if !hasMode(modes, ModeDefault) || !hasMode(modes, ModeWhitelist) {
 			t.Fatalf("initial mode %s: modes %v", mode, modes)
 		}
+	}
+}
+
+// A rule of the profile that names the whitelist mode is not the overlay: the catch-all still goes in.
+func TestProfileRuleNamingTheModeIsNotTheOverlay(t *testing.T) {
+	options := load(t, fixture)
+	own := options.Route.Rules[fixtureRouteIndex]
+	own.DefaultOptions.ClashMode = ModeWhitelist
+	options.Route.Rules[fixtureRouteIndex] = own
+	if err := Apply(options, desktopParams()); err != nil {
+		t.Fatal(err)
+	}
+	rules := rulesJSON(t, options.Route.Rules)
+	if want := (map[string]any{"clash_mode": ModeWhitelist, "outbound": "proxy"}); !reflect.DeepEqual(rules[fixtureRouteIndex+1], want) {
+		t.Fatalf("no catch-all of the overlay: %v", rules)
+	}
+}
+
+// A failed Apply leaves a config without route or DNS section as it was.
+func TestFailedApplyAddsNoSections(t *testing.T) {
+	options := &option.Options{}
+	p := desktopParams()
+	p.RouteIndex = 1
+	if err := Apply(options, p); err == nil || options.Route != nil || options.DNS != nil {
+		t.Fatalf("err %v, route %v, dns %v", err, options.Route, options.DNS)
 	}
 }

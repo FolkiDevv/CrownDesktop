@@ -96,6 +96,9 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 		options.Log = &option.LogOptions{Level: "info", Output: s.log, DisableColor: true}
 		s.rules = options.Route.Rules
 	})
+	if box != nil {
+		t.Cleanup(func() { box.CloseWithTimeout(cancel, 5*time.Second, t.Log, true) })
+	}
 	if applyErr != nil {
 		t.Fatal(applyErr)
 	}
@@ -104,7 +107,6 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 		t.Fatal(err)
 	}
 	s.box = box
-	t.Cleanup(func() { box.CloseWithTimeout(cancel, 5*time.Second, t.Log, true) })
 	return s
 }
 
@@ -279,7 +281,8 @@ func TestSyncOverridesTheCachedMode(t *testing.T) {
 	if mode := second.mode(t); mode != ModeWhitelist {
 		t.Fatalf("the second run started in %q, not in the cached %q", mode, ModeWhitelist)
 	}
-	if err := Sync(second.box.Context(), ModeDefault); err != nil {
+	// Empty is ModeDefault, as Params.InitialMode.
+	if err := Sync(second.box.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if mode := second.mode(t); mode != ModeDefault {
@@ -287,7 +290,7 @@ func TestSyncOverridesTheCachedMode(t *testing.T) {
 	}
 }
 
-// A core started without the overlay has no whitelist mode: it stays in ModeDefault, and nothing is reset.
+// A core started without the overlay has no whitelist mode: SetMode leaves it, the mode its user chose included.
 func TestSetModeWithoutOverlayStaysInDefault(t *testing.T) {
 	content, err := os.ReadFile(fixture)
 	if err != nil {
@@ -298,7 +301,7 @@ func TestSetModeWithoutOverlayStaysInDefault(t *testing.T) {
 		options.Inbounds = nil
 		options.Experimental.CacheFile.Path = filepath.Join(dir, "cache.db")
 		// The user's Clash API: a mode manager whose modes lack the whitelist.
-		options.Experimental.ClashAPI = &option.ClashAPIOptions{}
+		options.Experimental.ClashAPI = &option.ClashAPIOptions{DefaultMode: "Global"}
 	})
 	skipWithoutClashAPI(t, err)
 	if err != nil {
@@ -311,7 +314,7 @@ func TestSetModeWithoutOverlayStaysInDefault(t *testing.T) {
 			t.Fatalf("SetMode(%q): changed %v, %v", mode, changed, err)
 		}
 	}
-	if mode := service.PtrFromContext[clashmode.Manager](box.Context()).Mode(); mode != ModeDefault {
+	if mode := service.PtrFromContext[clashmode.Manager](box.Context()).Mode(); mode != "Global" {
 		t.Fatalf("mode %q", mode)
 	}
 }

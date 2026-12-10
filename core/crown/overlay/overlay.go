@@ -4,6 +4,7 @@
 package overlay
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
@@ -43,6 +44,19 @@ func Apply(options *option.Options, p Params) error {
 	if err := p.check(); err != nil {
 		return err
 	}
+	var routeCount, dnsCount int
+	if options.Route != nil {
+		routeCount = len(options.Route.Rules)
+	}
+	if options.DNS != nil {
+		dnsCount = len(options.DNS.Rules)
+	}
+	if p.RouteIndex < 0 || p.RouteIndex > routeCount {
+		return E.New("clash mode overlay: route rule index ", p.RouteIndex, " is out of range, the config has ", routeCount, " route rules")
+	}
+	if p.DNSIndex < 0 || p.DNSIndex > dnsCount {
+		return E.New("clash mode overlay: DNS rule index ", p.DNSIndex, " is out of range, the config has ", dnsCount, " DNS rules")
+	}
 	if options.Route == nil {
 		options.Route = &option.RouteOptions{}
 	}
@@ -50,19 +64,12 @@ func Apply(options *option.Options, p Params) error {
 		options.DNS = &option.DNSOptions{}
 	}
 	route, dns := options.Route, options.DNS
-	if p.RouteIndex < 0 || p.RouteIndex > len(route.Rules) {
-		return E.New("clash mode overlay: route rule index ", p.RouteIndex, " is out of range, the config has ", len(route.Rules), " route rules")
+	overlay, err := overlayRouteRules(p)
+	if err != nil {
+		return err
 	}
-	if p.DNSIndex < 0 || p.DNSIndex > len(dns.Rules) {
-		return E.New("clash mode overlay: DNS rule index ", p.DNSIndex, " is out of range, the config has ", len(dns.Rules), " DNS rules")
-	}
-	// The overlay's own rules carry its clash mode, so a second Apply, which would insert them again, finds them.
-	if !carriesOverlay(route.Rules) {
-		routeRules, err := overlayRouteRules(p)
-		if err != nil {
-			return err
-		}
-		route.Rules = insert(route.Rules, p.RouteIndex, routeRules)
+	if !carriesOverlay(route.Rules, p.RouteIndex, overlay) {
+		route.Rules = insert(route.Rules, p.RouteIndex, overlay)
 		var dnsRules []option.DNSRule
 		// A raw DNS object replaces the generator's servers: without the remote DNS it keeps its own rules, as in Kotlin.
 		if members := remoteMembers(dns, p.DNSRemote); len(members) > 0 {
@@ -108,14 +115,18 @@ func (p Params) initialMode() string {
 	return p.InitialMode
 }
 
-// carriesOverlay says whether a route rule already runs under ModeWhitelist: the overlay was applied once.
-func carriesOverlay(rules []option.Rule) bool {
-	for _, rule := range rules {
-		if strings.EqualFold(rule.DefaultOptions.ClashMode, ModeWhitelist) {
-			return true
-		}
+// carriesOverlay says whether the overlay's own route rules already stand at index: it was applied once. A rule of the
+// config that merely names ModeWhitelist does not count, or the whitelist mode would run without its catch-all.
+func carriesOverlay(rules []option.Rule, index int, overlay []option.Rule) bool {
+	if index+len(overlay) > len(rules) {
+		return false
 	}
-	return false
+	present, err := json.Marshal(rules[index : index+len(overlay)])
+	if err != nil {
+		return false
+	}
+	wanted, err := json.Marshal(overlay)
+	return err == nil && bytes.Equal(present, wanted)
 }
 
 // overlayRouteRules are the whitelist rules beyond the generator's head rules: private networks direct, everything
