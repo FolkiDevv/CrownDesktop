@@ -5,6 +5,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
@@ -682,7 +683,20 @@ namespace Crown::Ui {
             return std::nullopt;
         }
         auto *window = Window();
-        if (window == nullptr || !SimpleActive()) return *link;
+        if (window == nullptr || !SimpleActive()) {
+            // throne:// reaches the classic interface as before. It asks before a subscription or a routing profile, but
+            // adds throne://add servers without a question, so a crown:// link reaches it only for the commands it confirms.
+            if (!url.trimmed().startsWith(QLatin1String("crown://"), Qt::CaseInsensitive)) return *link;
+            const QString command = QUrl(*link).host();
+            if (command == QLatin1String("addsub") || command == QLatin1String("route") || command == QLatin1String("remoteroute")) {
+                return *link;
+            }
+            LOG_WARN(QStringLiteral("crown import: a crown:// link was not handed to the classic interface: it would add without a question"));
+            MW_show_log(QCoreApplication::translate("Crown::Ui::Importer",
+                                                    "A crown:// link was ignored: servers from crown:// links are added in the simple interface, "
+                                                    "after a confirmation."));
+            return std::nullopt;
+        }
         if (Import::Text::KindOf(*link) == Import::Text::Kind::RouteLink) return *link;
         ActivateWindow(window);
         Importer::Of(window)->importText(*link, Importer::Origin::External);

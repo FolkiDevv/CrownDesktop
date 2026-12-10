@@ -574,6 +574,10 @@
         <source>It does not look like a link from a VPN service, so nothing was added. Copy the subscription or server link your VPN service gave you.</source>
         <translation>Это не похоже на ссылку VPN-сервиса, поэтому ничего не добавлено. Скопируйте ссылку на подписку или сервер, которую дал ваш VPN-сервис.</translation>
     </message>
+    <message>
+        <source>A crown:// link was ignored: servers from crown:// links are added in the simple interface, after a confirmation.</source>
+        <translation>Ссылка crown:// пропущена: серверы из ссылок crown:// добавляются в простом интерфейсе, после подтверждения.</translation>
+    </message>
 </context>
 <context>
     <name>Crown::Ui::Interfaces</name>

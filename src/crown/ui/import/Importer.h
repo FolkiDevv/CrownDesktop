@@ -96,8 +96,9 @@ namespace Crown::Ui {
 
     // MW_handle_deeplink (mainwindow_setup.cpp): a crown:// or throne:// link from a browser or another program. While
     // the simple interface is active it opens the window and confirms the link itself, and nullopt comes back. Otherwise,
-    // and for routing profiles, the throne:// form comes back for MainWindow::handle_deeplink_impl. A link with a line
-    // break is dropped.
+    // and for routing profiles, the throne:// form comes back for MainWindow::handle_deeplink_impl. A throne:// link
+    // reaches it as before; a crown:// one only for the commands it confirms (addsub, route, remoteroute), since it adds
+    // throne://add servers without a question. A link with a line break is dropped.
     std::optional<QString> RouteDeeplink(const QString &url);
 
     // MW_import_files (mainwindow_setup.cpp): files opened with Crown from another program. True when the simple
