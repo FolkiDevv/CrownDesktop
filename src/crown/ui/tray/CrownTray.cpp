@@ -20,11 +20,23 @@
 
 namespace {
 
-    // Throne's tray menu cuts long names too: the shell may draw the menu, so by characters; '&' doubled.
-    QString crownTrayName(QString name) {
-        constexpr int maxChars = 40;
-        if (name.size() > maxChars) name = name.left(maxChars - 1) + QChar(0x2026);
-        return name.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    // A server name comes from a subscription: one line, without control or direction characters, cut by characters as
+    // in Throne's tray menu (the shell may draw the menu), never inside a surrogate pair.
+    QString crownTrayServerName(const QString &raw) {
+        QString name;
+        name.reserve(raw.size());
+        for (const QChar c : raw) {
+            if (c.category() == QChar::Other_Control) name += QLatin1Char(' ');
+            else if (c.category() != QChar::Other_Format) name += c;
+        }
+        name = name.simplified();
+        constexpr qsizetype maxChars = 40;
+        if (name.size() > maxChars) {
+            qsizetype cut = maxChars - 1;
+            if (name.at(cut - 1).isHighSurrogate()) --cut;
+            name = name.left(cut) + QChar(0x2026);
+        }
+        return name;
     }
 
     void crownTrayOpenWindow(bool addSection) {
@@ -112,7 +124,8 @@ namespace Crown::Ui {
             case ConnectionModel::Phase::Connecting: return tr("Connecting…");
             case ConnectionModel::Phase::Protected: {
                 const auto target = model->targetProfile();
-                return target != nullptr ? tr("Protected · %1").arg(target->name) : tr("Protected");
+                const QString name = target != nullptr ? crownTrayServerName(target->name) : QString();
+                return name.isEmpty() ? tr("Protected") : tr("Protected · %1").arg(name);
             }
             case ConnectionModel::Phase::Reconnecting: return tr("Reconnecting…");
             case ConnectionModel::Phase::Disconnecting: return tr("Disconnecting…");
@@ -145,8 +158,13 @@ namespace Crown::Ui {
         }
 
         const QString status = statusText();
-        m_status->setText(crownTrayName(status));
-        m_icon->setToolTip(status);
+        // '&' doubled, so a name shows it rather than taking it as a mnemonic.
+        m_status->setText(QString(status).replace(QLatin1Char('&'), QStringLiteral("&&")));
+        // Linux's tray backend sends every call on, unchanged text too (as TrayIcon::setToolTip notes).
+        if (status != m_toolTip) {
+            m_toolTip = status;
+            m_icon->setToolTip(status);
+        }
 
         switch (phase) {
             case ConnectionModel::Phase::Off:

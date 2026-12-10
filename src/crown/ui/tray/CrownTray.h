@@ -58,6 +58,7 @@ namespace Crown::Ui {
         QMenu *m_menu;
         QAction *m_status;
         QAction *m_connect;
+        QString m_toolTip;
         State m_state = State::Off;
         bool m_stateSet = false;
     };
