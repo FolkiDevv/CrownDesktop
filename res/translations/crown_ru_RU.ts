@@ -60,6 +60,81 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::ClassicScreens</name>
+    <message>
+        <source>Routes and rules</source>
+        <translation>Маршруты и правила</translation>
+    </message>
+    <message>
+        <source>Route profiles and their rules</source>
+        <translation>Маршрутные профили и их правила</translation>
+    </message>
+    <message>
+        <source>DNS</source>
+        <translation>DNS</translation>
+    </message>
+    <message>
+        <source>DNS servers, FakeIP, cache</source>
+        <translation>DNS-серверы, FakeIP, кэш</translation>
+    </message>
+    <message>
+        <source>Network and TUN</source>
+        <translation>Сеть и TUN</translation>
+    </message>
+    <message>
+        <source>Stack, MTU, IPv6, system proxy</source>
+        <translation>Стек, MTU, IPv6, системный прокси</translation>
+    </message>
+    <message>
+        <source>Core</source>
+        <translation>Ядро</translation>
+    </message>
+    <message>
+        <source>Logging, statistics, Clash API, NTP</source>
+        <translation>Журналирование, статистика, Clash API, NTP</translation>
+    </message>
+    <message>
+        <source>Log</source>
+        <translation>Журнал</translation>
+    </message>
+    <message>
+        <source>Entries of the app and the core</source>
+        <translation>Записи приложения и ядра</translation>
+    </message>
+    <message>
+        <source>Connections and charts</source>
+        <translation>Соединения и графики</translation>
+    </message>
+    <message>
+        <source>Live traffic and connections</source>
+        <translation>Трафик и соединения в реальном времени</translation>
+    </message>
+    <message>
+        <source>Hotkeys</source>
+        <translation>Горячие клавиши</translation>
+    </message>
+    <message>
+        <source>Connect and open the window from the keyboard</source>
+        <translation>Подключение и окно с клавиатуры</translation>
+    </message>
+    <message>
+        <source>All classic interface settings</source>
+        <translation>Все настройки классического интерфейса</translation>
+    </message>
+    <message>
+        <source>Inbounds, subscriptions and everything else</source>
+        <translation>Входящие подключения, подписки и всё остальное</translation>
+    </message>
+    <message>
+        <source>Close &quot;%1&quot; first</source>
+        <translation>Сначала закройте окно «%1»</translation>
+    </message>
+    <message>
+        <source>Close the open settings window first</source>
+        <translation>Сначала закройте открытое окно настроек</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ConnectPanel</name>
     <message>
         <source>Download</source>
@@ -257,6 +332,33 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::ConnectionsWindow</name>
+    <message>
+        <source>Connections and charts</source>
+        <translation>Соединения и графики</translation>
+    </message>
+    <message>
+        <source>Connections</source>
+        <translation>Соединения</translation>
+    </message>
+    <message>
+        <source>Proxy</source>
+        <translation>Прокси</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>Traffic graph</source>
+        <translation>График трафика</translation>
+    </message>
+    <message>
+        <source>Runtime stats</source>
+        <translation>Статистика</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::HomePage</name>
     <message>
         <source>Home</source>
@@ -272,6 +374,21 @@
     <message>
         <source>New interface</source>
         <translation>Новый интерфейс</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::LogWindow</name>
+    <message>
+        <source>Log</source>
+        <translation>Журнал</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистить</translation>
     </message>
 </context>
 <context>

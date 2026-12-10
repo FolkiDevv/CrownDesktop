@@ -71,6 +71,12 @@ set(CROWN_SOURCES_SETTINGS
 
 # ---- #39 Advanced mode: the classic interface's screens ----
 set(CROWN_SOURCES_ADVANCED
+        src/crown/ui/advanced/ClassicScreens.h
+        src/crown/ui/advanced/ClassicScreens.cpp
+        src/crown/ui/advanced/ConnectionsWindow.h
+        src/crown/ui/advanced/ConnectionsWindow.cpp
+        src/crown/ui/advanced/LogWindow.h
+        src/crown/ui/advanced/LogWindow.cpp
 )
 
 # ---- #40 Servers: «Авто», countries, «Мои серверы», «Для белых списков», warm pings ----

@@ -7,6 +7,7 @@
 
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -100,7 +101,7 @@ namespace Crown::Ui {
         // #38 «Обновления»: Slot::Updates.
         UpdateSettings::AddRows(this);
         // #39 Screens of the advanced mode: Slot::AdvancedScreens.
-        // (free)
+        ClassicScreens::AddRows(this);
     }
 
     void SettingsPage::addRow(Slot slot, QWidget *row) {

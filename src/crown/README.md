@@ -15,6 +15,7 @@
 | `connection/ConnectionModel.*` | Модель подключения простого интерфейса поверх движка: фазы кнопки, время, скорость, проблема главной, проверки сервера. Подробнее — «Модель подключения». |
 | `ui/home/` | Главная (#36): `ConnectPanel` (кнопка, состояние, скорость, плашка способа подключения, строка состояния навигации), `ProblemBanner`, заготовки `ServerCard` (#40) и `ModeCard` (#41). |
 | `ui/pages/` | Страницы. `HomePage` и `SettingsPage` состоят из точек вставки. |
+| `ui/advanced/` | Экраны «Расширенного режима» (#39): `ClassicScreens` открывает диалоги Throne поверх простого окна, `LogWindow` и `ConnectionsWindow` — окна журнала и соединений. |
 | `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
 | `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
@@ -32,6 +33,7 @@
 | `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` |
 | `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)` |
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
+| `include/ui/mainwindow.h` | `friend class Crown::Ui::ClassicScreens`: экраны «Расширенного режима» берут слот диалога (`setDialogInUse`) и список действий для горячих клавиш (`getActionsForShortcut`) |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
 | `src/ui/mainWindow/mainwindow_policy.cpp` | `requestCorePrivileges` без подтверждения сначала отдаёт вопрос `Crown::Ui::ConnectionMethod::AskCorePrivileges()`: в простом интерфейсе диалоги Throne о правах не показываются |
 | `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
@@ -40,9 +42,19 @@
 
 - Каждый запуск открывает **Простой интерфейс**. `MainWindow` создаётся как раньше, но остаётся скрытым. Флаг `start_minimal` (`-tray`) уважается: ни одно окно не показывается.
 - «Настройки › Для опытных › Расширенный режим» показывает последним пунктом «Классический интерфейс». Диалог подтверждения → `Crown::Ui::OpenClassic()`.
-- «Программа › Новый интерфейс» в классическом интерфейсе → `Crown::Ui::OpenSimple()`.
+- «Программа › Новый интерфейс» в классическом интерфейсе → `Crown::Ui::OpenSimple()`. Открытые из меню классического интерфейса окна (настройки, редакторы, поиск настроек) закрываются как «Отмена». Окна, которые поднимает ядро в любом интерфейсе, остаются: сообщения и прогресс, вход в VPN, предложение обновления.
+- `OpenClassic()` так же закрывает экраны «Расширенного режима».
 - Выбор не запоминается: он живёт только в памяти процесса.
 - Клик по трею, повторный запуск и «Show window» открывают активный интерфейс. Крестик простого окна прячет его в трей. Если трей выключен в настройках Throne, крестик закрывает приложение, как в классическом интерфейсе.
+
+## Экраны «Расширенного режима»
+
+Восемь строк из `ADV` макета над «Классическим интерфейсом» (`ClassicScreens::AddRows`).
+
+- Диалоги Throne (`DialogManageRoutes`, `DialogVPNSettings`, `DialogBasicSettings`, `DialogIntegration`) делят с `MainWindow` один слот `dialog_is_using`: открыт не больше одного. Повторный клик поднимает открытый диалог; если занят другой — снэкбар «Сначала закройте…».
+- «DNS» и «Ядро» открывают вкладку `tab_dns` / `tab_core` по `objectName` из `.ui` — правок в диалогах не нужно.
+- У окон нет QWidget-родителя: таблица стилей простого окна (`#CrownSimpleWindow QWidget {…}`) иначе перешла бы на них. Простое окно — их `transientParent`: окна над ним, без своей кнопки на панели задач, по центру простого окна.
+- «Журнал» читает `Logging::BufferedLinesAfter` раз в 0,5 с, пока окно на экране. «Соединения и графики» показывают `ConnectionsTreeModel` по `StatsService::connectionsUpdated` (пока окно на экране, `connection_lister->SetInView(true)`), график трафика (прокси и напрямую) по `trafficSampled` и `RuntimeStatsWidget` Throne.
 
 ## Точки вставки
 
