@@ -15,6 +15,7 @@
 | `ui/pages/` | Страницы. `HomePage` и `SettingsPage` состоят из точек вставки. |
 | `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
+| `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -30,6 +31,8 @@
 | `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)` |
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
+| `src/ui/mainWindow/mainwindow_policy.cpp` | `requestCorePrivileges` без подтверждения сначала отдаёт вопрос `Crown::Ui::ConnectionMethod::AskCorePrivileges()`: в простом интерфейсе диалоги Throne о правах не показываются |
+| `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
 
 ## Переключение интерфейсов
 
@@ -91,4 +94,13 @@
 
 ## Хранилище Crown
 
-`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, способ подключения) меняются через `Engine::SettingsService`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.
+`CrownSettings::instance()->value/boolValue/stringValue/setValue(key, …)`, сигнал `changed(key)`. Имя ключа объявляйте рядом с кодом своей задачи. Ключи каркаса: `theme` (`system`/`light`/`dark`) и `advanced_mode`. Настройки Throne (`remember_*`, `sub_auto_update`, `allow_beta_update`) меняются через `Engine::SettingsService`, режимы TUN и прокси — через `ConnectionManager`, а не здесь. Секреты (пароли, токены, ключи) в `crown.json` не храните: файл лежит открытым текстом.
+
+## Способ подключения
+
+`ui/settings/ConnectionMethod.h`, ADR 0005. Выбор пользователя — ключ `connection_method` в `CrownSettings` (`tun` / `proxy`, на чистом профиле `tun`). Состояние Throne (`spmode_vpn`, `spmode_system_proxy`) меняется только через `ConnectionManager::setTun` / `setSystemProxy`.
+
+- **Перед запуском профиля** из простого интерфейса (кнопка подключения #36, трей #42) вызывайте `ConnectionMethod::BeforeConnect(widget, connect)`. Если TUN выбран, а прав у ядра нет, сначала откроется диалог «Нужно разрешение администратора один раз», а `connect` выполнится после ответа.
+- Запуск в обход `BeforeConnect` (трей и горячие клавиши Throne, подключение при запуске) при невозможном TUN останавливается и задаёт тот же вопрос.
+- «Служба доступна?» — `ConnectionMethod::ServiceAvailable()`. На Windows это `Sys::CoreElevation`: задача планировщика, которую регистрирует инсталлятор или «Разрешить».
+- Строка способа в настройках называется `ConnectionSettings::ConnectionMethodRowName`. Плашка на главной находит её через `findChild`.

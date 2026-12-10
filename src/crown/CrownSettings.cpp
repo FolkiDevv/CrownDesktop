@@ -16,7 +16,7 @@ namespace Crown {
     }
 
     // The working directory is the data directory once Engine::Bootstrap::OpenDataDir has run, as for Throne's own files.
-    CrownSettings::CrownSettings(QObject *parent) : QObject(parent), m_path(QDir::current().absoluteFilePath("crown.json")) {
+    CrownSettings::CrownSettings(QObject *parent) : QObject(parent), m_path(QDir::current().absoluteFilePath(BackupEntry)) {
         load();
     }
 
@@ -59,6 +59,26 @@ namespace Crown {
     QString CrownSettings::stringValue(const QString &key, const QString &fallback) const {
         const auto v = m_values.value(key);
         return v.isString() ? v.toString() : fallback;
+    }
+
+    const QString CrownSettings::BackupEntry = QStringLiteral("crown.json");
+
+    bool CrownSettings::restoreBackup(const QByteArray &bytes) {
+        QJsonParseError error{};
+        const auto doc = QJsonDocument::fromJson(bytes, &error);
+        if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+            qWarning() << "crown settings: the backup's crown.json is damaged:" << error.errorString();
+            return false;
+        }
+        const QJsonObject old = m_values;
+        m_values = doc.object();
+        save();
+        QStringList keys = old.keys() + m_values.keys();
+        keys.removeDuplicates();
+        for (const auto &key : std::as_const(keys)) {
+            if (old.value(key) != m_values.value(key)) emit changed(key);
+        }
+        return true;
     }
 
     void CrownSettings::setValue(const QString &key, const QJsonValue &value) {

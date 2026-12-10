@@ -91,6 +91,11 @@ namespace Crown::Ui {
         return crownUiState().simple;
     }
 
+    bool SimpleActive() {
+        const auto &s = crownUiState();
+        return s.simple != nullptr && !s.classicActive;
+    }
+
     void OpenClassic() {
         auto &s = crownUiState();
         if (s.classic == nullptr) return;
