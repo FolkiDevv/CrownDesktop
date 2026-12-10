@@ -1,5 +1,5 @@
 name: PR review
-# PR-Agent (The-PR-Agent/pr-agent) reviews a pull request with Claude once CI has passed on it, and approves the
+# PR-Agent (The-PR-Agent/pr-agent) reviews a pull request with Claude once CI has finished on it, and approves the
 # reviewed commit when it finds no concerns: CI green, at most PR_REVIEWER__MAX_CHANGED_LINES changed lines, no file
 # under PR_REVIEWER__SENSITIVE_PATHS, the whole diff reviewed, and the model sees no risk. It never merges.
 #
@@ -25,11 +25,12 @@ concurrency:
 jobs:
   review:
     name: "PR-Agent: review"
-    # Only CI of a pull request that passed (a failed or cancelled run is not worth paying for), from a branch of this
-    # repository, pushed by its owner.
+    # Only CI of a pull request that finished, from a branch of this repository, pushed by its owner. A failed run is
+    # reviewed too: the macOS job often gets no hosted arm64 runner and fails the run whatever the change. PR-Agent
+    # then tells the model CI did not pass and does not approve. A cancelled run was replaced by a newer push.
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
+      contains(fromJSON('["success", "failure", "timed_out"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == github.repository_owner
     runs-on: ubuntu-24.04
