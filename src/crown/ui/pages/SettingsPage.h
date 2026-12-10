@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QPointer>
+
 #include "src/crown/ui/pages/Page.h"
 
 namespace Crown::Ui {
@@ -47,7 +49,7 @@ namespace Crown::Ui {
         QWidget *m_updatesAnchor;
         SettingsRow *m_classicRow;
         Switch *m_advancedSwitch;
-        QList<QWidget *> m_advancedRows;
+        QList<QPointer<QWidget>> m_advancedRows;
     };
 
 }

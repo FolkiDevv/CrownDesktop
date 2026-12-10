@@ -2,6 +2,7 @@
 
 #include <functional>
 
+#include <QPointer>
 #include <QWidget>
 
 #include "src/crown/ui/widgets/Buttons.h"
@@ -60,6 +61,8 @@ namespace Crown::Ui {
         QList<TextButton *> m_buttons;
         std::function<void()> m_onDismiss;
         bool m_finished = false;
+        // Focus goes back here when the dialog closes.
+        QPointer<QWidget> m_returnFocus;
     };
 
     // A snackbar at the bottom of the window: a short message, an optional action («Вернуть»). It hides itself after a
@@ -93,10 +96,11 @@ namespace Crown::Ui {
 
         // Replaces the content; nullptr empties the slot. Takes ownership.
         void setContent(QWidget *content);
-        QWidget *content() const { return m_content; }
+        QWidget *content() const { return m_content.data(); }
 
     private:
-        QWidget *m_content = nullptr;
+        // A QPointer: content that deletes itself leaves the slot empty, not dangling.
+        QPointer<QWidget> m_content;
     };
 
 }

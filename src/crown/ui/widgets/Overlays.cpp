@@ -81,6 +81,7 @@ namespace Crown::Ui {
     }
 
     void InWindowDialog::open(QWidget *focus) {
+        m_returnFocus = QApplication::focusWidget();
         // The name argument keeps this building on Qt 6.2: the options-only overload is 6.3+.
         for (auto *other : m_host->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
             if (other != this) other->dismiss();
@@ -101,6 +102,8 @@ namespace Crown::Ui {
     void InWindowDialog::finish(const std::function<void()> &then) {
         if (m_finished) return;
         m_finished = true;
+        // Before hide(): otherwise Qt moves focus to a button of this dialog, deleted right after.
+        if (m_returnFocus) m_returnFocus->setFocus(Qt::OtherFocusReason);
         hide();
         emit closed();
         deleteLater();

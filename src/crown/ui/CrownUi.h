@@ -20,10 +20,6 @@ namespace Crown::Ui {
     // tray (start_minimal, -tray).
     void Install(MainWindow *classic);
 
-    // mainwindow_setup.cpp: MainWindow shows itself at start only while the classic interface is active (never at
-    // start, since the choice is not remembered).
-    bool ClassicActive();
-
     // MainWindow::trayClickEvent: true when the simple interface took the click (it is the active one).
     bool HandleTrayClick();
 

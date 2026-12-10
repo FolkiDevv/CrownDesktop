@@ -116,7 +116,9 @@ namespace Crown::Ui {
 
     void SettingsPage::applyAdvancedMode(bool advanced) {
         if (m_advancedSwitch->isChecked() != advanced) m_advancedSwitch->setChecked(advanced);
-        for (auto *row : std::as_const(m_advancedRows)) row->setVisible(advanced);
+        for (const auto &row : std::as_const(m_advancedRows)) {
+            if (row) row->setVisible(advanced);
+        }
         m_classicRow->setVisible(advanced);
     }
 

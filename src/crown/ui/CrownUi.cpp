@@ -43,10 +43,6 @@ namespace Crown::Ui {
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
     }
 
-    bool ClassicActive() {
-        return crownUiState().classicActive;
-    }
-
     bool HandleTrayClick() {
         auto &s = crownUiState();
         if (s.simple == nullptr || s.classicActive) return false;

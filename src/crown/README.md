@@ -25,7 +25,7 @@
 | `CMakeLists.txt` | `include(src/crown/crown.cmake)` |
 | `cmake/EngineBoundary.cmake` | `src/crown/ui/` считается кодом UI: ему можно подключать `include/ui/...` (правило E5) |
 | `src/main.cpp` | `Crown::Ui::Install(window)` сразу после `UI_InitMainWindow()` |
-| `src/ui/mainWindow/mainwindow_setup.cpp` | `MainWindow` показывает себя при запуске только при `Crown::Ui::ClassicActive()`; `Crown::Ui::AddReturnAction(ui->menu_program)`; «Show window» в трее и значок в Dock открывают `Crown::Ui::ShowActive(this)` |
+| `src/ui/mainWindow/mainwindow_setup.cpp` | при запуске `MainWindow` не показывает себя (открывается простой интерфейс), только прячется при `-tray`; `Crown::Ui::AddReturnAction(ui->menu_program)`; «Show window» в трее и значок в Dock открывают `Crown::Ui::ShowActive(this)` |
 | `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` |
 | `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)` |
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |

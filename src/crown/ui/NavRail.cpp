@@ -97,7 +97,7 @@ namespace Crown::Ui {
                 p.setFont(f);
                 p.setPen(fg);
                 p.drawText(QRect(0, 32, width(), height() - 34), Qt::AlignHCenter | Qt::AlignTop,
-                           QFontMetrics(f).elidedText(m_text, Qt::ElideRight, width() - 4));
+                           QFontMetrics(f).elidedText(m_text, Qt::ElideRight, width()));
             } else if (m_compact) {
                 Icons::Paint(p, QRectF((width() - 22) / 2.0, (height() - 22) / 2.0, 22, 22), m_icon, fg);
             } else {

@@ -1048,8 +1048,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         refreshScannerDataView(true);
     }, Qt::QueuedConnection);
 
-    if (!Configs::dataManager->settingsRepo->flag_tray && Crown::Ui::ClassicActive()) show();
-    else if (tray->isVisible()) HideWindow(this);
+    // Crown: at start the simple interface opens instead (Crown::Ui::Install), so MainWindow never shows itself here.
+    if (Configs::dataManager->settingsRepo->flag_tray && tray->isVisible()) HideWindow(this);
 
     ui->data_view->setStyleSheet("background: transparent; border: none;");
 

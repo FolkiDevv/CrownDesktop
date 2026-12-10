@@ -122,10 +122,11 @@ namespace Crown::Ui {
 
     QString SimpleTheme::styleSheet() const {
         const auto &c = colors();
-        // Set on the simple window, so it outranks the classic theme's application sheet for these widgets.
+        // Set on the simple window, so it outranks the classic theme's application sheet (qdarkstyle gives every QWidget a
+        // background, a border and padding): widgets under the window paint their own backgrounds.
         return QStringLiteral(R"(
 #CrownSimpleWindow { background: %1; }
-#CrownSimpleWindow QWidget { color: %2; font-size: 15px; }
+#CrownSimpleWindow QWidget { color: %2; font-size: 15px; background: transparent; border: none; padding: 0; }
 #CrownSimpleWindow QLabel { background: transparent; border: none; padding: 0; }
 #CrownSimpleWindow QLabel[crownText="page"] { font-size: 26px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="section"] { font-size: 14px; font-weight: 600; color: %3; }
@@ -136,6 +137,8 @@ namespace Crown::Ui {
 #CrownSimpleWindow QLabel[crownText="dialogTitle"] { font-size: 22px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="dialogBody"] { font-size: 14px; color: %3; }
 #CrownSimpleWindow [crownTone="warning"] QLabel { color: %4; }
+#CrownSimpleWindow [crownTone="error"] QLabel { color: %10; }
+#CrownSimpleWindow [crownTone="info"] QLabel { color: %11; }
 #CrownSimpleWindow [crownTone="inverse"] QLabel { color: %5; font-size: 14px; }
 #CrownSimpleWindow [crownTone="selected"] QLabel { color: %6; }
 #CrownSimpleWindow QScrollArea { background: transparent; border: none; }
@@ -149,7 +152,9 @@ namespace Crown::Ui {
 )")
             .arg(crownCss(c.surface), crownCss(c.onSurface), crownCss(c.onSurfaceVariant), crownCss(c.onWarningContainer),
                  crownCss(c.inverseOnSurface), crownCss(c.onSecondaryContainer), crownCss(c.outlineVariant),
-                 crownCss(c.outline), crownCss(c.inverseSurface));
+                 crownCss(c.outline), crownCss(c.inverseSurface))
+            .arg(crownCss(c.onErrorContainer))
+            .arg(crownCss(c.onSecondaryContainer));
     }
 
 }
