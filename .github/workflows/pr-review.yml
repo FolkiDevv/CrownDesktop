@@ -53,14 +53,15 @@ jobs:
           CONFIG__FALLBACK_MODELS: '["anthropic/claude-haiku-5-5"]'
           CONFIG__ENABLE_CLAUDE_ADAPTIVE_THINKING: "true"
           CONFIG__REASONING_EFFORT: medium
-          # The cost cap of one review: a larger diff is compressed to fit, and then is not approved.
-          CONFIG__MAX_MODEL_TOKENS: "64000"
+          # The cost cap of one review: a larger diff is compressed to fit, and then is not approved. 200000 tokens fit a
+          # diff of PR_REVIEWER__MAX_CHANGED_LINES with its context, so a PR under that limit is reviewed whole.
+          CONFIG__MAX_MODEL_TOKENS: "200000"
           CONFIG__MAX_OUTPUT_TOKENS: "16000"
           CONFIG__RESPONSE_LANGUAGE: ru-RU
           CONFIG__ENABLE_AUTO_APPROVAL: "true"
           PR_REVIEWER__REQUIRE_MERGE_RECOMMENDATION: "true"
           PR_REVIEWER__REQUIRE_RISK_ASSESSMENT: "true"
-          PR_REVIEWER__MAX_CHANGED_LINES: "150"
+          PR_REVIEWER__MAX_CHANGED_LINES: "3000"
           # Reviewed, never approved automatically: PR-Agent's defaults, the build and the release, the patches of
           # sing-box, the shared code of Throne.
           PR_REVIEWER__SENSITIVE_PATHS: >-
