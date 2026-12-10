@@ -1,6 +1,6 @@
 # Синхронизация с апстримом Throne
 
-CrownDesktop — синхронизируемый форк [throneproj/Throne](https://github.com/throneproj/Throne). Изменения апстрима вливаются в наш `dev` merge-коммитом через PR. Rebase не делаем: история `dev` не переписывается, а следующий merge находит общую базу сам.
+CrownDesktop — синхронизируемый форк [throneproj/Throne](https://github.com/throneproj/Throne). Изменения апстрима вливаются в наш `dev` merge-коммитом через PR. Rebase не делаем: история `dev` не переписывается, а следующий merge находит общую базу сам. Почему так — `docs/adr/0001-synced-fork-of-throne.md`.
 
 ## Когда сливать
 
