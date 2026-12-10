@@ -7,3 +7,7 @@ target_link_libraries(myproto
         PUBLIC
         spb-proto
         )
+
+# Crown: the Crown* methods of core/crown/api/crown.proto, on the same channel (ADR 0001).
+spb_protobuf_generate_cpp(CROWN_PROTO_SRCS CROWN_PROTO_HDRS core/crown/api/crown.proto)
+target_sources(myproto PRIVATE ${CROWN_PROTO_SRCS} ${CROWN_PROTO_HDRS})

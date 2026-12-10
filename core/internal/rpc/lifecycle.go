@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	crownapi "ThroneCore/crown/api"
 	"ThroneCore/crown/checkcache"
 	"ThroneCore/gen"
 	"ThroneCore/internal/boxmain"
@@ -29,6 +30,9 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	if currentBox() != nil {
 		return &gen.ErrorResp{Error: To("instance already started")}, nil
 	}
+
+	// Crown: what CrownPrepareStart asked of this Start (core/crown/api); nil runs the config as it is.
+	crownStart := crownapi.TakeStart()
 
 	var err error
 
@@ -117,7 +121,7 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 
 	var routeRules []option.Rule
 	var probeRoutes probe.XrayProbeRoutes
-	box, cancel, err := boxmain.Create([]byte(*in.CoreConfig), stack.PublishBoxContext, func(options *option.Options) {
+	box, cancel, err := boxmain.Create([]byte(*in.CoreConfig), stack.PublishBoxContext, crownStart.Adjust, func(options *option.Options) {
 		if options.Route != nil {
 			routeRules = options.Route.Rules
 		}
@@ -128,6 +132,13 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	})
 	if err != nil {
 		stopSidecars()
+		return
+	}
+	// Crown: an overlay or a tuning that failed left an empty core, which goes down with this Start.
+	if e := crownStart.Started(box.Context()); e != nil {
+		box.CloseWithTimeout(cancel, time.Second*2, log.Println, true)
+		stopSidecars()
+		err = e
 		return
 	}
 	probeRoutes.Register(box.Context())

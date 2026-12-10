@@ -1,0 +1,121 @@
+package api
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"ThroneCore/crown/autotune"
+	"ThroneCore/crown/overlay"
+
+	"github.com/sagernet/sing-box/option"
+	E "github.com/sagernet/sing/common/exceptions"
+)
+
+// Start is what CrownPrepareStart asked of one Start. A nil *Start, the Start without a CrownPrepareStart, leaves the
+// config as the client built it.
+type Start struct {
+	overlay     *overlay.Params
+	managedTags []string
+
+	// Set by Adjust.
+	mode string
+	err  error
+}
+
+var (
+	preparedAccess sync.Mutex
+	prepared       *Start
+)
+
+// PrepareStart answers CrownPrepareStart: it keeps the request for the next Start, replacing an earlier one. A request
+// the overlay cannot take fails here, and the earlier one stays.
+func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStartResponse, error) {
+	start := &Start{managedTags: slices.Clone(request.GetManagedSelectorTags())}
+	if request.GetOverlay() {
+		tags := request.GetOverlayTags()
+		if request.GetOverlayRouteIndex() < 0 || request.GetOverlayDnsIndex() < 0 {
+			return nil, E.New("crown prepare start: negative overlay index")
+		}
+		if tags.GetDirect() == "" || tags.GetProxy() == "" || tags.GetDnsRemote() == "" || tags.GetDnsLocal() == "" ||
+			tags.GetDnsDirect() == "" {
+			return nil, E.New("crown prepare start: the overlay needs every tag of overlay_tags")
+		}
+		start.overlay = &overlay.Params{
+			RouteIndex:           int(request.GetOverlayRouteIndex()),
+			DNSIndex:             int(request.GetOverlayDnsIndex()),
+			Direct:               tags.GetDirect(),
+			Proxy:                tags.GetProxy(),
+			DNSRemote:            tags.GetDnsRemote(),
+			DNSLocal:             tags.GetDnsLocal(),
+			DNSDirect:            tags.GetDnsDirect(),
+			RemoteDNSDisableIPv6: request.GetOverlayRemoteDnsDisableIpv6(),
+		}
+	}
+	preparedAccess.Lock()
+	prepared = start
+	preparedAccess.Unlock()
+	return &PrepareStartResponse{}, nil
+}
+
+// TakeStart returns what the last CrownPrepareStart asked and forgets it: it holds for one Start, the one calling
+// TakeStart, whether that Start succeeds or not. Nil when nothing was prepared.
+func TakeStart() *Start {
+	preparedAccess.Lock()
+	defer preparedAccess.Unlock()
+	start := prepared
+	prepared = nil
+	return start
+}
+
+// Adjust is the first adjust step of boxmain.Create: it puts the overlay on options and tunes the managed
+// auto-selectors, before Start keeps the route rules for the route tester. boxmain.Create has no way to fail an adjust
+// step, so on an error Adjust leaves an empty config, which starts nothing (no inbound, no Tun), and Started reports
+// the error for Start to stop that core.
+func (s *Start) Adjust(options *option.Options) {
+	if s == nil {
+		return
+	}
+	if s.err = s.apply(options); s.err != nil {
+		*options = option.Options{}
+	}
+}
+
+func (s *Start) apply(options *option.Options) error {
+	if s.overlay != nil {
+		p := *s.overlay
+		p.InitialMode = InitialMode()
+		if err := overlay.Apply(options, p); err != nil {
+			return err
+		}
+		s.mode = p.InitialMode
+	}
+	if len(s.managedTags) > 0 {
+		err := autotune.Apply(options, autotune.Params{
+			ManagedTags:  s.managedTags,
+			Config:       CheckConfig(),
+			NetworkSince: NetworkSince(),
+			Now:          time.Now(),
+		})
+		if err != nil {
+			return E.Cause(err, "auto-selector tuning")
+		}
+	}
+	return nil
+}
+
+// Started finishes the Start of the core whose context is ctx: it sets the clash mode the overlay starts in, which the
+// core took from its cache file instead. An error, here or from Adjust, means the Start must stop that core and fail.
+func (s *Start) Started(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	if s.err != nil {
+		return s.err
+	}
+	if s.overlay != nil {
+		return overlay.Sync(ctx, s.mode)
+	}
+	return nil
+}

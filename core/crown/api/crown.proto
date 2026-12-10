@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package crown;
+option go_package = "ThroneCore/crown/api;api";
+
+// The Crown API of the core: methods named Crown<rpc> on the core's framed RPC socket, next to libcore.proto's,
+// which stays as upstream has it (ADR 0001). The Go code is generated into crown.pb.go (see api.go for the command);
+// the C++ code by cmake/myproto.cmake. The service is documentation only: the core answers the methods by name
+// (core/crown/api Handlers), not over gRPC.
+//
+// New fields take new numbers; a number once used is never reused, so an older client and a newer core keep talking.
+service CrownService {
+  // Sets what the next Start does on top of the client's config. Applies to that one Start only; a Start without a
+  // CrownPrepareStart before it runs the config as it is, as in Throne. A second call replaces the first.
+  rpc CrownPrepareStart(PrepareStartRequest) returns (PrepareStartResponse);
+  // The check configuration in effect, with what the client derives from it.
+  rpc CrownGetCheckConfig(GetCheckConfigRequest) returns (GetCheckConfigResponse);
+}
+
+message PrepareStartRequest {
+  // Put the whitelist overlay (core/crown/overlay) on the config. The core starts in the clash mode of the «Авто»
+  // session, Rule while there is none.
+  bool overlay = 1;
+  // The position in route.rules of the routing profile's first rule, after the generator's head rules.
+  int32 overlay_route_index = 2;
+  // The position in dns.rules the overlay's DNS rules go to.
+  int32 overlay_dns_index = 3;
+  // The tags of the managed auto-selectors («Авто», «Авто · белые списки») the Start tunes (core/crown/autotune).
+  // Empty tunes none. A tag missing from the config is skipped.
+  repeated string managed_selector_tags = 4;
+  // The routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer AAAA queries empty.
+  bool overlay_remote_dns_disable_ipv6 = 5;
+  // The config's own tags the overlay names; required with overlay.
+  OverlayTags overlay_tags = 6;
+}
+
+// The tags of the client's generator (the desktop's are in include/configs/generate_internal.h).
+message OverlayTags {
+  string direct = 1;
+  string proxy = 2;
+  string dns_remote = 3;
+  string dns_local = 4;
+  string dns_direct = 5;
+}
+
+message PrepareStartResponse {}
+
+message GetCheckConfigRequest {}
+
+message GetCheckConfigResponse {
+  // The version of the configuration in effect (config.json).
+  int32 version = 1;
+  // The keywords that mark a server for whitelists.
+  repeated string wl_keywords = 2;
+  // The tier filter of the servers for whitelists: found in exactly their names (core/crown/keywords Pattern). A
+  // Java-style regular expression; compile it with QRegularExpression::CaseInsensitiveOption and search with match().
+  string whitelist_tier_pattern = 3;
+  // The tier filter of the ordinary servers: found in exactly the other names (keywords NotPattern).
+  string ordinary_tier_pattern = 4;
+  // The network check of the managed auto-selectors (core/crown/autotune ConnectivityURL).
+  string connectivity_url = 5;
+}
