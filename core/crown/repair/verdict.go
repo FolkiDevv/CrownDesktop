@@ -36,7 +36,8 @@ func Verdict(results Results) Outcome {
 	problems, notChecked := false, false
 	for _, r := range results {
 		problems = problems || r.Status == Fail || r.Status == Warn
-		notChecked = notChecked || r.Status == Skipped
+		// A check that does not apply to the connection method was not left out: every check that applies ran.
+		notChecked = notChecked || r.Status == Skipped && r.Skip != SkipNotApplicable
 	}
 	if len(fixes) > 0 && !problems {
 		return Outcome{Kind: KindFixed, Fixes: fixes}

@@ -273,8 +273,10 @@ func TestAStaleProxyClearedIsFixed(t *testing.T) {
 }
 
 func TestTheSystemProxyModeIsNoProblem(t *testing.T) {
-	// The TUN service does not apply: «не проверено», not a problem found.
-	wantVerdict(t, Outcome{Kind: KindUnknown, NothingFound: true, NotChecked: true}, run(Results{Service: NotChecked(SkipNotApplicable)}))
+	// The TUN service does not apply: neither a problem found nor a check left out.
+	wantVerdict(t, Outcome{Kind: KindUnknown, NothingFound: true}, run(Results{Service: NotChecked(SkipNotApplicable)}))
+	// A check the OS does not allow was left out.
+	wantVerdict(t, Outcome{Kind: KindUnknown, NothingFound: true, NotChecked: true}, run(Results{Firewall: NotChecked(SkipUnsupportedOS)}))
 }
 
 // ------------------------------------------------------------------------------------------------ fixed / unknown

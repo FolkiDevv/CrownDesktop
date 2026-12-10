@@ -86,7 +86,7 @@ const (
 	// SkipNotApplicable: the check does not apply to the chosen connection method (the TUN service in the system
 	// proxy mode). It blocks none of the checks that depend on it.
 	SkipNotApplicable Skip = "not_applicable"
-	// SkipUnsupportedOS: not available on this OS.
+	// SkipUnsupportedOS: not available on this OS. Like SkipNotApplicable, it blocks none of the checks after it.
 	SkipUnsupportedOS Skip = "unsupported_os"
 	// SkipServiceDown: the TUN service does not work, Crown cannot raise its own VPN.
 	SkipServiceDown Skip = "service_down"

@@ -96,8 +96,7 @@ func reasonFor(failed Step, result StepResult) Skip {
 //     passes its own reason on.
 //   - For the checks through the VPN another TUN, VPN or client comes next: it is what the user has to resolve.
 //   - Then the prerequisites in the order they ran: a failed one gives its reason (reasonFor), a skipped one passes
-//     its own reason on, and one that does not apply to the connection method (the TUN service in the system proxy
-//     mode) blocks nothing.
+//     its own reason on, and one that says nothing (saysNothing) blocks nothing.
 //   - A prerequisite missing from done is SkipError.
 func SkipReason(step Step, done Results) Skip {
 	if step != Internet && needsInternet(step) {
@@ -120,7 +119,7 @@ func SkipReason(step Step, done Results) Skip {
 			return SkipError
 		case result.Status.Passed():
 			continue
-		case result.Status == Skipped && result.Skip == SkipNotApplicable:
+		case result.Status == Skipped && saysNothing(result.Skip):
 			continue
 		case result.Status == Skipped && result.Skip != "":
 			return result.Skip
@@ -130,6 +129,11 @@ func SkipReason(step Step, done Results) Skip {
 	}
 	return ""
 }
+
+// saysNothing reports whether a check skipped for reason says nothing against the checks after it: it does not apply
+// to the connection method (the TUN service in the system proxy mode) or cannot look at the OS on this platform.
+// Internet, the root, is the core's and is never skipped so.
+func saysNothing(reason Skip) bool { return reason == SkipNotApplicable || reason == SkipUnsupportedOS }
 
 func orError(reason Skip) Skip {
 	if reason == "" {

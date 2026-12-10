@@ -255,9 +255,12 @@ func TestTheSystemProxyModeDoesNotBlockTheChecksThroughTheVPN(t *testing.T) {
 	done[Service] = NotChecked(SkipNotApplicable)
 	wantSkip(t, "", DNSVPN, done)
 	wantSkip(t, "", SitesVPN, done)
-	// Another reason of the service still blocks them.
+	// Neither does a service the OS gives no way to look at.
 	done[Service] = NotChecked(SkipUnsupportedOS)
-	wantSkip(t, SkipUnsupportedOS, SitesVPN, done)
+	wantSkip(t, "", SitesVPN, done)
+	// Another reason of the service still blocks them.
+	done[Service] = NotChecked(SkipTimedOut)
+	wantSkip(t, SkipTimedOut, SitesVPN, done)
 }
 
 func TestThePrerequisitesBlockInTheOrderTheyRan(t *testing.T) {
