@@ -207,8 +207,11 @@ func listening(port int) bool {
 // «Авто» has found whitelists in its network (session_rpc_test.go); in overlay.ModeDefault no session runs.
 func setSession(t *testing.T, mode string) {
 	t.Helper()
-	checkConfig := api.CheckConfig
-	t.Cleanup(func() { api.CheckConfig = checkConfig })
+	checkConfig, networkSince := api.CheckConfig, api.NetworkSince
+	t.Cleanup(func() { api.CheckConfig, api.NetworkSince = checkConfig, networkSince })
+	// The fixture's stored result is a second old: a session that started a second before the Start would vouch for
+	// it. The tuning tests want a network the session cannot vouch for.
+	api.NetworkSince = func() time.Time { return time.Time{} }
 	checkURL = silentServer(t)
 	api.CheckConfig = func() checkconfig.Config {
 		return checkconfig.Config{ProbesAllowed: []string{checkURL}}

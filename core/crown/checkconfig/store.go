@@ -63,6 +63,8 @@ type Store struct {
 	mu    sync.Mutex
 	stamp fileStamp
 	cache *Config
+	// memory is the downloaded copy of a store without a file (NewMemoryStore), nil before one.
+	memory *Config
 }
 
 type fileStamp struct {
@@ -70,12 +72,18 @@ type fileStamp struct {
 	size    int64
 }
 
+// NewMemoryStore keeps the downloaded copy in memory only, for a core that must not write where the user can: an
+// elevated or root core. Each process starts from the bundled copy and downloads again.
+func NewMemoryStore() *Store {
+	return &Store{URL: SourceURL, Timeout: RefreshTimeout}
+}
+
 // NewStore keeps the downloaded copy under dataDir, the directory where the core keeps its files.
 func NewStore(dataDir string) *Store {
 	return &Store{path: filepath.Join(dataDir, storedDir, storedFile), URL: SourceURL, Timeout: RefreshTimeout}
 }
 
-// Path is the file of the downloaded copy.
+// Path is the file of the downloaded copy, "" for a store in memory.
 func (s *Store) Path() string { return s.path }
 
 // Current returns the configuration in effect: Choose(Bundled(), stored copy). The file is read again only after it
@@ -83,6 +91,9 @@ func (s *Store) Path() string { return s.path }
 func (s *Store) Current() Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.path == "" {
+		return clone(Choose(Bundled(), s.memory))
+	}
 	stamp, exists := s.stat()
 	if s.cache != nil && stamp == s.stamp {
 		return clone(*s.cache)
@@ -109,6 +120,12 @@ func (s *Store) Refresh(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.path == "" {
+		if downloaded.Version >= Choose(Bundled(), s.memory).Version {
+			s.memory = &downloaded
+		}
+		return nil
+	}
 	// The stored copy itself, not the cache: it may have been replaced since.
 	var stored *Config
 	if _, exists := s.stat(); exists {

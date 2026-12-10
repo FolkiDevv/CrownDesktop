@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -376,6 +377,10 @@ func TestCoreHooks(t *testing.T) {
 	if running.AutoTag != "Авто" || running.AutoWhitelistTag != "Авто · белые списки" || running.Mark != 0x2023 || running.Core == nil {
 		t.Fatalf("attached %+v", running)
 	}
+	// A core with a default outbound gave the store its dialer; Stop takes it back.
+	wiringAccess.Lock()
+	coreDialer = checkconfig.DialFunc(func(context.Context, string, string) (net.Conn, error) { return nil, nil })
+	wiringAccess.Unlock()
 	CoreStopping()
 	StartFailed()
 	assertCalls(t, fake, "Attach", "Detach", "StopSession", "StopSession")
@@ -414,4 +419,31 @@ func dataDir(t *testing.T) string {
 		}
 	})
 	return dir
+}
+
+// An elevated core keeps the downloaded check configuration in memory: nothing is written under the data directory,
+// where a junction planted by the user would steer the write.
+func TestElevatedCoreWritesNothingUnderTheDataDirectory(t *testing.T) {
+	bundled, err := os.ReadFile("../checkconfig/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := regexp.MustCompile(`"version": *\d+`).ReplaceAll(bundled, []byte(`"version": 99`))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(newer) }))
+	t.Cleanup(server.Close)
+	dir := dataDir(t)
+	for _, elevated := range []bool{true, false} {
+		s := newStore(dir, elevated)
+		s.URL = server.URL
+		if err := s.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wrote := len(entries) > 0; wrote == elevated || s.Current().Version != 99 {
+			t.Fatalf("elevated %v: wrote %v, version in effect %d", elevated, wrote, s.Current().Version)
+		}
+	}
 }

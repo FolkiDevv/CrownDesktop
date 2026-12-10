@@ -119,7 +119,8 @@ message QueryAutoStateRequest {
 
 // The «Авто» watcher's snapshot (core/crown/auto State). Times are unix ms, 0 for none.
 message AutoState {
-  // Changes whenever another field does. Compare it for a difference, not for order: a new core process counts anew.
+  // Changes whenever another field does. Compare it for a difference, not for order: a new core process starts from
+  // another number.
   int64 revision = 1;
   // A session runs, from «Подключение» to the disconnect.
   bool session = 2;

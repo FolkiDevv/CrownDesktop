@@ -256,7 +256,11 @@ func TestFailedStartEndsTheSession(t *testing.T) {
 	if state := c.state(t, &api.QueryAutoStateRequest{}); state.GetSession() {
 		t.Fatalf("after the failed Start: %v", state)
 	}
+	before := c.state(t, &api.QueryAutoStateRequest{})
 	c.setSession(t, false)
+	if after := c.state(t, &api.QueryAutoStateRequest{}); after.GetSession() || after.GetRevision() != before.GetRevision() {
+		t.Fatalf("CrownSetSession(false) after the failed Start: %v, before %v", after, before)
+	}
 }
 
 // A Start refused because a core runs keeps that core's session.

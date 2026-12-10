@@ -681,7 +681,8 @@ func (x *QueryAutoStateRequest) GetWaitMs() int32 {
 // The «Авто» watcher's snapshot (core/crown/auto State). Times are unix ms, 0 for none.
 type AutoState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Changes whenever another field does. Compare it for a difference, not for order: a new core process counts anew.
+	// Changes whenever another field does. Compare it for a difference, not for order: a new core process starts from
+	// another number.
 	Revision int64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// A session runs, from «Подключение» to the disconnect.
 	Session bool `protobuf:"varint,2,opt,name=session,proto3" json:"session,omitempty"`

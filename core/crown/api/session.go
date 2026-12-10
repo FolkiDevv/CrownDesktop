@@ -57,20 +57,33 @@ var (
 )
 
 // Setup starts the session's side of the core process, before it serves the socket (core/main.go): the check
-// configuration is kept under dataDir, the directory the client gives the core as XRAY_LOCATION_ASSET, and refreshed
-// now and every 12 hours in the background. Without dataDir the bundled configuration stays in effect.
+// configuration is refreshed now and every 12 hours in the background, and its downloaded copy is kept under dataDir,
+// the directory the client gives the core as XRAY_LOCATION_ASSET.
 func Setup(dataDir string) {
-	if dataDir == "" {
-		log.Println("crown api: no data directory, the bundled check configuration stays in effect")
-		return
-	}
-	s := checkconfig.NewStore(dataDir)
-	s.Dialer = currentDialer
-	s.Log = func(format string, args ...any) { log.Printf("crown api: "+format, args...) }
+	s := newStore(dataDir, privileged())
 	wiringAccess.Lock()
 	store = s
 	wiringAccess.Unlock()
 	go s.Run(context.Background())
+}
+
+// newStore keeps the downloaded copy under dataDir, or in memory only without dataDir or in an elevated core: the
+// user can change their data directory, so a junction or a symlink there would steer an elevated write anywhere.
+func newStore(dataDir string, elevated bool) *checkconfig.Store {
+	var s *checkconfig.Store
+	switch {
+	case elevated:
+		log.Println("crown api: the core runs elevated, the downloaded check configuration stays in memory")
+		s = checkconfig.NewMemoryStore()
+	case dataDir == "":
+		log.Println("crown api: no data directory, the downloaded check configuration stays in memory")
+		s = checkconfig.NewMemoryStore()
+	default:
+		s = checkconfig.NewStore(dataDir)
+	}
+	s.Dialer = currentDialer
+	s.Log = func(format string, args ...any) { log.Printf("crown api: "+format, args...) }
+	return s
 }
 
 // SetWatcher replaces the «Авто» watcher, for tests: nil makes a new real one on next use. It returns the one before.
@@ -218,7 +231,7 @@ func QueryAutoState(ctx context.Context, request *QueryAutoStateRequest) (*AutoS
 func RefreshCheckConfig(ctx context.Context, _ *RefreshCheckConfigRequest) (*RefreshCheckConfigResponse, error) {
 	s := currentStore()
 	if s == nil {
-		return nil, E.New("crown refresh check config: the core has no data directory to keep it in")
+		return nil, E.New("crown refresh check config: the core keeps no check configuration store")
 	}
 	if err := s.Refresh(ctx); err != nil {
 		return nil, err
@@ -240,9 +253,14 @@ func (t *stateTracker) reset() {
 }
 
 func (t *stateTracker) observe(w Watcher) *AutoState {
-	snapshot := autoState(w.State())
+	// The snapshot under access: a slower caller must not number an older state after a newer one.
 	t.access.Lock()
 	defer t.access.Unlock()
+	snapshot := autoState(w.State())
+	if t.revision == 0 {
+		// A new core process starts away from the old one's numbers, so a client's revision of it never matches.
+		t.revision = time.Now().UnixNano()
+	}
 	if t.last == nil || !proto.Equal(t.last, snapshot) {
 		t.revision++
 		t.last = snapshot
