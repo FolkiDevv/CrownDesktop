@@ -26,13 +26,14 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
 
+	// Crown: what CrownPrepareStart asked of this Start (core/crown/api), used up even by a refused Start; nil runs the
+	// config as it is.
+	crownStart := crownapi.TakeStart()
+
 	// Ahead of the cleanup below, which would orphan the running box and the system DNS it owns.
 	if currentBox() != nil {
 		return &gen.ErrorResp{Error: To("instance already started")}, nil
 	}
-
-	// Crown: what CrownPrepareStart asked of this Start (core/crown/api); nil runs the config as it is.
-	crownStart := crownapi.TakeStart()
 
 	var err error
 

@@ -2,8 +2,11 @@ package api_test
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +23,8 @@ import (
 )
 
 // The synthetic config of api_test.go with a mixed inbound on a free loopback port and the checks on loopback: no Tun,
-// no system proxy, and every outbound a direct one. The profile's rule (index 1) sends profile.example direct; the rest goes to proxy.
+// no system proxy, and every outbound a direct one. The profile's rule (index 1) sends profile.example direct; the
+// rest goes to proxy. The selector's own check timeout outlasts every test.
 const startConfig = `{
   "log": {"level": "warn"},
   "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": PORT}],
@@ -30,7 +34,7 @@ const startConfig = `{
     {"type": "direct", "tag": "pool-0"},
     {"type": "direct", "tag": "pool-1"},
     {"type": "auto-selector", "tag": "Авто", "outbounds": ["pool-0", "pool-1"], "url": "CHECK_URL",
-     "interval": "60s", "warm": [{"tag": "pool-0", "rtt": 4321, "age": 1}]}
+     "interval": "60s", "timeout": "60s", "warm": [{"tag": "pool-0", "rtt": 4321, "age": 1}]}
   ],
   "dns": {
     "servers": [{"type": "local", "tag": "dns-remote"}, {"type": "local", "tag": "dns-direct"}, {"type": "local", "tag": "dns-local"}],
@@ -39,8 +43,11 @@ const startConfig = `{
   "route": {
     "rules": [{"action": "sniff"}, {"domain": ["profile.example"], "outbound": "direct"}],
     "final": "proxy"
-  }
+  }EXPERIMENTAL
 }`
+
+// experimental is an "experimental" section a test adds to startConfig, with its leading comma.
+var experimental string
 
 // client speaks the core's framed RPC (rpc.Serve) over an in-memory connection, one call at a time.
 type client struct {
@@ -119,11 +126,11 @@ func freePort(t *testing.T) int {
 	return listener.Addr().(*net.TCPAddr).Port
 }
 
-// start runs Start on the synthetic config and returns its mixed port; a Start error fails the test unless wantErr.
+// start runs Start on the synthetic config and returns its mixed port and the Start error.
 func (c *client) start(t *testing.T) (port int, startErr string) {
 	t.Helper()
 	port = freePort(t)
-	config := strings.NewReplacer("PORT", strconv.Itoa(port), "CHECK_URL", checkURL).Replace(startConfig)
+	config := strings.NewReplacer("PORT", strconv.Itoa(port), "CHECK_URL", checkURL, "EXPERIMENTAL", experimental).Replace(startConfig)
 	var response gen.ErrorResp
 	if err := c.call(t, "Start", &gen.LoadConfigReq{
 		CoreConfig:       proto.String(config),
@@ -288,6 +295,67 @@ func TestPreparedStartIsOneShot(t *testing.T) {
 	}
 	if _, index := c.route(t, "profile.example", "203.0.113.5"); index != 1 {
 		t.Fatalf("the second Start still has the overlay: the profile's rule is at %d", index)
+	}
+}
+
+// A Start refused because a core runs uses up the prepared Start too: the Start after it did not ask for one.
+func TestRefusedStartUsesUpThePreparedOne(t *testing.T) {
+	setSession(t, overlay.ModeDefault)
+	c := serve(t)
+	if _, err := c.start(t); err != "" {
+		t.Fatal(err)
+	}
+	c.prepare(t, overlayRequest())
+	if _, err := c.start(t); !strings.Contains(err, "already started") {
+		t.Fatalf("second Start: %q", err)
+	}
+	if err := c.call(t, "Stop", &gen.EmptyReq{}, &gen.ErrorResp{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.start(t); err != "" {
+		t.Fatal(err)
+	}
+	if _, index := c.route(t, "profile.example", "203.0.113.5"); index != 1 {
+		t.Fatalf("the Start after the refused one has the overlay: the profile's rule is at %d", index)
+	}
+}
+
+// The cache file keeps the clash mode of the last run, which the core takes over the overlay's default_mode: the
+// Start sets the session's mode again.
+func TestStartSetsTheSessionModeOverTheCacheFile(t *testing.T) {
+	setSession(t, overlay.ModeDefault)
+	controller := "127.0.0.1:" + strconv.Itoa(freePort(t))
+	cache := filepath.ToSlash(filepath.Join(t.TempDir(), "cache.db"))
+	experimental = fmt.Sprintf(`, "experimental": {"cache_file": {"enabled": true, "path": %q}, "clash_api": {"external_controller": %q}}`,
+		cache, controller)
+	t.Cleanup(func() { experimental = "" })
+	c := serve(t)
+	c.prepare(t, overlayRequest())
+	if _, err := c.start(t); err != "" {
+		t.Fatal(err)
+	}
+	// The config's own Clash API switches the core to the whitelist mode, which the cache file keeps.
+	request, err := http.NewRequest(http.MethodPatch, "http://"+controller+"/configs", strings.NewReader(`{"mode": "whitelist"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if outbound, index := c.route(t, "profile.example", "203.0.113.5"); outbound != "proxy" || index != 2 {
+		t.Fatalf("after the switch to whitelist: %s by rule %d", outbound, index)
+	}
+	if err := c.call(t, "Stop", &gen.EmptyReq{}, &gen.ErrorResp{}); err != nil {
+		t.Fatal(err)
+	}
+	c.prepare(t, overlayRequest())
+	if _, err := c.start(t); err != "" {
+		t.Fatal(err)
+	}
+	if outbound, index := c.route(t, "profile.example", "203.0.113.5"); outbound != "direct" || index != 3 {
+		t.Fatalf("the core kept the cached mode: %s by rule %d", outbound, index)
 	}
 }
 
