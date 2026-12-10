@@ -53,6 +53,10 @@ set(CROWN_SOURCES_IMPORT
 
 # ---- #38 Settings: the connection method, autostart, the transfer, updates ----
 set(CROWN_SOURCES_SETTINGS
+        src/crown/ui/settings/ConnectionMethod.h
+        src/crown/ui/settings/ConnectionMethod.cpp
+        src/crown/ui/settings/SettingsSections.h
+        src/crown/ui/settings/SettingsSections.cpp
 )
 
 # ---- #39 Advanced mode: the classic interface's screens ----

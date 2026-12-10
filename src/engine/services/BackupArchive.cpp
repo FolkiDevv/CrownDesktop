@@ -27,6 +27,7 @@
 #include "include/global/Configs.hpp"
 #include "include/global/Validation.hpp"
 #include "include/scanner/ScanManager.h"
+#include "src/crown/CrownSettings.h"  // Crown hook: crown.json rides in the settings part
 
 // Error texts are English and equal to the settings dialog's tr() sources, which translates them for display.
 namespace Engine::BackupArchive {
@@ -274,6 +275,10 @@ namespace Engine::BackupArchive {
                 }
             }
         }
+        // Crown hook: its own settings go with Throne's, read from the file: Build runs on any thread.
+        if (QFile crownFile(Crown::CrownSettings::BackupEntry); held.settings && crownFile.open(QIODevice::ReadOnly)) {
+            files[Crown::CrownSettings::BackupEntry] = crownFile.readAll();
+        }
         if (!held.any()) return QStringLiteral("There is nothing to back up");
 
         // QSaveFile leaves an existing file at path untouched unless the whole archive was written.
@@ -422,6 +427,11 @@ namespace Engine::BackupArchive {
             settings.noSave = true;
         }
 
+        // Crown hook: an archive from before Crown, or from Throne, keeps the current crown.json, and so
+        // does an untrusted one (the remote API): it must not change the connection method.
+        if (parts.settings && !untrusted && files.contains(Crown::CrownSettings::BackupEntry)) {
+            Crown::CrownSettings::instance()->restoreBackup(files.value(Crown::CrownSettings::BackupEntry));
+        }
         if (parts.icons) RestoreIcons(files);
 
         MW_show_log(QStringLiteral("[Backup] Restored %1 from %2").arg(PartNames(parts).join(", "), QFileInfo(path).fileName()));

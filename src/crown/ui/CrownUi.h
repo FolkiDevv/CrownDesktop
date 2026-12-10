@@ -39,6 +39,8 @@ namespace Crown::Ui {
     // ---- For the simple interface. ----
 
     SimpleWindow *Window();
+    // The simple interface is the active one (the classic one was not opened from the advanced mode).
+    bool SimpleActive();
     // Hides the simple window and shows the classic interface; until the next start or «Новый интерфейс».
     void OpenClassic();
     // Hides the classic interface and shows the simple window.

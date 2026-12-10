@@ -5,6 +5,7 @@
 
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
@@ -91,11 +92,11 @@ namespace Crown::Ui {
         // #41 «Режим трафика»: Slot::TrafficMode.
         // (free)
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
-        // (free)
+        ConnectionSettings::AddRows(this);
         // #38 «Перенос на другой компьютер»: Slot::Transfer.
-        // (free)
+        TransferSettings::AddRows(this);
         // #38 «Обновления»: Slot::Updates.
-        // (free)
+        UpdateSettings::AddRows(this);
         // #39 Screens of the advanced mode: Slot::AdvancedScreens.
         // (free)
     }

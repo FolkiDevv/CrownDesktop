@@ -13,6 +13,7 @@
 #include "include/sys/KillSwitch.hpp"
 #include "include/ui/profile/dialog_vpn_auth.h"
 #include "include/ui/utils/RestartPrompt.h"
+#include "src/crown/ui/settings/ConnectionMethod.h"
 
 #ifdef Q_OS_LINUX
 #include "include/sys/linux/LinuxCap.h"
@@ -244,6 +245,8 @@ Engine::SlowOperation MainWindow::slowOperation(Engine::SlowOperationKind, int d
 }
 
 bool MainWindow::requestCorePrivileges(bool confirmed) {
+    // Crown hook: the simple interface asks in its own window and never offers an elevated restart.
+    if (!confirmed && Crown::Ui::ConnectionMethod::AskCorePrivileges()) return false;
 #ifdef NKR_ELEVATION_HINT
     MessageBoxWarning(software_name, tr("This installation cannot grant the core privileges by itself.") + "\n\n" + NKR_ELEVATION_HINT);
     return false;
