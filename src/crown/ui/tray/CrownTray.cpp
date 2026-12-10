@@ -62,8 +62,8 @@ namespace Crown::Ui {
           m_menu(new QMenu),
           m_status(new QAction(m_menu)),
           m_connect(new QAction(m_menu)) {
-        // The menu has no parent widget (a tray menu must not be a child of a hidden window); it goes with the tray.
-        connect(this, &QObject::destroyed, m_menu, &QObject::deleteLater);
+        // No parent widget: a tray menu must not be a child of a hidden window. It lives as long as the app, like Throne's
+        // trayMenu (mainwindow_menus.cpp): deleting a QMenu after QApplication is gone is unsafe.
 
         m_status->setEnabled(false);
         QFont bold = m_status->font();
