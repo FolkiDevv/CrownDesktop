@@ -60,14 +60,26 @@ type Network interface {
 	Alive() bool
 }
 
-// Physical is the physical network h of netwatch.
-func Physical(h netwatch.Handle) Network { return physical(h) }
+// Physical is the physical network h of netwatch. mark is the output mark of the TUN under auto_redirect on Linux
+// (0: none; no other OS uses it): without it nftables still sends the bound sockets into the TUN.
+func Physical(h netwatch.Handle, mark uint32) Network { return physical{handle: h, mark: mark} }
 
-type physical netwatch.Handle
+type physical struct {
+	handle netwatch.Handle
+	mark   uint32
+}
 
-func (h physical) Control() control.Func    { return netwatch.Control(netwatch.Handle(h)) }
-func (h physical) DNSServers() []netip.Addr { return netwatch.DNSServers(netwatch.Handle(h)) }
-func (h physical) Alive() bool              { return netwatch.Alive(netwatch.Handle(h)) }
+func (p physical) Control() control.Func {
+	bind := netwatch.Control(p.handle)
+	if p.mark == 0 {
+		return bind
+	}
+	// As internal/rpc's scanEgress.
+	return control.Append(bind, control.RoutingMark(p.mark))
+}
+
+func (p physical) DNSServers() []netip.Addr { return netwatch.DNSServers(p.handle) }
+func (p physical) Alive() bool              { return netwatch.Alive(p.handle) }
 
 // Result is what one check found.
 type Result struct {
