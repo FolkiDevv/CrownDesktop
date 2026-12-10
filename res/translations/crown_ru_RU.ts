@@ -2,6 +2,53 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru_RU">
 <context>
+    <name>Crown::ConnectionModel</name>
+    <message>
+        <source>%1 MB/s</source>
+        <translation>%1 МБ/с</translation>
+    </message>
+    <message>
+        <source>%1 KB/s</source>
+        <translation>%1 КБ/с</translation>
+    </message>
+    <message>
+        <source>%1 B/s</source>
+        <translation>%1 Б/с</translation>
+    </message>
+    <message>
+        <source>The server was not found. Choose another one.</source>
+        <translation>Сервер не найден. Выберите другой.</translation>
+    </message>
+    <message>
+        <source>The server&apos;s group is not available.</source>
+        <translation>Группа сервера недоступна.</translation>
+    </message>
+    <message>
+        <source>The kill switch is not active, so Crown cannot connect.</source>
+        <translation>Kill switch не активен, поэтому Crown не может подключиться.</translation>
+    </message>
+    <message>
+        <source>Crown&apos;s core does not answer. Try again in a few seconds.</source>
+        <translation>Ядро Crown не отвечает. Попробуйте ещё раз через несколько секунд.</translation>
+    </message>
+    <message>
+        <source>Another connection is starting or stopping. Try again in a few seconds.</source>
+        <translation>Другое подключение ещё запускается или останавливается. Попробуйте ещё раз через несколько секунд.</translation>
+    </message>
+    <message>
+        <source>The kill switch did not let the server&apos;s extra core through.</source>
+        <translation>Kill switch не пропустил дополнительное ядро сервера.</translation>
+    </message>
+    <message>
+        <source>The routing rule files are missing.</source>
+        <translation>Нет файлов правил маршрутизации.</translation>
+    </message>
+    <message>
+        <source>Crown could not connect.</source>
+        <translation>Crown не смог подключиться.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::AddPage</name>
     <message>
         <source>Add a server</source>
@@ -10,6 +57,93 @@
     <message>
         <source>Here you will add a subscription or a server: from the clipboard, a QR code, a link or a file.</source>
         <translation>Здесь можно будет добавить подписку или сервер: из буфера обмена, по QR-коду, по ссылке или из файла.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ConnectPanel</name>
+    <message>
+        <source>Download</source>
+        <translation>Загрузка</translation>
+    </message>
+    <message>
+        <source>Upload</source>
+        <translation>Отдача</translation>
+    </message>
+    <message>
+        <source>Connection method</source>
+        <translation>Способ подключения</translation>
+    </message>
+    <message>
+        <source>VPN is off</source>
+        <translation>VPN выключен</translation>
+    </message>
+    <message>
+        <source>Press the button to connect</source>
+        <translation>Нажмите кнопку, чтобы подключиться</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Подключить</translation>
+    </message>
+    <message>
+        <source>Add a server to connect</source>
+        <translation>Добавьте сервер, чтобы подключиться</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Подключение…</translation>
+    </message>
+    <message>
+        <source>Server: %1</source>
+        <translation>Сервер: %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <source>Protected</source>
+        <translation>Защищено</translation>
+    </message>
+    <message>
+        <source>Connected %1</source>
+        <translation>Подключено %1</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Отключить</translation>
+    </message>
+    <message>
+        <source>Reconnecting…</source>
+        <translation>Переподключение…</translation>
+    </message>
+    <message>
+        <source>Restoring the connection</source>
+        <translation>Восстанавливаем подключение</translation>
+    </message>
+    <message>
+        <source>Disconnecting…</source>
+        <translation>Отключение…</translation>
+    </message>
+    <message>
+        <source>Stopping the connection</source>
+        <translation>Останавливаем подключение</translation>
+    </message>
+    <message>
+        <source>Whole computer (TUN)</source>
+        <translation>Весь компьютер (TUN)</translation>
+    </message>
+    <message>
+        <source>System proxy</source>
+        <translation>Системный прокси</translation>
+    </message>
+    <message>
+        <source>Local proxy only</source>
+        <translation>Только локальный прокси</translation>
     </message>
 </context>
 <context>
@@ -141,6 +275,17 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::ModeCard</name>
+    <message>
+        <source>What goes through VPN</source>
+        <translation>Что идёт через VPN</translation>
+    </message>
+    <message>
+        <source>Smart</source>
+        <translation>Умный</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::NavRail</name>
     <message>
         <source>Sections</source>
@@ -149,6 +294,84 @@
     <message>
         <source>Add</source>
         <translation>Добавить</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ProblemBanner</name>
+    <message>
+        <source>Repair</source>
+        <translation>Починить</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Скрыть</translation>
+    </message>
+    <message>
+        <source>The server stopped answering</source>
+        <translation>Сервер перестал отвечать</translation>
+    </message>
+    <message>
+        <source>Server &quot;%1&quot; stopped answering</source>
+        <translation>Сервер «%1» перестал отвечать</translation>
+    </message>
+    <message>
+        <source>VPN is on, but sites may not open through this server.</source>
+        <translation>VPN включён, но сайты через этот сервер могут не открываться.</translation>
+    </message>
+    <message>
+        <source>Change server</source>
+        <translation>Сменить сервер</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Соединение потеряно</translation>
+    </message>
+    <message>
+        <source>VPN went off unexpectedly. Apps go online directly, without VPN.</source>
+        <translation>VPN неожиданно отключился. Приложения выходят в сеть напрямую, без VPN.</translation>
+    </message>
+    <message>
+        <source>Connect again</source>
+        <translation>Подключить снова</translation>
+    </message>
+    <message>
+        <source>Could not connect</source>
+        <translation>Не удалось подключиться</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторить</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ServerCard</name>
+    <message>
+        <source>Server</source>
+        <translation>Сервер</translation>
+    </message>
+    <message>
+        <source>No servers yet</source>
+        <translation>Серверов пока нет</translation>
+    </message>
+    <message>
+        <source>Add one by a link from your VPN service</source>
+        <translation>Добавьте его по ссылке от вашего VPN-сервиса</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 мс</translation>
+    </message>
+    <message>
+        <source>Connects, no ping</source>
+        <translation>Подключается, пинг не измерить</translation>
+    </message>
+    <message>
+        <source>No answer</source>
+        <translation>Нет ответа</translation>
+    </message>
+    <message>
+        <source>Ping not measured yet</source>
+        <translation>Задержка ещё не измерена</translation>
     </message>
 </context>
 <context>
