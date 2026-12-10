@@ -72,12 +72,16 @@ namespace {
 
     // `text` with zero-width spaces as break points inside long runs, for display only. Only between whole characters
     // (grapheme clusters) of simple scripts: a break point inside a flag, an emoji sequence, a combining mark, or between
-    // joining letters (Arabic, Devanagari, …) would change how the name is drawn.
+    // joining letters (Arabic, Devanagari, …) would change how the name is drawn. So a long name in such a script without
+    // a space is not broken (crownImportMaxShown bounds it); a host is always ASCII here (crownImportAsciiHost).
     QString crownImportBreakable(const QString &text) {
         const auto simple = [](char32_t c) {
             const auto script = QChar::script(c);
-            return script == QChar::Script_Latin || script == QChar::Script_Common || script == QChar::Script_Cyrillic ||
-                   script == QChar::Script_Greek;
+            const auto joining = QChar::joiningType(c);
+            // Common holds the Arabic tatweel, which joins.
+            return (script == QChar::Script_Latin || script == QChar::Script_Common || script == QChar::Script_Cyrillic ||
+                    script == QChar::Script_Greek) &&
+                   (joining == QChar::Joining_None || joining == QChar::Joining_Transparent);
         };
         const auto codePoint = [&text](qsizetype i) -> char32_t {
             if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
@@ -93,7 +97,8 @@ namespace {
         char32_t previous = 0;
         for (qsizetype end = finder.toNextBoundary(); end > 0; end = finder.toNextBoundary()) {
             const char32_t first = codePoint(start);
-            if (QChar::isSpace(first)) {
+            // Only a plain space is a break point (simplified() made every other breaking space one); a no-break space is not.
+            if (first == U' ') {
                 run = 0;
             } else {
                 if (run >= crownImportUnbrokenRun && simple(previous) && simple(first)) out += QChar(0x200B);
@@ -117,12 +122,14 @@ namespace {
     }
 
     // A host keeps its end, the part that names the site: «bank.example.com.attacker.net» must not read «bank.example…».
-    // A host with letters beyond ASCII as punycode: «myvрn.com» with a Cyrillic «р» must not pass for «myvpn.com».
+    // A host with letters beyond ASCII as punycode: «myvрn.com» with a Cyrillic «р» must not pass for «myvpn.com». One that
+    // is no valid IDN (QUrl::toAce refuses it; it cannot be downloaded either) is percent-encoded: the host is always ASCII.
     QString crownImportAsciiHost(const QString &host) {
         QString line = crownImportLine(host);
         const bool ascii = std::all_of(line.cbegin(), line.cend(), [](QChar c) { return c.unicode() < 0x80; });
         if (!ascii) {
-            if (const QByteArray ace = QUrl::toAce(line); !ace.isEmpty()) line = QString::fromLatin1(ace);
+            const QByteArray ace = QUrl::toAce(line);
+            line = QString::fromLatin1(ace.isEmpty() ? QUrl::toPercentEncoding(line, ".-[]:") : ace);
         }
         return line;
     }
