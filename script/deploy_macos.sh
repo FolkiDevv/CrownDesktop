@@ -7,14 +7,14 @@ mkdir -p $DEST
 #### copy golang => .app ####
 source "$(dirname "$0")/extract_core_artifact.sh"
 
-mv deployment/$DEST_SUFFIX/* $GITHUB_WORKSPACE/build/Throne.app/Contents/MacOS
+mv deployment/$DEST_SUFFIX/* $GITHUB_WORKSPACE/build/Crown.app/Contents/MacOS
 
 #### deploy qt & Dylib runtime => .app ####
 pushd $GITHUB_WORKSPACE/build
-macdeployqt Throne.app -verbose=3
+macdeployqt Crown.app -verbose=3
 popd
 
-APP=$GITHUB_WORKSPACE/build/Throne.app
+APP=$GITHUB_WORKSPACE/build/Crown.app
 
 # install-qt-action's Qt is universal; keep only the architecture this build targets.
 find "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" -type f | while read -r f; do
@@ -24,8 +24,8 @@ find "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" -type f | while read -r 
 done
 
 # Outside the bundle: pack_release.sh leaves it out of the zip, which must not break the seal.
-dsymutil "$APP/Contents/MacOS/Throne" -o "$DEST/Throne.dSYM"
-strip -S "$APP/Contents/MacOS/Throne"
+dsymutil "$APP/Contents/MacOS/Crown" -o "$DEST/Crown.dSYM"
+strip -S "$APP/Contents/MacOS/Crown"
 
 # Last: rewriting any binary after this invalidates its signature.
 codesign --force --deep --sign - "$APP"

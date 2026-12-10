@@ -13,7 +13,7 @@ namespace Engine::WebDavBackup {
         QString server;
         QString user;
         QString pass;
-        // '/'-separated folder under the server URL; empty means "Throne".
+        // '/'-separated folder under the server URL; empty means "Crown".
         QString path;
         bool useProxy = false;
         QString deviceId;

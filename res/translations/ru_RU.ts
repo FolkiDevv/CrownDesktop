@@ -236,20 +236,16 @@ Outbound: %4</translation>
 <context>
     <name>DialogAbout</name>
     <message>
-        <source>About Throne</source>
-        <translation>О Throne</translation>
+        <source>About %1</source>
+        <translation>О программе «%1»</translation>
     </message>
     <message>
         <source>Version:</source>
         <translation>Версия:</translation>
     </message>
     <message>
-        <source>Open-source and cross platform Desktop Proxy management utility developed as a successor to Nekoray.</source>
-        <translation>Кроссплатформенная утилита с открытым исходным кодом для управления прокси на компьютере, созданная как преемник Nekoray.</translation>
-    </message>
-    <message>
-        <source>Support Throne</source>
-        <translation>Поддержать Throne</translation>
+        <source>%1 is a desktop VPN client based on %2. It is distributed under the %3 license.</source>
+        <translation>%1 — VPN-клиент для компьютера на основе %2. Распространяется по лицензии %3.</translation>
     </message>
     <message>
         <source>Unknown</source>

@@ -1049,20 +1049,16 @@ Throne در پس‌زمینه دوباره تلاش می‌کند و راه‌ا
 <context>
     <name>DialogAbout</name>
     <message>
-        <source>About Throne</source>
-        <translation>درباره Throne</translation>
+        <source>About %1</source>
+        <translation>درباره %1</translation>
     </message>
     <message>
         <source>Version:</source>
         <translation>نسخه:</translation>
     </message>
     <message>
-        <source>Open-source and cross platform Desktop Proxy management utility developed as a successor to Nekoray.</source>
-        <translation>ابزار متن‌باز و چندسکویی مدیریت پروکسی برای دسکتاپ که به‌عنوان جانشین Nekoray توسعه یافته است.</translation>
-    </message>
-    <message>
-        <source>Support Throne</source>
-        <translation>حمایت از Throne</translation>
+        <source>%1 is a desktop VPN client based on %2. It is distributed under the %3 license.</source>
+        <translation>%1 یک کلاینت VPN برای دسکتاپ بر پایه %2 است و تحت مجوز %3 منتشر می‌شود.</translation>
     </message>
     <message>
         <source>Unknown</source>
