@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
+#include <QLabel>
 #include <QUrl>
 #include <QLineEdit>
 #include <QMimeData>
