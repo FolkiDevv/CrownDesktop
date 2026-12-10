@@ -2,6 +2,11 @@
 // сети», design.md D6): the outcomes of the probes, the classifier, one round of probes and the gate that lets only
 // the latest check of the current network through. It ports S/regime/{RegimeClassifier,ProbeGate,RegimeRecord}.kt
 // of FolkiDevv/Crown; the probers and the «Авто» watcher are built on it.
+//
+// It also holds the watcher's pure decisions: the hold after a network change (hold.go), the verdicts of recent
+// networks (recent.go), the checks again in the same network (recheck.go), the hints of the auto-selector (hint.go),
+// the hint outside the whitelist zone (zone.go) and the «no internet» finding that rules a rebuild out (unusable.go).
+// Time is always a parameter, in monotonic ms.
 package regime
 
 // Regime is what a network check found; its value is the key Crown keeps in DataStore.
