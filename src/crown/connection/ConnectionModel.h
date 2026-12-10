@@ -104,7 +104,8 @@ namespace Crown {
         explicit ConnectionModel(QObject *parent = nullptr);
 
         void onState(Engine::ConnectionState state);
-        void onStartFinished(Engine::StartOutcome outcome, const QString &error);
+        void start(int profileId);
+        void onStartFinished(quint64 serial, Engine::StartOutcome outcome, const QString &error);
         void onCoreExited();
         void setPhase(Phase phase);
         void refreshServers();
@@ -120,6 +121,10 @@ namespace Crown {
         bool m_userStopping = false;
         // reconnect() ran and its profile does not run yet.
         bool m_reconnecting = false;
+        // The serial of the start asked for here until its startFinished; the engine may hold it while idle.
+        quint64 m_pendingSerial = 0;
+        // The profile being started, so the screen names it before it runs.
+        int m_startingId = -1;
         QElapsedTimer m_since;
         // When the connection last dropped without a stop asked for here.
         QElapsedTimer m_droppedAt;

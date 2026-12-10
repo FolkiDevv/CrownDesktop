@@ -156,6 +156,8 @@ namespace Crown::Ui {
                 break;
         }
         m_dismiss->setVisible(problem != ConnectionModel::Problem::ConnectionLost);
+        // While the engine brings a lost connection back by itself, the round button cancels; a second start would race it.
+        m_primary->setVisible(problem != ConnectionModel::Problem::ConnectionLost || model->phase() == ConnectionModel::Phase::Off);
         m_icon->setIconName(problem == ConnectionModel::Problem::ServerNotResponding ? QStringLiteral("warn") : QStringLiteral("info"));
         m_icon->setColor(tone() == Tone::Error ? c.onErrorContainer : c.onWarningContainer);
     }

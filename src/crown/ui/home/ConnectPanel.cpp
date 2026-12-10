@@ -237,6 +237,8 @@ namespace Crown::Ui {
 
     void ConnectPanel::hideEvent(QHideEvent *event) {
         QWidget::hideEvent(event);
+        // Off screen (another section, the tray): no clock ticks; showEvent's refresh() starts it again.
+        m_clock->stop();
         ConnectionModel::instance()->setHomeVisible(false);
     }
 
@@ -309,7 +311,7 @@ namespace Crown::Ui {
         m_subtitle->setText(subtitle);
         m_subtitle->setVisible(!subtitle.isEmpty());
 
-        const bool ticking = phase == ConnectionModel::Phase::Protected;
+        const bool ticking = phase == ConnectionModel::Phase::Protected && isVisible();
         if (ticking && !m_clock->isActive()) m_clock->start();
         else if (!ticking) m_clock->stop();
 

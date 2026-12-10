@@ -29,7 +29,12 @@ namespace Crown {
         auto *connection = host->connection();
         connect(connection, &Engine::ConnectionManager::connectionStateChanged, this, &ConnectionModel::onState);
         connect(connection, &Engine::ConnectionManager::startFinished, this,
-                [this](quint64, int, Engine::StartOutcome outcome, const QString &error) { onStartFinished(outcome, error); });
+                [this](quint64 serial, int, Engine::StartOutcome outcome, const QString &error) { onStartFinished(serial, outcome, error); });
+        // Direct only (the engine's rule): the profile a start is building, whoever asked for it.
+        connect(connection, &Engine::ConnectionManager::startDispatching, this, [this](quint64, int profileId) {
+            m_startingId = profileId;
+            emit targetChanged();
+        }, Qt::DirectConnection);
         connect(connection, &Engine::ConnectionManager::statusChanged, this, &ConnectionModel::targetChanged);
         connect(host->stats(), &Engine::StatsService::trafficSampled, this, [this](const Stats::TrafficSample &sample) {
             if (!sample.coreRunning) return;
@@ -84,6 +89,9 @@ namespace Crown {
         auto *connection = Engine::host()->connection();
         if (auto running = connection->runningSnapshot(); running != nullptr) return running;
         const auto &profiles = Configs::dataManager->profilesRepo;
+        if (m_startingId >= 0 && (m_phase == Phase::Connecting || m_phase == Phase::Reconnecting)) {
+            if (auto profile = profiles->GetProfile(m_startingId); profile != nullptr) return profile;
+        }
         if (const int last = connection->resolveLastProfile(); last >= 0) {
             if (auto profile = profiles->GetProfile(last); profile != nullptr) return profile;
         }
@@ -108,14 +116,23 @@ namespace Crown {
         m_userStopping = false;
         m_reconnecting = false;
         emit problemChanged();
+        start(target->id);
+    }
+
+    void ConnectionModel::start(int profileId) {
         auto *connection = Engine::host()->connection();
+        m_startingId = profileId;
+        m_pendingSerial = connection->nextStartSerial();
         // Unattended: its failure comes back through startFinished and shows in the window, not in Throne's dialogs.
-        connection->start(Engine::StartRequest{target->id, false, connection->nextStartSerial()});
+        connection->start(Engine::StartRequest{profileId, false, m_pendingSerial});
+        onState(connection->connectionState());
     }
 
     void ConnectionModel::disconnectNow() {
         m_userStopping = true;
         m_reconnecting = false;
+        m_pendingSerial = 0;
+        m_startError.clear();
         m_lost = false;
         m_failures = 0;
         m_serverProblemHidden = false;
@@ -127,12 +144,13 @@ namespace Crown {
 
     void ConnectionModel::reconnect(int profileId) {
         if (profileId < 0) return;
-        auto *connection = Engine::host()->connection();
         m_reconnecting = m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
         m_userStopping = false;
         m_startError.clear();
-        connection->start(Engine::StartRequest{profileId, false, connection->nextStartSerial()});
-        onState(connection->connectionState());
+        // Another server: its own checks (the time goes on).
+        m_failures = 0;
+        m_serverProblemHidden = false;
+        start(profileId);
     }
 
     void ConnectionModel::dismissProblem() {
@@ -156,6 +174,12 @@ namespace Crown {
         Phase next = m_phase;
         switch (state) {
             case Engine::ConnectionState::Idle:
+                // A start of ours can wait while the engine stays idle: an auto-selector's ranking, an arming kill
+                // switch, a core that is (re)starting. It is still connecting, and the button cancels it.
+                if (m_pendingSerial != 0 && !m_userStopping) {
+                    next = m_reconnecting ? Phase::Reconnecting : Phase::Connecting;
+                    break;
+                }
                 next = Phase::Off;
                 m_userStopping = false;
                 m_reconnecting = false;
@@ -184,9 +208,11 @@ namespace Crown {
             emit problemChanged();
             return;
         }
-        const bool wasLive = previous == Phase::Connecting || previous == Phase::Protected || previous == Phase::Reconnecting;
-        const bool live = phase == Phase::Connecting || phase == Phase::Protected || phase == Phase::Reconnecting;
-        if (wasLive && !live && !m_userStopping) m_droppedAt.start();
+        // Only a connection that was up can be lost; a start that fails is a start error.
+        const bool wasUp = previous == Phase::Protected || previous == Phase::Reconnecting;
+        const bool up = phase == Phase::Protected || phase == Phase::Reconnecting;
+        if (wasUp && !up && !m_userStopping) m_droppedAt.start();
+        if (phase == Phase::Off || phase == Phase::Protected) m_startingId = -1;
         if (phase == Phase::Protected && previous != Phase::Reconnecting) {
             // A fresh connection: its own time, its own checks.
             m_since.start();
@@ -205,23 +231,29 @@ namespace Crown {
         emit targetChanged();
     }
 
-    void ConnectionModel::onStartFinished(Engine::StartOutcome outcome, const QString &error) {
+    void ConnectionModel::onStartFinished(quint64 serial, Engine::StartOutcome outcome, const QString &error) {
+        const bool ours = serial != 0 && serial == m_pendingSerial;
+        if (ours) m_pendingSerial = 0;
         switch (outcome) {
             case Engine::StartOutcome::Started:
             case Engine::StartOutcome::Superseded:
             case Engine::StartOutcome::Exiting:
-                return;
+                break;
+            case Engine::StartOutcome::Busy:
+                // A start refused while another one or a stop runs: that one decides what the screen shows.
+                if (m_phase != Phase::Off) break;
+                [[fallthrough]];
             default:
+                m_reconnecting = false;
+                m_startError = startErrorText(outcome, error);
                 break;
         }
-        m_reconnecting = false;
-        m_startError = startErrorText(outcome, error);
         onState(Engine::host()->connection()->connectionState());
     }
 
     void ConnectionModel::onCoreExited() {
         // The engine runs its crash stop before it reports the exit, so the connection has usually just dropped.
-        const bool live = m_phase == Phase::Connecting || m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
+        const bool live = m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
         const bool justDropped = m_droppedAt.isValid() && m_droppedAt.elapsed() < kLossWindowMs;
         if (m_userStopping || (!live && !justDropped)) return;
         m_lost = true;
