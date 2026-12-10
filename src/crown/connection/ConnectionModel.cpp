@@ -188,6 +188,11 @@ namespace Crown {
                 next = m_userStopping ? Phase::Disconnecting : m_reconnecting ? Phase::Reconnecting : Phase::Connecting;
                 break;
             case Engine::ConnectionState::Running:
+                // reconnect() whose start the engine still holds (ranking, kill switch): the old profile runs meanwhile.
+                if (m_pendingSerial != 0 && m_reconnecting && !m_userStopping) {
+                    next = Phase::Reconnecting;
+                    break;
+                }
                 next = m_userStopping ? Phase::Disconnecting : Phase::Protected;
                 if (!m_userStopping) {
                     m_reconnecting = false;
@@ -240,9 +245,14 @@ namespace Crown {
             case Engine::StartOutcome::Exiting:
                 break;
             case Engine::StartOutcome::Busy:
-                // A start refused while another one or a stop runs: that one decides what the screen shows.
-                if (m_phase != Phase::Off) break;
-                [[fallthrough]];
+                // A start refused while another one or a stop runs: that one decides what the screen shows, unless
+                // the screen ends up off with nothing to say why.
+                onState(Engine::host()->connection()->connectionState());
+                if (m_phase == Phase::Off) {
+                    m_startError = startErrorText(outcome, error);
+                    emit problemChanged();
+                }
+                return;
             default:
                 m_reconnecting = false;
                 m_startError = startErrorText(outcome, error);
