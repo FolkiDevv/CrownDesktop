@@ -1,6 +1,8 @@
 #include "src/crown/ui/pages/SettingsPage.h"
 
 #include <QLabel>
+#include <QPointer>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "src/crown/CrownSettings.h"
@@ -113,6 +115,21 @@ namespace Crown::Ui {
                 row->setVisible(AdvancedMode());
                 break;
         }
+    }
+
+    void SettingsPage::reveal(Slot slot) {
+        QWidget *group = nullptr;
+        switch (slot) {
+            case Slot::TrafficMode:
+            case Slot::ConnectionMethod: group = m_connection; break;
+            case Slot::Transfer: group = m_general; break;
+            case Slot::Updates: group = m_updates; break;
+            case Slot::AdvancedScreens: group = m_advanced; break;
+        }
+        // After the switch to this page has laid it out.
+        QTimer::singleShot(0, this, [this, group = QPointer<QWidget>(group)] {
+            if (group != nullptr) ensureWidgetVisible(group, 0, 0);
+        });
     }
 
     void SettingsPage::applyAdvancedMode(bool advanced) {

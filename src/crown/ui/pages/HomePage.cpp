@@ -5,6 +5,10 @@
 #include <QResizeEvent>
 #include <QVBoxLayout>
 
+#include "src/crown/ui/home/ConnectPanel.h"
+#include "src/crown/ui/home/ModeCard.h"
+#include "src/crown/ui/home/ProblemBanner.h"
+#include "src/crown/ui/home/ServerCard.h"
 #include "src/crown/ui/pages/Page.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -89,15 +93,15 @@ namespace Crown::Ui {
     // PRs never touch the same lines; the headers stay as they are.
     void HomePage::fillSlots() {
         // #36 Connect button: the round button, the state under it, the connection method chip.
-        // (free)
+        setSlot(Slot::ConnectButton, new ConnectPanel(this));
         // #36 The banner of a server that stopped answering, above the cards.
-        // (free)
+        setSlot(Slot::ProblemBanner, new ProblemBanner(this));
         // #44 Subscription messages above the cards, under the problem banner.
         // (free)
         // #40 Server card.
-        // (free)
+        setSlot(Slot::ServerCard, new ServerCard(this)); // #36 stand-in: the name and the ping
         // #41 Traffic mode card.
-        // (free)
+        setSlot(Slot::ModeCard, new ModeCard(this)); // #36 stand-in: «Умный»
         // #37 «Добро пожаловать» without servers; the task also decides when to call showWelcome().
         // (free)
     }

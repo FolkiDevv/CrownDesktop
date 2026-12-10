@@ -45,6 +45,16 @@ set(CROWN_SOURCES_SKELETON
 
 # ---- #36 Home: the connect button, its states and the problem banner ----
 set(CROWN_SOURCES_HOME
+        src/crown/connection/ConnectionModel.h
+        src/crown/connection/ConnectionModel.cpp
+        src/crown/ui/home/ConnectPanel.h
+        src/crown/ui/home/ConnectPanel.cpp
+        src/crown/ui/home/ModeCard.h
+        src/crown/ui/home/ModeCard.cpp
+        src/crown/ui/home/ProblemBanner.h
+        src/crown/ui/home/ProblemBanner.cpp
+        src/crown/ui/home/ServerCard.h
+        src/crown/ui/home/ServerCard.cpp
 )
 
 # ---- #37 Import: «Добавить», the clipboard, QR codes, files and crown:// links ----
