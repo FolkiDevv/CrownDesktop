@@ -128,14 +128,15 @@ func (c *Cache) put(key Key, verdict string) {
 //   - No string under a key ending in "_path" (sing-box TLS certificate, client key, ECH config) or "file" (Xray
 //     certificateFile, keyFile), in any case, but not "profile": the core opens that file when it checks the config,
 //     and the file can change under the same text.
+//   - No "cert=" anywhere: a Shadowsocks member with v2ray-plugin names its certificate file in plugin_opts.
 //   - Only the sections a member check has at the top level: "outbounds" and "log" for Xray, plus "endpoints" for
 //     sing-box. Anything else is a full config, whose routing reads geo files and local rule sets.
 func Cacheable(kind, config string) bool {
-	if namesFile(config) {
+	if namesFile(config) || containsFold(config, "cert=") {
 		return false
 	}
 	var top map[string]json.RawMessage
-	if json.Unmarshal([]byte(config), &top) != nil {
+	if json.Unmarshal([]byte(config), &top) != nil || top == nil {
 		return false
 	}
 	for name := range top {
@@ -181,6 +182,15 @@ func skipSpace(config string, i int) int {
 		i++
 	}
 	return i
+}
+
+func containsFold(s, substr string) bool {
+	for i := 0; i+len(substr) <= len(s); i++ {
+		if strings.EqualFold(s[i:i+len(substr)], substr) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasSuffixFold(s, suffix string) bool {

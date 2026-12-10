@@ -128,6 +128,8 @@ func TestAConfigThatNamesAFileIsAlwaysChecked(t *testing.T) {
 		// The client sends compact JSON, but JSON allows whitespace around the colon.
 		`{"outbounds":[{"tls":{"key_path" : "a.pem"}}]}`,
 		"{\"outbounds\":[{\"tls\":{\"keyFile\"\n:\t\"a.pem\"}}]}",
+		// v2ray-plugin reads the certificate file named in plugin_opts.
+		`{"outbounds":[{"type":"shadowsocks","plugin":"v2ray-plugin","plugin_opts":"tls;host=x;cert=C:/ca.pem"}]}`,
 	} {
 		if Cacheable(KindXray, refused) {
 			t.Errorf("cacheable: %s", refused)
@@ -162,6 +164,8 @@ func TestAFullConfigIsAlwaysChecked(t *testing.T) {
 		// Not a JSON object: nothing to tell what the check reads.
 		{KindSingBox, `not json`, false},
 		{KindSingBox, `[]`, false},
+		{KindSingBox, `null`, false},
+		{KindSingBox, `{"outbounds":[{"type":"shadowsocks","plugin":"v2ray-plugin","plugin_opts":"tls;host=x"}]}`, true},
 	} {
 		if got := Cacheable(c.kind, c.config); got != c.cacheable {
 			t.Errorf("Cacheable(%s, %s) = %v", c.kind, c.config, got)
