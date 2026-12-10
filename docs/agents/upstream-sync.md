@@ -152,11 +152,10 @@ project(Throne VERSION 0.2)
    | Qt для Windows и Linux | `QT_WINDOWS_*`, `QT_LINUX_*` в `.github/workflows/crown-build.yml` | релиз `Qt_<версия>` в `throneproj/buildqt` |
    | OpenSSL для Windows | `OPENSSL_WINDOWS_*` там же | `throneproj/env_windows_legacy`, тег `latest`: других релизов нет, закрепляет только хеш |
    | `srslist.h` | `SRSLIST_*` там же | коммит ветки `rule-set` в `throneproj/routeprofiles` |
-   | `updater` | `UPDATER_RELEASE` и `case` в `script/build_go.sh` | релиз `throneproj/updater` |
    | `protoc` | `case` в `.github/actions/core-toolchain/action.yml` | `PROTOC_VERSION` в `crown-build.yml` |
    | Qt для macOS | `jurplel/install-qt-action` по SHA коммита, `aqtversion` и `py7zrversion` — точные версии | хеши архивов Qt проверяет aqtinstall; зависимости aqtinstall с PyPI не закреплены |
 
-   Когда апстрим поменял версию (`QT_VERSION` и URL Qt, релиз `updater`, `PROTOC_VERSION`) или нужен свежий `srslist.h`, скачать новый файл и взять хеш. У ассетов релизов GitHub он есть в `digest`; сверить его со своим `sha256sum`:
+   Когда апстрим поменял версию (`QT_VERSION` и URL Qt, `PROTOC_VERSION`) или нужен свежий `srslist.h`, скачать новый файл и взять хеш. У ассетов релизов GitHub он есть в `digest`; сверить его со своим `sha256sum`:
 
    ```bash
    gh release view Qt_<версия> -R throneproj/buildqt --json assets -q '.assets[]|.name+" "+.digest'

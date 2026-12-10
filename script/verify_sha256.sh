@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks a downloaded file against its pinned SHA-256 and fails the build when they differ.
 # Usage: script/verify_sha256.sh <sha256> <file> [<what it is, for the error>]
-# The pins live next to their URLs: .github/workflows/crown-build.yml, .github/actions/core-toolchain/action.yml and
-# script/build_go.sh. docs/agents/upstream-sync.md says when and how to update them.
+# The pins live next to their URLs: .github/workflows/crown-build.yml and .github/actions/core-toolchain/action.yml.
+# docs/agents/upstream-sync.md says when and how to update them.
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then

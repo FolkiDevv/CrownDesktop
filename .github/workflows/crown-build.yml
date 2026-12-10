@@ -21,7 +21,7 @@ env:
   CRONET_GO_REF: "a95ae18edac8608c1b9ba8584344c04b2933e513"
   # Qt of the app, as upstream builds it: throneproj/buildqt releases on Windows and Linux, install-qt-action on macOS.
   QT_VERSION: "6.12.1"
-  # Qt, OpenSSL and srslist.h below, like the updater (script/build_go.sh) and protoc (core-toolchain), are pinned: a
+  # Qt, OpenSSL and srslist.h below, like protoc (.github/actions/core-toolchain), are pinned: a
   # file whose SHA-256 differs from its pin fails the build (script/verify_sha256.sh) before anything uses it. The cache
   # keys carry the pins, so a new pin never restores an old file. The Qt URLs must name QT_VERSION, the Qt checks fail
   # otherwise. When QT_VERSION changes or upstream republishes a file, update the URL and its pin together
