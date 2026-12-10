@@ -29,7 +29,7 @@ namespace Crown::SmartRoute {
 
     // The routing profile of a link, renamed to `name`; nullptr with *error when it does not parse, or when it holds
     // anything but rules to the proxy, direct and block exits and DNS hijacking (no endpoints, raw routes or rewritten
-    // destinations): a download replaces the content of a profile without asking.
+    // destinations): a download replaces the content of a profile without asking. `error` may be nullptr.
     std::shared_ptr<Configs::RouteProfile> Parse(const QString &link, const QString &name, QString *error);
 
     // Whether the last successful download is a day old or older (or never happened).

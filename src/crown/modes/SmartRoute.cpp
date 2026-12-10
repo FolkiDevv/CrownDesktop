@@ -61,6 +61,8 @@ namespace Crown::SmartRoute {
     }
 
     std::shared_ptr<Configs::RouteProfile> Parse(const QString &link, const QString &name, QString *error) {
+        QString ignored;
+        if (error == nullptr) error = &ignored;
         QString fatal;
         QString warnings;
         bool wasOldArray = false;
