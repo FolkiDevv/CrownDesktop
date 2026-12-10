@@ -1,4 +1,4 @@
-From 478796e5d87588fcb36137228aceb37b34b75687 Mon Sep 17 00:00:00 2001
+From 1184f5d4c0d4a00ad2876af4868643f04b2c81e7 Mon Sep 17 00:00:00 2001
 From: FolkiDevv <FolkiDevv@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 19:33:23 +0300
 Subject: [PATCH] autoselector: fail over only to a member that answered after
@@ -16,14 +16,14 @@ failed it neither qualify nor rank above the others, and the selected member
 keeps its place if it answers. When every member of the active tier fails, the
 group moves straight to the next tier.
 ---
- protocol/group/autoselector.go               | 127 +++++++++-
+ protocol/group/autoselector.go               | 136 +++++++++-
  protocol/group/autoselector_failover_test.go | 249 +++++++++++++++++++
  protocol/group/autoselector_health.go        |  38 ++-
- 3 files changed, 400 insertions(+), 14 deletions(-)
+ 3 files changed, 409 insertions(+), 14 deletions(-)
  create mode 100644 protocol/group/autoselector_failover_test.go
 
 diff --git a/protocol/group/autoselector.go b/protocol/group/autoselector.go
-index d64fdbcd..4f6236a5 100644
+index d64fdbcd..19a81795 100644
 --- a/protocol/group/autoselector.go
 +++ b/protocol/group/autoselector.go
 @@ -270,6 +270,12 @@ type AutoSelector struct {
@@ -65,12 +65,13 @@ index d64fdbcd..4f6236a5 100644
  	// seconds rather than at the next tick.
  	s.access.Lock()
  	health, loaded := s.members[detour.Tag()]
-@@ -945,10 +954,80 @@ func (s *AutoSelector) watchSelected(detour adapter.Outbound) {
+@@ -945,10 +954,89 @@ func (s *AutoSelector) watchSelected(detour adapter.Outbound) {
  			health.lastDialErr = err.Error()
  		}
  	}
-+	// The check begins after the failure just recorded, so the selected member keeps its place if it answers there.
-+	since := now.Add(time.Nanosecond)
++	// The check counts what comes after the failure just recorded, so the selected member keeps its place if it
++	// answers there.
++	since := now
 +	s.failoverSince = since
  	s.evaluateLocked(now)
  	s.access.Unlock()
@@ -112,6 +113,14 @@ index d64fdbcd..4f6236a5 100644
 +		if len(results) == 0 {
 +			return
 +		}
++		for i := range results {
++			// Every probe of the check began after since, but the Windows clock moves in steps of 0.5 to 15.6 ms: a
++			// probe that failed at once, on a refused connection, would carry the stamp of the failure that began
++			// the check, and its member would count as unchecked and take a place in every batch.
++			if !results[i].at.After(since) {
++				results[i].at = since.Add(time.Nanosecond)
++			}
++		}
 +		s.commitRound(results, startedAt)
 +		select {
 +		case <-s.close:
@@ -147,7 +156,7 @@ index d64fdbcd..4f6236a5 100644
  }
  
  // recoveringLocked returns the higher-priority member the group would move back up to once it settles, while its
-@@ -1166,6 +1245,9 @@ func (s *AutoSelector) probeBatch(batch []string, urgent bool) []probeResult {
+@@ -1166,6 +1254,9 @@ func (s *AutoSelector) probeBatch(batch []string, urgent bool) []probeResult {
  }
  
  func (s *AutoSelector) probe(detour adapter.Outbound) (time.Duration, error) {
@@ -157,7 +166,7 @@ index d64fdbcd..4f6236a5 100644
  	ctx, cancel := context.WithTimeout(s.ctx, s.probeTimeout)
  	defer cancel()
  	delay, err := warmURLTest(ctx, s.link, detour)
-@@ -1423,6 +1505,7 @@ func (s *AutoSelector) enterSuspended(now time.Time, since time.Time) {
+@@ -1423,6 +1514,7 @@ func (s *AutoSelector) enterSuspended(now time.Time, since time.Time) {
  	}
  	s.suspended = true
  	s.suspendedSince = now
@@ -165,7 +174,7 @@ index d64fdbcd..4f6236a5 100644
  	since = rollbackSince(now, since)
  	rolledSamples := 0
  	rolledCooldowns := 0
-@@ -1600,6 +1683,11 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+@@ -1600,6 +1692,11 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
  		if s.passive {
  			node.suspect = health.passive.suspect(now)
  		}
@@ -177,7 +186,7 @@ index d64fdbcd..4f6236a5 100644
  		if byPriority {
  			node.priority = s.priority[tag]
  			// The fail-back gate is for moving to a member; one already carrying traffic keeps its place.
-@@ -1622,7 +1710,9 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+@@ -1622,7 +1719,9 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
  
  	eligible := make([]*rankedNode, 0, len(ordered))
  	for _, node := range ordered {
@@ -188,7 +197,7 @@ index d64fdbcd..4f6236a5 100644
  			eligible = append(eligible, node)
  		}
  	}
-@@ -1641,7 +1731,7 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+@@ -1641,7 +1740,7 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
  }
  
  func (s *AutoSelector) qualifies(node *rankedNode) bool {
@@ -197,7 +206,7 @@ index d64fdbcd..4f6236a5 100644
  		return false
  	}
  	return node.stats.FailRatio() <= s.failTolerance
-@@ -1653,7 +1743,7 @@ func (s *AutoSelector) failing(byTag map[string]*rankedNode, detour adapter.Outb
+@@ -1653,7 +1752,7 @@ func (s *AutoSelector) failing(byTag map[string]*rankedNode, detour adapter.Outb
  		return false
  	}
  	node, loaded := byTag[detour.Tag()]
@@ -206,7 +215,7 @@ index d64fdbcd..4f6236a5 100644
  }
  
  // refreshActiveSetLocked runs after the selection is settled: under the priority strategy every member above the
-@@ -1698,6 +1788,10 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+@@ -1698,6 +1797,10 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
  		}
  	}
  	current := s.selectedFor(network)
@@ -217,7 +226,7 @@ index d64fdbcd..4f6236a5 100644
  
  	if len(candidates) == 0 {
  		// Nothing qualified for this network. Keep whatever we have if it still
-@@ -1737,10 +1831,11 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+@@ -1737,10 +1840,11 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
  	// qualifies is only slower, so its open connections finish where they are.
  	if current != nil {
  		if node, loaded := byTag[current.Tag()]; loaded && s.qualifies(node) {
@@ -231,7 +240,7 @@ index d64fdbcd..4f6236a5 100644
  			return
  		}
  	}
-@@ -1761,22 +1856,34 @@ func (s *AutoSelector) updatePrioritySelectionLocked(network string, candidates
+@@ -1761,22 +1865,34 @@ func (s *AutoSelector) updatePrioritySelectionLocked(network string, candidates
  		s.setSelectedLocked(s.outbounds[candidates[0].tag], network, "best available", now, s.failing(byTag, current))
  		return
  	}
@@ -525,7 +534,7 @@ index 00000000..c87035eb
 +	}
 +}
 diff --git a/protocol/group/autoselector_health.go b/protocol/group/autoselector_health.go
-index 6b274d68..dcf08d56 100644
+index 6b274d68..be7ec8fb 100644
 --- a/protocol/group/autoselector_health.go
 +++ b/protocol/group/autoselector_health.go
 @@ -71,7 +71,10 @@ type memberHealth struct {
@@ -560,9 +569,9 @@ index 6b274d68..dcf08d56 100644
 +	return h.probeOK.After(since) && !h.probeOK.Before(h.lastFailure)
 +}
 +
-+// refutedSince reports a failed probe or dial from since on that no answering probe outdated.
++// refutedSince reports a failed probe or dial after since that no answering probe outdated.
 +func (h *memberHealth) refutedSince(since time.Time) bool {
-+	return !h.lastFailure.Before(since) && !h.confirmedSince(since)
++	return h.lastFailure.After(since) && !h.confirmedSince(since)
 +}
 +
  func (h *memberHealth) noteFailure(at time.Time) {

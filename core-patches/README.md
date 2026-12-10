@@ -16,7 +16,7 @@ replace github.com/sagernet/sing-box => github.com/throneproj/sing-box <верс
 | `sing-box/0002-autoselector-connectivity-timeout.patch` | Прямая проверка сети (`connectivity_url`) ждёт не меньше 5 с, даже когда срок проверки серверов (`timeout`) короче: короткий срок не превращает медленную, но рабочую сеть в «сеть упала» (FolkiDevv/Crown#124) | ещё не предложен |
 | `sing-box/0003-autoselector-restore-selected.patch` | Опция `restore_selected: false`: холодный старт автовыбора (без `warm`) не берёт последний выбор из cache file, первым выбирается участник по порядку сборки. Нужна после смены сети: сохранённый тег позиционный и после смены порядка указывает на случайный сервер (FolkiDevv/Crown#126) | ещё не предложен |
 
-Патчи перенесены из `core-patches/sing-box/` репозитория FolkiDevv/Crown (коммит `b534933`) побайтно. Пока Crown Android собирает ядро из Throne со своей копией патчей (до FolkiDevv/Crown#146), изменение патча делается в обоих репозиториях.
+Патчи перенесены из `core-patches/sing-box/` репозитория FolkiDevv/Crown (коммит `b534933`) побайтно. С тех пор здесь изменился `0001`: на Windows проверка отказа учитывает и мгновенные отказы (#13). Пока Crown Android собирает ядро из Throne со своей копией патчей (до FolkiDevv/Crown#146), изменение патча делается в обоих репозиториях.
 
 ## Как накладываются
 
@@ -67,5 +67,5 @@ cd core && go vet ./... && go test ./...
 Версия sing-box меняется вместе с `core/go.mod` при слиянии апстрима Throne.
 
 1. `bash core-patches/apply.sh`. Если упал — патч нужно перенести на новую версию: в клоне `throneproj/sing-box` на новом коммите `git am -3` этого патча, разреши конфликт и пересоздай файл через `git format-patch`. Остальные патчи после него накладывай так же, по порядку.
-2. В `core/`: `go vet ./...` и `go test ./...`. Тесты самих патчей запускаются в копии: `cd core/.sing-box && GOWORK=off go test ./protocol/group/` (без `GOWORK=off` Go найдёт `core/go.work`, где копии нет среди модулей). Известные падения на версии `fc5cd6065fad`: `TestPassiveSuspectLosesTheSelection` падает и без патчей (upstream), `TestFailoverChecksInBatchesDownTheRanking` из `0001` падает только на Windows (#13).
+2. В `core/`: `go vet ./...` и `go test ./...`. Тесты самих патчей запускаются в копии: `cd core/.sing-box && GOWORK=off go test ./protocol/group/` (без `GOWORK=off` Go найдёт `core/go.work`, где копии нет среди модулей). Известные падения на версии `fc5cd6065fad`: `TestPassiveSuspectLosesTheSelection` падает и без патчей (upstream).
 3. Если upstream принял изменение и новая версия его уже содержит, удали патч, строку в таблице и тест в `core/crown`, если он проверяет только наличие патча.
