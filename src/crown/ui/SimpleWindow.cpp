@@ -16,6 +16,7 @@
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/pages/StubPages.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/tray/CrownTray.h"
 
 namespace {
 
@@ -98,6 +99,7 @@ namespace Crown::Ui {
             return;
         }
         HideWindow(this);
+        if (auto *tray = Tray()) tray->windowClosedToTray();
     }
 
     void SimpleWindow::resizeEvent(QResizeEvent *event) {

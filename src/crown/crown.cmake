@@ -89,6 +89,8 @@ set(CROWN_SOURCES_MODES
 
 # ---- #42, #45 Tray ----
 set(CROWN_SOURCES_TRAY
+        src/crown/ui/tray/CrownTray.h
+        src/crown/ui/tray/CrownTray.cpp
 )
 
 # ---- #43, #44 Subscriptions ----

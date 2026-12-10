@@ -32,7 +32,7 @@ namespace Crown::Ui {
         SettingsPage *settingsPage() const { return m_settings; }
         NavRail *navRail() const { return m_nav; }
 
-        // The tray click: hides the window if the user was just in it, otherwise brings it up.
+        // The "show-main-window" hotkey: hides the window if the user was just in it, otherwise brings it up.
         void toggleFromTray();
 
     protected:
