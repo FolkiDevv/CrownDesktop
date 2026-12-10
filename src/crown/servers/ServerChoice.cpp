@@ -205,6 +205,7 @@ namespace Crown::Servers {
         auto filter = ServerList::FittingNameFilter(names, &used);
         // The ranking only picks who fits: in ping order the filter would change with every ping round, and each change
         // rewrites the selector (its ranked pool lost, a reconnect on the same choice). The same names compile the same.
+        // Only a country cut by the size limit still changes with the pings, as the cut moves.
         auto kept = names.mid(0, used);
         kept.sort();
         if (const auto stable = ServerList::ExactNameFilter(kept); QRegularExpression(stable, QRegularExpression::CaseInsensitiveOption).isValid()) {

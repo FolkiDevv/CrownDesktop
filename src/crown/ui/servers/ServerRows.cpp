@@ -265,6 +265,7 @@ namespace Crown::Ui {
         layout->addWidget(MakeText(title, TextRole::Section, this), 0, Qt::AlignBottom);
         layout->addStretch(1);
         m_note = MakeText({}, TextRole::Sub, this);
+        m_note->setWordWrap(false);
         layout->addWidget(m_note, 0, Qt::AlignBottom);
         setNote(note);
     }
