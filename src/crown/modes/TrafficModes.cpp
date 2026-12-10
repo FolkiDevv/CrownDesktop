@@ -291,16 +291,19 @@ namespace Crown {
         // switches that way.
         const bool live = model->phase() == ConnectionModel::Phase::Protected;
         bool restarted = false;
+        bool switched = false;
         if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) {
             const int routeId = ensured.id;
             restarted = model->reconnectThrough([routeId](quint64 serial) {
                 return Engine::host()->connection()->chooseRoute(routeId, false, serial);
             });
             if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) return fail(tr("Could not switch the routing profile."));
+            switched = true;
         }
-        // The same routing profile with new content, or without the group's own one: the running config is stale too.
+        // A switch the engine did not restart for, the same routing profile with new content, or the group without its own
+        // one: the running config is stale.
         // Read again: saving the group and the profile emits engine signals before this point.
-        if (const auto running = model->targetProfile(); !restarted && live && running != nullptr && (ensured.changed || groupChanged)) {
+        if (const auto running = model->targetProfile(); !restarted && live && running != nullptr && (switched || ensured.changed || groupChanged)) {
             model->reconnect(running->id);
         }
         refresh();
