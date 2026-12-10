@@ -4,15 +4,16 @@
 // patterns of the servers for whitelists (core/crown/keywords). It runs the «Авто» session of the network watcher
 // (core/crown/auto, session.go): the session, the traffic mode, the checks asked for and the watcher's state.
 // It also finds the Crown release a client updates to (core/crown/update, update.go).
+// It answers the CrownTelemetry methods of telemetry.proto too (telemetry.go).
 //
 // Throne's code reaches it at its hook points: core/main.go calls Setup before it serves the socket;
 // core/internal/rpc/dispatch.go adds Handlers to its table; rpc.Start takes the prepared Start (TakeStart), runs its
 // Adjust and Started, and ends with CoreStarted, or StartFailed on a failure; rpc.Stop begins with CoreStopping.
 //
-// crown.pb.go is generated and committed, so go test needs no protoc. After a change of crown.proto, regenerate it
-// with the toolchain of script/build_go.sh (protoc 36.2, protoc-gen-go v1.36.12):
+// crown.pb.go and telemetry.pb.go are generated and committed, so go test needs no protoc. After a change of a .proto,
+// regenerate its Go code with the toolchain of script/build_go.sh (protoc 36.2, protoc-gen-go v1.36.12):
 //
-//	cd core/crown/api && protoc -I . --go_out=. --go_opt=paths=source_relative crown.proto
+//	cd core/crown/api && protoc -I . --go_out=. --go_opt=paths=source_relative crown.proto telemetry.proto
 package api
 
 import (
@@ -45,7 +46,7 @@ type Handler = func(ctx context.Context, payload []byte) ([]byte, error)
 // Handlers are the Crown methods by name, for the RPC dispatch table. Every name starts with "Crown", so none
 // shadows a Throne method.
 func Handlers() map[string]Handler {
-	return map[string]Handler{
+	handlers := map[string]Handler{
 		"CrownPrepareStart":       handle(PrepareStart),
 		"CrownGetCheckConfig":     handle(GetCheckConfig),
 		"CrownSetSession":         handle(SetSession),
@@ -59,6 +60,10 @@ func Handlers() map[string]Handler {
 		"CrownRepairVerdict":      handle(answerRepairVerdict),
 		"CrownRepairExport":       handle(answerRepairExport),
 	}
+	for name, fn := range telemetryHandlers() {
+		handlers[name] = fn
+	}
+	return handlers
 }
 
 func handle[Req any, PReq interface {

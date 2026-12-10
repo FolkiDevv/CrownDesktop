@@ -1,0 +1,233 @@
+syntax = "proto3";
+
+package crown;
+option go_package = "ThroneCore/crown/api;api";
+
+// The telemetry API of the core (FolkiDevv/CrownDesktop#96): methods named CrownTelemetry<rpc> on the core's framed RPC
+// socket, next to crown.proto's and libcore.proto's. The Go code is generated into telemetry.pb.go (see api.go for the
+// command); the C++ code by cmake/myproto.cmake. As in crown.proto, the service is documentation only: the core answers
+// the methods by name (core/crown/api Handlers).
+//
+// The core keeps the queue and every other lasting state of telemetry in memory and writes no file of it, an elevated
+// core neither (PR #63): the client stores the state blob of CrownTelemetryExportState and gives it back with
+// CrownTelemetryRestoreState at the next start.
+//
+// Without the backend's address in the build (CROWN_TELEMETRY_URL) or without an own subscription telemetry is off:
+// nothing is queued or sent, CrownTelemetryStatus says enabled = false and CrownTelemetryRecord queues nothing.
+//
+// A method whose task is not merged yet answers the error "telemetry: not ready" (TelemetryNotReady in Go).
+//
+// Times are unix ms, 0 for none. New fields take new numbers; a number once used is never reused.
+service CrownTelemetryService {
+  // The device as the client sees it: every subscription with its effective HWID, the client's and the OS's version
+  // and the model. The core decides which subscriptions are own (the host hash of the build) and so whether telemetry
+  // is on. Call it at the start, before the first CrownTelemetryRecord, and after every write of the groups. The URLs
+  // are never logged.
+  rpc CrownTelemetrySetDevice(TelemetrySetDeviceRequest) returns (TelemetrySetDeviceResponse);
+  // Which of the URLs belong to own subscriptions: they get x-hwid and the other HWID headers even when sending the
+  // HWID is off (#103). Answers from the build's domain hashes, even without the backend's address.
+  rpc CrownTelemetryIsOwn(TelemetryIsOwnRequest) returns (TelemetryIsOwnResponse);
+  // Queues an event of the client (process "ui"). An unknown type or fields over the size limit are the call's error.
+  rpc CrownTelemetryRecord(TelemetryRecordRequest) returns (TelemetryRecordResponse);
+  // The state blob for the client to store. A long poll as CrownQueryAutoState: with wait_ms > 0 the core answers
+  // once the revision differs from known_revision, or after wait_ms (at most 20000).
+  rpc CrownTelemetryExportState(TelemetryExportStateRequest) returns (TelemetryState);
+  // Gives the stored blob back to a new core process. Only before the first event: a later or a second call is an
+  // error. A broken or foreign blob is an error too, and the queue starts empty.
+  rpc CrownTelemetryRestoreState(TelemetryRestoreStateRequest) returns (TelemetryRestoreStateResponse);
+  // What the «Телеметрия» section shows (#106).
+  rpc CrownTelemetryStatus(TelemetryStatusRequest) returns (TelemetryStatus);
+
+  // A cause to send now (#100).
+  rpc CrownTelemetryTrigger(TelemetryTriggerRequest) returns (TelemetryTriggerResponse);
+  // The checked remote changes waiting for the client (#100, applied by #105). A long poll as CrownTelemetryExportState.
+  rpc CrownTelemetryRemoteChanges(TelemetryRemoteChangesRequest) returns (TelemetryRemoteChanges);
+  // What the client did with a remote change: the core sends it as remote_change_result (#100).
+  rpc CrownTelemetryRemoteChangeResult(TelemetryRemoteChangeResultRequest) returns (TelemetryRemoteChangeResultResponse);
+  // The history of remote changes for the «Изменения администратора» screen (#100, #105).
+  rpc CrownTelemetryRemoteHistory(TelemetryRemoteHistoryRequest) returns (TelemetryRemoteHistory);
+  // Packs and sends a log to support (#98, #100), waiting for the answer up to wait_ms.
+  rpc CrownTelemetrySendLog(TelemetrySendLogRequest) returns (TelemetrySendLogResponse);
+  // A crash of the client or of the core, turned into a crash event (#99, recorded by #102).
+  rpc CrownTelemetryReportCrash(TelemetryReportCrashRequest) returns (TelemetryReportCrashResponse);
+}
+
+message TelemetrySubscription {
+  string url = 1;
+  // The effective HWID of the subscription: its own parameter, then the group's, then the device's.
+  string hwid = 2;
+}
+
+message TelemetrySetDeviceRequest {
+  // All the subscriptions of the client; the core keeps the identity pairs of the own ones only (at most 16).
+  repeated TelemetrySubscription subscriptions = 1;
+  // The client's version, "1.0.0-pre.N".
+  string app_version = 2;
+  // The OS's version: "10.0.26200", "15.2", "Ubuntu 24.04"; at most 64 bytes.
+  string os_version = 3;
+  // The model from the HWID header x-device-model, "" for none.
+  string model = 4;
+}
+
+message TelemetrySetDeviceResponse {
+  // Telemetry is on: the build has the backend's address and an own subscription is among the subscriptions.
+  bool enabled = 1;
+}
+
+message TelemetryIsOwnRequest {
+  repeated string urls = 1;
+}
+
+message TelemetryIsOwnResponse {
+  // own[i] answers urls[i].
+  repeated bool own = 1;
+}
+
+message TelemetryRecordRequest {
+  // The event's type of the contract, e.g. "settings_snapshot", "subscription_update".
+  string type = 1;
+  // The event's own fields, a JSON object without the common ones (id, seq, t, mono, process, net), which the core sets.
+  string fields_json = 2;
+}
+
+message TelemetryRecordResponse {
+  // The event went to the queue; false while telemetry is off or before it was switched on.
+  bool queued = 1;
+}
+
+message TelemetryExportStateRequest {
+  int64 known_revision = 1;
+  int32 wait_ms = 2;
+}
+
+message TelemetryState {
+  // Changes whenever the state does. Compare it for a difference, not for order: a new core process starts from
+  // another number.
+  int64 revision = 1;
+  // The blob to store as it is, at most 8 MiB; empty while telemetry has no state to keep.
+  bytes state = 2;
+}
+
+message TelemetryRestoreStateRequest {
+  bytes state = 1;
+}
+
+message TelemetryRestoreStateResponse {}
+
+message TelemetryStatusRequest {}
+
+message TelemetryStatus {
+  bool enabled = 1;
+  int32 pending_events = 2;
+  int64 last_delivery_t = 3;
+  int64 last_failure_t = 4;
+  // The kind of the last failure (#100), "" for none.
+  string last_failure_kind = 5;
+  // A log waits to be sent.
+  bool log_pending = 6;
+  // The farewell send runs: the last own subscription is gone and the queue goes out with the stored pairs.
+  bool farewell = 7;
+}
+
+message TelemetryTriggerRequest {
+  // "foreground" (the window was shown), "subscription" (an own subscription was updated) or "exit".
+  string reason = 1;
+}
+
+message TelemetryTriggerResponse {}
+
+message TelemetryRemoteChangesRequest {
+  int64 known_revision = 1;
+  int32 wait_ms = 2;
+}
+
+// A remote change the core has checked (signature, pair, replay, expiry, values): the client applies it.
+message TelemetryRemoteChange {
+  string id = 1;
+  int64 n = 2;
+  string kid = 3;
+  // The settings to set, a JSON object of the contract's keys (traffic_mode, remote_dns, …); "{}" for none.
+  string settings_json = 4;
+  // The actions to run, a JSON array of the contract (update_subscription, reconnect, …); "[]" for none.
+  string actions_json = 5;
+  // When the operator signed it.
+  int64 iat = 6;
+}
+
+message TelemetryRemoteChanges {
+  int64 revision = 1;
+  repeated TelemetryRemoteChange changes = 2;
+  // The core asks the client for its log (the action send_log): the client sends it with CrownTelemetrySendLog,
+  // reason "remote" and remote_change_id = log_request_change_id.
+  bool log_requested = 3;
+  string log_request_change_id = 4;
+}
+
+message TelemetryRemoteChangeResultRequest {
+  string change_id = 1;
+  // "applied", "partially_skipped" or "rejected".
+  string status = 2;
+  repeated string reasons = 3;
+  // What was not applied, "key:reason" or "action:reason" ("reconnect:service_off", "traffic_mode:not_remote").
+  repeated string skipped = 4;
+  // The Crown-Log-Id of the log sent for the change, "" for none.
+  string log_id = 5;
+}
+
+message TelemetryRemoteChangeResultResponse {}
+
+message TelemetryRemoteHistoryRequest {}
+
+message TelemetryRemoteHistoryEntry {
+  string change_id = 1;
+  int64 n = 2;
+  // When the core took the change.
+  int64 received_t = 3;
+  // "" while the client has not answered, then the status of its result.
+  string status = 4;
+  string settings_json = 5;
+  string actions_json = 6;
+  repeated string skipped = 7;
+  string log_id = 8;
+}
+
+message TelemetryRemoteHistory {
+  // Newest first.
+  repeated TelemetryRemoteHistoryEntry entries = 1;
+}
+
+message TelemetrySendLogRequest {
+  // "button", "crash", "repair" or "remote".
+  string reason = 1;
+  // The log, already cleaned of secrets by the client; for "repair" the archive below holds it instead.
+  bytes log_text = 2;
+  // For "crash": the crash event's id.
+  string crash_id = 3;
+  // For "remote": the change that asked for the log.
+  string remote_change_id = 4;
+  // For "repair": the zip of CrownRepairExport (#93).
+  bytes repair_archive = 5;
+  // How long to wait for the backend's answer, at most 100000; 0 queues the log and answers at once.
+  int32 wait_ms = 6;
+}
+
+message TelemetrySendLogResponse {
+  // The Crown-Log-Id of the log; the support's number is derived from it.
+  string log_id = 1;
+  // "sent", "queued", "rejected" or "unavailable".
+  string outcome = 2;
+}
+
+message TelemetryReportCrashRequest {
+  // "native_record" (the client's crash record, JSON) or "core_stderr" (the tail of a crashed core's stderr).
+  string source = 1;
+  bytes payload = 2;
+  // The crashed core's exit code, for "core_stderr".
+  int32 exit_code = 3;
+  int64 uptime_s = 4;
+}
+
+message TelemetryReportCrashResponse {
+  // The crash event's id, "" when nothing was queued.
+  string event_id = 1;
+}
