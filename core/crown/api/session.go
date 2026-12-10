@@ -58,7 +58,8 @@ var (
 
 // Setup starts the session's side of the core process, before it serves the socket (core/main.go): the check
 // configuration is refreshed now and every 12 hours in the background, and its downloaded copy is kept under dataDir,
-// the directory the client gives the core as XRAY_LOCATION_ASSET.
+// the directory the client gives the core as XRAY_LOCATION_ASSET; in memory for an elevated core or without dataDir
+// (newStore).
 func Setup(dataDir string) {
 	s := newStore(dataDir, privileged())
 	wiringAccess.Lock()
@@ -89,8 +90,9 @@ func newStore(dataDir string, elevated bool) *checkconfig.Store {
 // SetWatcher replaces the «Авто» watcher, for tests: nil makes a new real one on next use. It returns the one before.
 func SetWatcher(w Watcher) (previous Watcher) {
 	wiringAccess.Lock()
-	defer wiringAccess.Unlock()
 	previous, watcher = watcher, w
+	wiringAccess.Unlock()
+	// After wiringAccess: observe takes tracker.access first and reaches wiringAccess through the watcher's state.
 	tracker.reset()
 	return previous
 }
