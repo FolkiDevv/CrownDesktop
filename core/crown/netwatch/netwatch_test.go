@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"ThroneCore/crown/regime"
 	"ThroneCore/internal/scan"
 )
 
@@ -181,6 +182,9 @@ func TestControlOfAGoneNetworkFailsAsNetworkGone(t *testing.T) {
 	}
 	if !errors.Is(err, ErrGone) || !errors.Is(err, scan.ErrNoEgress) {
 		t.Fatalf("error %v is not ErrGone wrapping scan.ErrNoEgress", err)
+	}
+	if !regime.IsNetworkGone(err) {
+		t.Fatalf("regime.IsNetworkGone(%v) is false", err)
 	}
 	var errno syscall.Errno
 	if !errors.As(err, &errno) || errno != errNetDown {
