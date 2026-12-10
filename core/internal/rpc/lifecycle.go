@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"ThroneCore/crown/checkcache"
 	"ThroneCore/gen"
 	"ThroneCore/internal/boxmain"
 	"ThroneCore/internal/probe"
@@ -203,15 +204,24 @@ func (s *server) CheckConfig(ctx context.Context, in *gen.LoadConfigReq) (out *g
 			out.Error = To(fmt.Sprintf("CheckConfig panic: %v", r))
 		}
 	}()
+	// Crown: the verdicts are kept (core/crown/checkcache); a panic is not.
+	kind, config := checkcache.KindSingBox, in.GetCoreConfig()
 	if in.GetNeedXray() {
-		if err := xray.CheckXrayConfig(in.GetXrayConfig()); err != nil {
-			out.Error = To(err.Error())
-		}
-		return
+		kind, config = checkcache.KindXray, in.GetXrayConfig()
 	}
-	err := boxmain.Check([]byte(*in.CoreConfig))
-	if err != nil {
-		out.Error = To(err.Error())
+	if verdict := checkcache.Default.Verdict(kind, config, func() string {
+		if in.GetNeedXray() {
+			if err := xray.CheckXrayConfig(in.GetXrayConfig()); err != nil {
+				return err.Error()
+			}
+			return ""
+		}
+		if err := boxmain.Check([]byte(*in.CoreConfig)); err != nil {
+			return err.Error()
+		}
+		return ""
+	}); verdict != "" {
+		out.Error = To(verdict)
 	}
 	return
 }
