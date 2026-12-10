@@ -24,9 +24,13 @@ type member struct {
 	outbound.Adapter
 }
 
-func (member) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) { return nil, net.ErrClosed }
+func (member) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
+	return nil, net.ErrClosed
+}
 
-func (member) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) { return nil, net.ErrClosed }
+func (member) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return nil, net.ErrClosed
+}
 
 type members struct {
 	adapter.OutboundManager
