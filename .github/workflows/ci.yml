@@ -278,8 +278,11 @@ jobs:
           retention-days: ${{ env.ARTIFACT_DAYS }}
 
   # Upstream's build-go darwin arm64 and build-cpp macos-latest arm64 in one job.
+  # Temporarily not on pull requests into dev: hosted macOS arm64 runners are often not assigned, and every dev pull
+  # request waited for reruns. Release pull requests into main, pushes to dev and manual runs still build macOS.
   app-macos:
     name: App macos-arm64
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: macos-latest
     env:
       DEST: ${{ github.workspace }}/deployment/darwin-arm64
