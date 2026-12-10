@@ -88,7 +88,8 @@ func (w *Watcher) Attach(r Running) {
 	w.sync("core started")
 }
 
-// Detach forgets the core: it stopped.
+// Detach forgets the core: it stopped. It waits for a switch of the clash mode in flight, which closes the core's
+// connections, so the caller must not hold a lock that the core needs to close them.
 func (w *Watcher) Detach() {
 	// After a switch in flight: none reaches the stopped core after Detach.
 	w.syncAccess.Lock()
