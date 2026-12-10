@@ -55,8 +55,47 @@
         <translation>Добавить сервер</translation>
     </message>
     <message>
-        <source>Here you will add a subscription or a server: from the clipboard, a QR code, a link or a file.</source>
-        <translation>Здесь можно будет добавить подписку или сервер: из буфера обмена, по QR-коду, по ссылке или из файла.</translation>
+        <source>The format is detected by itself: a subscription, a server link or a config.</source>
+        <translation>Формат определится сам: подписка, ссылка на сервер или конфигурация.</translation>
+    </message>
+    <message>
+        <source>You can also drag a file or a picture with a QR code into this window.</source>
+        <translation>Можно просто перетащить файл или картинку с QR-кодом в это окно.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::AddWays</name>
+    <message>
+        <source>Paste from the clipboard</source>
+        <translation>Вставить из буфера обмена</translation>
+    </message>
+    <message>
+        <source>A copied subscription or server link</source>
+        <translation>Скопированная ссылка на подписку или сервер</translation>
+    </message>
+    <message>
+        <source>QR code on the screen</source>
+        <translation>QR-код с экрана</translation>
+    </message>
+    <message>
+        <source>Finds a QR code on the screen or in a picture</source>
+        <translation>Найдём QR-код на экране или на картинке</translation>
+    </message>
+    <message>
+        <source>Enter a link</source>
+        <translation>Ввести ссылку</translation>
+    </message>
+    <message>
+        <source>Type or paste it yourself</source>
+        <translation>Набрать или вставить самому</translation>
+    </message>
+    <message>
+        <source>Open a file</source>
+        <translation>Открыть файл</translation>
+    </message>
+    <message>
+        <source>A config, a WireGuard .conf or a picture with a QR code</source>
+        <translation>Конфигурация, WireGuard .conf или картинка с QR-кодом</translation>
     </message>
 </context>
 <context>
@@ -367,6 +406,173 @@
     <message>
         <source>The connect button, the server and the traffic mode will appear here.</source>
         <translation>Здесь появятся кнопка подключения, сервер и режим трафика.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::Importer</name>
+    <message>
+        <source>«%1» could not be opened.</source>
+        <translation>Файл «%1» не открывается.</translation>
+    </message>
+    <message>
+        <source>«%1» is larger than 50 MB.</source>
+        <translation>Файл «%1» больше 50 МБ.</translation>
+    </message>
+    <message>
+        <source>No QR code was found in «%1».</source>
+        <translation>В «%1» не найден QR-код.</translation>
+    </message>
+    <message>
+        <source>«%1» is neither a config nor a picture with a QR code.</source>
+        <translation>«%1» — не конфигурация и не картинка с QR-кодом.</translation>
+    </message>
+    <message>
+        <source>The clipboard is empty. Copy a link first</source>
+        <translation>Буфер обмена пуст. Сначала скопируйте ссылку</translation>
+    </message>
+    <message>
+        <source>Could not take a screenshot</source>
+        <translation>Не удалось сделать снимок экрана</translation>
+    </message>
+    <message>
+        <source>Save the picture with the QR code and open it as a file.</source>
+        <translation>Сохраните картинку с QR-кодом и откройте её как файл.</translation>
+    </message>
+    <message>
+        <source>No QR code found</source>
+        <translation>QR-код не найден</translation>
+    </message>
+    <message>
+        <source>Open the QR code so that the whole of it is on the screen, then try again.</source>
+        <translation>Откройте QR-код так, чтобы он целиком был на экране, и попробуйте снова.</translation>
+    </message>
+    <message>
+        <source>Enter a link</source>
+        <translation>Ввести ссылку</translation>
+    </message>
+    <message>
+        <source>A subscription or server link from your VPN service.</source>
+        <translation>Ссылка на подписку или на сервер от вашего VPN-сервиса.</translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation>Ссылка</translation>
+    </message>
+    <message>
+        <source>https://… or vless://…</source>
+        <translation>https://… или vless://…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>Open a file</source>
+        <translation>Открыть файл</translation>
+    </message>
+    <message>
+        <source>Waiting for the previous subscription to load</source>
+        <translation>Ждём, пока загрузится предыдущая подписка</translation>
+    </message>
+    <message>
+        <source>This subscription has already been added</source>
+        <translation>Эта подписка уже добавлена</translation>
+    </message>
+    <message>
+        <source>These servers have already been added</source>
+        <translation>Эти серверы уже добавлены</translation>
+    </message>
+    <message>
+        <source>Add a subscription?</source>
+        <translation>Добавить подписку?</translation>
+    </message>
+    <message>
+        <source>Another program asks to add a subscription from the site %1.</source>
+        <translation>Другая программа просит добавить подписку с сайта %1.</translation>
+    </message>
+    <message>
+        <source>Another program asks to add the subscription «%1» from the site %2.</source>
+        <translation>Другая программа просит добавить подписку «%1» с сайта %2.</translation>
+    </message>
+    <message>
+        <source>Add it only if you trust its source. Nothing is downloaded until you answer.</source>
+        <translation>Добавляйте, только если доверяете её источнику. До вашего ответа ничего не скачивается.</translation>
+    </message>
+    <message>
+        <source>Add servers?</source>
+        <translation>Добавить серверы?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Another program asks to add %n server(s).</source>
+        <translation>
+            <numerusform>Другая программа просит добавить %n сервер.</numerusform>
+            <numerusform>Другая программа просит добавить %n сервера.</numerusform>
+            <numerusform>Другая программа просит добавить %n серверов.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Add them only if you trust their source.</source>
+        <translation>Добавляйте, только если доверяете их источнику.</translation>
+    </message>
+    <message>
+        <source>Could not add the subscription</source>
+        <translation>Не удалось добавить подписку</translation>
+    </message>
+    <message>
+        <source>Loading the subscription…</source>
+        <translation>Загружаем подписку…</translation>
+    </message>
+    <message>
+        <source>The subscription is still loading. It is added once it loads</source>
+        <translation>Подписка ещё загружается. Она добавится, когда загрузится</translation>
+    </message>
+    <message>
+        <source>My servers</source>
+        <translation>Мои серверы</translation>
+    </message>
+    <message>
+        <source>Could not add the servers</source>
+        <translation>Не удалось добавить серверы</translation>
+    </message>
+    <message>
+        <source>Add from the clipboard?</source>
+        <translation>Добавить из буфера обмена?</translation>
+    </message>
+    <message>
+        <source>The clipboard holds a subscription link (%1).</source>
+        <translation>В буфере обмена ссылка на подписку (%1).</translation>
+    </message>
+    <message numerus="yes">
+        <source>The clipboard holds %n server(s).</source>
+        <translation>
+            <numerusform>В буфере обмена %n сервер.</numerusform>
+            <numerusform>В буфере обмена %n сервера.</numerusform>
+            <numerusform>В буфере обмена %n серверов.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Не сейчас</translation>
+    </message>
+    <message>
+        <source>This can take up to two minutes.</source>
+        <translation>Это может занять до двух минут.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>ОК</translation>
+    </message>
+    <message>
+        <source>This is not a VPN service link</source>
+        <translation>Это не ссылка VPN-сервиса</translation>
+    </message>
+    <message>
+        <source>It does not look like a link from a VPN service, so nothing was added. Copy the subscription or server link your VPN service gave you.</source>
+        <translation>Это не похоже на ссылку VPN-сервиса, поэтому ничего не добавлено. Скопируйте ссылку на подписку или сервер, которую дал ваш VPN-сервис.</translation>
     </message>
 </context>
 <context>
@@ -724,6 +930,25 @@
     <message>
         <source>Crown %1 · %2 channel</source>
         <translation>Crown %1 · канал %2</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::WelcomePane</name>
+    <message>
+        <source>Where do I get a link?</source>
+        <translation>Где взять ссылку?</translation>
+    </message>
+    <message>
+        <source>Your VPN service gives it after you sign up or pay: in your account on its website, in a Telegram bot or in an email. Copy it, and the app will offer to add it. A file or a picture with a QR code can be dragged into this window.</source>
+        <translation>Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её — приложение само предложит добавить. Файл или картинку с QR-кодом можно перетащить в это окно.</translation>
+    </message>
+    <message>
+        <source>Welcome</source>
+        <translation>Добро пожаловать</translation>
+    </message>
+    <message>
+        <source>To connect, add a server. The quickest way is a link from your VPN service.</source>
+        <translation>Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.</translation>
     </message>
 </context>
 </TS>
