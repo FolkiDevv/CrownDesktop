@@ -66,7 +66,22 @@ namespace {
         return scroll;
     }
 
-    void crownUpdateShowOffer(QWidget *inWindow, const Offer &offer) {
+    // The background check's offer, waiting for the simple window to be on screen.
+    struct CrownUpdatePrompt {
+        bool pending = false;
+    };
+
+    CrownUpdatePrompt &crownUpdatePrompt() {
+        static CrownUpdatePrompt prompt;
+        return prompt;
+    }
+
+    void crownUpdateOfferIfDue();
+
+    // An offer the background check opens by itself waits before it takes clicks, as other dialogs that open by themselves.
+    constexpr int kCrownUpdateArmMs = 800;
+
+    void crownUpdateShowOffer(QWidget *inWindow, const Offer &offer, bool background) {
         auto *dialog = new Crown::Ui::InWindowDialog(inWindow);
         dialog->setTitle(crownUpdateTitle(offer));
         if (offer.preview) dialog->addParagraph(QCoreApplication::translate("Crown::Ui::UpdateUi", "A preview version can have bugs."));
@@ -81,6 +96,12 @@ namespace {
         dialog->setDismissAction([version] {
             Crown::CrownSettings::instance()->setValue(QString::fromLatin1(kCrownUpdateDismissedKey), version);
         });
+        // Another dialog took its place: the user did not answer, the offer comes back after that one.
+        dialog->setReplacedAction([] {
+            crownUpdatePrompt().pending = true;
+            QMetaObject::invokeMethod(Updater::instance(), [] { crownUpdateOfferIfDue(); }, Qt::QueuedConnection);
+        });
+        if (background) dialog->setArmDelay(kCrownUpdateArmMs);
         dialog->addButton(Updater::InstallsItself() ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Update") : QCoreApplication::translate("Crown::Ui::UpdateUi", "Download"),
                           [] { Updater::instance()->install(); }, Crown::Ui::TextButton::Style::Filled);
         dialog->open();
@@ -92,16 +113,6 @@ namespace {
         dialog->addParagraph(text);
         dialog->addButton(QCoreApplication::translate("Crown::Ui::UpdateUi", "OK"));
         dialog->open();
-    }
-
-    // The background check's offer, waiting for the simple window to be on screen.
-    struct CrownUpdatePrompt {
-        bool pending = false;
-    };
-
-    CrownUpdatePrompt &crownUpdatePrompt() {
-        static CrownUpdatePrompt prompt;
-        return prompt;
     }
 
     void crownUpdateOfferIfDue() {
@@ -124,7 +135,7 @@ namespace {
             return;
         }
         prompt.pending = false;
-        crownUpdateShowOffer(window, *offer);
+        crownUpdateShowOffer(window, *offer, true);
     }
 
     // Shows the outcome of an installation in the active interface.
@@ -233,7 +244,7 @@ namespace Crown::Ui::UpdateUi {
             if (!ok) {
                 Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Could not check for updates: %1").arg(error));
             } else if (const auto &offer = Updater::instance()->offer()) {
-                crownUpdateShowOffer(row, *offer);
+                crownUpdateShowOffer(row, *offer, false);
             } else {
                 Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown is up to date"));
             }

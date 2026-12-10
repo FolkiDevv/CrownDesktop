@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -294,6 +295,35 @@ func TestCheck(t *testing.T) {
 	}
 	if fake.requests.Load()-before != 1 {
 		t.Errorf("up to date: %d requests, want only the list", fake.requests.Load()-before)
+	}
+}
+
+func TestCheckListDirectWhenRateLimited(t *testing.T) {
+	fake := &fakeGitHub{
+		releases: []Release{full("v1.0.0-pre.2", true)},
+		sums:     map[string]string{"v1.0.0-pre.2": sumB + "  " + winFile + "\n"},
+	}
+	checker := fake.serve(t)
+	// The proxy's exit has used up its API requests.
+	var limited atomic.Int32
+	exit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limited.Add(1)
+		http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+	}))
+	t.Cleanup(exit.Close)
+	exitAddress := strings.TrimPrefix(exit.URL, "http://")
+	checker.Dialer = func() DialFunc {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, exitAddress)
+		}
+	}
+	_, err := checker.Check(context.Background(), Request{Current: "1.0.0-pre.1", AllowPreview: true, Platform: "windows-x64"})
+	// The list came directly; SHA256SUMS still goes through the proxy, which here refuses it too.
+	if err == nil || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), SumsFile) {
+		t.Errorf("err = %v, want only SHA256SUMS refused", err)
+	}
+	if limited.Load() != 2 || fake.requests.Load() != 1 {
+		t.Errorf("through the proxy %d, directly %d; want 2 (list, SHA256SUMS) and 1 (list)", limited.Load(), fake.requests.Load())
 	}
 }
 

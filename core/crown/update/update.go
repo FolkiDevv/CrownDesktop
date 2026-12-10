@@ -281,10 +281,22 @@ func (c *Checker) Check(ctx context.Context, request Request) (*Offer, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	client, closeClient := c.client()
+	var dial DialFunc
+	if c.Dialer != nil {
+		dial = c.Dialer()
+	}
+	client, closeClient := newClient(dial)
 	defer closeClient()
 
 	data, err := get(ctx, client, c.Source.ReleasesURL, MaxReleasesSize, true)
+	// Without a token GitHub answers 60 API requests an hour per address, and the users of one VPN server share its
+	// address: when they have used them up, the list comes directly. The files have no such limit.
+	var status *statusError
+	if dial != nil && errors.As(err, &status) && (status.code == http.StatusForbidden || status.code == http.StatusTooManyRequests) {
+		direct, closeDirect := newClient(nil)
+		defer closeDirect()
+		data, err = get(ctx, direct, c.Source.ReleasesURL, MaxReleasesSize, true)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -317,18 +329,15 @@ func (c *Checker) Check(ctx context.Context, request Request) (*Offer, error) {
 	}, nil
 }
 
-func (c *Checker) client() (*http.Client, func()) {
+// newClient connects through dial, or directly when it is nil.
+func newClient(dial DialFunc) (*http.Client, func()) {
 	transport := &http.Transport{
 		Proxy:             nil,
 		ForceAttemptHTTP2: true,
 		DisableKeepAlives: true,
+		DialContext:       dial,
 	}
-	if c.Dialer != nil {
-		if dial := c.Dialer(); dial != nil {
-			transport.DialContext = dial
-		}
-	}
-	if transport.DialContext == nil {
+	if dial == nil {
 		transport.DialContext = (&net.Dialer{}).DialContext
 	}
 	client := &http.Client{
@@ -348,6 +357,16 @@ func (c *Checker) client() (*http.Client, func()) {
 	return client, transport.CloseIdleConnections
 }
 
+// statusError is an answer other than 200.
+type statusError struct {
+	address string
+	code    int
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("%s: HTTP %d", e.address, e.code)
+}
+
 func get(ctx context.Context, client *http.Client, address string, limit int64, api bool) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -364,7 +383,7 @@ func get(ctx context.Context, client *http.Client, address string, limit int64, 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: HTTP %d", address, response.StatusCode)
+		return nil, &statusError{address: address, code: response.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
