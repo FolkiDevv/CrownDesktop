@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <QGridLayout>
+#include <QImage>
 #include <QLabel>
 #include <QPainter>
 #include <QResizeEvent>
@@ -95,24 +96,29 @@ namespace {
         bool m_single = false;
     };
 
-    // The crown on its primary container square above «Добро пожаловать».
+    // Crown's own app icon (res/crown/Crown.png, made from Crown Android's in #4) above «Добро пожаловать»: the mockup's
+    // square there stands for it.
     class CrownWelcomeMark : public QWidget {
     public:
         explicit CrownWelcomeMark(QWidget *parent) : QWidget(parent) {
             setFixedSize(72, 72);
-            QObject::connect(Crown::Ui::SimpleTheme::instance(), &Crown::Ui::SimpleTheme::changed, this, [this] { update(); });
         }
 
     protected:
         void paintEvent(QPaintEvent *) override {
-            const auto &c = Crown::Ui::Colors();
+            const qreal ratio = devicePixelRatioF();
+            if (m_icon.isNull() || m_icon.devicePixelRatio() != ratio) {
+                // Scaled once per screen density: a 512 px picture drawn straight at 72 px comes out jagged.
+                m_icon = QImage(QStringLiteral(":/Throne/Crown.png"))
+                             .scaled(QSize(72, 72) * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                m_icon.setDevicePixelRatio(ratio);
+            }
             QPainter p(this);
-            p.setRenderHint(QPainter::Antialiasing);
-            p.setPen(Qt::NoPen);
-            p.setBrush(c.primaryContainer);
-            p.drawRoundedRect(QRectF(rect()), 24, 24);
-            Crown::Ui::Icons::Paint(p, QRectF(17, 17, 38, 38), QStringLiteral("crown"), c.onPrimaryContainer);
+            p.drawImage(QPointF(0, 0), m_icon);
         }
+
+    private:
+        QImage m_icon;
     };
 
     // «Где взять ссылку?»: an outlined box (the mockup's .whereis).

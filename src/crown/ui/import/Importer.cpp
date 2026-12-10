@@ -65,9 +65,26 @@ namespace {
         return line;
     }
 
+    // A line break may fall anywhere in `text`: a long host or name with no space wraps in the dialog instead of running off
+    // its edge, where its end (the part that names the site) would be cut away.
+    QString crownImportBreakable(const QString &text) {
+        QString out;
+        out.reserve(text.size() * 2);
+        for (qsizetype i = 0; i < text.size(); i++) {
+            out += text.at(i);
+            if (i + 1 < text.size() && !text.at(i).isHighSurrogate()) out += QChar(0x200B);
+        }
+        return out;
+    }
+
     QString crownImportShort(const QString &text) {
-        const QString line = crownImportLine(text);
-        return line.size() <= crownImportMaxShown ? line : line.left(crownImportMaxShown - 1) + QChar(0x2026);
+        QString line = crownImportLine(text);
+        if (line.size() > crownImportMaxShown) {
+            line = line.left(crownImportMaxShown - 1);
+            if (line.back().isHighSurrogate()) line.chop(1);
+            line += QChar(0x2026);
+        }
+        return crownImportBreakable(line);
     }
 
     // A host keeps its end, the part that names the site: «bank.example.com.attacker.net» must not read «bank.example…».
@@ -83,7 +100,7 @@ namespace {
 
     QString crownImportShortHost(const QString &host) {
         const QString line = crownImportAsciiHost(host);
-        return line.size() <= crownImportMaxShown ? line : QChar(0x2026) + line.right(crownImportMaxShown - 1);
+        return crownImportBreakable(line.size() <= crownImportMaxShown ? line : QChar(0x2026) + line.right(crownImportMaxShown - 1));
     }
 
     bool crownImportDeclined(const QString &fingerprint) {
