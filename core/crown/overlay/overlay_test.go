@@ -139,7 +139,9 @@ func TestWhitelistDNSGoesThroughTheTunnel(t *testing.T) {
 // appendDnsRoute: the AAAA guard and the race the config's remote DNS rules have, under a race tag of their own.
 func TestWhitelistDNSRacesBehindTheIPv6GuardLikeTheRemoteDNS(t *testing.T) {
 	before := rulesJSON(t, load(t, raceFixture).DNS.Rules)
-	rules := rulesJSON(t, applied(t, raceFixture, desktopParams()).DNS.Rules)
+	p := desktopParams()
+	p.RemoteDNSDisableIPv6 = true // as the fixture was generated
+	rules := rulesJSON(t, applied(t, raceFixture, p).DNS.Rules)
 	w := ModeWhitelist
 	want := []map[string]any{
 		{"clash_mode": w, "query_type": "AAAA", "action": "predefined"},
@@ -161,10 +163,11 @@ func TestWhitelistDNSRacesBehindTheIPv6GuardLikeTheRemoteDNS(t *testing.T) {
 	}
 }
 
-func TestWhitelistDNSSendsAAAAOnWhenTheRemoteDNSDoes(t *testing.T) {
-	for _, rule := range rulesJSON(t, applied(t, fixture, desktopParams()).DNS.Rules) {
-		if rule["clash_mode"] == ModeWhitelist && rule["action"] == "predefined" {
-			t.Fatalf("no AAAA guard without one on the remote DNS: %v", rule)
+func TestWhitelistDNSSendsAAAAOnWhenIPv6IsOn(t *testing.T) {
+	// The setting decides, not the guards the config's own remote DNS rules have.
+	for _, rule := range rulesJSON(t, applied(t, raceFixture, desktopParams()).DNS.Rules) {
+		if _, guard := rule["query_type"]; guard && rule["clash_mode"] == ModeWhitelist {
+			t.Fatalf("an AAAA guard with IPv6 on: %v", rule)
 		}
 	}
 }
@@ -387,5 +390,25 @@ func TestFailedApplyAddsNoSections(t *testing.T) {
 	p.RouteIndex = 1
 	if err := Apply(options, p); err == nil || options.Route != nil || options.DNS != nil {
 		t.Fatalf("err %v, route %v, dns %v", err, options.Route, options.DNS)
+	}
+}
+
+// With IPv6 off and no rule of the config sending queries to the remote DNS (the final DNS goes direct), the guard is
+// still there: the config cannot tell, the setting can.
+func TestIPv6GuardWithoutRemoteDNSRules(t *testing.T) {
+	options := load(t, fixture)
+	options.DNS.Rules = options.DNS.Rules[:len(options.DNS.Rules)-1] // the final rule to dns-remote
+	p := desktopParams()
+	p.RemoteDNSDisableIPv6 = true
+	if err := Apply(options, p); err != nil {
+		t.Fatal(err)
+	}
+	rules := rulesJSON(t, options.DNS.Rules)
+	want := []map[string]any{
+		{"clash_mode": ModeWhitelist, "query_type": "AAAA", "action": "predefined"},
+		{"clash_mode": ModeWhitelist, "server": "dns-remote"},
+	}
+	if !reflect.DeepEqual(rules[fixtureDNSIndex:fixtureDNSIndex+2], want) {
+		t.Fatalf("overlay DNS rules: %v", rules)
 	}
 }

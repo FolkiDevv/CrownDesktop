@@ -89,7 +89,7 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 			case *option.HTTPMixedInboundOptions:
 				typed.ListenPort = mixedPort
 			case *option.DirectInboundOptions:
-				typed.ListenPort = freePort(t)
+				typed.ListenPort = 0 // any free port: nothing here queries it
 			}
 		}
 		options.Experimental.CacheFile.Path = filepath.Join(dir, "cache.db")

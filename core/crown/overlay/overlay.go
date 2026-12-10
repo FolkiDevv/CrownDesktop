@@ -34,6 +34,11 @@ type Params struct {
 	DNSLocal  string
 	DNSDirect string
 
+	// RemoteDNSDisableIPv6 is the routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer
+	// AAAA queries empty, as the generator's remote DNS rules do. The config does not show it when no rule of its own
+	// sends queries to the remote DNS.
+	RemoteDNSDisableIPv6 bool
+
 	// InitialMode is the clash mode the core starts in; empty is ModeDefault.
 	InitialMode string
 }
@@ -139,7 +144,7 @@ func overlayRouteRules(p Params) ([]option.Rule, error) {
 }
 
 // overlayDNSRules send every query the rules ahead leave to the remote DNS, the way the generator's appendDnsRoute sends
-// one there: behind an AAAA guard when the config's remote DNS rules have one, and as a race when it races several
+// one there: behind an AAAA guard when IPv6 is off for the remote DNS, and as a race when it races several
 // remote servers.
 func overlayDNSRules(dns *option.DNSOptions, p Params, members []string) ([]option.DNSRule, error) {
 	conditions := func(extra map[string]any) map[string]any {
@@ -150,7 +155,7 @@ func overlayDNSRules(dns *option.DNSOptions, p Params, members []string) ([]opti
 		return rule
 	}
 	var rules []any
-	if remoteDisablesIPv6(dns.Rules, p.DNSRemote) {
+	if p.RemoteDNSDisableIPv6 {
 		rules = append(rules, conditions(map[string]any{"query_type": []string{"AAAA"}, "action": "predefined"}))
 	}
 	if len(members) < 2 {
@@ -202,34 +207,6 @@ func remoteMembers(dns *option.DNSOptions, remote string) []string {
 		members = append(members, remote+"-"+strconv.Itoa(i))
 	}
 	return members
-}
-
-// remoteDisablesIPv6 says whether the config's first rule that sends queries to the remote DNS stands behind an AAAA
-// guard, which the generator puts there when IPv6 is off for the remote DNS. Without such a rule it is unknown and the
-// overlay sends AAAA queries on.
-func remoteDisablesIPv6(rules []option.DNSRule, remote string) bool {
-	for i, rule := range rules {
-		action := rule.DefaultOptions.DNSRuleAction
-		routes := action.Action == "route" && action.RouteOptions.Server == remote
-		evaluates := action.Action == "evaluate" && action.EvaluateOptions.Server == remote
-		if rule.Type != "" && rule.Type != "default" || !routes && !evaluates {
-			continue
-		}
-		// A race group's guard stands before its first evaluate.
-		for evaluates && i > 0 && rules[i-1].DefaultOptions.Action == "evaluate" {
-			i--
-		}
-		return i > 0 && isIPv6Guard(rules[i-1])
-	}
-	return false
-}
-
-func isIPv6Guard(rule option.DNSRule) bool {
-	options := rule.DefaultOptions
-	predefined := options.PredefinedOptions
-	return (rule.Type == "" || rule.Type == "default") && options.Action == "predefined" &&
-		len(options.QueryType) == 1 && options.QueryType[0].String() == "AAAA" &&
-		(predefined.Rcode == nil || *predefined.Rcode == 0) && len(predefined.Answer) == 0
 }
 
 // freeRacePrefix is a race tag prefix no rule of the config uses yet.
