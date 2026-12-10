@@ -103,7 +103,12 @@ namespace {
         });
         if (background) dialog->setArmDelay(kCrownUpdateArmMs);
         dialog->addButton(Updater::InstallsItself() ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Update") : QCoreApplication::translate("Crown::Ui::UpdateUi", "Download"),
-                          [] { Updater::instance()->install(); }, Crown::Ui::TextButton::Style::Filled);
+                          [] {
+                              // Answered: an offer this one replaced is not shown again.
+                              crownUpdatePrompt().pending = false;
+                              Updater::instance()->install();
+                          },
+                          Crown::Ui::TextButton::Style::Filled);
         dialog->open();
     }
 
