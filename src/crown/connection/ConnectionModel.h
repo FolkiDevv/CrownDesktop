@@ -1,0 +1,145 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QString>
+
+#include "include/engine/EngineTypes.h"
+
+class QTimer;
+
+namespace Configs {
+    class Profile;
+}
+
+namespace Crown {
+
+    // The connection as the simple interface shows it (#36): the phase of the connect button, the connection time, the
+    // speed and the problem of the home screen. It sits on Throne's engine (Engine::host()->connection(), stats(),
+    // tests(), supervisor()) and changes none of its behaviour. The tray (#42), the servers (#40) and the traffic modes
+    // (#41) use it too. Main thread only.
+    class ConnectionModel : public QObject {
+        Q_OBJECT
+
+    public:
+        enum class Phase {
+            Off,            // «VPN выключен»
+            Connecting,     // «Подключение…»: the button cancels
+            Protected,      // «Защищено», with the connection time and the speed
+            Reconnecting,   // «Переподключение…»: a restart Crown began (a new server or traffic mode)
+            Disconnecting,  // «Отключение…»: a stop asked for here is still running
+        };
+
+        enum class Problem {
+            None,
+            ServerNotResponding,  // connected, but the URL tests of the running server fail
+            ConnectionLost,       // the core stopped by itself while connected
+            StartFailed,          // the last start failed; problemText() is its error
+        };
+
+        // Created on the first call; Engine::host() must exist by then.
+        static ConnectionModel *instance();
+
+        Phase phase() const { return m_phase; }
+        // In these phases the button stops (or cancels); in Off it connects; in Disconnecting it waits.
+        bool buttonStops() const;
+
+        Problem problem() const;
+        // While true the home screen shows the problem banner, so the subscription messages (#44) stay hidden and the
+        // tray (#42) shows its «problem» icon.
+        bool hasProblem() const { return problem() != Problem::None; }
+        // ServerNotResponding: the server's name. StartFailed: the error.
+        QString problemText() const;
+
+        // Since the connection became protected; 0 outside Protected and Reconnecting.
+        qint64 connectedMs() const;
+
+        // Bytes per second through the running core; false until the first sample of a run.
+        bool hasRates() const { return m_hasRates; }
+        double downRate() const { return m_down; }
+        double upRate() const { return m_up; }
+
+        // Any profile at all; without one the button leads to «Добавить».
+        bool hasServers() const { return m_hasServers; }
+        // The running profile, else the one connectNow() would start: the simple interface's choice once #40 exists,
+        // until then the engine's resolveLastProfile() (resume target, last, remember_id), else the first profile.
+        std::shared_ptr<Configs::Profile> targetProfile() const;
+
+        // The connect button: connects in Off, stops or cancels in Connecting, Protected and Reconnecting.
+        void toggle();
+        void connectNow();
+        void disconnectNow();
+        // Starts profileId in place of the running one and shows «Переподключение…» until it runs.
+        void reconnect(int profileId);
+        // «Скрыть»: hides «Сервер … перестал отвечать» until a check succeeds again, or clears a start error.
+        void dismissProblem();
+        // The server checks run only while the home screen is on screen.
+        void setHomeVisible(bool visible);
+
+        // `m:ss`, from an hour on `h:mm:ss`.
+        static QString formatDuration(qint64 ms);
+        // «1,2 МБ/с», «180 КБ/с».
+        static QString formatRate(double bytesPerSecond);
+
+        // The server checks, as in Crown for Android (HomeViewModel): the first one 2 s after the home screen shows a
+        // protected connection, then every 30 s, every 10 s after a failure; the banner after 2 failures in a row.
+        static constexpr int kFirstCheckMs = 2000;
+        static constexpr int kCheckIntervalMs = 30000;
+        static constexpr int kCheckRetryMs = 10000;
+        static constexpr int kFailuresForBanner = 2;
+        // A core exit this soon after the connection dropped by itself still counts as its cause.
+        static constexpr int kLossWindowMs = 5000;
+
+    signals:
+        void phaseChanged();
+        void problemChanged();
+        void ratesChanged();
+        // targetProfile() or its values (name, ping) may have changed; hasServers() too.
+        void targetChanged();
+
+    private:
+        explicit ConnectionModel(QObject *parent = nullptr);
+
+        void onState(Engine::ConnectionState state);
+        void onStartFinished(Engine::StartOutcome outcome, const QString &error);
+        void onCoreExited();
+        void setPhase(Phase phase);
+        void refreshServers();
+        void updateChecks();
+        void runCheck();
+        void onCheckDone(quint64 gen, int profileId, std::optional<int> latency);
+        void clearRates();
+        static QString startErrorText(Engine::StartOutcome outcome, const QString &error);
+
+        Phase m_phase = Phase::Off;
+        Engine::ConnectionState m_state = Engine::ConnectionState::Idle;
+        // A stop asked for here; cleared once the engine is idle.
+        bool m_userStopping = false;
+        // reconnect() ran and its profile does not run yet.
+        bool m_reconnecting = false;
+        QElapsedTimer m_since;
+        // When the connection last dropped without a stop asked for here.
+        QElapsedTimer m_droppedAt;
+
+        bool m_lost = false;
+        QString m_startError;
+        int m_failures = 0;
+        bool m_serverProblemHidden = false;
+        QString m_serverName;
+
+        bool m_homeVisible = false;
+        bool m_checksRunning = false;
+        quint64 m_checkGen = 0;
+        QTimer *m_checkTimer;
+
+        bool m_hasRates = false;
+        double m_down = 0;
+        double m_up = 0;
+
+        bool m_hasServers = false;
+    };
+
+}

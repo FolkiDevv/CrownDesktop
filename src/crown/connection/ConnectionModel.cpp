@@ -1,0 +1,338 @@
+#include "src/crown/connection/ConnectionModel.h"
+
+#include <QLocale>
+#include <QTimer>
+
+#include "include/database/DatabaseManager.h"
+#include "include/database/ProfilesRepo.h"
+#include "include/database/entities/Profile.h"
+#include "include/engine/EngineEvents.h"
+#include "include/engine/EngineHost.h"
+#include "include/engine/connection/ConnectionManager.h"
+#include "include/engine/services/StatsService.h"
+#include "include/engine/supervisor/CoreSupervisor.h"
+#include "include/engine/tests/TestRunner.h"
+
+namespace Crown {
+
+    ConnectionModel *ConnectionModel::instance() {
+        // Never destroyed: the engine it listens to outlives the app object too.
+        static auto *model = new ConnectionModel;
+        return model;
+    }
+
+    ConnectionModel::ConnectionModel(QObject *parent) : QObject(parent), m_checkTimer(new QTimer(this)) {
+        m_checkTimer->setSingleShot(true);
+        connect(m_checkTimer, &QTimer::timeout, this, &ConnectionModel::runCheck);
+
+        auto *host = Engine::host();
+        auto *connection = host->connection();
+        connect(connection, &Engine::ConnectionManager::connectionStateChanged, this, &ConnectionModel::onState);
+        connect(connection, &Engine::ConnectionManager::startFinished, this,
+                [this](quint64, int, Engine::StartOutcome outcome, const QString &error) { onStartFinished(outcome, error); });
+        connect(connection, &Engine::ConnectionManager::statusChanged, this, &ConnectionModel::targetChanged);
+        connect(host->stats(), &Engine::StatsService::trafficSampled, this, [this](const Stats::TrafficSample &sample) {
+            if (!sample.coreRunning) return;
+            // Everything that passed the core: the proxy lines and the direct one.
+            m_down = sample.proxyDown + sample.directDown;
+            m_up = sample.proxyUp + sample.directUp;
+            m_hasRates = true;
+            emit ratesChanged();
+        });
+        connect(host->stats(), &Engine::StatsService::trafficStopped, this, &ConnectionModel::clearRates);
+        connect(host->supervisor(), &Engine::CoreSupervisor::coreExited, this, &ConnectionModel::onCoreExited);
+
+        auto *events = Engine::EngineEvents::instance();
+        connect(events, &Engine::EngineEvents::profilesChanged, this, &ConnectionModel::refreshServers);
+        connect(events, &Engine::EngineEvents::profilesRemoved, this, &ConnectionModel::refreshServers);
+        connect(events, &Engine::EngineEvents::groupsChanged, this, &ConnectionModel::refreshServers);
+        connect(events, &Engine::EngineEvents::subscriptionFinished, this, &ConnectionModel::refreshServers);
+
+        refreshServers();
+        onState(connection->connectionState());
+    }
+
+    bool ConnectionModel::buttonStops() const {
+        return m_phase == Phase::Connecting || m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
+    }
+
+    ConnectionModel::Problem ConnectionModel::problem() const {
+        // As HomeStatus.problem() in Crown for Android: a connected server that does not answer; otherwise a loss, which
+        // a working connection hides again.
+        if (m_phase == Phase::Protected) {
+            return !m_serverProblemHidden && m_failures >= kFailuresForBanner ? Problem::ServerNotResponding : Problem::None;
+        }
+        if (m_lost) return Problem::ConnectionLost;
+        if (!m_startError.isEmpty() && m_phase == Phase::Off) return Problem::StartFailed;
+        return Problem::None;
+    }
+
+    QString ConnectionModel::problemText() const {
+        switch (problem()) {
+            case Problem::ServerNotResponding: return m_serverName;
+            case Problem::StartFailed: return m_startError;
+            default: return {};
+        }
+    }
+
+    qint64 ConnectionModel::connectedMs() const {
+        if (!m_since.isValid() || (m_phase != Phase::Protected && m_phase != Phase::Reconnecting)) return 0;
+        return m_since.elapsed();
+    }
+
+    std::shared_ptr<Configs::Profile> ConnectionModel::targetProfile() const {
+        auto *connection = Engine::host()->connection();
+        if (auto running = connection->runningSnapshot(); running != nullptr) return running;
+        const auto &profiles = Configs::dataManager->profilesRepo;
+        if (const int last = connection->resolveLastProfile(); last >= 0) {
+            if (auto profile = profiles->GetProfile(last); profile != nullptr) return profile;
+        }
+        for (const int id : profiles->GetAllProfileIds()) {
+            if (auto profile = profiles->GetProfile(id); profile != nullptr) return profile;
+        }
+        return nullptr;
+    }
+
+    void ConnectionModel::toggle() {
+        if (m_phase == Phase::Off) connectNow();
+        else if (buttonStops()) disconnectNow();
+    }
+
+    void ConnectionModel::connectNow() {
+        const auto target = targetProfile();
+        if (target == nullptr) return;
+        m_lost = false;
+        m_startError.clear();
+        m_failures = 0;
+        m_serverProblemHidden = false;
+        m_userStopping = false;
+        m_reconnecting = false;
+        emit problemChanged();
+        auto *connection = Engine::host()->connection();
+        // Unattended: its failure comes back through startFinished and shows in the window, not in Throne's dialogs.
+        connection->start(Engine::StartRequest{target->id, false, connection->nextStartSerial()});
+    }
+
+    void ConnectionModel::disconnectNow() {
+        m_userStopping = true;
+        m_reconnecting = false;
+        m_lost = false;
+        m_failures = 0;
+        m_serverProblemHidden = false;
+        // A stop during a start cancels it: the engine holds the stop until the start ends, then stops what it started.
+        Engine::host()->connection()->stop(Engine::StopOptions{.manual = true, .interactive = false});
+        onState(Engine::host()->connection()->connectionState());
+        emit problemChanged();
+    }
+
+    void ConnectionModel::reconnect(int profileId) {
+        if (profileId < 0) return;
+        auto *connection = Engine::host()->connection();
+        m_reconnecting = m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
+        m_userStopping = false;
+        m_startError.clear();
+        connection->start(Engine::StartRequest{profileId, false, connection->nextStartSerial()});
+        onState(connection->connectionState());
+    }
+
+    void ConnectionModel::dismissProblem() {
+        switch (problem()) {
+            case Problem::ServerNotResponding: m_serverProblemHidden = true; break;
+            case Problem::StartFailed: m_startError.clear(); break;
+            case Problem::ConnectionLost: m_lost = false; break;
+            case Problem::None: return;
+        }
+        emit problemChanged();
+    }
+
+    void ConnectionModel::setHomeVisible(bool visible) {
+        if (visible == m_homeVisible) return;
+        m_homeVisible = visible;
+        updateChecks();
+    }
+
+    void ConnectionModel::onState(Engine::ConnectionState state) {
+        m_state = state;
+        Phase next = m_phase;
+        switch (state) {
+            case Engine::ConnectionState::Idle:
+                next = Phase::Off;
+                m_userStopping = false;
+                m_reconnecting = false;
+                break;
+            case Engine::ConnectionState::Connecting:
+                next = m_userStopping ? Phase::Disconnecting : m_reconnecting ? Phase::Reconnecting : Phase::Connecting;
+                break;
+            case Engine::ConnectionState::Running:
+                next = m_userStopping ? Phase::Disconnecting : Phase::Protected;
+                if (!m_userStopping) {
+                    m_reconnecting = false;
+                    m_lost = false;
+                    m_startError.clear();
+                }
+                break;
+            case Engine::ConnectionState::Stopping:
+                next = m_userStopping ? Phase::Disconnecting : m_reconnecting ? Phase::Reconnecting : Phase::Disconnecting;
+                break;
+        }
+        setPhase(next);
+    }
+
+    void ConnectionModel::setPhase(Phase phase) {
+        const Phase previous = m_phase;
+        if (phase == previous) {
+            emit problemChanged();
+            return;
+        }
+        const bool wasLive = previous == Phase::Connecting || previous == Phase::Protected || previous == Phase::Reconnecting;
+        const bool live = phase == Phase::Connecting || phase == Phase::Protected || phase == Phase::Reconnecting;
+        if (wasLive && !live && !m_userStopping) m_droppedAt.start();
+        if (phase == Phase::Protected && previous != Phase::Reconnecting) {
+            // A fresh connection: its own time, its own checks.
+            m_since.start();
+            m_failures = 0;
+            m_serverProblemHidden = false;
+        }
+        if (phase == Phase::Off) {
+            m_since.invalidate();
+            m_failures = 0;
+            m_serverProblemHidden = false;
+        }
+        m_phase = phase;
+        updateChecks();
+        emit phaseChanged();
+        emit problemChanged();
+        emit targetChanged();
+    }
+
+    void ConnectionModel::onStartFinished(Engine::StartOutcome outcome, const QString &error) {
+        switch (outcome) {
+            case Engine::StartOutcome::Started:
+            case Engine::StartOutcome::Superseded:
+            case Engine::StartOutcome::Exiting:
+                return;
+            default:
+                break;
+        }
+        m_reconnecting = false;
+        m_startError = startErrorText(outcome, error);
+        onState(Engine::host()->connection()->connectionState());
+    }
+
+    void ConnectionModel::onCoreExited() {
+        // The engine runs its crash stop before it reports the exit, so the connection has usually just dropped.
+        const bool live = m_phase == Phase::Connecting || m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
+        const bool justDropped = m_droppedAt.isValid() && m_droppedAt.elapsed() < kLossWindowMs;
+        if (m_userStopping || (!live && !justDropped)) return;
+        m_lost = true;
+        m_droppedAt.invalidate();
+        emit problemChanged();
+    }
+
+    void ConnectionModel::refreshServers() {
+        const bool has = !Configs::dataManager->profilesRepo->GetAllProfileIds().isEmpty();
+        m_hasServers = has;
+        emit targetChanged();
+    }
+
+    void ConnectionModel::updateChecks() {
+        const bool wanted = m_phase == Phase::Protected && m_homeVisible;
+        if (!wanted) {
+            if (m_checksRunning) {
+                m_checksRunning = false;
+                m_checkTimer->stop();
+                // A check still running reports to a generation nobody waits for.
+                ++m_checkGen;
+            }
+            return;
+        }
+        if (m_checksRunning) return;
+        m_checksRunning = true;
+        m_checkTimer->start(kFirstCheckMs);
+    }
+
+    void ConnectionModel::runCheck() {
+        if (!m_checksRunning) return;
+        const auto running = Engine::host()->connection()->runningSnapshot();
+        if (running == nullptr) return;
+        const quint64 gen = ++m_checkGen;
+        const int profileId = running->id;
+        // Written by the result hook on the main thread; read once the session ended, on the main thread as well.
+        auto latency = std::make_shared<std::optional<int>>();
+        auto onResult = [latency, profileId](const std::shared_ptr<Configs::Profile> &profile) {
+            if (profile != nullptr && profile->id == profileId) *latency = profile->latency;
+        };
+        // onFinished runs on a test thread, after every result hook ran on the main thread.
+        auto onFinished = [this, gen, profileId, latency] {
+            QMetaObject::invokeMethod(this, [this, gen, profileId, latency] { onCheckDone(gen, profileId, *latency); }, Qt::QueuedConnection);
+        };
+        // A URL test of the running server through the engine's TestRunner, unattended: a busy session (a test the user
+        // runs) just skips this check.
+        Engine::host()->tests()->runUrlTests({profileId}, onFinished, false, onResult);
+    }
+
+    void ConnectionModel::onCheckDone(quint64 gen, int profileId, std::optional<int> latency) {
+        if (gen != m_checkGen || !m_checksRunning) return;
+        const int failuresBefore = m_failures;
+        const bool hiddenBefore = m_serverProblemHidden;
+        if (latency.has_value()) {
+            if (*latency > 0) {
+                m_failures = 0;
+                m_serverProblemHidden = false;
+            } else if (Configs::Profile::IsUnavailable(*latency)) {
+                ++m_failures;
+                if (const auto profile = Configs::dataManager->profilesRepo->GetProfile(profileId); profile != nullptr) {
+                    m_serverName = profile->name;
+                }
+            }
+            // kLatencyConnectOnly: an endpoint whose tunnel is up failed the probe, which says nothing either way.
+            emit targetChanged();
+        }
+        if (m_failures != failuresBefore || m_serverProblemHidden != hiddenBefore) emit problemChanged();
+        m_checkTimer->start(m_failures > 0 ? kCheckRetryMs : kCheckIntervalMs);
+    }
+
+    void ConnectionModel::clearRates() {
+        if (!m_hasRates) return;
+        m_hasRates = false;
+        m_down = 0;
+        m_up = 0;
+        emit ratesChanged();
+    }
+
+    QString ConnectionModel::formatDuration(qint64 ms) {
+        const qint64 total = qMax<qint64>(0, ms / 1000);
+        const qint64 h = total / 3600;
+        const qint64 m = total % 3600 / 60;
+        const qint64 s = total % 60;
+        if (h > 0) {
+            return QStringLiteral("%1:%2:%3").arg(h).arg(m, 2, 10, QLatin1Char('0')).arg(s, 2, 10, QLatin1Char('0'));
+        }
+        return QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QLatin1Char('0'));
+    }
+
+    QString ConnectionModel::formatRate(double bytesPerSecond) {
+        const double rate = qMax(0.0, bytesPerSecond);
+        const QLocale locale;
+        if (rate >= 1024.0 * 1024.0) {
+            return tr("%1 MB/s").arg(locale.toString(rate / (1024.0 * 1024.0), 'f', 1));
+        }
+        if (rate >= 1024.0) return tr("%1 KB/s").arg(locale.toString(qRound(rate / 1024.0)));
+        return tr("%1 B/s").arg(locale.toString(qRound(rate)));
+    }
+
+    QString ConnectionModel::startErrorText(Engine::StartOutcome outcome, const QString &error) {
+        if (!error.trimmed().isEmpty()) return error.trimmed();
+        switch (outcome) {
+            case Engine::StartOutcome::NotFound: return tr("The server was not found. Choose another one.");
+            case Engine::StartOutcome::GroupUnavailable: return tr("The server's group is not available.");
+            case Engine::StartOutcome::KillSwitchInactive: return tr("The kill switch is not active, so Crown cannot connect.");
+            case Engine::StartOutcome::CoreUnavailable: return tr("Crown's core does not answer. Try again in a few seconds.");
+            case Engine::StartOutcome::Busy: return tr("Another connection is starting or stopping. Try again in a few seconds.");
+            case Engine::StartOutcome::ExtraCoreBlocked: return tr("The kill switch did not let the server's extra core through.");
+            case Engine::StartOutcome::GeoAssetsMissing: return tr("The routing rule files are missing.");
+            default: return tr("Crown could not connect.");
+        }
+    }
+
+}

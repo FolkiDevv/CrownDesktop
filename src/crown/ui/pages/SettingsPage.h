@@ -29,6 +29,8 @@ namespace Crown::Ui {
 
         // Rows of one slot keep the order they were added in, whatever order the slots are filled in.
         void addRow(Slot slot, QWidget *row);
+        // Scrolls to the group of a slot: the home screen's method chip opens the settings on «Способ подключения».
+        void reveal(Slot slot);
 
         // «Расширенный режим», kept in CrownSettings; CrownSettings::changed(AdvancedModeKey) reports a change.
         static const QString AdvancedModeKey;
