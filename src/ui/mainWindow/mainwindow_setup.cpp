@@ -3,6 +3,7 @@
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/engine/EngineHost.h"
 #include "include/engine/app/ExitController.h"
+#include "src/crown/autoselector/PollPacer.h"
 #include "include/api/RPC.h"
 #include "include/api/remote/Router.hpp"
 #include "include/api/remote/Server.hpp"
@@ -104,6 +105,7 @@ static bool themeUsesDarkLog(const QString &theme) {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow) {
     mainwindow = this;
+    Crown::AutoSelector::Pacer()->Watch(this);
     auto *host = Engine::host();
     connect(host->stats(), &Engine::StatsService::trafficLinesChanged, this, &MainWindow::set_traffic_lines);
     connect(host->stats(), &Engine::StatsService::trafficSampled, this, [this](const Stats::TrafficSample &s) {
