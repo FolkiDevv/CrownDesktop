@@ -391,8 +391,12 @@ Outbound: %4</translation>
         <translation>Последнее переключение %1 (%2).</translation>
     </message>
     <message>
-        <source>Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</source>
-        <translation>Сейчас ничего не работает — если так и останется, автовыбор пересоберет пул из следующих по качеству профилей.</translation>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>Все серверы недоступны — соединение не прерывается, серверы проверяются снова.</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>Сейчас ничего не работает — автовыбор продолжает проверять эти профили и перейдёт на первый ответивший; пересобирается он, только если можно запустить другие профили.</translation>
     </message>
     <message>
         <source>%1 ms</source>

@@ -16,6 +16,7 @@
 #include "include/ui/mainwindow.h"
 #include "include/ui/profile/dialog_vpn_auth.h"
 #include "include/ui/widget/TrayIcon.hpp"
+#include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -58,6 +59,7 @@ namespace {
 namespace Crown::Ui {
 
     void Install(MainWindow *classic) {
+        Crown::AutoSelector::InstallManaged();
         auto &s = crownUiState();
         s.classic = classic;
         s.classicActive = false;

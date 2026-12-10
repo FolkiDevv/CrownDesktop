@@ -355,8 +355,12 @@ Outbound: %4</source>
         <translation>آخر تغيير: %1 (%2).</translation>
     </message>
     <message>
-        <source>Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</source>
-        <translation>لا يعمل أي شيء حاليًا — إن استمر هذا الوضع، فسيعيد المحدِّد بناء الترتيب انطلاقًا من أفضل ملفات التعريف التالية.</translation>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>لا يستجيب أي خادم — يبقى الاتصال قائمًا بينما يُعاد فحص الخوادم.</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>لا يعمل أي شيء حاليًا — يواصل المحدِّد فحص ملفات التعريف هذه وينتقل إلى أول ملف يستجيب؛ ولا يعيد البناء إلا إذا أمكن تشغيل ملفات تعريف أخرى.</translation>
     </message>
     <message>
         <source>%1 ms</source>

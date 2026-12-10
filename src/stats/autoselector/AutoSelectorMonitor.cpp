@@ -7,6 +7,7 @@
 #include "include/configs/outbounds/autoselector.h"
 #include "include/database/entities/Profile.h"
 #include "include/stats/StatsSink.hpp"
+#include "src/crown/autoselector/ExhaustedPool.h"
 #include "src/crown/autoselector/PollPacer.h"
 
 #include <QDateTime>
@@ -185,6 +186,7 @@ namespace Stats
     void AutoSelectorMonitor::Clear()
     {
         PersistHealth();
+        Crown::AutoSelector::NoteAnswered(-1);
         QMutexLocker lock(&mutex);
         active = false;
         view = AutoSelectorView{};
@@ -320,6 +322,7 @@ namespace Stats
         next.updatedAtMs = QDateTime::currentMSecsSinceEpoch();
 
         int usable = 0;
+        int answered = 0;
         {
             QMutexLocker lock(&mutex);
             next.profileID = profileID;
@@ -366,12 +369,14 @@ namespace Stats
                 if (entry.pinned) next.pinnedName = entry.name;
                 // "untested" has not failed, only not been reached; "suspect" passes the probes a re-rank would repeat.
                 if (entry.isUsable() || entry.state == "untested" || entry.isSuspect()) usable++;
+                if (entry.isUsable() || entry.isSuspect()) answered++;
                 next.members.append(entry);
             }
         }
 
         const auto now = QDateTime::currentMSecsSinceEpoch();
         bool fireExhausted = false;
+        int pauseSecs = 0;
 
         {
             QMutexLocker lock(&mutex);
@@ -391,6 +396,7 @@ namespace Stats
                 const auto backoffMs = static_cast<qint64>(rebuildBackoffSecs) * 1000;
                 if (lastRebuildRequest == 0 || (now - lastRebuildRequest) >= backoffMs) {
                     lastRebuildRequest = now;
+                    pauseSecs = rebuildBackoffSecs;
                     rebuildBackoffSecs = rebuildBackoffSecs == 0
                                              ? kRebuildBackoffMinSecs
                                              : std::min(rebuildBackoffSecs * 2, kRebuildBackoffMaxSecs);
@@ -398,8 +404,10 @@ namespace Stats
                     fireExhausted = true;
                 }
             }
-            if (usable > 0) {
+            // Crown (#34): only a member that answered ends the backoff; a restarted core's are untested a while.
+            if (answered > 0) {
                 rebuildBackoffSecs = 0;
+                Crown::AutoSelector::NoteAnswered(next.profileID);
             }
             view = next;
         }
@@ -415,7 +423,8 @@ namespace Stats
                                         "network connection — keeping the current pool."));
                 return;
             }
-            emit poolExhausted(next.profileID);
+            if (Crown::AutoSelector::KeepForNoInternet()) return;
+            emit poolExhausted(next.profileID, pauseSecs);
         }
     }
 } // namespace Stats

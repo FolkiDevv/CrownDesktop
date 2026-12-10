@@ -2,6 +2,29 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru_RU">
 <context>
+    <name>Crown::AutoSelector</name>
+    <message>
+        <source>[Auto selector] Every profile is failing and no other one can be built — keeping the core and rechecking.</source>
+        <translation>[Автовыбор] Все профили недоступны, а собрать другие нельзя — ядро не перезапускается, профили проверяются снова.</translation>
+    </message>
+    <message>
+        <source>[Auto selector] Every profile is failing, but the last network check found no internet — keeping the current pool.</source>
+        <translation>[Автовыбор] Все профили недоступны, но последняя проверка сети нашла «нет интернета» — текущий пул сохраняется.</translation>
+    </message>
+    <message>
+        <source>[Auto selector] Could not read the network of the «Auto» check (%1); ranking by every stored result.</source>
+        <translation>[Автовыбор] Не удалось узнать сеть проверки «Авто» (%1) — ранжирование по всем сохранённым результатам.</translation>
+    </message>
+    <message>
+        <source>[Auto selector] Ranking by the results taken since this network appeared %1 s ago.</source>
+        <translation>[Автовыбор] Ранжирование по результатам, полученным с появления этой сети %1 с назад.</translation>
+    </message>
+    <message>
+        <source>[Auto selector] The network is new or unknown: no stored result counts, the order is the group&apos;s.</source>
+        <translation>[Автовыбор] Сеть новая или неизвестна: сохранённые результаты не учитываются, порядок как в группе.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::ConnectionModel</name>
     <message>
         <source>%1 MB/s</source>
