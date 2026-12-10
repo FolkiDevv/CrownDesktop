@@ -3,6 +3,7 @@
 // auto-selectors (core/crown/autotune), and reads the check configuration (core/crown/checkconfig) with the tier
 // patterns of the servers for whitelists (core/crown/keywords). It runs the «Авто» session of the network watcher
 // (core/crown/auto, session.go): the session, the traffic mode, the checks asked for and the watcher's state.
+// It also finds the Crown release a client updates to (core/crown/update, update.go).
 //
 // Throne's code reaches it at its hook points: core/main.go calls Setup before it serves the socket;
 // core/internal/rpc/dispatch.go adds Handlers to its table; rpc.Start takes the prepared Start (TakeStart), runs its
@@ -52,6 +53,7 @@ func Handlers() map[string]Handler {
 		"CrownCheckNetwork":       handle(CheckNetwork),
 		"CrownQueryAutoState":     handle(QueryAutoState),
 		"CrownRefreshCheckConfig": handle(RefreshCheckConfig),
+		"CrownCheckUpdate":        handle(CheckUpdate),
 	}
 }
 

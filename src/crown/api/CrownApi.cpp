@@ -15,6 +15,8 @@ namespace Crown::API {
         constexpr int kStateWaitMarginMs = 10000;
         // CrownRefreshCheckConfig: the core's download takes up to 30 s, longer than the channel's default timeout.
         constexpr int kRefreshTimeoutMs = 45000;
+        // CrownCheckUpdate: the core's two downloads take up to 30 s together (core/crown/update CheckTimeout).
+        constexpr int kCheckUpdateTimeoutMs = 45000;
 
         // Calls method and parses the reply into reply; timeoutMs 0 is the channel's default. spb throws on malformed
         // input; uncaught on a worker thread that would end the process.
@@ -101,5 +103,12 @@ namespace Crown::API {
         crown::RefreshCheckConfigResponse reply;
         *rpcOK = Call(client, "CrownRefreshCheckConfig", request, reply, coreError, kRefreshTimeoutMs);
         return *rpcOK ? reply.version.value_or(0) : 0;
+    }
+
+    crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
+                                           QString *coreError) {
+        crown::CheckUpdateResponse reply;
+        *rpcOK = Call(client, "CrownCheckUpdate", request, reply, coreError, kCheckUpdateTimeoutMs);
+        return *rpcOK ? reply : crown::CheckUpdateResponse{};
     }
 } // namespace Crown::API

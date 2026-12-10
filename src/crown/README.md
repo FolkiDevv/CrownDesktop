@@ -25,6 +25,8 @@
 | `autoselector/PollPacer.*` | #24: как часто монитор автовыбора Throne читает состояние ядра. |
 | `autoselector/ExhaustedPool.*` | #34: автовыбор, у которого не отвечает ни один сервер, — пересборка только если она запустит другие серверы, иначе перепроверка без перезапуска ядра. |
 | `autoselector/WarmCutoff.*` | #34: управляемые «Авто» (`IsManaged`) ранжируют серверы только по проверкам текущей сети. |
+| `update/` | #9: `Updater` — проверка обновлений через ядро (`CrownCheckUpdate`), скачивание, сверка SHA-256, `InstallerWindows.cpp` — тихий инсталлятор. Подробнее — «Обновления». |
+| `ui/update/` | #9: `UpdateUi` — строка «Проверить обновления», диалог обновления в обоих интерфейсах, показ результата. |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -41,6 +43,8 @@
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
 | `include/ui/mainwindow.h` | `friend class Crown::Ui::ClassicScreens`: экраны «Расширенного режима» берут слот диалога (`setDialogInUse`) и список действий для горячих клавиш (`getActionsForShortcut`) |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
+| `src/ui/mainWindow/mainwindow_system.cpp` | `MainWindow::CheckUpdate` (меню классического интерфейса) вызывает `Crown::Ui::UpdateUi::CheckFromClassic(this)` |
+| `src/ui/mainWindow/mainwindow_setup.cpp` | «Check for updates» выключен, если `Crown::Update::Updater::Supported()` ложно (сборка без версии или платформа без релиза) |
 | `src/ui/mainWindow/mainwindow_policy.cpp` | `requestCorePrivileges` без подтверждения сначала отдаёт вопрос `Crown::Ui::ConnectionMethod::AskCorePrivileges()`: в простом интерфейсе диалоги Throne о правах не показываются |
 | `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
 | `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
@@ -182,3 +186,16 @@
 - «Выход» — `Crown::Ui::QuitApp()`: `ExitController::requestExit(None)`, очередью.
 - Флаг «уведомление показано» — ключ `tray_hint_shown` в `CrownSettings`.
 - #45 добавит подменю «Сервер», «Режим трафика» и «Добавить из буфера обмена» между пунктом действия и «Открыть Crown» (`CrownTray`, конструктор).
+
+## Обновления
+
+`src/crown/update/Updater.h`, #9. Как релизы выбираются и проверяются — `docs/agents/release.md`, раздел «Как Crown находит обновление».
+
+- `Crown::Ui::Install` запускает `UpdateUi::Install()`: фоновая проверка через минуту после запуска, затем каждые 12 часов.
+- Ключи `CrownSettings`:
+  - `update_check_auto` — фоновая проверка, по умолчанию включена;
+  - `update_dismissed_version` — версия, для которой выбрали «Позже»: фоновая проверка о ней больше не напоминает;
+  - `update_preview_chosen` — пользователь сам менял `allow_beta_update`. Пока ключа нет, `allow_beta_update` следует сборке: включён в preview и выключен в stable.
+- Предложение фоновой проверки показывается в простом окне, когда оно на экране. В классическом интерфейсе фоновая проверка ничего не показывает.
+- Windows: инсталлятор скачивается в `<данные>/update/` и запускается без повышения прав. Если он завершился, а Crown ещё работает, установка не удалась, и `Updater` сообщает причину. Остатки удаляются при следующем запуске.
+- Linux и macOS: проверенный архив сохраняется в «Загрузки» (`Updater::saved`).

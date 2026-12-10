@@ -20,6 +20,7 @@
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
+#include "src/crown/ui/update/UpdateUi.h"
 
 namespace {
 
@@ -74,6 +75,7 @@ namespace Crown::Ui {
         });
         ApplyTrays();
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
+        UpdateUi::Install();
     }
 
     void ApplyTrays() {

@@ -949,6 +949,192 @@ func (x *RefreshCheckConfigResponse) GetVersion() int32 {
 	return 0
 }
 
+type CheckUpdateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The running version, NKR_VERSION: 1.0.0-pre.3 or 1.0.0.
+	CurrentVersion string `protobuf:"bytes,1,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	// Previews too; otherwise stable releases only.
+	AllowPreview bool `protobuf:"varint,2,opt,name=allow_preview,json=allowPreview,proto3" json:"allow_preview,omitempty"`
+	// "windows-x64", "linux-x64" or "macos-arm64": which file of the release (docs/agents/release.md).
+	Platform string `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
+	// Empty for FolkiDevv/CrownDesktop on GitHub. A test build sets a local server here, http://<loopback>:<port>
+	// (core/crown/update TestSource); any other address is refused.
+	Source        string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckUpdateRequest) Reset() {
+	*x = CheckUpdateRequest{}
+	mi := &file_crown_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckUpdateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckUpdateRequest) ProtoMessage() {}
+
+func (x *CheckUpdateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckUpdateRequest.ProtoReflect.Descriptor instead.
+func (*CheckUpdateRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CheckUpdateRequest) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
+func (x *CheckUpdateRequest) GetAllowPreview() bool {
+	if x != nil {
+		return x.AllowPreview
+	}
+	return false
+}
+
+func (x *CheckUpdateRequest) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *CheckUpdateRequest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type CheckUpdateResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A newer release was found; the other fields are empty without one.
+	Found bool `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"`
+	// The version without the v: 1.0.0-pre.4 or 1.0.0.
+	Version string `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Preview bool   `protobuf:"varint,3,opt,name=preview,proto3" json:"preview,omitempty"`
+	// The release's changes, Markdown, without the download section.
+	Notes   string `protobuf:"bytes,4,opt,name=notes,proto3" json:"notes,omitempty"`
+	PageUrl string `protobuf:"bytes,5,opt,name=page_url,json=pageUrl,proto3" json:"page_url,omitempty"`
+	// The platform's file: its name, where to download it, its SHA-256 from the release's SHA256SUMS (lowercase hex)
+	// and its size in bytes from the release list (0 when unknown).
+	File          string `protobuf:"bytes,6,opt,name=file,proto3" json:"file,omitempty"`
+	FileUrl       string `protobuf:"bytes,7,opt,name=file_url,json=fileUrl,proto3" json:"file_url,omitempty"`
+	Sha256        string `protobuf:"bytes,8,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Size          int64  `protobuf:"varint,9,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckUpdateResponse) Reset() {
+	*x = CheckUpdateResponse{}
+	mi := &file_crown_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckUpdateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckUpdateResponse) ProtoMessage() {}
+
+func (x *CheckUpdateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckUpdateResponse.ProtoReflect.Descriptor instead.
+func (*CheckUpdateResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *CheckUpdateResponse) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
+func (x *CheckUpdateResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetPreview() bool {
+	if x != nil {
+		return x.Preview
+	}
+	return false
+}
+
+func (x *CheckUpdateResponse) GetNotes() string {
+	if x != nil {
+		return x.Notes
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetPageUrl() string {
+	if x != nil {
+		return x.PageUrl
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetFileUrl() string {
+	if x != nil {
+		return x.FileUrl
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *CheckUpdateResponse) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
 var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
@@ -1016,7 +1202,22 @@ const file_crown_proto_rawDesc = "" +
 	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersion\"\x1b\n" +
 	"\x19RefreshCheckConfigRequest\"6\n" +
 	"\x1aRefreshCheckConfigResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\x05R\aversion2\xc1\x04\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\"\x96\x01\n" +
+	"\x12CheckUpdateRequest\x12'\n" +
+	"\x0fcurrent_version\x18\x01 \x01(\tR\x0ecurrentVersion\x12#\n" +
+	"\rallow_preview\x18\x02 \x01(\bR\fallowPreview\x12\x1a\n" +
+	"\bplatform\x18\x03 \x01(\tR\bplatform\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\xeb\x01\n" +
+	"\x13CheckUpdateResponse\x12\x14\n" +
+	"\x05found\x18\x01 \x01(\bR\x05found\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x18\n" +
+	"\apreview\x18\x03 \x01(\bR\apreview\x12\x14\n" +
+	"\x05notes\x18\x04 \x01(\tR\x05notes\x12\x19\n" +
+	"\bpage_url\x18\x05 \x01(\tR\apageUrl\x12\x12\n" +
+	"\x04file\x18\x06 \x01(\tR\x04file\x12\x19\n" +
+	"\bfile_url\x18\a \x01(\tR\afileUrl\x12\x16\n" +
+	"\x06sha256\x18\b \x01(\tR\x06sha256\x12\x12\n" +
+	"\x04size\x18\t \x01(\x03R\x04size2\x8c\x05\n" +
 	"\fCrownService\x12L\n" +
 	"\x11CrownPrepareStart\x12\x1a.crown.PrepareStartRequest\x1a\x1b.crown.PrepareStartResponse\x12R\n" +
 	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponse\x12F\n" +
@@ -1024,7 +1225,8 @@ const file_crown_proto_rawDesc = "" +
 	"\x13CrownSetTrafficMode\x12\x1c.crown.SetTrafficModeRequest\x1a\x1d.crown.SetTrafficModeResponse\x12L\n" +
 	"\x11CrownCheckNetwork\x12\x1a.crown.CheckNetworkRequest\x1a\x1b.crown.CheckNetworkResponse\x12E\n" +
 	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12^\n" +
-	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
+	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponse\x12I\n" +
+	"\x10CrownCheckUpdate\x12\x19.crown.CheckUpdateRequest\x1a\x1a.crown.CheckUpdateResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
 
 var (
 	file_crown_proto_rawDescOnce sync.Once
@@ -1038,7 +1240,7 @@ func file_crown_proto_rawDescGZIP() []byte {
 	return file_crown_proto_rawDescData
 }
 
-var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_crown_proto_goTypes = []any{
 	(*PrepareStartRequest)(nil),        // 0: crown.PrepareStartRequest
 	(*OverlayTags)(nil),                // 1: crown.OverlayTags
@@ -1055,6 +1257,8 @@ var file_crown_proto_goTypes = []any{
 	(*AutoState)(nil),                  // 12: crown.AutoState
 	(*RefreshCheckConfigRequest)(nil),  // 13: crown.RefreshCheckConfigRequest
 	(*RefreshCheckConfigResponse)(nil), // 14: crown.RefreshCheckConfigResponse
+	(*CheckUpdateRequest)(nil),         // 15: crown.CheckUpdateRequest
+	(*CheckUpdateResponse)(nil),        // 16: crown.CheckUpdateResponse
 }
 var file_crown_proto_depIdxs = []int32{
 	1,  // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
@@ -1065,15 +1269,17 @@ var file_crown_proto_depIdxs = []int32{
 	9,  // 5: crown.CrownService.CrownCheckNetwork:input_type -> crown.CheckNetworkRequest
 	11, // 6: crown.CrownService.CrownQueryAutoState:input_type -> crown.QueryAutoStateRequest
 	13, // 7: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
-	2,  // 8: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
-	4,  // 9: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
-	6,  // 10: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
-	8,  // 11: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
-	10, // 12: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
-	12, // 13: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
-	14, // 14: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
-	8,  // [8:15] is the sub-list for method output_type
-	1,  // [1:8] is the sub-list for method input_type
+	15, // 8: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
+	2,  // 9: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
+	4,  // 10: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
+	6,  // 11: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
+	8,  // 12: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
+	10, // 13: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
+	12, // 14: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
+	14, // 15: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
+	16, // 16: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
+	9,  // [9:17] is the sub-list for method output_type
+	1,  // [1:9] is the sub-list for method input_type
 	1,  // [1:1] is the sub-list for extension type_name
 	1,  // [1:1] is the sub-list for extension extendee
 	0,  // [0:1] is the sub-list for field type_name
@@ -1090,7 +1296,7 @@ func file_crown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_crown_proto_rawDesc), len(file_crown_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

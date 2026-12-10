@@ -24,6 +24,8 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/update/UpdateUi.h"
+#include "src/crown/update/Updater.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
 #include "src/crown/ui/widgets/Switch.h"
@@ -232,33 +234,32 @@ namespace Crown::Ui {
 
     void UpdateSettings::AddRows(SettingsPage *page) {
         const QString version = crownSettingsVersion();
-        auto *check = new SettingsRow(tr("Check for updates"),
-                                      version.isEmpty() ? tr("Development build") : tr("Version %1").arg(version), page);
-        check->setClickable(true);
-        connect(check, &SettingsRow::clicked, check, [check] {
-            auto *classic = GetMainWindow();
-            auto *action = classic != nullptr ? classic->findChild<QAction *>(QStringLiteral("actionCheck_For_Update")) : nullptr;
-            if (action == nullptr) return;
-            if (!action->isEnabled()) {
-                // Disabled when the build has no update source.
-                Snackbar::Show(check, tr("This build does not check for updates"));
-                return;
-            }
-            Snackbar::Show(check, tr("Checking for updates…"));
-            // Throne's own check: the release source is #9's, its answers are Throne's dialogs.
-            action->trigger();
-        });
+        auto *check = new SettingsRow(tr("Check for updates"), {}, page);
+        // The subtitle follows the updater (#9); a click checks and answers.
+        UpdateUi::BindRow(check);
         page->addRow(SettingsPage::Slot::Updates, check);
 
-        // A daily check has no Throne key yet: it comes with the updater (#9).
+        auto *autoCheck = new SettingsRow(tr("Check automatically"), tr("When Crown starts and twice a day"), page);
+        auto *autoSwitch = autoCheck->addSwitch(Crown::Update::Updater::AutoCheck());
+        connect(autoSwitch, &Switch::toggled, autoCheck, [](bool on) {
+            CrownSettings::instance()->setValue(QString::fromLatin1(Crown::Update::Updater::AutoCheckKey), on);
+        });
+        connect(CrownSettings::instance(), &CrownSettings::changed, autoSwitch, [autoSwitch](const QString &key) {
+            if (key == QLatin1String(Crown::Update::Updater::AutoCheckKey)) autoSwitch->setChecked(Crown::Update::Updater::AutoCheck());
+        });
+        page->addRow(SettingsPage::Slot::Updates, autoCheck);
+
+        // Throne's key, shared with the classic interface; until the user changes it, it follows the build (Updater).
         auto *beta = crownSettingsThroneSwitch(page, tr("Pre-release versions"), tr("Also offer versions of the preview channel"),
                                                {QStringLiteral("allow_beta_update")},
                                                [] { return crownSettingsValues().allow_beta_update; },
                                                [](Configs::SettingsValues &values, bool on) { values.allow_beta_update = on; });
-        beta->setVisible(SettingsPage::AdvancedMode());
-        connect(CrownSettings::instance(), &CrownSettings::changed, beta, [beta](const QString &key) {
-            if (key == SettingsPage::AdvancedModeKey) beta->setVisible(SettingsPage::AdvancedMode());
-        });
+        for (auto *row : {autoCheck, beta}) {
+            row->setVisible(SettingsPage::AdvancedMode());
+            connect(CrownSettings::instance(), &CrownSettings::changed, row, [row](const QString &key) {
+                if (key == SettingsPage::AdvancedModeKey) row->setVisible(SettingsPage::AdvancedMode());
+            });
+        }
         page->addRow(SettingsPage::Slot::Updates, beta);
 
         const bool preview = version.isEmpty() || version.contains(QLatin1Char('-'));
