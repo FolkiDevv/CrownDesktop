@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QRegularExpression>
 #include <QSet>
 #include <QtDebug>
 
@@ -201,7 +202,14 @@ namespace Crown::Servers {
         for (const auto &server : members) chosen << server.matchName;
         const auto names = ServerList::ExclusiveNames(chosen, others);
         int used = 0;
-        const auto filter = ServerList::FittingNameFilter(names, &used);
+        auto filter = ServerList::FittingNameFilter(names, &used);
+        // The ranking only picks who fits: in ping order the filter would change with every ping round, and each change
+        // rewrites the selector (its ranked pool lost, a reconnect on the same choice). The same names compile the same.
+        auto kept = names.mid(0, used);
+        kept.sort();
+        if (const auto stable = ServerList::ExactNameFilter(kept); QRegularExpression(stable, QRegularExpression::CaseInsensitiveOption).isValid()) {
+            filter = stable;
+        }
         if (used == 0) {
             if (error != nullptr) *error = tr("This country has no server Crown can choose from.");
             return -1;

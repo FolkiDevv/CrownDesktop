@@ -381,6 +381,9 @@ namespace Crown::Ui {
                 const int id = server.id;
                 auto *more = row->addTrailingButton(QStringLiteral("more"), tr("Server actions: %1").arg(server.name));
                 connect(more, &IconButton::clicked, this, [this, id, more] { serverMenu(id, more); });
+            } else {
+                // The ping stays in line with the own servers' rows.
+                row->addTrailingSpace();
             }
             group->addRow(row);
         }
