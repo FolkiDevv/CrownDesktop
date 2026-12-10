@@ -39,6 +39,8 @@ var (
 	ErrNoName = errors.New("no name to look up")
 	// ErrNoServers: the network names no DNS servers of its own.
 	ErrNoServers = errors.New("the network names no DNS servers")
+	// ErrNoNetwork: there is no physical network to ask through.
+	ErrNoNetwork = errors.New("no physical network")
 )
 
 // DNSResult is what one DNS check found.
@@ -64,37 +66,44 @@ func (r DNSResult) Answered() bool { return len(r.Addresses) > 0 }
 // Failed reports that the server was asked and gave no addresses: the one result worth a second look (SecondLook).
 func (r DNSResult) Failed() bool { return !r.Unsupported && !r.VPNOff && !r.Answered() }
 
-// DirectDNSResult is what «DNS напрямую» found.
-type DirectDNSResult struct {
-	DNSResult
-	// Whitelist is the answer of the whitelistDns servers of the configuration, asked only when the direct DNS server
-	// failed: a whitelist server that answers is what the fix direct_dns_whitelisted switches to. Its Server is the
-	// first one that answered, else the last one asked; Unsupported when the configuration has none this check speaks.
-	Whitelist *DNSResult
-}
-
 // DirectDNS looks a trusted name (the first time host of cfg) up with the direct DNS server of the client's settings
-// through network: the first entry of server, a list as the settings keep it. «local» asks the network's own DNS
-// servers; UDP, TCP and DNS-over-HTTPS servers are asked themselves; any other scheme is Unsupported. When the server
-// gives no addresses, the whitelistDns servers of cfg are asked as well.
-func DirectDNS(ctx context.Context, network prober.Network, server string, cfg checkconfig.Config) DirectDNSResult {
+// through network: the first entry of server, a list as the settings keep it. «local» (and an empty list) asks the
+// network's own DNS servers; UDP, TCP and DNS-over-HTTPS servers are asked themselves; any other scheme is
+// Unsupported.
+func DirectDNS(ctx context.Context, network prober.Network, server string, cfg checkconfig.Config) DNSResult {
 	return directDNS(ctx, network, server, cfg, defaults)
 }
 
-func directDNS(ctx context.Context, network prober.Network, server string, cfg checkconfig.Config, s settings) DirectDNSResult {
+func directDNS(ctx context.Context, network prober.Network, server string, cfg checkconfig.Config, s settings) DNSResult {
 	entry := firstEntry(server)
 	if entry == "" {
 		entry = "local"
 	}
 	name := firstOf(cfg.TimeHosts)
-	client := prober.NewClient(network, cfg, s.rootCAs)
-	defer client.Close()
-	q := query{network: network, client: client, s: s}
-	result := DirectDNSResult{DNSResult: q.ask(ctx, entry, name)}
-	if !result.Failed() || name == "" || ctx.Err() != nil {
-		return result
+	if network == nil {
+		return DNSResult{Server: entry, Name: name, Err: ErrNoNetwork}
 	}
-	whitelist := DNSResult{Name: name, Unsupported: true}
+	q := newQuery(network, cfg, s)
+	defer q.close()
+	return q.ask(ctx, entry, name)
+}
+
+// WhitelistDNS looks the same trusted name up with the whitelistDns servers of cfg through network, in turn until one
+// answers, at most MaxWhitelistServers of them: a whitelist server that answers is what the fix direct_dns_whitelisted
+// of a failed «DNS напрямую» switches to. Server is the one that answered, else the last one asked; Unsupported when
+// cfg has none this check speaks.
+func WhitelistDNS(ctx context.Context, network prober.Network, cfg checkconfig.Config) DNSResult {
+	return whitelistDNS(ctx, network, cfg, defaults)
+}
+
+func whitelistDNS(ctx context.Context, network prober.Network, cfg checkconfig.Config, s settings) DNSResult {
+	name := firstOf(cfg.TimeHosts)
+	if network == nil {
+		return DNSResult{Name: name, Err: ErrNoNetwork}
+	}
+	q := newQuery(network, cfg, s)
+	defer q.close()
+	result := DNSResult{Name: name, Unsupported: true}
 	asked := 0
 	for _, entry := range cfg.WhitelistDNS {
 		if asked == MaxWhitelistServers || ctx.Err() != nil {
@@ -104,12 +113,11 @@ func directDNS(ctx context.Context, network prober.Network, server string, cfg c
 			continue
 		}
 		asked++
-		whitelist = q.ask(ctx, entry, name)
-		if whitelist.Answered() {
+		result = q.ask(ctx, entry, name)
+		if result.Answered() {
 			break
 		}
 	}
-	result.Whitelist = &whitelist
 	return result
 }
 
@@ -189,6 +197,12 @@ type query struct {
 	s       settings
 }
 
+func newQuery(network prober.Network, cfg checkconfig.Config, s settings) query {
+	return query{network: network, client: prober.NewClient(network, cfg, s.rootCAs), s: s}
+}
+
+func (q query) close() { q.client.Close() }
+
 // ask looks name up with the server of entry, within dnsWait for a plain server and prober.Deadline for DoH.
 func (q query) ask(ctx context.Context, entry, name string) DNSResult {
 	result := DNSResult{Server: entry, Name: name}
@@ -216,13 +230,21 @@ func (q query) ask(ctx context.Context, entry, name string) DNSResult {
 	return result
 }
 
-// lookup asks server for the A records of name and, when there are none, for the AAAA records.
+// lookup asks server for the A records of name and, when there are none, for the AAAA records. «local» is the
+// network's own DNS servers over UDP, as the system's resolver would ask them on this network.
 func (q query) lookup(ctx context.Context, server dnsServer, name string) ([]netip.Addr, error) {
-	if server.scheme == "local" {
-		return q.local(ctx, name)
-	}
+	protocol := server.scheme
 	var targets []netip.AddrPort
-	if server.scheme != "https" {
+	switch server.scheme {
+	case "local":
+		protocol = "udp"
+		for _, address := range q.network.DNSServers() {
+			targets = append(targets, netip.AddrPortFrom(address, q.s.dnsPort))
+		}
+		if len(targets) == 0 {
+			return nil, ErrNoServers
+		}
+	case "udp", "tcp":
 		addresses, err := q.client.Lookup(ctx, server.host)
 		if err != nil {
 			return nil, err
@@ -238,7 +260,7 @@ func (q query) lookup(ctx context.Context, server dnsServer, name string) ([]net
 		if server.scheme == "https" {
 			found, err = q.doh(ctx, server, name, qtype)
 		} else {
-			found, err = q.plainTargets(ctx, server.scheme, targets, name, qtype)
+			found, err = q.plainTargets(ctx, protocol, targets, name, qtype)
 		}
 		if len(found) > 0 {
 			return found, nil
@@ -253,46 +275,31 @@ func (q query) lookup(ctx context.Context, server dnsServer, name string) ([]net
 	return nil, last
 }
 
-// plainTargets asks the addresses of a server in turn until one answers the question.
+// plainTargets asks all the addresses of a server at once, so one that stays silent does not use up the time of the
+// others; the first that gives addresses wins.
 func (q query) plainTargets(ctx context.Context, protocol string, targets []netip.AddrPort, name string, qtype uint16) ([]netip.Addr, error) {
-	var last error
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type reply struct {
+		found []netip.Addr
+		err   error
+	}
+	// Buffered: the questions still in flight end on cancel and never block.
+	replies := make(chan reply, len(targets))
 	for _, target := range targets {
-		found, err := exchange(ctx, q.network.Control(), protocol, target, name, qtype)
-		if len(found) > 0 {
-			return found, nil
-		}
-		if err != nil {
-			last = err
-		}
-		if ctx.Err() != nil {
-			break
-		}
-	}
-	return nil, last
-}
-
-// local asks the network's own DNS servers over UDP, as the system's resolver would on this network; the first that
-// gives addresses wins.
-func (q query) local(ctx context.Context, name string) ([]netip.Addr, error) {
-	servers := q.network.DNSServers()
-	if len(servers) == 0 {
-		return nil, ErrNoServers
-	}
-	var targets []netip.AddrPort
-	for _, server := range servers {
-		targets = append(targets, netip.AddrPortFrom(server, q.s.dnsPort))
+		go func() {
+			found, err := exchange(ctx, q.network.Control(), protocol, target, name, qtype)
+			replies <- reply{found, err}
+		}()
 	}
 	var last error
-	for _, qtype := range []uint16{dns.TypeA, dns.TypeAAAA} {
-		found, err := q.plainTargets(ctx, "udp", targets, name, qtype)
-		if len(found) > 0 {
-			return found, nil
+	for range targets {
+		r := <-replies
+		if len(r.found) > 0 {
+			return r.found, nil
 		}
-		if err != nil {
-			last = err
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if r.err != nil {
+			last = r.err
 		}
 	}
 	return nil, last
@@ -308,7 +315,8 @@ func (q query) doh(ctx context.Context, server dnsServer, name string, qtype uin
 	if err != nil {
 		return nil, err
 	}
-	address := (&url.URL{Scheme: "https", Host: net.JoinHostPort(server.host, strconv.Itoa(int(server.port))), Path: server.path}).String()
+	// The path as written, a query string included.
+	address := "https://" + net.JoinHostPort(server.host, strconv.Itoa(int(server.port))) + server.path
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(packed))
 	if err != nil {
 		return nil, err
@@ -321,7 +329,8 @@ func (q query) doh(ctx context.Context, server dnsServer, name string, qtype uin
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("DNS-over-HTTPS answered %s", response.Status)
+		// The code only: the reason phrase is the server's own text.
+		return nil, fmt.Errorf("DNS-over-HTTPS answered HTTP %d", response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxDoHAnswer))
 	if err != nil {
@@ -435,12 +444,11 @@ func parseServer(entry string) (dnsServer, bool) {
 		if scheme != "https" {
 			return dnsServer{}, false
 		}
-		if path := rest[slash:]; path != "/" {
-			server.path = path
-		}
+		// As written: the core asks this very path.
+		server.path = rest[slash:]
 		rest = rest[:slash]
 	}
-	host, port := rest, ""
+	host, port, hasPort := rest, "", false
 	switch {
 	case strings.HasPrefix(rest, "["):
 		end := strings.IndexByte(rest, ']')
@@ -452,17 +460,34 @@ func parseServer(entry string) (dnsServer, bool) {
 			if !strings.HasPrefix(tail, ":") {
 				return dnsServer{}, false
 			}
-			port = tail[1:]
+			port, hasPort = tail[1:], true
 		}
-	case strings.Count(rest, ":") == 1:
-		host, port, _ = strings.Cut(rest, ":")
+		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is6() {
+			return dnsServer{}, false
+		}
+	case strings.Count(rest, ":") > 1:
+		// A bare IPv6 address carries no port.
+		if ip, err := netip.ParseAddr(rest); err != nil || !ip.Is6() {
+			return dnsServer{}, false
+		}
+	default:
+		host, port, hasPort = strings.Cut(rest, ":")
+		if host == "" || strings.ContainsAny(host, " \t\r\n") {
+			return dnsServer{}, false
+		}
+		// Digits and dots only: an IPv4 address, else no address at all.
+		if strings.Trim(host, "0123456789.") == "" {
+			if ip, err := netip.ParseAddr(host); err != nil || !ip.Is4() {
+				return dnsServer{}, false
+			}
+		}
 	}
-	if host == "" || strings.ContainsAny(host, " \t") {
-		return dnsServer{}, false
-	}
-	if port != "" {
-		number, err := strconv.Atoi(port)
-		if err != nil || number < 1 || number > 65535 {
+	if hasPort {
+		if len(port) < 1 || len(port) > 5 || strings.Trim(port, "0123456789") != "" {
+			return dnsServer{}, false
+		}
+		number, _ := strconv.Atoi(port)
+		if number < 1 || number > 65535 {
 			return dnsServer{}, false
 		}
 		server.port = uint16(number)

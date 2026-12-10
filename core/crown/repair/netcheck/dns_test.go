@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"net/netip"
 	"slices"
@@ -34,6 +35,8 @@ func TestDirectDNSAnswers(t *testing.T) {
 		fmt.Sprintf("udp://127.0.0.1:%d", port),
 		fmt.Sprintf("tcp://127.0.0.1:%d", port),
 		doh.URL + "/dns-query",
+		// A query string stays one.
+		doh.URL + "/dns-query?ct=application/dns-message",
 		// The first entry of a list counts.
 		fmt.Sprintf(" udp://127.0.0.1:%d, tls://192.0.2.53", port),
 		"local",
@@ -50,8 +53,8 @@ func TestDirectDNSAnswers(t *testing.T) {
 			if !slices.Equal(result.Addresses, []netip.Addr{netip.MustParseAddr("192.0.2.1")}) {
 				t.Fatalf("addresses %v, want the A record", result.Addresses)
 			}
-			if result.Name != trusted || result.Whitelist != nil {
-				t.Fatalf("result %+v: wrong name, or the whitelist asked after an answer", result)
+			if result.Name != trusted {
+				t.Fatalf("result %+v: wrong name", result)
 			}
 			if len(network.boundSockets()) == 0 {
 				t.Fatal("the question did not go through the network")
@@ -73,8 +76,6 @@ func TestDirectDNSDoesNotAnswer(t *testing.T) {
 	unknown := startDNS(t)
 	silent := startDNS(t)
 	silent.silent.Store(true)
-	whitelist := startDNS(t)
-	whitelist.add(trusted, "192.0.2.7")
 	for _, c := range []struct {
 		name, server string
 	}{
@@ -84,46 +85,73 @@ func TestDirectDNSDoesNotAnswer(t *testing.T) {
 		{"refused", "tcp://127.0.0.1:1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := cfgWith("tls://192.0.2.53", "udp://"+silent.addr().String(), whitelist.addr().String())
 			started := time.Now()
-			result := directDNS(context.Background(), &testNetwork{}, c.server, cfg, testSettings(nil))
+			result := directDNS(context.Background(), &testNetwork{}, c.server, cfgWith(), testSettings(nil))
 			if !result.Failed() || result.Err == nil {
 				t.Fatalf("result %+v, want no answer with its reason", result)
 			}
-			if result.Whitelist == nil || !result.Whitelist.Answered() ||
-				result.Whitelist.Server != whitelist.addr().String() {
-				t.Fatalf("whitelist %+v, want the answer of %s", result.Whitelist, whitelist.addr())
-			}
-			// One silent server for the direct DNS and one among the whitelisted ones, 500 ms each at most.
-			if elapsed := time.Since(started); elapsed > 3*time.Second {
+			// A silent server is waited for 500 ms at most.
+			if elapsed := time.Since(started); elapsed > 2*time.Second {
 				t.Fatalf("the check took %v", elapsed)
 			}
 		})
 	}
 }
 
-func TestDirectDNSWhitelistUnanswered(t *testing.T) {
+func TestDirectDNSLocalAsksEveryNetworkServerAtOnce(t *testing.T) {
+	answering := startDNS(t)
+	answering.add(trusted, "192.0.2.1")
+	// The same port on another loopback address: the network's servers share port 53. macOS has no 127.0.0.2 by
+	// default.
+	if probe, err := net.ListenPacket("udp", "127.0.0.2:0"); err != nil {
+		t.Skip("no 127.0.0.2 here:", err)
+	} else {
+		probe.Close()
+	}
+	silent := startDNSAt(t, fmt.Sprintf("127.0.0.2:%d", answering.addr().Port()))
+	silent.silent.Store(true)
+	network := &testNetwork{dns: []netip.Addr{netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.1")}}
+	s := testSettings(nil)
+	s.dnsPort = answering.addr().Port()
+	s.dnsWait = time.Minute
+	started := time.Now()
+	result := directDNS(context.Background(), network, "local", cfgWith(), s)
+	if !result.Answered() || time.Since(started) > time.Second {
+		t.Fatalf("result %+v in %v: a silent first server must not hold the answer of the second", result, time.Since(started))
+	}
+	if silent.asked.Load() == 0 {
+		t.Fatal("the first server was not asked")
+	}
+}
+
+func TestWhitelistDNS(t *testing.T) {
 	unknown := startDNS(t)
+	silent := startDNS(t)
+	silent.silent.Store(true)
+	whitelist := startDNS(t)
+	whitelist.add(trusted, "192.0.2.7")
 	for _, c := range []struct {
 		name        string
-		whitelist   []string
+		entries     []string
+		answered    bool
 		unsupported bool
+		server      string
 	}{
-		{"none", nil, true},
-		{"none spoken", []string{"tls://192.0.2.53", "quic://192.0.2.53", "local"}, true},
-		{"none answers", []string{unknown.addr().String()}, false},
+		{"the first that answers", []string{"tls://192.0.2.53", "udp://" + silent.addr().String(), unknown.addr().String(), whitelist.addr().String()}, true, false, whitelist.addr().String()},
+		{"none", nil, false, true, ""},
+		{"none spoken", []string{"tls://192.0.2.53", "quic://192.0.2.53", "local"}, false, true, ""},
+		{"none answers", []string{unknown.addr().String()}, false, false, unknown.addr().String()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			result := directDNS(context.Background(), &testNetwork{}, unknown.addr().String(), cfgWith(c.whitelist...), testSettings(nil))
-			if result.Whitelist == nil || result.Whitelist.Answered() || result.Whitelist.Unsupported != c.unsupported {
-				t.Fatalf("whitelist %+v, want no answer (unsupported %v)", result.Whitelist, c.unsupported)
+			result := whitelistDNS(context.Background(), &testNetwork{}, cfgWith(c.entries...), testSettings(nil))
+			if result.Answered() != c.answered || result.Unsupported != c.unsupported || result.Server != c.server {
+				t.Fatalf("result %+v, want answered %v, unsupported %v from %q", result, c.answered, c.unsupported, c.server)
 			}
 		})
 	}
 }
 
-func TestDirectDNSAtMostFourWhitelistServers(t *testing.T) {
-	unknown := startDNS(t)
+func TestWhitelistDNSAsksAtMostFourServers(t *testing.T) {
 	var servers []*fakeDNS
 	var entries []string
 	for range 6 {
@@ -131,7 +159,7 @@ func TestDirectDNSAtMostFourWhitelistServers(t *testing.T) {
 		servers = append(servers, d)
 		entries = append(entries, d.addr().String())
 	}
-	directDNS(context.Background(), &testNetwork{}, unknown.addr().String(), cfgWith(entries...), testSettings(nil))
+	whitelistDNS(context.Background(), &testNetwork{}, cfgWith(entries...), testSettings(nil))
 	for i, d := range servers {
 		if asked := d.asked.Load() > 0; asked != (i < MaxWhitelistServers) {
 			t.Fatalf("whitelist server %d asked: %v", i, asked)
@@ -140,19 +168,28 @@ func TestDirectDNSAtMostFourWhitelistServers(t *testing.T) {
 }
 
 func TestDirectDNSUnsupportedScheme(t *testing.T) {
-	whitelist := startDNS(t)
-	whitelist.add(trusted, "192.0.2.7")
 	for _, server := range []string{"tls://1.1.1.1", "quic://1.1.1.1", "h3://dns.example/dns-query", "dhcp://auto", "udp://1.1.1.1/path", "tcp://"} {
 		t.Run(server, func(t *testing.T) {
 			network := &testNetwork{}
-			result := directDNS(context.Background(), network, server, cfgWith(whitelist.addr().String()), testSettings(nil))
-			if !result.Unsupported || result.Failed() || result.Whitelist != nil {
-				t.Fatalf("result %+v, want unsupported and nothing more", result)
+			result := directDNS(context.Background(), network, server, cfgWith(), testSettings(nil))
+			if !result.Unsupported || result.Failed() {
+				t.Fatalf("result %+v, want unsupported", result)
 			}
-			if len(network.boundSockets()) != 0 || whitelist.asked.Load() != 0 {
+			if len(network.boundSockets()) != 0 {
 				t.Fatal("something was asked")
 			}
 		})
+	}
+}
+
+func TestDNSWithoutANetwork(t *testing.T) {
+	for _, result := range []DNSResult{
+		directDNS(context.Background(), nil, "1.1.1.1", cfgWith(), testSettings(nil)),
+		whitelistDNS(context.Background(), nil, cfgWith("1.1.1.1"), testSettings(nil)),
+	} {
+		if !errors.Is(result.Err, ErrNoNetwork) || result.Answered() {
+			t.Fatalf("result %+v, want no network", result)
+		}
 	}
 }
 
@@ -166,7 +203,7 @@ func TestDirectDNSLocalWithoutServers(t *testing.T) {
 func TestDirectDNSWithoutAName(t *testing.T) {
 	d := startDNS(t)
 	result := directDNS(context.Background(), &testNetwork{}, d.addr().String(), checkconfig.Config{}, testSettings(nil))
-	if !errors.Is(result.Err, ErrNoName) || result.Whitelist != nil || d.asked.Load() != 0 {
+	if !errors.Is(result.Err, ErrNoName) || d.asked.Load() != 0 {
 		t.Fatalf("result %+v, want no name and nothing asked", result)
 	}
 }
@@ -181,11 +218,11 @@ func TestDirectDNSStopsAtOnceWhenCancelled(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			time.AfterFunc(100*time.Millisecond, cancel)
 			started := time.Now()
-			result := directDNS(ctx, &testNetwork{}, server, cfgWith(silent.addr().String()), s)
+			result := directDNS(ctx, &testNetwork{}, server, cfgWith(), s)
 			if elapsed := time.Since(started); elapsed > time.Second {
 				t.Fatalf("the cancelled check took %v", elapsed)
 			}
-			if result.Answered() || result.Whitelist != nil {
+			if result.Answered() {
 				t.Fatalf("result %+v from a cancelled check", result)
 			}
 		})
@@ -249,6 +286,10 @@ func TestParseServer(t *testing.T) {
 		{"tcp://dns.example", dnsServer{scheme: "tcp", host: "dns.example", port: 53}, true},
 		{"https://dns.example", dnsServer{scheme: "https", host: "dns.example", port: 443, path: "/dns-query"}, true},
 		{"https://dns.example:8443/q", dnsServer{scheme: "https", host: "dns.example", port: 8443, path: "/q"}, true},
+		// The path as the core asks it.
+		{"https://dns.example/", dnsServer{scheme: "https", host: "dns.example", port: 443, path: "/"}, true},
+		{"https://dns.example/q?ct=1", dnsServer{scheme: "https", host: "dns.example", port: 443, path: "/q?ct=1"}, true},
+		{"https://[2001:db8::1]:8443", dnsServer{scheme: "https", host: "2001:db8::1", port: 8443, path: "/dns-query"}, true},
 		{"localhost", dnsServer{scheme: "local"}, true},
 		{"Local", dnsServer{scheme: "local"}, true},
 		{"tls://1.1.1.1", dnsServer{}, false},
@@ -258,6 +299,15 @@ func TestParseServer(t *testing.T) {
 		{"tcp://1.1.1.1/x", dnsServer{}, false},
 		{"1.1.1.1:0", dnsServer{}, false},
 		{"1.1.1.1:x", dnsServer{}, false},
+		// What Configs::ParseDnsAddress refuses too.
+		{"1.1.1.1:", dnsServer{}, false},
+		{"udp://1.1.1.1:+53", dnsServer{}, false},
+		{"1.1.1.1:000053", dnsServer{}, false},
+		{"999.1.1.1", dnsServer{}, false},
+		{"1.1.1", dnsServer{}, false},
+		{"[1.1.1.1]:53", dnsServer{}, false},
+		{"2606:4700::zzzz", dnsServer{}, false},
+		{"a b", dnsServer{}, false},
 		{"[::1", dnsServer{}, false},
 		{"udp://", dnsServer{}, false},
 	} {

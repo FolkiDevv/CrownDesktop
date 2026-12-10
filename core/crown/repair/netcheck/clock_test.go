@@ -2,6 +2,13 @@ package netcheck
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -149,5 +156,61 @@ func TestClockStopsAtOnceWhenCancelled(t *testing.T) {
 	}
 	if result.Found {
 		t.Fatalf("result %+v from a cancelled check", result)
+	}
+}
+
+// otherNameServer is an HTTPS server whose certificate, trusted by the roots it gives, names another host only.
+func otherNameServer(t *testing.T, handler http.Handler) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "other.test"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:              []string{"other.test"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(parsed)
+	server := httptest.NewUnstartedServer(handler)
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return server, pool
+}
+
+func TestClockDoesNotFallBackOnAnotherName(t *testing.T) {
+	plain := &timeServer{offset: -10 * time.Minute}
+	httpServer := httptest.NewServer(plain)
+	defer httpServer.Close()
+	// Another server answered for the time host: a clock far off does not make that, so its plain HTTP is not asked.
+	other, pool := otherNameServer(t, &timeServer{})
+	s := testSettings(nil)
+	s.rootCAs = pool
+	timeHosts(&s, map[string][2]string{"time.test": {other.URL + "/", httpServer.URL + "/"}})
+	result := clock(context.Background(), &testNetwork{}, checkconfig.Config{TimeHosts: []string{"time.test"}}, s)
+	if result.Found || plain.hits.Load() != 0 {
+		t.Fatalf("result %+v, plain asked %d times: want no time source", result, plain.hits.Load())
+	}
+}
+
+func TestClockWithoutANetwork(t *testing.T) {
+	if result := Clock(context.Background(), nil, checkconfig.Config{TimeHosts: []string{"time.test"}}); result.Found {
+		t.Fatalf("result %+v without a network", result)
 	}
 }

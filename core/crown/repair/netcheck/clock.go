@@ -2,7 +2,6 @@ package netcheck
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"net/http"
@@ -27,11 +26,15 @@ type ClockResult struct {
 // Clock compares the clock with the Date header of the trusted time hosts of cfg, through network, in turn until one
 // tells the time. HTTPS is asked first; when it fails on the certificate, the same host is asked over plain HTTP: a
 // clock off by far breaks TLS itself, and plain HTTP still tells the time. Any other failure goes on to the next host.
+// Without a network (nil) there is no time source.
 func Clock(ctx context.Context, network prober.Network, cfg checkconfig.Config) ClockResult {
 	return clock(ctx, network, cfg, defaults)
 }
 
 func clock(ctx context.Context, network prober.Network, cfg checkconfig.Config, s settings) ClockResult {
+	if network == nil {
+		return ClockResult{}
+	}
 	client := prober.NewClient(network, cfg, s.rootCAs)
 	defer client.Close()
 	for _, host := range cfg.TimeHosts {
@@ -77,13 +80,11 @@ func askTime(ctx context.Context, client *prober.Client, address string) (ClockR
 	return ClockResult{Found: true, OffsetSeconds: int64(offset / time.Second), Source: address}, nil
 }
 
-// isCertificateError reports a TLS failure on the server's certificate: expired or not yet valid by the clock, of an
-// unknown authority, for another name.
+// isCertificateError reports a TLS failure that a clock far off makes: a certificate expired or not yet valid by the
+// clock, or a chain to no root the clock accepts. A certificate for another name is not one: another server answered,
+// and its plain HTTP would tell nothing trustworthy.
 func isCertificateError(err error) bool {
-	var verification *tls.CertificateVerificationError
 	var invalid x509.CertificateInvalidError
 	var unknown x509.UnknownAuthorityError
-	var hostname x509.HostnameError
-	return errors.As(err, &verification) || errors.As(err, &invalid) || errors.As(err, &unknown) ||
-		errors.As(err, &hostname)
+	return errors.As(err, &invalid) && invalid.Reason == x509.Expired || errors.As(err, &unknown)
 }

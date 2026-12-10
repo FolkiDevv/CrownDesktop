@@ -54,12 +54,15 @@ type fakeDNS struct {
 	asked   atomic.Int32
 }
 
-func startDNS(t *testing.T) *fakeDNS {
+func startDNS(t *testing.T) *fakeDNS { return startDNSAt(t, "127.0.0.1:0") }
+
+// startDNSAt starts a fakeDNS on address; port 0 picks a free one.
+func startDNSAt(t *testing.T, address string) *fakeDNS {
 	t.Helper()
 	var d *fakeDNS
 	// The UDP and TCP ports must match; a port taken over TCP is tried again.
 	for range 20 {
-		udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+		udp, err := net.ListenPacket("udp", address)
 		if err != nil {
 			t.Fatal(err)
 		}
