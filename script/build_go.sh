@@ -22,13 +22,17 @@ legacy_modfile() {
   LEGACY_WORK=$(mktemp -d)
   trap 'rm -rf "$LEGACY_WORK"' EXIT
   # -modfile does not work in workspace mode, so the temporary go.mod takes over core/go.work's replace of sing-box by
-  # the copy with core-patches/ applied (a relative path there still resolves against core/)
-  local patched
-  patched=$(sed -n 's|^replace github.com/sagernet/sing-box => ||p' go.work)
-  [[ -n "$patched" ]] || { echo "core/go.work has no replace of github.com/sagernet/sing-box" >&2; return 1; }
+  # the copy with core-patches/ applied (a relative path there still resolves against core/). Without patches there is
+  # no go.work.
+  local patched replace=()
+  if [[ -f go.work ]]; then
+    patched=$(sed -n 's|^replace github.com/sagernet/sing-box => ||p' go.work)
+    [[ -n "$patched" ]] || { echo "core/go.work has no replace of github.com/sagernet/sing-box" >&2; return 1; }
+    replace=(-replace="github.com/sagernet/sing-box=$patched")
+  fi
   export GOWORK=off
   cp go.mod go.sum "$LEGACY_WORK/"
-  go mod edit -go="$legacy" -toolchain=none -replace="github.com/sagernet/sing-box=$patched" "$LEGACY_WORK/go.mod"
+  go mod edit -go="$legacy" -toolchain=none "${replace[@]}" "$LEGACY_WORK/go.mod"
   # Xray's Chrome 155 uTLS needs Go 1.27 APIs, so legacy builds keep the previous uTLS and its Chrome 133 fingerprint.
   go mod edit -require=github.com/refraction-networking/utls@v1.8.3-0.20260301010127-aa6edf4b11af \
     -droprequire=github.com/molecule-man/go-brrr "$LEGACY_WORK/go.mod"
