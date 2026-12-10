@@ -1,6 +1,7 @@
 #include "src/crown/ui/pages/SettingsPage.h"
 
 #include <QLabel>
+#include <QPointer>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -126,7 +127,9 @@ namespace Crown::Ui {
             case Slot::AdvancedScreens: group = m_advanced; break;
         }
         // After the switch to this page has laid it out.
-        QTimer::singleShot(0, this, [this, group] { ensureWidgetVisible(group, 0, 0); });
+        QTimer::singleShot(0, this, [this, group = QPointer<QWidget>(group)] {
+            if (group != nullptr) ensureWidgetVisible(group, 0, 0);
+        });
     }
 
     void SettingsPage::applyAdvancedMode(bool advanced) {
