@@ -124,7 +124,9 @@ namespace Crown::Ui {
         p.setPen(fg);
         p.drawText(QRectF(centre.x() - r + 12, top + iconSide + gap, kDisc - 24, fm.height()), Qt::AlignHCenter | Qt::AlignTop, m_text);
         p.setOpacity(1);
-        paintFocusRing(p, QRectF(centre.x() - r, centre.y() - r, kDisc, kDisc), r);
+        // Outside the disc (a primary disc would hide it), and outside the spinner while busy.
+        const qreal focus = (m_look == Look::Busy ? r + 12 : r + 3) + 1;
+        paintFocusRing(p, QRectF(centre.x() - focus, centre.y() - focus, focus * 2, focus * 2), focus - 1);
     }
 
     // ---- HomeChip ----
