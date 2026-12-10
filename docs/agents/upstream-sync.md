@@ -1,0 +1,154 @@
+# Синхронизация с апстримом Throne
+
+CrownDesktop — синхронизируемый форк [throneproj/Throne](https://github.com/throneproj/Throne). Изменения апстрима вливаются в наш `dev` merge-коммитом через PR. Rebase не делаем: история `dev` не переписывается, а следующий merge находит общую базу сам.
+
+## Когда сливать
+
+- Перед каждым релизом CrownDesktop (PR `dev → main`).
+- Когда в апстриме вышел важный фикс sing-box или ядра (`core/`).
+
+В остальное время апстрим не трогаем.
+
+## Remote апстрима
+
+Один раз на клон:
+
+```bash
+git remote add upstream https://github.com/throneproj/Throne
+git config remote.upstream.tagOpt --no-tags
+gh repo set-default FolkiDevv/CrownDesktop
+```
+
+- Ветка апстрима — `dev`.
+- `--no-tags` держит теги Throne (`1.4.6` и т. п.) вне `refs/tags`, где живут наши `1.0.0-pre.N`.
+- Без `gh repo set-default` после появления `upstream` команды `gh pr …` и `gh issue …` могут уйти в `throneproj/Throne`. Проверка: `gh repo set-default --view` печатает `FolkiDevv/CrownDesktop`.
+
+## Как сливать
+
+1. Обновить обе стороны и посмотреть, есть ли что сливать:
+
+   ```bash
+   git fetch origin dev
+   git fetch upstream dev
+   git fetch upstream '+refs/tags/*:refs/upstream-tags/*'
+   git log --oneline origin/dev..upstream/dev
+   ```
+
+   Пустой вывод — апстрим уже влит, дальше идти не нужно.
+
+2. Узнать версию Throne, до которой обновляемся (последний тег апстрима в сливаемой истории):
+
+   ```bash
+   git for-each-ref --merged upstream/dev --sort=-creatordate --count=1 \
+     --format='%(refname:lstrip=2)' refs/upstream-tags
+   ```
+
+   Если после этого тега в `upstream/dev` есть ещё коммиты, версия записывается как `<тег>+<короткий SHA upstream/dev>`, например `1.4.6+8ef707e1`.
+
+3. Ветка от свежего `dev` и merge без rebase и без squash:
+
+   ```bash
+   git switch -c chore/upstream-sync-$(date +%Y-%m-%d) origin/dev
+   git merge --no-ff upstream/dev -m "Слияние с Throne <версия>"
+   ```
+
+   Заранее увидеть конфликты, ничего не трогая в рабочем дереве: `git merge-tree --write-tree --name-only origin/dev upstream/dev`. Код выхода 0 — merge чистый, 1 — после первой строки (id дерева) идёт список файлов с конфликтами.
+
+4. Разрешить конфликты (раздел ниже), затем `git diff --check --cached` (ловит забытые маркеры `<<<<<<<`; `git commit` их не ловит) и `git commit --no-edit`.
+
+5. Проверки после merge (раздел ниже), запись в `CROWN_CHANGELOG.md`, отдельным коммитом в той же ветке.
+
+6. PR в `dev`. Мерджить **merge-коммитом**, не squash и не rebase: иначе связь с историей апстрима теряется и следующий sync снова принесёт те же коммиты с конфликтами.
+
+## Типовые конфликты
+
+Список файлов с конфликтами: `git diff --name-only --diff-filter=U`. Ниже вывод `git merge` и разрешения проверены пробным merge.
+
+### Workflow апстрима: «изменено у них / удалено у нас»
+
+У нас свой CI, `.github/workflows/build.yml` апстрима удаляется (CrownDesktop#6). Когда апстрим правит удалённый у нас workflow:
+
+```
+CONFLICT (modify/delete): .github/workflows/build.yml deleted in HEAD and modified in upstream/dev.  Version upstream/dev of .github/workflows/build.yml left in tree.
+```
+
+Разрешение — оставить файл удалённым:
+
+```bash
+git rm .github/workflows/build.yml
+```
+
+То же для любого другого workflow апстрима, удалённого у нас, и для нового workflow, который апстрим добавил: `git rm` его в этом же merge, иначе он запустится в нашем репозитории.
+
+### Брендинг: оставляем свою версию
+
+Иконки (`res/*.ico`, `res/*.icns`, `res/*.png`), имена и тексты, инсталлятор (`script/windows_installer.iss`), `res/MacOSXBundleInfo.plist`. Конфликт выглядит как обычный `CONFLICT (content)`, для бинарных файлов — `warning: Cannot merge binary files`.
+
+```bash
+git checkout --ours -- script/windows_installer.iss res/Throne.ico
+git add script/windows_installer.iss res/Throne.ico
+```
+
+`--ours` при merge — это наша сторона (`dev`). Перед этим прочитать изменение апстрима (`git diff ...upstream/dev -- <файл>`, три точки — от общей базы). Если оно не про брендинг, а, например, новый файл в инсталляторе или новая зависимость, перенести его в нашу версию руками.
+
+### Точки подключения Crown в общем коде
+
+Код Crown живёт в `src/crown/` и `core/crown/`. В общий код Throne добавлены только вызовы в него. Если апстрим поменял код вокруг такого вызова:
+
+```
+<<<<<<< HEAD
+project(Throne VERSION 0.1)
+# вызов Crown
+=======
+project(Throne VERSION 0.2)
+>>>>>>> upstream/dev
+```
+
+Разрешение — взять версию апстрима и вернуть в неё наш вызов:
+
+```
+project(Throne VERSION 0.2)
+# вызов Crown
+```
+
+Не принимать целиком ни одну сторону: `--ours` теряет фикс апстрима, `--theirs` — вызов Crown. Если апстрим переписал место так, что вызову больше некуда встать, перенести его в ближайшее равноценное место и описать это в PR.
+
+Удобнее видеть общую базу: `git checkout --conflict=diff3 -- <файл>` добавляет блок `|||||||` с исходной версией.
+
+### Ничего из перечисленного
+
+Остальные конфликты — в коде, который мы не трогали намеренно. Как правило, верна версия апстрима (`git checkout --theirs -- <файл>`), но сначала проверить `git log origin/dev --not upstream/dev -- <файл>`: если там есть наши коммиты, разрешать руками и сохранить их смысл.
+
+## Проверки после merge
+
+1. **Патчи sing-box.** Посмотреть, обновил ли апстрим sing-box:
+
+   ```bash
+   git diff ORIG_HEAD HEAD -- core/go.mod | grep -E 'sing-box|sagernet/sing '
+   ```
+
+   Наши патчи лежат в `core-patches/sing-box/` и накладываются `core-patches/apply.sh` при `script/build_go.sh` (CrownDesktop#5). Сборка ядра (шаг 2) падает, если патч не встал. Если версия sing-box (`require` или `replace` на `throneproj/sing-box`) изменилась — перечитать каждый патч: апстрим мог уже исправить то же самое (тогда патч удалить) или изменить код рядом (тогда обновить патч).
+
+2. **Ядро.** Сборка генерирует `core/gen/*.pb.go`; без них `go test` в `core/` падает с `package ThroneCore/gen is not in std`. Нужны `protoc` и плагины версий из CI (`.github/workflows/`).
+
+   ```bash
+   GOOS=<os> GOARCH=amd64 ./script/build_go.sh
+   cd core && go vet ./... && go test ./...
+   ```
+
+3. **GUI.** Полная сборка `cmake -GNinja .. && ninja`, как в CI. CI в PR собирает все три ОС — дождаться зелёных проверок.
+
+## Запись в `CROWN_CHANGELOG.md`
+
+В раздел ближайшего релиза добавить строку:
+
+```
+- Обновлено до Throne <версия>
+```
+
+`<версия>` — из шага 2 «Как сливать». Файл заводит CrownDesktop#6. Если его ещё нет, строку перенести в описание PR.
+
+## PR
+
+- Заголовок: `Синхронизация с Throne <версия>`.
+- В теле: диапазон `origin/dev..upstream/dev` (сколько коммитов), список конфликтов и как каждый разрешён, обновился ли sing-box и что стало с патчами.
