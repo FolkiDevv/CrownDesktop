@@ -13,6 +13,7 @@
 #include "include/engine/services/StatsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/engine/tests/TestRunner.h"
+#include "src/crown/servers/ServerChoice.h"
 
 namespace Crown {
 
@@ -95,8 +96,13 @@ namespace Crown {
         if (m_startingId >= 0 && (m_phase == Phase::Connecting || m_phase == Phase::Reconnecting)) {
             if (auto profile = profiles->GetProfile(m_startingId); profile != nullptr) return profile;
         }
+        // selectServer() while off («Починка» switches the server and puts it back): until a start, before the choice.
         if (m_selectedId >= 0) {
             if (auto profile = profiles->GetProfile(m_selectedId); profile != nullptr) return profile;
+        }
+        // The choice of «Серверы» (#40): «Авто», a country's selector or a server.
+        if (const int chosen = Servers::ServerChoice::instance()->storedTarget(); chosen >= 0) {
+            if (auto profile = profiles->GetProfile(chosen); profile != nullptr) return profile;
         }
         if (const int last = connection->resolveLastProfile(); last >= 0) {
             if (auto profile = profiles->GetProfile(last); profile != nullptr) return profile;
@@ -113,8 +119,16 @@ namespace Crown {
     }
 
     void ConnectionModel::connectNow() {
-        const auto target = targetProfile();
-        if (target == nullptr) return;
+        // A server selectServer() set while off goes first; then the choice of «Серверы», its managed selector made or put
+        // back first; without one, what targetProfile() names.
+        int targetId = -1;
+        if (m_selectedId >= 0 && Configs::dataManager->profilesRepo->GetProfile(m_selectedId) != nullptr) targetId = m_selectedId;
+        if (targetId < 0) targetId = Servers::ServerChoice::instance()->prepareTarget();
+        if (targetId < 0) {
+            const auto target = targetProfile();
+            if (target == nullptr) return;
+            targetId = target->id;
+        }
         m_lost = false;
         m_startError.clear();
         m_failures = 0;
@@ -122,7 +136,7 @@ namespace Crown {
         m_userStopping = false;
         m_reconnecting = false;
         emit problemChanged();
-        start(target->id);
+        start(targetId);
     }
 
     void ConnectionModel::start(int profileId) {

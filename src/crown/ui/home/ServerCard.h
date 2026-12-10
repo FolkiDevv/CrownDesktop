@@ -2,10 +2,13 @@
 
 #include "src/crown/ui/widgets/Card.h"
 
+class QTimer;
+
 namespace Crown::Ui {
 
-    // «Сервер» on «Главная»: the profile Crown::ConnectionModel connects to (the running one, else the next to start)
-    // and its ping; a click opens «Серверы». A stand-in that #40 fills with «Авто» and the countries.
+    // «Сервер» on «Главная» (#40): what Crown connects to, in the words of «Серверы». «Авто» — the best of N, then the
+    // check while connecting, then the server it picked; a country — its name and its best server's ping; a server — its
+    // name and ping. A click opens «Серверы» («Добавить» while there are none).
     class ServerCard : public Card {
         Q_OBJECT
 
@@ -14,6 +17,8 @@ namespace Crown::Ui {
 
     private:
         void refresh();
+
+        QTimer *m_refreshTimer;
     };
 
 }

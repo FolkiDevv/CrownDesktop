@@ -91,6 +91,32 @@ set(CROWN_SOURCES_ADVANCED
 
 # ---- #40 Servers: «Авто», countries, «Мои серверы», «Для белых списков», warm pings ----
 set(CROWN_SOURCES_SERVERS
+        src/crown/managed/ManagedProfiles.h
+        src/crown/managed/ManagedProfiles.cpp
+        src/crown/servers/Countries.h
+        src/crown/servers/Countries.cpp
+        src/crown/servers/CountryFromName.h
+        src/crown/servers/CountryFromName.cpp
+        src/crown/servers/WhitelistKeywords.h
+        src/crown/servers/WhitelistKeywords.cpp
+        src/crown/servers/ServerList.h
+        src/crown/servers/ServerList.cpp
+        src/crown/servers/ServerRounds.h
+        src/crown/servers/ServerRounds.cpp
+        src/crown/servers/ServerCatalog.h
+        src/crown/servers/ServerCatalog.cpp
+        src/crown/servers/ServerChoice.h
+        src/crown/servers/ServerChoice.cpp
+        src/crown/servers/WarmPings.h
+        src/crown/servers/WarmPings.cpp
+        src/crown/ui/servers/ServerRows.h
+        src/crown/ui/servers/ServerRows.cpp
+        src/crown/ui/servers/ServersPage.h
+        src/crown/ui/servers/ServersPage.cpp
+        src/crown/ui/widgets/PopupMenu.h
+        src/crown/ui/widgets/PopupMenu.cpp
+        src/crown/ui/widgets/TextField.h
+        src/crown/ui/widgets/TextField.cpp
 )
 
 # ---- #41 Traffic modes: «Умный» and «Белые списки» as managed profiles ----

@@ -65,8 +65,9 @@ namespace Crown {
 
         // Any profile at all; without one the button leads to «Добавить».
         bool hasServers() const { return m_hasServers; }
-        // The running profile, else the one connectNow() would start: the simple interface's choice once #40 exists,
-        // until then the engine's resolveLastProfile() (resume target, last, remember_id), else the first profile.
+        // The running profile, else the one connectNow() would start: the choice of «Серверы» (Servers::ServerChoice,
+        // #40) once its selector exists, else the engine's resolveLastProfile() (resume target, last, remember_id), else
+        // the first profile. connectNow() makes the chosen selector first.
         std::shared_ptr<Configs::Profile> targetProfile() const;
 
         // The connect button: connects in Off, stops or cancels in Connecting, Protected and Reconnecting.
