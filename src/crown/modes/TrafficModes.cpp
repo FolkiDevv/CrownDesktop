@@ -134,8 +134,19 @@ namespace Crown {
     }
 
     bool TrafficModes::Untouched() {
-        // Throne's fresh database holds one routing profile, and no group has a routing profile of its own.
-        if (Configs::dataManager->routesRepo->GetAllRouteProfileIds().size() > 1) return false;
+        // Throne's fresh database holds one routing profile, its default chain as created (Configs.cpp), and no group
+        // has a routing profile of its own.
+        auto *routes = Configs::dataManager->routesRepo.get();
+        const auto ids = routes->GetAllRouteProfileIds();
+        if (ids.size() > 1) return false;
+        if (ids.size() == 1) {
+            const auto only = routes->GetRouteProfile(ids.first());
+            if (only == nullptr || !only->endpointProfileIDs.isEmpty()) return false;
+            // By content: a renamed default chain still routes as the default one.
+            auto fresh = Configs::RouteProfile::GetDefaultChain();
+            fresh->name = only->name;
+            if (ManagedRoutes::Fingerprint(*only) != ManagedRoutes::Fingerprint(*fresh)) return false;
+        }
         for (const int gid : Configs::dataManager->groupsRepo->GetGroupsTabOrder()) {
             const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
             if (group != nullptr && group->route_id >= 0) return false;
