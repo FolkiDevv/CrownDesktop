@@ -167,11 +167,11 @@ namespace Engine {
 
         // Before the rank and the build, so a refused start does neither.
         if (startInFlight()) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         if (m_stopInFlight) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -189,18 +189,18 @@ namespace Engine {
         if (m_autoSelector->rankBeforeStart(ent, resolved.interactive, wanted, resume)) return;
 
         if (m_startInFlight.exchange(true)) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         // The previous start's body has ended, but its end has still to run on this thread.
         if (m_state->connecting) {
             m_startInFlight = false;
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         if (m_stopInFlight) {
             m_startInFlight = false;
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -366,7 +366,7 @@ namespace Engine {
         if (m_stopInFlight) {
             m_startInFlight = false;
             endStart(false);
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -382,7 +382,7 @@ namespace Engine {
             m_startInFlight = false;
             endStart(false);
             if (!m_core->canStartCore()) {
-                failStart(resolved, StartOutcome::CoreUnavailable, QStringLiteral("Throne"), m_core->lastFailure());
+                failStart(resolved, StartOutcome::CoreUnavailable, software_name, m_core->lastFailure());
                 return;
             }
             // A core that is still coming up takes the start instead of being restarted under it.

@@ -16,6 +16,7 @@
 #include "include/global/Logger.hpp"
 #include "include/global/Notice.hpp"
 #include "include/sys/HostPresence.hpp"
+#include "src/crown/brand/Brand.h"
 
 #ifdef Q_OS_WIN
 #include <3rdparty/WinCommander.hpp>
@@ -131,6 +132,7 @@ namespace {
         if (loadOK) {
             QCoreApplication::installTranslator(guiStartupTranslator);
         }
+        Crown::Brand::Install(loadOK ? guiStartupTranslator : nullptr, loadOK ? locale : QString());
     }
 
 #ifdef Q_OS_WIN

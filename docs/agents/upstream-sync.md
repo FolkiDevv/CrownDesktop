@@ -87,12 +87,14 @@ git rm .github/workflows/build.yml
 
 ### Брендинг: оставляем свою версию
 
-Иконки (`res/*.ico`, `res/*.icns`, `res/*.png`), имена и тексты, инсталлятор (`script/windows_installer.iss`), `res/MacOSXBundleInfo.plist`. Конфликт выглядит как обычный `CONFLICT (content)`, для бинарных файлов — `warning: Cannot merge binary files`.
+Имена и тексты, инсталлятор (`script/windows_installer.iss`), `res/MacOSXBundleInfo.plist`. Конфликт выглядит как обычный `CONFLICT (content)`.
 
 ```bash
-git checkout --ours -- script/windows_installer.iss res/Throne.ico
-git add script/windows_installer.iss res/Throne.ico
+git checkout --ours -- script/windows_installer.iss res/MacOSXBundleInfo.plist
+git add script/windows_installer.iss res/MacOSXBundleInfo.plist
 ```
+
+Иконки Crown лежат в `res/crown/` и генерируются `script/crown/gen_icons.py`, апстрим их не трогает. Иконки Throne (`res/Throne.ico`, `res/Throne.icns`, `res/public/*.png`) у нас удалены. Если апстрим их поменял, будет `CONFLICT (modify/delete)` — оставить удалёнными: `git rm res/Throne.ico`. Тексты с «Throne» в исходниках и переводах не правим: их переименовывает переводчик `src/crown/brand` во время работы.
 
 `--ours` при merge — это наша сторона (`dev`). Перед этим прочитать изменение апстрима (`git diff ...upstream/dev -- <файл>`, три точки — от общей базы). Если оно не про брендинг, а, например, новый файл в инсталляторе или новая зависимость, перенести его в нашу версию руками.
 

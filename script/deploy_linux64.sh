@@ -8,10 +8,10 @@ rm -rf "$DEST"
 mkdir -p "$DEST/usr/lib" "$DEST/usr/plugins/platforms"
 
 #### copy binary ####
-cp "$GITHUB_WORKSPACE/build/Throne" "$DEST"
+cp "$GITHUB_WORKSPACE/build/Crown" "$DEST"
 
-#### copy Throne.png ####
-cp "$GITHUB_WORKSPACE/res/public/Throne.png" "$DEST"
+#### copy Crown.png ####
+cp "$GITHUB_WORKSPACE/res/crown/Crown.png" "$DEST"
 
 source "$(dirname "$0")/extract_core_artifact.sh"
 
@@ -21,9 +21,9 @@ for dir in platformthemes imageformats iconengines wayland-shell-integration way
     cp -r "$QT_PREFIX/plugins/$dir" "$DEST/usr/plugins"
 done
 
-#### copy libs: what Throne and the plugins load from Qt/lib, followed through DT_NEEDED ####
+#### copy libs: what Crown and the plugins load from Qt/lib, followed through DT_NEEDED ####
 mapfile -t queue < <(find "$DEST/usr/plugins" -type f -name '*.so' | sort)
-queue=("$DEST/Throne" "${queue[@]}")
+queue=("$DEST/Crown" "${queue[@]}")
 declare -A copied=()
 for ((i = 0; i < ${#queue[@]}; i++)); do
     for lib in $(readelf -d -W "${queue[i]}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'); do
@@ -53,9 +53,9 @@ done
 for plugin in "$DEST"/usr/plugins/*/*.so; do
     set_runpath '$ORIGIN/../../lib' "$plugin"
 done
-set_runpath '$ORIGIN/usr/lib' "$DEST/Throne"
+set_runpath '$ORIGIN/usr/lib' "$DEST/Crown"
 
 # handle debug info
-objcopy --only-keep-debug "$DEST/Throne" "$DEST/Throne.debug"
-strip --strip-debug --strip-unneeded "$DEST/Throne"
-objcopy --add-gnu-debuglink="$DEST/Throne.debug" "$DEST/Throne"
+objcopy --only-keep-debug "$DEST/Crown" "$DEST/Crown.debug"
+strip --strip-debug --strip-unneeded "$DEST/Crown"
+objcopy --add-gnu-debuglink="$DEST/Crown.debug" "$DEST/Crown"

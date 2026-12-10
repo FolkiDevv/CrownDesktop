@@ -117,7 +117,7 @@ RuntimeStatsWidget::RuntimeStatsWidget(QWidget* parent) : QWidget(parent), ui(ne
     for (const int valueColumn : {1, 3, 5}) ui->formRunning->setColumnStretch(valueColumn, 1);
 
     const QList<LiveChartRow> processRows{
-        LiveChartRow{QStringLiteral("throne"), QStringLiteral("Throne"), {}, kRuntimeThroneColor, 0, true},
+        LiveChartRow{QStringLiteral("throne"), software_name, {}, kRuntimeThroneColor, 0, true},
         LiveChartRow{QStringLiteral("core"), tr("Core"), {}, kRuntimeCoreColor, 0, false},
     };
     cpuChart_ = new LiveChart(LiveChartOptions::sparkline(tr("CPU"), LiveChartAxis::percent()), this);
@@ -128,7 +128,7 @@ RuntimeStatsWidget::RuntimeStatsWidget(QWidget* parent) : QWidget(parent), ui(ne
         chart->setRows(processRows);
         ui->chartsRow->addWidget(chart);
     }
-    ui->labelThroneName->setText(runtimeProcessName(kRuntimeThroneColor, QStringLiteral("Throne"), runtimeThronePrivilege()));
+    ui->labelThroneName->setText(runtimeProcessName(kRuntimeThroneColor, software_name, runtimeThronePrivilege()));
     ui->labelCoreName->setText(runtimeProcessName(kRuntimeCoreColor, tr("Core"), {}));
     // A lookup service's answer: as AutoText a tag in it would render as HTML.
     ui->vOutIp->setTextFormat(Qt::PlainText);
