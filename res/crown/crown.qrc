@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/crown">
         <file>config.json</file>
+        <file>tray/Problem.png</file>
     </qresource>
 </RCC>

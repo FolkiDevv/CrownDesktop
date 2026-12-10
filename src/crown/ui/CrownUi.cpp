@@ -18,11 +18,13 @@
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
+#include "src/crown/ui/tray/CrownTray.h"
 
 namespace {
 
     struct CrownUiState {
         QPointer<Crown::Ui::SimpleWindow> simple;
+        QPointer<Crown::Ui::CrownTray> tray;
         QPointer<MainWindow> classic;
         bool classicActive = false;
         QTranslator *translator = nullptr;
@@ -46,6 +48,11 @@ namespace {
         }
     }
 
+    TrayIcon *crownClassicTray() {
+        auto *classic = crownUiState().classic.data();
+        return classic != nullptr ? classic->findChild<TrayIcon *>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    }
+
 }
 
 namespace Crown::Ui {
@@ -55,12 +62,29 @@ namespace Crown::Ui {
         s.classic = classic;
         s.classicActive = false;
         s.simple = new SimpleWindow;
-        // As MainWindow hides itself and the tray: the window would otherwise stay on screen, frozen, through shutdown.
+        s.tray = new CrownTray(qApp);
+        QObject::connect(s.tray, &CrownTray::dockIconClicked, classic, [classic] { ShowActive(classic); });
+        // As MainWindow hides itself and its tray: the window would otherwise stay on screen, frozen, through shutdown.
         QObject::connect(Engine::host()->exitController(), &Engine::ExitController::coreShutDown, s.simple, [] {
             if (auto *simple = crownUiState().simple.data()) HideWindow(simple);
             ClassicScreens::CloseAll();
+            if (auto *tray = crownUiState().tray.data()) tray->setVisible(false);
         });
+        ApplyTrays();
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
+    }
+
+    void ApplyTrays() {
+        auto &s = crownUiState();
+        const bool shown = !Configs::dataManager->settingsRepo->disable_tray &&
+                           !Configs::dataManager->settingsRepo->prepare_exit;
+        const bool simple = SimpleActive();
+        // Hide first, so the notification area never holds two icons at once.
+        auto *classicTray = crownClassicTray();
+        if (s.tray != nullptr && !(shown && simple)) s.tray->setVisible(false);
+        if (classicTray != nullptr && !(shown && !simple)) classicTray->setVisible(false);
+        if (s.tray != nullptr && shown && simple) s.tray->setVisible(true);
+        if (classicTray != nullptr && shown && !simple) classicTray->setVisible(true);
     }
 
     bool HandleTrayClick() {
@@ -124,6 +148,7 @@ namespace Crown::Ui {
         // The advanced mode's screens belong to the simple window; left open they would hold Throne's dialog slot.
         // After hiding it, so a closing screen does not bring the simple window back up.
         ClassicScreens::CloseAll();
+        ApplyTrays();
         ActivateWindow(s.classic);
     }
 
@@ -135,18 +160,26 @@ namespace Crown::Ui {
             crownCloseClassicWindows(s.classic);
             HideWindow(s.classic);
         }
+        ApplyTrays();
         ActivateWindow(s.simple);
     }
 
     void QuitApp() {
-        if (auto *classic = crownUiState().classic.data()) classic->on_menu_exit_triggered();
+        // Queued: the tray menu closes before the teardown starts.
+        Engine::host()->exitController()->requestExit(Engine::ExitReason::None, false);
     }
 
     bool TrayVisible() {
-        auto *classic = crownUiState().classic.data();
-        if (classic == nullptr) return false;
-        const auto *tray = classic->findChild<TrayIcon *>(QString(), Qt::FindDirectChildrenOnly);
+        if (SimpleActive()) {
+            const auto *tray = crownUiState().tray.data();
+            return tray != nullptr && tray->isVisible();
+        }
+        const auto *tray = crownClassicTray();
         return tray != nullptr && tray->isVisible();
+    }
+
+    CrownTray *Tray() {
+        return crownUiState().tray;
     }
 
 }

@@ -12,6 +12,7 @@ class QWidget;
 // interface is active.
 namespace Crown::Ui {
 
+    class CrownTray;
     class SimpleWindow;
 
     // ---- Hooks: each is a single call or condition in Throne's code (listed in src/crown/README.md). ----
@@ -20,8 +21,13 @@ namespace Crown::Ui {
     // tray (start_minimal, -tray).
     void Install(MainWindow *classic);
 
-    // MainWindow::trayClickEvent: true when the simple interface took the click (it is the active one).
+    // MainWindow::trayClickEvent: true when the simple interface took the click (it is the active one). Throne's tray
+    // icon is hidden then, so only the "show-main-window" hotkey still comes this way.
     bool HandleTrayClick();
+
+    // MainWindow::applySettingsUi, in place of showing Throne's tray icon: shows the active interface's tray icon,
+    // Crown's or Throne's, and hides the other one; none while disable_tray is set.
+    void ApplyTrays();
 
     // In place of ActivateWindow(MainWindow) where the user asks for "the window": a second launch, the tray menu's
     // «Show window», the macOS dock icon. Brings up the active interface.
@@ -45,9 +51,11 @@ namespace Crown::Ui {
     void OpenClassic();
     // Hides the classic interface and shows the simple window.
     void OpenSimple();
-    // Quits Crown the way the tray's «Выход» does.
+    // The tray's «Выход»: ExitController::requestExit, queued; stops the core and quits.
     void QuitApp();
-    // Whether the tray icon is shown: without it a hidden window has no way back, so closing quits.
+    // Whether the active interface's tray icon is shown: without it a hidden window has no way back, so closing quits.
     bool TrayVisible();
+    // Crown's tray icon (#42); nullptr before Install().
+    CrownTray *Tray();
 
 }

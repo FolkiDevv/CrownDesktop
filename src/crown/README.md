@@ -21,6 +21,7 @@
 | `ui/import/` | `Importer` — импорт простого интерфейса: очередь, подтверждения, предложение из буфера, QR, файлы, перетаскивание, хуки ссылок. `ImportViews` — «Добавить» и «Добро пожаловать». |
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
 | `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
+| `ui/tray/` | #42: `CrownTray` — значок Crown в трее и его меню. Подробнее — «Трей». |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -32,8 +33,8 @@
 | `cmake/EngineBoundary.cmake` | `src/crown/ui/` считается кодом UI: ему можно подключать `include/ui/...` (правило E5) |
 | `src/main.cpp` | `Crown::Ui::Install(window)` сразу после `UI_InitMainWindow()` |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | при запуске `MainWindow` не показывает себя (открывается простой интерфейс), только прячется при `-tray`; `Crown::Ui::AddReturnAction(ui->menu_program)`; «Show window» в трее и значок в Dock открывают `Crown::Ui::ShowActive(this)` |
-| `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` |
-| `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)` |
+| `src/ui/mainWindow/mainwindow_events.cpp` | `trayClickEvent` сначала отдаёт клик `Crown::Ui::HandleTrayClick()` (после #42 трей Throne в простом интерфейсе скрыт, сюда приходит только горячая клавиша «show-main-window») |
+| `src/ui/mainWindow/mainwindow_deeplink.cpp` | `MwMessage::Raise` (повторный запуск) и импорт по ссылке (маршруты, подписка) открывают `Crown::Ui::ShowActive(this)`; `applySettingsUi` при смене `disable_tray` вызывает `Crown::Ui::ApplyTrays()` вместо показа трея Throne |
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
 | `include/ui/mainwindow.h` | `friend class Crown::Ui::ClassicScreens`: экраны «Расширенного режима» берут слот диалога (`setDialogInUse`) и список действий для горячих клавиш (`getActionsForShortcut`) |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
@@ -50,7 +51,7 @@
 - «Программа › Новый интерфейс» в классическом интерфейсе → `Crown::Ui::OpenSimple()`. Открытые из меню классического интерфейса окна (настройки, редакторы, поиск настроек) закрываются как «Отмена». Окна, которые поднимает ядро в любом интерфейсе, остаются: сообщения и прогресс, вход в VPN, предложение обновления.
 - `OpenClassic()` так же закрывает экраны «Расширенного режима».
 - Выбор не запоминается: он живёт только в памяти процесса.
-- Клик по трею, повторный запуск и «Show window» открывают активный интерфейс. Крестик простого окна прячет его в трей. Если трей выключен в настройках Throne, крестик закрывает приложение, как в классическом интерфейсе.
+- Клик по трею, повторный запуск и «Show window» открывают активный интерфейс. Крестик простого окна прячет его в трей; при первом закрытии — уведомление «Crown работает в трее». Если трей выключен в настройках Throne, крестик закрывает приложение, как в классическом интерфейсе.
 
 ## Экраны «Расширенного режима»
 
@@ -148,3 +149,14 @@
 - Запуск в обход `BeforeConnect` (трей и горячие клавиши Throne, подключение при запуске) при невозможном TUN останавливается и задаёт тот же вопрос.
 - «Служба доступна?» — `ConnectionMethod::ServiceAvailable()`. На Windows это `Sys::CoreElevation`: задача планировщика, которую регистрирует инсталлятор или «Разрешить».
 - Строка способа в настройках называется `ConnectionSettings::ConnectionMethodRowName`. Плашка на главной находит её через `findChild`.
+
+## Трей
+
+`ui/tray/CrownTray.*`, #42, ADR 0004. Значок Crown — основной способ управления простым интерфейсом.
+
+- Виден только значок активного интерфейса: в простом — Crown, в классическом — Throne. Переключает `Crown::Ui::ApplyTrays()` (запуск, `OpenClassic`/`OpenSimple`, смена `disable_tray`). С `disable_tray` значков нет, и крестик закрывает приложение.
+- Значок и подсказка следуют `ConnectionModel`: «выключен» (`Off.png`), «подключение» (`Connecting.png`; также переподключение и отключение), «защищено» (`Tun.png`), «есть проблема» (`res/crown/tray/Problem.png` — `Tun.png` с янтарной точкой, как в макете). Проблема — баннеры «Сервер … перестал отвечать» и «Соединение потеряно»; ошибка запуска показывается как «выключен».
+- Левый клик открывает и активирует окно (не прячет его), правый — меню: статус, «Подключить» / «Отменить подключение» / «Отключить» / «Добавить сервер…», «Открыть Crown», «Выход». На macOS меню открывается любым кликом; уведомления там пока нет. «Подключить» идёт через `ConnectionMethod::BeforeConnect`.
+- «Выход» — `Crown::Ui::QuitApp()`: `ExitController::requestExit(None)`, очередью.
+- Флаг «уведомление показано» — ключ `tray_hint_shown` в `CrownSettings`.
+- #45 добавит подменю «Сервер», «Режим трафика» и «Добавить из буфера обмена» между пунктом действия и «Открыть Crown» (`CrownTray`, конструктор).

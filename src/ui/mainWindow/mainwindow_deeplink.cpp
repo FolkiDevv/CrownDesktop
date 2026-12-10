@@ -356,7 +356,7 @@ void MainWindow::applySettingsUi(quint32 effects) {
         rebuildLogView();
     }
     if (has(Schema::UiLogFont)) applyLogBrowserFont();
-    if (has(Schema::UiTray)) tray->setVisible(!settings->disable_tray);
+    if (has(Schema::UiTray)) Crown::Ui::ApplyTrays();
     if (has(Schema::UiProfileList)) {
         if (auto group = Configs::dataManager->groupsRepo->CurrentGroup();
             group && group->calculated_column_width.size() > ProfilesTableModel::ColType)
