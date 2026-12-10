@@ -4,6 +4,7 @@
 
 #include <QCryptographicHash>
 #include <QRegularExpression>
+#include <QUrl>
 
 namespace {
 
@@ -36,10 +37,11 @@ namespace Crown::Import::Text {
                        content.startsWith(QLatin1String("throne://addsub"), Qt::CaseInsensitive))) {
             return Kind::SubscribeLink;
         }
-        // remoteroute starts with "route" only after the scheme, so both prefixes are checked.
-        if (content.startsWith(QLatin1String("throne://route"), Qt::CaseInsensitive) ||
-            content.startsWith(QLatin1String("throne://remoteroute"), Qt::CaseInsensitive)) {
-            return Kind::RouteLink;
+        // The command is the host, as MainWindow::handle_deeplink_impl reads it: throne://route@add/… is "add", which the
+        // classic interface imports without a question, so it is no route here.
+        if (single && content.startsWith(QLatin1String("throne://"), Qt::CaseInsensitive)) {
+            const QString command = QUrl(content).host();
+            if (command == QLatin1String("route") || command == QLatin1String("remoteroute")) return Kind::RouteLink;
         }
         return Kind::Content;
     }

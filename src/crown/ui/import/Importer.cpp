@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
+#include <QUrl>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QStringConverter>
@@ -53,11 +54,14 @@ namespace {
     constexpr int crownImportArmMs = 800;
     // Names, links and hosts in a dialog are cut to this many characters.
     constexpr qsizetype crownImportMaxShown = 80;
+    // A subscription name from a link is cut to this many characters.
+    constexpr qsizetype crownImportMaxName = 100;
 
-    // One line without format characters (bidi overrides and the like), which could make it read as something else.
+    // One line without control or format characters (bidi overrides and the like), which could make it read as something
+    // else, here or in the log.
     QString crownImportLine(const QString &text) {
         QString line = text.simplified();
-        line.removeIf([](QChar c) { return c.category() == QChar::Other_Format; });
+        line.removeIf([](QChar c) { return c.category() == QChar::Other_Format || c.category() == QChar::Other_Control; });
         return line;
     }
 
@@ -68,7 +72,12 @@ namespace {
 
     // A host keeps its end, the part that names the site: «bank.example.com.attacker.net» must not read «bank.example…».
     QString crownImportShortHost(const QString &host) {
-        const QString line = crownImportLine(host);
+        QString line = crownImportLine(host);
+        // A name with letters beyond ASCII is shown as punycode: «myvрn.com» with a Cyrillic «р» must not pass for «myvpn.com».
+        const bool ascii = std::all_of(line.cbegin(), line.cend(), [](QChar c) { return c.unicode() < 0x80; });
+        if (!ascii) {
+            if (const QByteArray ace = QUrl::toAce(line); !ace.isEmpty()) line = QString::fromLatin1(ace);
+        }
         return line.size() <= crownImportMaxShown ? line : QChar(0x2026) + line.right(crownImportMaxShown - 1);
     }
 
@@ -85,18 +94,6 @@ namespace {
         Crown::CrownSettings::instance()->setValue(crownImportClipboardDeclinedKey, declined);
     }
 
-    // The buttons of a confirmation wait crownImportArmMs before they take a click; the dialog holds the focus meanwhile,
-    // so Esc still closes it and Enter reaches nothing.
-    void crownImportOpenArmed(Crown::Ui::InWindowDialog *dialog) {
-        const auto buttons = dialog->findChildren<Crown::Ui::TextButton *>();
-        for (auto *button : buttons) button->setEnabled(false);
-        dialog->open(dialog);
-        QTimer::singleShot(crownImportArmMs, dialog, [buttons] {
-            for (auto *button : buttons) button->setEnabled(true);
-            // The first button is «Отмена» / «Не сейчас».
-            if (!buttons.isEmpty()) buttons.first()->setFocus(Qt::OtherFocusReason);
-        });
-    }
 
     // A BOM is dropped here: Qt's JSON parser rejects it. Binary data is no text.
     bool crownImportDecode(const QByteArray &bytes, QString &out) {
@@ -285,6 +282,8 @@ namespace Crown::Ui {
     // ---- The queue ----
 
     void Importer::enqueue(const Request &request) {
+        // Otherwise nothing shows that the request waits.
+        if (m_slowSubscription) notify(tr("Waiting for the previous subscription to load"));
         m_queue << request;
         next();
     }
@@ -360,7 +359,8 @@ namespace Crown::Ui {
         dialog->setDismissAction([this] { done(); });
         // Later: the other dialog is not on screen yet while this one closes for it.
         dialog->setReplacedAction([this, plan] { QTimer::singleShot(0, this, [this, plan] { confirm(plan); }); });
-        present(dialog, true);
+        dialog->setArmDelay(crownImportArmMs);
+        present(dialog);
     }
 
     void Importer::perform(const Import::Plan &plan) {
@@ -370,7 +370,9 @@ namespace Crown::Ui {
 
     void Importer::subscribe(const Import::Plan &plan) {
         Engine::GroupService::NewGroup spec;
-        spec.name = plan.name.trimmed().isEmpty() ? Import::Text::HostOf(plan.url) : plan.name.trimmed();
+        // The name came with the link: one clean line of sane length, as everywhere it is shown later.
+        const QString name = crownImportLine(plan.name).left(crownImportMaxName);
+        spec.name = name.isEmpty() ? crownImportLine(Import::Text::HostOf(plan.url)) : name;
         spec.url = plan.url;
         int gid = -1;
         if (const auto refusal = Engine::GroupService::Add(spec, &gid)) {
@@ -387,6 +389,7 @@ namespace Crown::Ui {
             if (*finished) return;
             LOG_WARN(QStringLiteral("crown import: the first download of a subscription takes over %1 s").arg(crownImportSubscribeTimeoutMs / 1000));
             closeBusy();
+            m_slowSubscription = true;
             notify(tr("The subscription is still loading. It is added once it loads"));
         });
 
@@ -398,6 +401,7 @@ namespace Crown::Ui {
                 const bool loaded = outcome.ok();
                 if (!loaded) crownImportDropGroup(gid);
                 if (guard == nullptr) return;
+                guard->m_slowSubscription = false;
                 guard->closeBusy();
                 if (loaded) {
                     guard->notify(guard->tr("Subscription added: %n server(s)", nullptr, outcome.added + outcome.updated + outcome.kept));
@@ -498,7 +502,8 @@ namespace Crown::Ui {
             if (m_seen == digest) m_seen.clear();
             CrownSettings::instance()->setValue(crownImportClipboardSeenKey, QString());
         });
-        present(dialog, true);
+        dialog->setArmDelay(crownImportArmMs);
+        present(dialog);
     }
 
     // ---- The window ----
@@ -547,13 +552,13 @@ namespace Crown::Ui {
         return std::any_of(dialogs.cbegin(), dialogs.cend(), [](const InWindowDialog *d) { return d->isVisible(); });
     }
 
-    void Importer::present(InWindowDialog *dialog, bool armed) {
-        m_pending << Pending{dialog, armed};
+    void Importer::present(InWindowDialog *dialog) {
+        m_pending << dialog;
         showPending();
     }
 
     void Importer::showPending() {
-        m_pending.removeIf([](const Pending &pending) { return pending.dialog == nullptr; });
+        m_pending.removeIf([](const QPointer<InWindowDialog> &pending) { return pending == nullptr; });
         if (m_pending.isEmpty()) return;
         const auto dialogs = m_window->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly);
         for (auto *open : dialogs) {
@@ -563,9 +568,7 @@ namespace Crown::Ui {
                     static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
             return;
         }
-        const Pending pending = m_pending.takeFirst();
-        if (pending.armed) crownImportOpenArmed(pending.dialog);
-        else pending.dialog->open();
+        m_pending.takeFirst()->open();
     }
 
     void Importer::showBusy(const QString &text) {
@@ -580,7 +583,7 @@ namespace Crown::Ui {
     void Importer::closeBusy() {
         if (m_busy == nullptr) return;
         // Maybe still waiting for its turn: it must not open after this.
-        m_pending.removeIf([this](const Pending &pending) { return pending.dialog == m_busy; });
+        m_pending.removeIf([this](const QPointer<InWindowDialog> &pending) { return pending == m_busy; });
         m_busy->dismiss();
         m_busy = nullptr;
         showPending();

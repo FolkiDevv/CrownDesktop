@@ -83,13 +83,23 @@ namespace Crown::Ui {
     void InWindowDialog::open(QWidget *focus) {
         // The name argument keeps this building on Qt 6.2: the options-only overload is 6.3+.
         for (auto *other : m_host->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (other != this) other->finish(other->m_onReplaced ? other->m_onReplaced : other->m_onDismiss);
+            if (other != this && !other->isHidden()) other->finish(other->m_onReplaced ? other->m_onReplaced : other->m_onDismiss);
         }
         // After the dismissals: a dialog closed here has already given focus back to the page.
         m_returnFocus = QApplication::focusWidget();
         place();
         show();
         raise();
+        if (m_armMs > 0) {
+            m_armed = true;
+            for (auto *button : m_buttons) button->setEnabled(false);
+            focus = this;
+            QTimer::singleShot(m_armMs, this, [this] {
+                m_armed = false;
+                for (auto *button : m_buttons) button->setEnabled(true);
+                if (!m_buttons.isEmpty()) m_buttons.first()->setFocus(Qt::OtherFocusReason);
+            });
+        }
         if (focus == nullptr && !m_buttons.isEmpty()) focus = m_buttons.first();
         // Without a button the dialog itself takes focus, so Esc reaches it and keys stop reaching the page behind.
         if (focus == nullptr) focus = this;
@@ -127,7 +137,7 @@ namespace Crown::Ui {
     }
 
     void InWindowDialog::mousePressEvent(QMouseEvent *event) {
-        if (!m_card->geometry().contains(event->position().toPoint())) dismiss();
+        if (!m_armed && !m_card->geometry().contains(event->position().toPoint())) dismiss();
     }
 
     void InWindowDialog::keyPressEvent(QKeyEvent *event) {

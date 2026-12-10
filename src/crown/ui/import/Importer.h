@@ -71,8 +71,8 @@ namespace Crown::Ui {
 
         bool dialogOpen() const;
         // Opens `dialog` once no other dialog is on the window: one never replaces another, so no answer is lost and no
-        // click meant for one lands on the next. `armed`: its buttons take clicks only after a moment.
-        void present(InWindowDialog *dialog, bool armed = false);
+        // click meant for one lands on the next.
+        void present(InWindowDialog *dialog);
         void showPending();
         void showBusy(const QString &text);
         void closeBusy();
@@ -84,11 +84,9 @@ namespace Crown::Ui {
         QList<Request> m_queue;
         bool m_running = false;
         QPointer<InWindowDialog> m_busy;
-        struct Pending {
-            QPointer<InWindowDialog> dialog;
-            bool armed = false;
-        };
-        QList<Pending> m_pending;
+        QList<QPointer<InWindowDialog>> m_pending;
+        // The first download of the subscription being added took longer than the busy dialog waits.
+        bool m_slowSubscription = false;
         // The clipboard text checked last (Import::Text::Digest), kept in memory only: it is not checked again.
         QString m_seen;
         bool m_checkScheduled = false;

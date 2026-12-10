@@ -36,8 +36,13 @@ namespace Crown::Ui {
         void setDismissAction(const std::function<void()> &action) { m_onDismiss = action; }
         // What closing it because another dialog opened does instead; the dismiss action when unset.
         void setReplacedAction(const std::function<void()> &action) { m_onReplaced = action; }
+        // For a confirmation that may open by itself: for `ms` after open() neither its buttons nor the dimmed area take a
+        // click, so a click aimed at what was under it answers nothing. The dialog holds the focus meanwhile (Esc closes
+        // it), then its first button takes it.
+        void setArmDelay(int ms) { m_armMs = ms; }
 
-        // Shows the dialog and focuses `focus`, or its first button.
+        // Shows the dialog and focuses `focus`, or its first button. Closes the dialogs already open on the window; one
+        // made but not opened yet is left alone.
         void open(QWidget *focus = nullptr);
         void dismiss();
 
@@ -63,6 +68,8 @@ namespace Crown::Ui {
         QList<TextButton *> m_buttons;
         std::function<void()> m_onDismiss;
         std::function<void()> m_onReplaced;
+        int m_armMs = 0;
+        bool m_armed = false;
         bool m_finished = false;
         // Focus goes back here when the dialog closes.
         QPointer<QWidget> m_returnFocus;
