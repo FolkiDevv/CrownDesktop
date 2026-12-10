@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pillow>=11", "numpy>=2"]
+# dependencies = ["pillow==13.0.0", "numpy==2.5.5"]
 # ///
 """Generates Crown's desktop icons from the Android launcher icon of FolkiDevv/Crown.
 
