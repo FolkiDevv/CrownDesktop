@@ -54,9 +54,15 @@ var bundled = sync.OnceValue(func() Config {
 	return config
 })
 
-// Bundled returns the copy embedded in the core. Its tests keep it valid.
+// Bundled returns the copy embedded in the core. Its tests keep it valid. The lists are the caller's own copies.
 func Bundled() Config {
-	return bundled()
+	config := bundled()
+	for _, list := range []*[]string{
+		&config.ProbesAllowed, &config.ProbesBlocked, &config.WhitelistDNS, &config.WLKeywords, &config.TimeHosts,
+	} {
+		*list = slices.Clone(*list)
+	}
+	return config
 }
 
 // Choose returns the configuration in effect: the stored (downloaded) copy only when it is newer than the bundled
@@ -151,8 +157,12 @@ func list(obj map[string]any, label, key string, valid func(string) bool) ([]str
 			return nil, fmt.Errorf("%s[%d] must be a string", label, i)
 		}
 		value := strings.TrimFunc(s, isWhitespace)
-		if value == "" || utf16Length(value) > MaxItemLength || !valid(value) {
-			return nil, fmt.Errorf("%s[%d] is not valid: %s", label, i, value)
+		if length := utf16Length(value); length > MaxItemLength {
+			// The text may come from the network: an overlong value is not repeated in the error.
+			return nil, fmt.Errorf("%s[%d] is longer than %d: %d", label, i, MaxItemLength, length)
+		}
+		if value == "" || !valid(value) {
+			return nil, fmt.Errorf("%s[%d] is not valid: %q", label, i, value)
 		}
 		if !slices.Contains(out, value) {
 			out = append(out, value)

@@ -98,6 +98,13 @@ func TestBundledConfigIsValid(t *testing.T) {
 	}
 }
 
+func TestBundledListsAreTheCallersOwn(t *testing.T) {
+	Bundled().WLKeywords[0] = "changed"
+	if Bundled().WLKeywords[0] == "changed" {
+		t.Error("a change to the lists of Bundled() reached the embedded copy")
+	}
+}
+
 // bundledKeywordsMarkObkhodServers matches server names with WhitelistKeywords, which is ported separately (#19);
 // here only the keyword it relies on is checked.
 func TestBundledKeywordsHoldObkhod(t *testing.T) {
