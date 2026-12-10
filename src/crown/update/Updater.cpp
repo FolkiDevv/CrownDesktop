@@ -35,6 +35,9 @@ namespace Crown::Update {
         constexpr auto kCrownUpdatePreviewChosenKey = "update_preview_chosen";
         // Where a release's files come from on GitHub: core/crown/update GitHub.DownloadURL, a v<version> tag.
         constexpr auto kCrownUpdateDownloadPrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/download/v";
+        constexpr auto kCrownUpdatePagePrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/tag/v";
+        // The download stops past the size the release states, or past this when it states none.
+        constexpr qint64 kCrownUpdateMaxBytes = qint64(1) << 30;
         constexpr auto kCrownUpdateDir = "update";
 
         // A build configured with -DCROWN_UPDATE_TEST_SOURCE=ON reads releases from CROWN_UPDATE_SOURCE, a local server
@@ -67,11 +70,14 @@ namespace Crown::Update {
             if (offer.file != crownUpdateFileFor(Updater::Platform())) return QStringLiteral("the core offered the file «%1»").arg(offer.file);
             if (!sha256.match(offer.sha256).hasMatch()) return QStringLiteral("the core offered no SHA-256");
             const auto source = crownUpdateSource();
-            const QString prefix = source.isEmpty() ? QString::fromLatin1(kCrownUpdateDownloadPrefix)
-                                                    : (source.endsWith('/') ? source.chopped(1) : source) + QStringLiteral("/download/v");
+            const QString root = source.endsWith('/') ? source.chopped(1) : source;
+            const QString prefix = source.isEmpty() ? QString::fromLatin1(kCrownUpdateDownloadPrefix) : root + QStringLiteral("/download/v");
+            const QString pagePrefix = source.isEmpty() ? QString::fromLatin1(kCrownUpdatePagePrefix) : root + QStringLiteral("/tag/v");
             if (offer.fileUrl != prefix + offer.version + QLatin1Char('/') + offer.file) {
                 return QStringLiteral("the core offered the address «%1»").arg(offer.fileUrl);
             }
+            // The page opens in the browser.
+            if (offer.pageUrl != pagePrefix + offer.version) return QStringLiteral("the core offered the page «%1»").arg(offer.pageUrl);
             return {};
         }
 
@@ -119,6 +125,7 @@ namespace Crown::Update {
                 m_offer.reset();
                 emit stateChanged();
             }
+            if (m_state == State::Checking) m_channelChanged = true;
             const bool now = AllowPreview();
             if (m_appliedPreviewDefault.has_value() && *m_appliedPreviewDefault == now) {
                 m_appliedPreviewDefault.reset();
@@ -210,11 +217,9 @@ namespace Crown::Update {
     void Updater::check(bool manual) {
         if (manual) m_manualPending = true;
         if (m_state != State::Idle) {
-            // A download or installation already acts on an offer; a running check answers for this one too.
-            if (m_state != State::Checking && manual) {
-                m_manualPending = false;
-                emit checked(true, true, {});
-            }
+            // A running check answers for this one too; a download or installation already acts on an offer, and the
+            // callers do not ask then.
+            if (m_state != State::Checking) m_manualPending = false;
             return;
         }
         if (!Supported()) {
@@ -255,6 +260,14 @@ namespace Crown::Update {
     }
 
     void Updater::finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer) {
+        if (std::exchange(m_channelChanged, false)) {
+            // The answer is for the channel just left: ask again, for the same caller.
+            MW_show_log(QStringLiteral("Crown update: the channel changed during the check, checking again"));
+            m_offer.reset();
+            setState(State::Idle);
+            check(false);
+            return;
+        }
         const bool manual = std::exchange(m_manualPending, false);
         // A failed check keeps what an earlier one found: the release did not go away because GitHub did not answer.
         if (ok) m_offer = offer;
@@ -292,7 +305,8 @@ namespace Crown::Update {
                 QFile::remove(path);
                 // The way any request of Crown goes (the proxy while one is set, the kill switch's rules); TLS is never
                 // relaxed for it.
-                error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true);
+                error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true,
+                                                            offer.size > 0 ? offer.size : kCrownUpdateMaxBytes);
             }
             if (error.isEmpty()) {
                 const auto size = QFileInfo(path).size();

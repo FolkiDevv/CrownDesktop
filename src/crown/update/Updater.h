@@ -95,6 +95,8 @@ namespace Crown::Update {
 
         State m_state = State::Idle;
         bool m_manualPending = false;
+        // allow_beta_update changed while a check ran: its answer belongs to the other channel.
+        bool m_channelChanged = false;
         std::optional<Offer> m_offer;
         QTimer *m_autoTimer = nullptr;
         bool m_started = false;

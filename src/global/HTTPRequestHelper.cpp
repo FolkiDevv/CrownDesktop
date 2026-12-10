@@ -149,7 +149,8 @@ namespace Configs_network {
         return {};
     }
 
-    QString NetworkRequestHelper::DownloadAsset(const QString &url, const QString &fileName, bool useProxy, bool strictTls) {
+    QString NetworkRequestHelper::DownloadAsset(const QString &url, const QString &fileName, bool useProxy, bool strictTls,
+                                                qint64 maxBytes) {
         QNetworkRequest request;
         QNetworkAccessManager accessManager;
         accessManager.setTransferTimeout(kDownloadAssetIdleTimeoutMs);
@@ -184,9 +185,10 @@ namespace Configs_network {
         qint64 written = 0;
         bool openFailed = false;
         bool writeFailed = false;
+        bool tooLarge = false;
         const auto drain = [&](qint64 least) {
             const int status = _reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (openFailed || writeFailed || (status != 0 && (status < 200 || status >= 300))) return;
+            if (openFailed || writeFailed || tooLarge || (status != 0 && (status < 200 || status >= 300))) return;
             while (_reply->bytesAvailable() >= least) {
                 if (!tmp.isOpen() && !tmp.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Unbuffered)) {
                     openFailed = true;
@@ -196,6 +198,11 @@ namespace Configs_network {
                 if (batch.isEmpty()) batch.resize(kDownloadAssetBatchBytes);
                 const qint64 n = _reply->read(batch.data(), batch.size());
                 if (n <= 0) return;
+                if (maxBytes > 0 && written + n > maxBytes) {
+                    tooLarge = true;
+                    _reply->abort();
+                    return;
+                }
                 if (tmp.write(batch.constData(), n) != n) {
                     writeFailed = true;
                     _reply->abort();
@@ -225,6 +232,9 @@ namespace Configs_network {
         }
         if (writeFailed) {
             return fail(QObject::tr("Could not write file."));
+        }
+        if (tooLarge) {
+            return fail(QObject::tr("Download failed: the file is larger than %1 bytes.").arg(maxBytes));
         }
         // Our own aborts are reported above, so a cancel is the idle transfer timeout firing.
         if (netErr == QNetworkReply::NetworkError::OperationCanceledError) {

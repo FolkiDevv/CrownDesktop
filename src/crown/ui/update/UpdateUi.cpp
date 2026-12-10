@@ -110,6 +110,14 @@ namespace {
         if (!prompt.pending || !offer || Updater::instance()->state() != Updater::State::Idle) return;
         auto *window = crownUpdateVisibleSimple();
         if (window == nullptr) return;
+        // Opening would dismiss the dialog the user has open: the offer waits for it to close.
+        for (auto *open : window->findChildren<Crown::Ui::InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (!open->isVisible()) continue;
+            QObject::connect(open, &Crown::Ui::InWindowDialog::closed, open, [] {
+                QMetaObject::invokeMethod(Updater::instance(), [] { crownUpdateOfferIfDue(); }, Qt::QueuedConnection);
+            }, Qt::SingleShotConnection);
+            return;
+        }
         prompt.pending = false;
         crownUpdateShowOffer(window, *offer);
     }
@@ -245,11 +253,24 @@ namespace Crown::Ui::UpdateUi {
             MessageBoxInfo(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "This build does not check for updates"));
             return;
         }
-        // One answer, to this call's check.
+        const auto state = updater->state();
+        if (state == Updater::State::Downloading || state == Updater::State::Installing) {
+            const QString version = updater->offer() ? updater->offer()->version : QString();
+            MessageBoxInfo(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"),
+                           state == Updater::State::Downloading
+                               ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Downloading Crown %1…").arg(version)
+                               : QCoreApplication::translate("Crown::Ui::UpdateUi", "Installing Crown %1…").arg(version));
+            return;
+        }
+        // One answer, to the check running: another click while it runs adds nothing.
+        static QPointer<QObject> waiting;
+        if (waiting) return;
         auto *once = new QObject(parent);
+        waiting = once;
         QObject::connect(updater, &Updater::checked, once, [once, parent](bool manual, bool ok, const QString &error) {
             if (!manual) return;
             once->deleteLater();
+            waiting = nullptr;
             if (!ok) {
                 MessageBoxWarning(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "Could not check for updates: %1").arg(error));
                 return;

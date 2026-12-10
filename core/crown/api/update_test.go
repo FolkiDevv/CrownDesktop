@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"ThroneCore/crown/update"
 )
 
@@ -54,7 +56,7 @@ func TestCheckUpdateFromTestSource(t *testing.T) {
 		Sha256:  testSum,
 		Size:    42,
 	}
-	if response.String() != want.String() {
+	if !proto.Equal(&response, want) {
 		t.Errorf("response = %v\nwant       %v", &response, want)
 	}
 

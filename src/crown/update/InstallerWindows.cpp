@@ -60,9 +60,10 @@ namespace Crown::Update::Installer {
             execute.lpDirectory = directory.c_str();
             execute.nShow = SW_SHOWNORMAL;
             if (!ShellExecuteExW(&execute) || execute.hProcess == nullptr) {
-                return GetLastError() == ERROR_CANCELLED
+                const DWORD shellError = GetLastError();
+                return shellError == ERROR_CANCELLED
                     ? QCoreApplication::translate("Crown::Update::Updater", "The installation was cancelled")
-                    : QCoreApplication::translate("Crown::Update::Updater", "Could not start the installer (error %1)").arg(GetLastError());
+                    : QCoreApplication::translate("Crown::Update::Updater", "Could not start the installer (error %1)").arg(shellError);
             }
             handle = execute.hProcess;
         } else {

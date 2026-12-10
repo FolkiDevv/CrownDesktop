@@ -12,21 +12,22 @@ var updateSource = update.GitHub
 // CheckUpdate answers CrownCheckUpdate. The lists download the way the apps' traffic goes, as the check configuration
 // does: a whitelist can close GitHub.
 func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdateResponse, error) {
-	source := updateSource
-	if request.GetSource() != "" {
-		var err error
-		if source, err = update.TestSource(request.GetSource()); err != nil {
-			return nil, err
-		}
-	}
 	checker := &update.Checker{
-		Source: source,
+		Source: updateSource,
 		Dialer: func() update.DialFunc {
 			if dial := currentDialer(); dial != nil {
 				return update.DialFunc(dial)
 			}
 			return nil
 		},
+	}
+	if request.GetSource() != "" {
+		source, err := update.TestSource(request.GetSource())
+		if err != nil {
+			return nil, err
+		}
+		// A test source is on this machine: through the proxy outbound it would be the server's loopback.
+		checker.Source, checker.Dialer = source, nil
 	}
 	offer, err := checker.Check(ctx, update.Request{
 		Current:      request.GetCurrentVersion(),

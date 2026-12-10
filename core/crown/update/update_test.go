@@ -189,6 +189,11 @@ func TestNotes(t *testing.T) {
 	if got := Notes("just text"); got != "just text" {
 		t.Errorf("Notes of a plain body = %q", got)
 	}
+	// Qt would load these: an image from a share, an HTML image, an autolink.
+	hostile := "![x](file://host/share/a.png) !![y][r] <img src=\"file://host/b\"> <file://host/c>"
+	if got, want := Notes(hostile), "[x](file://host/share/a.png) [y][r] &lt;img src=\"file://host/b\"> &lt;file://host/c>"; got != want {
+		t.Errorf("Notes of a hostile body = %q, want %q", got, want)
+	}
 	long := strings.Repeat("строка с кириллицей\n", 2000)
 	got := Notes(long)
 	if len(got) > MaxNotesBytes+len("\n…") || !strings.HasSuffix(got, "\n…") || !strings.HasPrefix(got, "строка") {
@@ -197,7 +202,7 @@ func TestNotes(t *testing.T) {
 }
 
 func TestTestSource(t *testing.T) {
-	for _, good := range []string{"http://127.0.0.1:8080", "http://localhost:1/", "http://[::1]:9000", "http://127.0.0.2:80"} {
+	for _, good := range []string{"http://127.0.0.1:8080", "http://127.0.0.1:1/", "http://[::1]:9000", "http://127.0.0.2:80"} {
 		if _, err := TestSource(good); err != nil {
 			t.Errorf("%s: %v", good, err)
 		}
@@ -205,6 +210,7 @@ func TestTestSource(t *testing.T) {
 	for _, bad := range []string{
 		"https://127.0.0.1:8080", "http://127.0.0.1", "http://example.com:80", "http://10.0.0.1:80", "http://127.0.0.1:80/x",
 		"http://user@127.0.0.1:80", "http://127.0.0.1:80?x=1", "http://localhost.example.com:80", "ftp://127.0.0.1:21", "",
+		"http://localhost:80",
 		"http://0.0.0.0:80",
 	} {
 		if _, err := TestSource(bad); err == nil {
@@ -339,6 +345,28 @@ func TestCheckRefusesOversizedList(t *testing.T) {
 	if _, err := checker.Check(context.Background(), Request{Current: "1.0.0", Platform: "linux-x64"}); err == nil ||
 		!strings.Contains(err.Error(), "larger than") {
 		t.Errorf("err = %v, want the size limit", err)
+	}
+}
+
+func TestCheckRefusesRedirectOffSource(t *testing.T) {
+	var reached atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached.Store(true)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(elsewhere.Close)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/releases", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	source, _ := TestSource(server.URL)
+	checker := &Checker{Source: source, Timeout: 10 * time.Second}
+	if _, err := checker.Check(context.Background(), Request{Current: "1.0.0", Platform: "linux-x64"}); err == nil ||
+		!strings.Contains(err.Error(), "redirect to") {
+		t.Errorf("err = %v, want the redirect refused", err)
+	}
+	if reached.Load() {
+		t.Error("the redirect was followed")
 	}
 }
 

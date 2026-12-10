@@ -86,7 +86,7 @@ func TestSource(base string) (Source, error) {
 	host := u.Hostname()
 	ip := net.ParseIP(host)
 	if u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") ||
-		u.Port() == "" || (host != "localhost" && (ip == nil || !ip.IsLoopback())) {
+		u.Port() == "" || ip == nil || !ip.IsLoopback() {
 		return Source{}, fmt.Errorf("update source %q: only http://<loopback>:<port> is taken", base)
 	}
 	root := "http://" + u.Host
@@ -209,6 +209,12 @@ func Notes(body string) string {
 		lines = append(lines, line)
 	}
 	notes := strings.TrimSpace(strings.Join(lines, "\n"))
+	// Crown shows the notes as Markdown, and Qt loads what an image or an HTML tag names, a file:// one from any host
+	// on Windows: an image stays a link, a tag text.
+	for strings.Contains(notes, "![") {
+		notes = strings.ReplaceAll(notes, "![", "[")
+	}
+	notes = strings.ReplaceAll(notes, "<", "&lt;")
 	if len(notes) <= MaxNotesBytes {
 		return notes
 	}
@@ -327,13 +333,14 @@ func (c *Checker) client() (*http.Client, func()) {
 	}
 	client := &http.Client{
 		Transport: transport,
-		// GitHub redirects a release file to its storage host; never from https to http.
+		// GitHub redirects a release file to its storage host. A redirect goes only to https: never down from https,
+		// and never from a test source on loopback to another host.
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("too many redirects")
 			}
-			if via[0].URL.Scheme == "https" && request.URL.Scheme != "https" {
-				return fmt.Errorf("redirect from https to %s", request.URL.Scheme)
+			if request.URL.Scheme != "https" {
+				return fmt.Errorf("redirect to %s", request.URL.Redacted())
 			}
 			return nil
 		},
