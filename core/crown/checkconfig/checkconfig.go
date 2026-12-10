@@ -3,7 +3,7 @@
 // whitelists and the trusted time hosts. The core embeds a copy; a newer copy is downloaded from the raw URL of
 // this very file on the main branch, so the file keeps its path.
 //
-// The behavior follows SimpleConfig.kt of FolkiDevv/Crown (ADR 0003).
+// The behavior follows SimpleConfig.kt and SimpleConfigRepo.kt (Store) of FolkiDevv/Crown (ADR 0003).
 package checkconfig
 
 import (
@@ -56,13 +56,7 @@ var bundled = sync.OnceValue(func() Config {
 
 // Bundled returns the copy embedded in the core. Its tests keep it valid. The lists are the caller's own copies.
 func Bundled() Config {
-	config := bundled()
-	for _, list := range []*[]string{
-		&config.ProbesAllowed, &config.ProbesBlocked, &config.WhitelistDNS, &config.WLKeywords, &config.TimeHosts,
-	} {
-		*list = slices.Clone(*list)
-	}
-	return config
+	return clone(bundled())
 }
 
 // Choose returns the configuration in effect: the stored (downloaded) copy only when it is newer than the bundled
