@@ -1135,6 +1135,1021 @@ func (x *CheckUpdateResponse) GetSize() int64 {
 	return 0
 }
 
+type RepairPlanRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairPlanRequest) Reset() {
+	*x = RepairPlanRequest{}
+	mi := &file_crown_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairPlanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairPlanRequest) ProtoMessage() {}
+
+func (x *RepairPlanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairPlanRequest.ProtoReflect.Descriptor instead.
+func (*RepairPlanRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{17}
+}
+
+type RepairPlanResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In the order of the run.
+	Steps         []*RepairPlanStep `protobuf:"bytes,1,rep,name=steps,proto3" json:"steps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairPlanResponse) Reset() {
+	*x = RepairPlanResponse{}
+	mi := &file_crown_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairPlanResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairPlanResponse) ProtoMessage() {}
+
+func (x *RepairPlanResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairPlanResponse.ProtoReflect.Descriptor instead.
+func (*RepairPlanResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *RepairPlanResponse) GetSteps() []*RepairPlanStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+type RepairPlanStep struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A step key (see CrownService).
+	Step string `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	// "core" or "client".
+	Owner         string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairPlanStep) Reset() {
+	*x = RepairPlanStep{}
+	mi := &file_crown_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairPlanStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairPlanStep) ProtoMessage() {}
+
+func (x *RepairPlanStep) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairPlanStep.ProtoReflect.Descriptor instead.
+func (*RepairPlanStep) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *RepairPlanStep) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
+}
+
+func (x *RepairPlanStep) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+type RepairCheckRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The step to check.
+	Step string `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	// The results of the steps run before it in this run, in order.
+	Done          []*RepairStepResult `protobuf:"bytes,2,rep,name=done,proto3" json:"done,omitempty"`
+	Inputs        *RepairInputs       `protobuf:"bytes,3,opt,name=inputs,proto3" json:"inputs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairCheckRequest) Reset() {
+	*x = RepairCheckRequest{}
+	mi := &file_crown_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairCheckRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairCheckRequest) ProtoMessage() {}
+
+func (x *RepairCheckRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairCheckRequest.ProtoReflect.Descriptor instead.
+func (*RepairCheckRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RepairCheckRequest) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
+}
+
+func (x *RepairCheckRequest) GetDone() []*RepairStepResult {
+	if x != nil {
+		return x.Done
+	}
+	return nil
+}
+
+func (x *RepairCheckRequest) GetInputs() *RepairInputs {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+// What the core's checks need from the client's settings.
+type RepairInputs struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The direct and the remote DNS addresses of the client's settings.
+	DirectDns string `protobuf:"bytes,1,opt,name=direct_dns,json=directDns,proto3" json:"direct_dns,omitempty"`
+	RemoteDns string `protobuf:"bytes,2,opt,name=remote_dns,json=remoteDns,proto3" json:"remote_dns,omitempty"`
+	// "tun" or "system_proxy".
+	ConnectionMethod string `protobuf:"bytes,3,opt,name=connection_method,json=connectionMethod,proto3" json:"connection_method,omitempty"`
+	// The client's connection is up.
+	VpnConnected  bool `protobuf:"varint,4,opt,name=vpn_connected,json=vpnConnected,proto3" json:"vpn_connected,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairInputs) Reset() {
+	*x = RepairInputs{}
+	mi := &file_crown_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairInputs) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairInputs) ProtoMessage() {}
+
+func (x *RepairInputs) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairInputs.ProtoReflect.Descriptor instead.
+func (*RepairInputs) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *RepairInputs) GetDirectDns() string {
+	if x != nil {
+		return x.DirectDns
+	}
+	return ""
+}
+
+func (x *RepairInputs) GetRemoteDns() string {
+	if x != nil {
+		return x.RemoteDns
+	}
+	return ""
+}
+
+func (x *RepairInputs) GetConnectionMethod() string {
+	if x != nil {
+		return x.ConnectionMethod
+	}
+	return ""
+}
+
+func (x *RepairInputs) GetVpnConnected() bool {
+	if x != nil {
+		return x.VpnConnected
+	}
+	return false
+}
+
+// One step's result, as Kotlin StepResult.
+type RepairStepResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A step key.
+	Step string `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	// A status key; client only in a CrownRepairCheck answer.
+	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	// Finding keys.
+	Findings []string `protobuf:"bytes,3,rep,name=findings,proto3" json:"findings,omitempty"`
+	// A skip reason key when skipped, else "".
+	Skip string `protobuf:"bytes,4,opt,name=skip,proto3" json:"skip,omitempty"`
+	// The fix that helped (status fixed), else "".
+	Fix string `protobuf:"bytes,5,opt,name=fix,proto3" json:"fix,omitempty"`
+	// A fix that had helped, put back because the user stopped «Починка»; the status is the one before the fix.
+	UndoneFix string `protobuf:"bytes,6,opt,name=undone_fix,json=undoneFix,proto3" json:"undone_fix,omitempty"`
+	// The setting fix (or undone_fix) changed; for the report.
+	FixChange *RepairFixChange `protobuf:"bytes,7,opt,name=fix_change,json=fixChange,proto3" json:"fix_change,omitempty"`
+	// Fixes tried for this step that did not help and were put back.
+	RolledBack []string `protobuf:"bytes,8,rep,name=rolled_back,json=rolledBack,proto3" json:"rolled_back,omitempty"`
+	// The numbers the explanation shows: clock_offset_s, reached, asked, days_left, latency_ms…
+	Values map[string]int64 `protobuf:"bytes,9,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// What servers found.
+	Servers *RepairServers `protobuf:"bytes,10,opt,name=servers,proto3" json:"servers,omitempty"`
+	// Free text for the report only (an error message); never shown as the explanation.
+	Note string `protobuf:"bytes,11,opt,name=note,proto3" json:"note,omitempty"`
+	// Epoch ms.
+	StartedAtMs   int64 `protobuf:"varint,12,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	ElapsedMs     int64 `protobuf:"varint,13,opt,name=elapsed_ms,json=elapsedMs,proto3" json:"elapsed_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairStepResult) Reset() {
+	*x = RepairStepResult{}
+	mi := &file_crown_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairStepResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairStepResult) ProtoMessage() {}
+
+func (x *RepairStepResult) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairStepResult.ProtoReflect.Descriptor instead.
+func (*RepairStepResult) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RepairStepResult) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetFindings() []string {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *RepairStepResult) GetSkip() string {
+	if x != nil {
+		return x.Skip
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetFix() string {
+	if x != nil {
+		return x.Fix
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetUndoneFix() string {
+	if x != nil {
+		return x.UndoneFix
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetFixChange() *RepairFixChange {
+	if x != nil {
+		return x.FixChange
+	}
+	return nil
+}
+
+func (x *RepairStepResult) GetRolledBack() []string {
+	if x != nil {
+		return x.RolledBack
+	}
+	return nil
+}
+
+func (x *RepairStepResult) GetValues() map[string]int64 {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *RepairStepResult) GetServers() *RepairServers {
+	if x != nil {
+		return x.Servers
+	}
+	return nil
+}
+
+func (x *RepairStepResult) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *RepairStepResult) GetStartedAtMs() int64 {
+	if x != nil {
+		return x.StartedAtMs
+	}
+	return 0
+}
+
+func (x *RepairStepResult) GetElapsedMs() int64 {
+	if x != nil {
+		return x.ElapsedMs
+	}
+	return 0
+}
+
+type RepairFixChange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Setting       string                 `protobuf:"bytes,1,opt,name=setting,proto3" json:"setting,omitempty"`
+	Before        string                 `protobuf:"bytes,2,opt,name=before,proto3" json:"before,omitempty"`
+	After         string                 `protobuf:"bytes,3,opt,name=after,proto3" json:"after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairFixChange) Reset() {
+	*x = RepairFixChange{}
+	mi := &file_crown_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairFixChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairFixChange) ProtoMessage() {}
+
+func (x *RepairFixChange) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairFixChange.ProtoReflect.Descriptor instead.
+func (*RepairFixChange) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RepairFixChange) GetSetting() string {
+	if x != nil {
+		return x.Setting
+	}
+	return ""
+}
+
+func (x *RepairFixChange) GetBefore() string {
+	if x != nil {
+		return x.Before
+	}
+	return ""
+}
+
+func (x *RepairFixChange) GetAfter() string {
+	if x != nil {
+		return x.After
+	}
+	return ""
+}
+
+// What «Доступность серверов» found (Kotlin ServersSummary); the verdict tells the whitelist cases apart by it.
+type RepairServers struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Total     int32                  `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	Answering int32                  `protobuf:"varint,2,opt,name=answering,proto3" json:"answering,omitempty"`
+	// Servers for whitelists (the check configuration's keywords).
+	WhitelistTotal     int32 `protobuf:"varint,3,opt,name=whitelist_total,json=whitelistTotal,proto3" json:"whitelist_total,omitempty"`
+	WhitelistAnswering int32 `protobuf:"varint,4,opt,name=whitelist_answering,json=whitelistAnswering,proto3" json:"whitelist_answering,omitempty"`
+	// The profile id of the server for the checks through the VPN; 0 for none.
+	ChosenId int64 `protobuf:"varint,5,opt,name=chosen_id,json=chosenId,proto3" json:"chosen_id,omitempty"`
+	// The current server answered (for «Авто»: any of its servers did).
+	CurrentAnswers bool `protobuf:"varint,6,opt,name=current_answers,json=currentAnswers,proto3" json:"current_answers,omitempty"`
+	// Each tested server's delay in ms by profile id; -1 when it did not answer.
+	Delays        map[int64]int32 `protobuf:"bytes,7,rep,name=delays,proto3" json:"delays,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairServers) Reset() {
+	*x = RepairServers{}
+	mi := &file_crown_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairServers) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairServers) ProtoMessage() {}
+
+func (x *RepairServers) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairServers.ProtoReflect.Descriptor instead.
+func (*RepairServers) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *RepairServers) GetTotal() int32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *RepairServers) GetAnswering() int32 {
+	if x != nil {
+		return x.Answering
+	}
+	return 0
+}
+
+func (x *RepairServers) GetWhitelistTotal() int32 {
+	if x != nil {
+		return x.WhitelistTotal
+	}
+	return 0
+}
+
+func (x *RepairServers) GetWhitelistAnswering() int32 {
+	if x != nil {
+		return x.WhitelistAnswering
+	}
+	return 0
+}
+
+func (x *RepairServers) GetChosenId() int64 {
+	if x != nil {
+		return x.ChosenId
+	}
+	return 0
+}
+
+func (x *RepairServers) GetCurrentAnswers() bool {
+	if x != nil {
+		return x.CurrentAnswers
+	}
+	return false
+}
+
+func (x *RepairServers) GetDelays() map[int64]int32 {
+	if x != nil {
+		return x.Delays
+	}
+	return nil
+}
+
+type RepairVerdictRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Results       []*RepairStepResult    `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairVerdictRequest) Reset() {
+	*x = RepairVerdictRequest{}
+	mi := &file_crown_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairVerdictRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairVerdictRequest) ProtoMessage() {}
+
+func (x *RepairVerdictRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairVerdictRequest.ProtoReflect.Descriptor instead.
+func (*RepairVerdictRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *RepairVerdictRequest) GetResults() []*RepairStepResult {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+type RepairVerdict struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A verdict kind key: fixed, cause_found, unknown.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// A cause key of the model (core/crown/repair) with cause_found, else "".
+	Cause string `protobuf:"bytes,2,opt,name=cause,proto3" json:"cause,omitempty"`
+	// The fixes that helped.
+	Fixes []*RepairVerdictFix `protobuf:"bytes,3,rep,name=fixes,proto3" json:"fixes,omitempty"`
+	// No check that ran found a problem (fail or warn) and nothing was fixed; skipped steps do not count (see
+	// not_checked).
+	NothingFound bool `protobuf:"varint,4,opt,name=nothing_found,json=nothingFound,proto3" json:"nothing_found,omitempty"`
+	// The step keys left «не проверено».
+	NotChecked    []string `protobuf:"bytes,5,rep,name=not_checked,json=notChecked,proto3" json:"not_checked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairVerdict) Reset() {
+	*x = RepairVerdict{}
+	mi := &file_crown_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairVerdict) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairVerdict) ProtoMessage() {}
+
+func (x *RepairVerdict) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairVerdict.ProtoReflect.Descriptor instead.
+func (*RepairVerdict) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *RepairVerdict) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RepairVerdict) GetCause() string {
+	if x != nil {
+		return x.Cause
+	}
+	return ""
+}
+
+func (x *RepairVerdict) GetFixes() []*RepairVerdictFix {
+	if x != nil {
+		return x.Fixes
+	}
+	return nil
+}
+
+func (x *RepairVerdict) GetNothingFound() bool {
+	if x != nil {
+		return x.NothingFound
+	}
+	return false
+}
+
+func (x *RepairVerdict) GetNotChecked() []string {
+	if x != nil {
+		return x.NotChecked
+	}
+	return nil
+}
+
+type RepairVerdictFix struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Step          string                 `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	Fix           string                 `protobuf:"bytes,2,opt,name=fix,proto3" json:"fix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairVerdictFix) Reset() {
+	*x = RepairVerdictFix{}
+	mi := &file_crown_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairVerdictFix) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairVerdictFix) ProtoMessage() {}
+
+func (x *RepairVerdictFix) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairVerdictFix.ProtoReflect.Descriptor instead.
+func (*RepairVerdictFix) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *RepairVerdictFix) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
+}
+
+func (x *RepairVerdictFix) GetFix() string {
+	if x != nil {
+		return x.Fix
+	}
+	return ""
+}
+
+type RepairExportRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Results []*RepairStepResult    `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	Verdict *RepairVerdict         `protobuf:"bytes,2,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	Device  *RepairDevice          `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
+	// The client's log and its config; the core redacts both.
+	Log    string `protobuf:"bytes,4,opt,name=log,proto3" json:"log,omitempty"`
+	Config string `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
+	// Server addresses, subscription URLs and other secrets that must not stay in the archive.
+	Servers       []string `protobuf:"bytes,6,rep,name=servers,proto3" json:"servers,omitempty"`
+	Subscriptions []string `protobuf:"bytes,7,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`
+	Secrets       []string `protobuf:"bytes,8,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	// When the run ended, epoch ms; names the archive.
+	CreatedAtMs   int64 `protobuf:"varint,9,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairExportRequest) Reset() {
+	*x = RepairExportRequest{}
+	mi := &file_crown_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairExportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairExportRequest) ProtoMessage() {}
+
+func (x *RepairExportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairExportRequest.ProtoReflect.Descriptor instead.
+func (*RepairExportRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *RepairExportRequest) GetResults() []*RepairStepResult {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetVerdict() *RepairVerdict {
+	if x != nil {
+		return x.Verdict
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetDevice() *RepairDevice {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetLog() string {
+	if x != nil {
+		return x.Log
+	}
+	return ""
+}
+
+func (x *RepairExportRequest) GetConfig() string {
+	if x != nil {
+		return x.Config
+	}
+	return ""
+}
+
+func (x *RepairExportRequest) GetServers() []string {
+	if x != nil {
+		return x.Servers
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetSubscriptions() []string {
+	if x != nil {
+		return x.Subscriptions
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetCreatedAtMs() int64 {
+	if x != nil {
+		return x.CreatedAtMs
+	}
+	return 0
+}
+
+type RepairDevice struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Os        string                 `protobuf:"bytes,1,opt,name=os,proto3" json:"os,omitempty"`
+	OsVersion string                 `protobuf:"bytes,2,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	App       string                 `protobuf:"bytes,3,opt,name=app,proto3" json:"app,omitempty"`
+	Build     string                 `protobuf:"bytes,4,opt,name=build,proto3" json:"build,omitempty"`
+	Core      string                 `protobuf:"bytes,5,opt,name=core,proto3" json:"core,omitempty"`
+	Network   string                 `protobuf:"bytes,6,opt,name=network,proto3" json:"network,omitempty"`
+	// Other state for the report (connection method, port, mode…).
+	State         map[string]string `protobuf:"bytes,7,rep,name=state,proto3" json:"state,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairDevice) Reset() {
+	*x = RepairDevice{}
+	mi := &file_crown_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairDevice) ProtoMessage() {}
+
+func (x *RepairDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairDevice.ProtoReflect.Descriptor instead.
+func (*RepairDevice) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *RepairDevice) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetBuild() string {
+	if x != nil {
+		return x.Build
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetCore() string {
+	if x != nil {
+		return x.Core
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *RepairDevice) GetState() map[string]string {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
+type RepairExportResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The archive (zip) to save.
+	Archive []byte `protobuf:"bytes,1,opt,name=archive,proto3" json:"archive,omitempty"`
+	// The archive's suggested file name.
+	FileName      string `protobuf:"bytes,2,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairExportResponse) Reset() {
+	*x = RepairExportResponse{}
+	mi := &file_crown_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairExportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairExportResponse) ProtoMessage() {}
+
+func (x *RepairExportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairExportResponse.ProtoReflect.Descriptor instead.
+func (*RepairExportResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RepairExportResponse) GetArchive() []byte {
+	if x != nil {
+		return x.Archive
+	}
+	return nil
+}
+
+func (x *RepairExportResponse) GetFileName() string {
+	if x != nil {
+		return x.FileName
+	}
+	return ""
+}
+
 var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
@@ -1217,7 +2232,99 @@ const file_crown_proto_rawDesc = "" +
 	"\x04file\x18\x06 \x01(\tR\x04file\x12\x19\n" +
 	"\bfile_url\x18\a \x01(\tR\afileUrl\x12\x16\n" +
 	"\x06sha256\x18\b \x01(\tR\x06sha256\x12\x12\n" +
-	"\x04size\x18\t \x01(\x03R\x04size2\x8c\x05\n" +
+	"\x04size\x18\t \x01(\x03R\x04size\"\x13\n" +
+	"\x11RepairPlanRequest\"A\n" +
+	"\x12RepairPlanResponse\x12+\n" +
+	"\x05steps\x18\x01 \x03(\v2\x15.crown.RepairPlanStepR\x05steps\":\n" +
+	"\x0eRepairPlanStep\x12\x12\n" +
+	"\x04step\x18\x01 \x01(\tR\x04step\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\"\x82\x01\n" +
+	"\x12RepairCheckRequest\x12\x12\n" +
+	"\x04step\x18\x01 \x01(\tR\x04step\x12+\n" +
+	"\x04done\x18\x02 \x03(\v2\x17.crown.RepairStepResultR\x04done\x12+\n" +
+	"\x06inputs\x18\x03 \x01(\v2\x13.crown.RepairInputsR\x06inputs\"\x9e\x01\n" +
+	"\fRepairInputs\x12\x1d\n" +
+	"\n" +
+	"direct_dns\x18\x01 \x01(\tR\tdirectDns\x12\x1d\n" +
+	"\n" +
+	"remote_dns\x18\x02 \x01(\tR\tremoteDns\x12+\n" +
+	"\x11connection_method\x18\x03 \x01(\tR\x10connectionMethod\x12#\n" +
+	"\rvpn_connected\x18\x04 \x01(\bR\fvpnConnected\"\xf6\x03\n" +
+	"\x10RepairStepResult\x12\x12\n" +
+	"\x04step\x18\x01 \x01(\tR\x04step\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1a\n" +
+	"\bfindings\x18\x03 \x03(\tR\bfindings\x12\x12\n" +
+	"\x04skip\x18\x04 \x01(\tR\x04skip\x12\x10\n" +
+	"\x03fix\x18\x05 \x01(\tR\x03fix\x12\x1d\n" +
+	"\n" +
+	"undone_fix\x18\x06 \x01(\tR\tundoneFix\x125\n" +
+	"\n" +
+	"fix_change\x18\a \x01(\v2\x16.crown.RepairFixChangeR\tfixChange\x12\x1f\n" +
+	"\vrolled_back\x18\b \x03(\tR\n" +
+	"rolledBack\x12;\n" +
+	"\x06values\x18\t \x03(\v2#.crown.RepairStepResult.ValuesEntryR\x06values\x12.\n" +
+	"\aservers\x18\n" +
+	" \x01(\v2\x14.crown.RepairServersR\aservers\x12\x12\n" +
+	"\x04note\x18\v \x01(\tR\x04note\x12\"\n" +
+	"\rstarted_at_ms\x18\f \x01(\x03R\vstartedAtMs\x12\x1d\n" +
+	"\n" +
+	"elapsed_ms\x18\r \x01(\x03R\telapsedMs\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"Y\n" +
+	"\x0fRepairFixChange\x12\x18\n" +
+	"\asetting\x18\x01 \x01(\tR\asetting\x12\x16\n" +
+	"\x06before\x18\x02 \x01(\tR\x06before\x12\x14\n" +
+	"\x05after\x18\x03 \x01(\tR\x05after\"\xd8\x02\n" +
+	"\rRepairServers\x12\x14\n" +
+	"\x05total\x18\x01 \x01(\x05R\x05total\x12\x1c\n" +
+	"\tanswering\x18\x02 \x01(\x05R\tanswering\x12'\n" +
+	"\x0fwhitelist_total\x18\x03 \x01(\x05R\x0ewhitelistTotal\x12/\n" +
+	"\x13whitelist_answering\x18\x04 \x01(\x05R\x12whitelistAnswering\x12\x1b\n" +
+	"\tchosen_id\x18\x05 \x01(\x03R\bchosenId\x12'\n" +
+	"\x0fcurrent_answers\x18\x06 \x01(\bR\x0ecurrentAnswers\x128\n" +
+	"\x06delays\x18\a \x03(\v2 .crown.RepairServers.DelaysEntryR\x06delays\x1a9\n" +
+	"\vDelaysEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\x03R\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"I\n" +
+	"\x14RepairVerdictRequest\x121\n" +
+	"\aresults\x18\x01 \x03(\v2\x17.crown.RepairStepResultR\aresults\"\xae\x01\n" +
+	"\rRepairVerdict\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05cause\x18\x02 \x01(\tR\x05cause\x12-\n" +
+	"\x05fixes\x18\x03 \x03(\v2\x17.crown.RepairVerdictFixR\x05fixes\x12#\n" +
+	"\rnothing_found\x18\x04 \x01(\bR\fnothingFound\x12\x1f\n" +
+	"\vnot_checked\x18\x05 \x03(\tR\n" +
+	"notChecked\"8\n" +
+	"\x10RepairVerdictFix\x12\x12\n" +
+	"\x04step\x18\x01 \x01(\tR\x04step\x12\x10\n" +
+	"\x03fix\x18\x02 \x01(\tR\x03fix\"\xcd\x02\n" +
+	"\x13RepairExportRequest\x121\n" +
+	"\aresults\x18\x01 \x03(\v2\x17.crown.RepairStepResultR\aresults\x12.\n" +
+	"\averdict\x18\x02 \x01(\v2\x14.crown.RepairVerdictR\averdict\x12+\n" +
+	"\x06device\x18\x03 \x01(\v2\x13.crown.RepairDeviceR\x06device\x12\x10\n" +
+	"\x03log\x18\x04 \x01(\tR\x03log\x12\x16\n" +
+	"\x06config\x18\x05 \x01(\tR\x06config\x12\x18\n" +
+	"\aservers\x18\x06 \x03(\tR\aservers\x12$\n" +
+	"\rsubscriptions\x18\a \x03(\tR\rsubscriptions\x12\x18\n" +
+	"\asecrets\x18\b \x03(\tR\asecrets\x12\"\n" +
+	"\rcreated_at_ms\x18\t \x01(\x03R\vcreatedAtMs\"\x83\x02\n" +
+	"\fRepairDevice\x12\x0e\n" +
+	"\x02os\x18\x01 \x01(\tR\x02os\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x02 \x01(\tR\tosVersion\x12\x10\n" +
+	"\x03app\x18\x03 \x01(\tR\x03app\x12\x14\n" +
+	"\x05build\x18\x04 \x01(\tR\x05build\x12\x12\n" +
+	"\x04core\x18\x05 \x01(\tR\x04core\x12\x18\n" +
+	"\anetwork\x18\x06 \x01(\tR\anetwork\x124\n" +
+	"\x05state\x18\a \x03(\v2\x1e.crown.RepairDevice.StateEntryR\x05state\x1a8\n" +
+	"\n" +
+	"StateEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"M\n" +
+	"\x14RepairExportResponse\x12\x18\n" +
+	"\aarchive\x18\x01 \x01(\fR\aarchive\x12\x1b\n" +
+	"\tfile_name\x18\x02 \x01(\tR\bfileName2\xb3\a\n" +
 	"\fCrownService\x12L\n" +
 	"\x11CrownPrepareStart\x12\x1a.crown.PrepareStartRequest\x1a\x1b.crown.PrepareStartResponse\x12R\n" +
 	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponse\x12F\n" +
@@ -1226,7 +2333,11 @@ const file_crown_proto_rawDesc = "" +
 	"\x11CrownCheckNetwork\x12\x1a.crown.CheckNetworkRequest\x1a\x1b.crown.CheckNetworkResponse\x12E\n" +
 	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12^\n" +
 	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponse\x12I\n" +
-	"\x10CrownCheckUpdate\x12\x19.crown.CheckUpdateRequest\x1a\x1a.crown.CheckUpdateResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
+	"\x10CrownCheckUpdate\x12\x19.crown.CheckUpdateRequest\x1a\x1a.crown.CheckUpdateResponse\x12F\n" +
+	"\x0fCrownRepairPlan\x12\x18.crown.RepairPlanRequest\x1a\x19.crown.RepairPlanResponse\x12F\n" +
+	"\x10CrownRepairCheck\x12\x19.crown.RepairCheckRequest\x1a\x17.crown.RepairStepResult\x12G\n" +
+	"\x12CrownRepairVerdict\x12\x1b.crown.RepairVerdictRequest\x1a\x14.crown.RepairVerdict\x12L\n" +
+	"\x11CrownRepairExport\x12\x1a.crown.RepairExportRequest\x1a\x1b.crown.RepairExportResponseB\x1aZ\x18ThroneCore/crown/api;apib\x06proto3"
 
 var (
 	file_crown_proto_rawDescOnce sync.Once
@@ -1240,7 +2351,7 @@ func file_crown_proto_rawDescGZIP() []byte {
 	return file_crown_proto_rawDescData
 }
 
-var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_crown_proto_goTypes = []any{
 	(*PrepareStartRequest)(nil),        // 0: crown.PrepareStartRequest
 	(*OverlayTags)(nil),                // 1: crown.OverlayTags
@@ -1259,30 +2370,68 @@ var file_crown_proto_goTypes = []any{
 	(*RefreshCheckConfigResponse)(nil), // 14: crown.RefreshCheckConfigResponse
 	(*CheckUpdateRequest)(nil),         // 15: crown.CheckUpdateRequest
 	(*CheckUpdateResponse)(nil),        // 16: crown.CheckUpdateResponse
+	(*RepairPlanRequest)(nil),          // 17: crown.RepairPlanRequest
+	(*RepairPlanResponse)(nil),         // 18: crown.RepairPlanResponse
+	(*RepairPlanStep)(nil),             // 19: crown.RepairPlanStep
+	(*RepairCheckRequest)(nil),         // 20: crown.RepairCheckRequest
+	(*RepairInputs)(nil),               // 21: crown.RepairInputs
+	(*RepairStepResult)(nil),           // 22: crown.RepairStepResult
+	(*RepairFixChange)(nil),            // 23: crown.RepairFixChange
+	(*RepairServers)(nil),              // 24: crown.RepairServers
+	(*RepairVerdictRequest)(nil),       // 25: crown.RepairVerdictRequest
+	(*RepairVerdict)(nil),              // 26: crown.RepairVerdict
+	(*RepairVerdictFix)(nil),           // 27: crown.RepairVerdictFix
+	(*RepairExportRequest)(nil),        // 28: crown.RepairExportRequest
+	(*RepairDevice)(nil),               // 29: crown.RepairDevice
+	(*RepairExportResponse)(nil),       // 30: crown.RepairExportResponse
+	nil,                                // 31: crown.RepairStepResult.ValuesEntry
+	nil,                                // 32: crown.RepairServers.DelaysEntry
+	nil,                                // 33: crown.RepairDevice.StateEntry
 }
 var file_crown_proto_depIdxs = []int32{
 	1,  // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
-	0,  // 1: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
-	3,  // 2: crown.CrownService.CrownGetCheckConfig:input_type -> crown.GetCheckConfigRequest
-	5,  // 3: crown.CrownService.CrownSetSession:input_type -> crown.SetSessionRequest
-	7,  // 4: crown.CrownService.CrownSetTrafficMode:input_type -> crown.SetTrafficModeRequest
-	9,  // 5: crown.CrownService.CrownCheckNetwork:input_type -> crown.CheckNetworkRequest
-	11, // 6: crown.CrownService.CrownQueryAutoState:input_type -> crown.QueryAutoStateRequest
-	13, // 7: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
-	15, // 8: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
-	2,  // 9: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
-	4,  // 10: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
-	6,  // 11: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
-	8,  // 12: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
-	10, // 13: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
-	12, // 14: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
-	14, // 15: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
-	16, // 16: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
-	9,  // [9:17] is the sub-list for method output_type
-	1,  // [1:9] is the sub-list for method input_type
-	1,  // [1:1] is the sub-list for extension type_name
-	1,  // [1:1] is the sub-list for extension extendee
-	0,  // [0:1] is the sub-list for field type_name
+	19, // 1: crown.RepairPlanResponse.steps:type_name -> crown.RepairPlanStep
+	22, // 2: crown.RepairCheckRequest.done:type_name -> crown.RepairStepResult
+	21, // 3: crown.RepairCheckRequest.inputs:type_name -> crown.RepairInputs
+	23, // 4: crown.RepairStepResult.fix_change:type_name -> crown.RepairFixChange
+	31, // 5: crown.RepairStepResult.values:type_name -> crown.RepairStepResult.ValuesEntry
+	24, // 6: crown.RepairStepResult.servers:type_name -> crown.RepairServers
+	32, // 7: crown.RepairServers.delays:type_name -> crown.RepairServers.DelaysEntry
+	22, // 8: crown.RepairVerdictRequest.results:type_name -> crown.RepairStepResult
+	27, // 9: crown.RepairVerdict.fixes:type_name -> crown.RepairVerdictFix
+	22, // 10: crown.RepairExportRequest.results:type_name -> crown.RepairStepResult
+	26, // 11: crown.RepairExportRequest.verdict:type_name -> crown.RepairVerdict
+	29, // 12: crown.RepairExportRequest.device:type_name -> crown.RepairDevice
+	33, // 13: crown.RepairDevice.state:type_name -> crown.RepairDevice.StateEntry
+	0,  // 14: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
+	3,  // 15: crown.CrownService.CrownGetCheckConfig:input_type -> crown.GetCheckConfigRequest
+	5,  // 16: crown.CrownService.CrownSetSession:input_type -> crown.SetSessionRequest
+	7,  // 17: crown.CrownService.CrownSetTrafficMode:input_type -> crown.SetTrafficModeRequest
+	9,  // 18: crown.CrownService.CrownCheckNetwork:input_type -> crown.CheckNetworkRequest
+	11, // 19: crown.CrownService.CrownQueryAutoState:input_type -> crown.QueryAutoStateRequest
+	13, // 20: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
+	15, // 21: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
+	17, // 22: crown.CrownService.CrownRepairPlan:input_type -> crown.RepairPlanRequest
+	20, // 23: crown.CrownService.CrownRepairCheck:input_type -> crown.RepairCheckRequest
+	25, // 24: crown.CrownService.CrownRepairVerdict:input_type -> crown.RepairVerdictRequest
+	28, // 25: crown.CrownService.CrownRepairExport:input_type -> crown.RepairExportRequest
+	2,  // 26: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
+	4,  // 27: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
+	6,  // 28: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
+	8,  // 29: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
+	10, // 30: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
+	12, // 31: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
+	14, // 32: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
+	16, // 33: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
+	18, // 34: crown.CrownService.CrownRepairPlan:output_type -> crown.RepairPlanResponse
+	22, // 35: crown.CrownService.CrownRepairCheck:output_type -> crown.RepairStepResult
+	26, // 36: crown.CrownService.CrownRepairVerdict:output_type -> crown.RepairVerdict
+	30, // 37: crown.CrownService.CrownRepairExport:output_type -> crown.RepairExportResponse
+	26, // [26:38] is the sub-list for method output_type
+	14, // [14:26] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_crown_proto_init() }
@@ -1296,7 +2445,7 @@ func file_crown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_crown_proto_rawDesc), len(file_crown_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
