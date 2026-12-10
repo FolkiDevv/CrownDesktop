@@ -70,9 +70,10 @@ if [ "$DRAFT" = true ]; then
     echo "Draft run: the existing $PREVIEW_TAG release is kept"
 else
     if gh release view "$PREVIEW_TAG" > /dev/null 2>&1; then
-        gh release delete "$PREVIEW_TAG" --cleanup-tag --yes
+        gh release delete "$PREVIEW_TAG" --yes
     fi
-    # A tag left without its release (deleted in the web UI) would keep the new release on its old commit.
+    # The tag goes on its own: a draft left by a killed upload has none, and a tag left without its release (deleted in
+    # the web UI) would keep the new release on its old commit.
     if gh api "repos/$GH_REPO/git/ref/tags/$PREVIEW_TAG" > /dev/null 2>&1; then
         gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$PREVIEW_TAG"
     fi
