@@ -149,4 +149,9 @@ namespace Crown::Ui {
         return tray != nullptr && tray->isVisible();
     }
 
+    bool SimpleActive() {
+        const auto &s = crownUiState();
+        return s.simple != nullptr && !s.classicActive;
+    }
+
 }

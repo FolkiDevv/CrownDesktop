@@ -34,6 +34,8 @@ namespace Crown::Ui {
                               TextButton::Style style = TextButton::Style::Text);
         // What Esc and a click on the dimmed area do besides closing; nothing more by default.
         void setDismissAction(const std::function<void()> &action) { m_onDismiss = action; }
+        // What closing it because another dialog opened does instead; the dismiss action when unset.
+        void setReplacedAction(const std::function<void()> &action) { m_onReplaced = action; }
 
         // Shows the dialog and focuses `focus`, or its first button.
         void open(QWidget *focus = nullptr);
@@ -60,6 +62,7 @@ namespace Crown::Ui {
         QHBoxLayout *m_actions;
         QList<TextButton *> m_buttons;
         std::function<void()> m_onDismiss;
+        std::function<void()> m_onReplaced;
         bool m_finished = false;
         // Focus goes back here when the dialog closes.
         QPointer<QWidget> m_returnFocus;

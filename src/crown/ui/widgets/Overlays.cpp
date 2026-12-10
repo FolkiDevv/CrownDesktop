@@ -83,7 +83,7 @@ namespace Crown::Ui {
     void InWindowDialog::open(QWidget *focus) {
         // The name argument keeps this building on Qt 6.2: the options-only overload is 6.3+.
         for (auto *other : m_host->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (other != this) other->dismiss();
+            if (other != this) other->finish(other->m_onReplaced ? other->m_onReplaced : other->m_onDismiss);
         }
         // After the dismissals: a dialog closed here has already given focus back to the page.
         m_returnFocus = QApplication::focusWidget();

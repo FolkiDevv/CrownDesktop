@@ -86,6 +86,7 @@
 #include <include/global/HTTPRequestHelper.hpp>
 #include "include/global/DeviceDetailsHelper.hpp"
 #include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/import/Importer.h"
 
 MainWindow *UI_InitMainWindow() {
     auto *window = new MainWindow;
@@ -152,13 +153,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     MW_handle_deeplink = [=,this](const QString &url) {
         runOnUiThread([=,this]
         {
-            handle_deeplink_impl(url);
+            // Crown: the simple interface confirms the link itself; crown:// comes back as throne:// for the classic one.
+            if (const auto link = Crown::Ui::RouteDeeplink(url)) handle_deeplink_impl(*link);
         });
     };
     MW_import_files = [=,this](const QStringList &paths) {
         runOnUiThread([=,this]
         {
-            importFromFiles(paths);
+            if (!Crown::Ui::TakeLaunchFiles(paths)) importFromFiles(paths);
         });
     };
 

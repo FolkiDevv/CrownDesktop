@@ -49,5 +49,7 @@ namespace Crown::Ui {
     void QuitApp();
     // Whether the tray icon is shown: without it a hidden window has no way back, so closing quits.
     bool TrayVisible();
+    // Whether the simple interface is the active one (shown or hidden in the tray), not the classic one.
+    bool SimpleActive();
 
 }

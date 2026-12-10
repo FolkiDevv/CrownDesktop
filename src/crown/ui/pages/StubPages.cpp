@@ -3,6 +3,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+#include "src/crown/ui/import/ImportViews.h"
 #include "src/crown/ui/widgets/Pressable.h"
 
 namespace Crown::Ui {
@@ -13,10 +14,7 @@ namespace Crown::Ui {
     }
 
     AddPage::AddPage(QWidget *parent) : Page(tr("Add a server"), Placement::Left, parent) {
-        column()->addWidget(MakeText(tr("Here you will add a subscription or a server: from the clipboard, a QR code, a link "
-                                        "or a file."),
-                                     TextRole::Sub));
-        column()->addStretch(1);
+        FillAddPage(this);
     }
 
 }
