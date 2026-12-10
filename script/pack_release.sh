@@ -21,21 +21,7 @@ untar() {
 }
 
 build_installer() {
-    local version="${TAG#v}"
-    version="${version#V}"
-    local parts
-    IFS='.' read -r -a parts <<<"${version%%-*}"
-    local iscc="${ISCC:-$(command -v iscc.exe || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')}"
-    # ISCC is a native Windows program: stop MSYS from rewriting its /-switches as paths.
-    MSYS_NO_PATHCONV=1 "$iscc" /Q \
-        "/DAppVersion=$version" \
-        "/DAppVersionMajor=${parts[0]:-0}" \
-        "/DAppVersionMinor=${parts[1]:-0}" \
-        "/DAppVersionPatch=${parts[2]:-0}" \
-        "/DAppVersionBuild=${parts[3]:-0}" \
-        "/O$(cygpath -w "$DEPLOY")" \
-        "/FThrone-$TAG-windows-universal-installer" \
-        "$(cygpath -w "$ROOT/script/windows_installer.iss")"
+    bash "$ROOT/script/build_windows_installer.sh" "$TAG" "$DEPLOY/windows-amd64" "$DEPLOY"
 }
 
 # Hard links give the archive its Throne/ root without moving a dir other tasks still read.

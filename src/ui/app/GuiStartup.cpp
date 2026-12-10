@@ -20,6 +20,7 @@
 #include "src/crown/ui/CrownUi.h"
 
 #ifdef Q_OS_WIN
+#include <QWindow>
 #include <3rdparty/WinCommander.hpp>
 #include "include/sys/CoreElevation.hpp"
 #include "include/sys/windows/eventHandler.h"
@@ -287,6 +288,10 @@ namespace GuiStartup {
 #ifdef Q_OS_WIN
         auto eventFilter = new PowerOffTaskkillFilter(onSessionEnd);
         app.installNativeEventFilter(eventFilter);
+        // Windows sends sign-out (and the installer its close request) to top-level windows, and Qt's own tray and observer
+        // windows bypass native event filters: started in the tray, Throne would have no window that reaches the filter.
+        auto *sessionWindow = new QWindow;
+        sessionWindow->create();
 #endif
 
 #ifdef Q_OS_MACOS
