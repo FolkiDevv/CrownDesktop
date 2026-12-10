@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -74,6 +75,10 @@ namespace Crown {
         void disconnectNow();
         // Starts profileId in place of the running one and shows «Переподключение…» until it runs.
         void reconnect(int profileId);
+        // A restart Crown asks the engine for through a call that takes a start serial (#41: ConnectionManager::chooseRoute
+        // with a new routing profile): «Переподключение…» until it runs, as reconnect(). `restart` gets the serial and
+        // returns whether the engine started anything; false (the VPN is off) leaves the phase as it was.
+        bool reconnectThrough(const std::function<bool(quint64 serial)> &restart);
         // «Скрыть»: hides «Сервер … перестал отвечать» until a check succeeds again, or clears a start error.
         void dismissProblem();
         // The server checks run only while the home screen is on screen.

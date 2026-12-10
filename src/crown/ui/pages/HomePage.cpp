@@ -102,7 +102,7 @@ namespace Crown::Ui {
         // #40 Server card.
         setSlot(Slot::ServerCard, new ServerCard(this)); // #36 stand-in: the name and the ping
         // #41 Traffic mode card.
-        setSlot(Slot::ModeCard, new ModeCard(this)); // #36 stand-in: «Умный»
+        setSlot(Slot::ModeCard, new ModeCard(this));
         // #37 «Добро пожаловать» without servers; the task also decides when to call showWelcome().
         setSlot(Slot::Welcome, new WelcomePane(this));
     }

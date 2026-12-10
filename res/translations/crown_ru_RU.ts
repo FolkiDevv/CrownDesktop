@@ -72,6 +72,80 @@
     </message>
 </context>
 <context>
+    <name>Crown::ManagedRoutes</name>
+    <message>
+        <source>Close the routing settings of the classic interface first.</source>
+        <translation>Сначала закройте настройки маршрутизации в классическом интерфейсе.</translation>
+    </message>
+    <message>
+        <source>Could not create the routing profile &quot;%1&quot;.</source>
+        <translation>Не удалось создать профиль маршрутизации «%1».</translation>
+    </message>
+    <message>
+        <source>Could not restore the routing profile &quot;%1&quot;.</source>
+        <translation>Не удалось восстановить профиль маршрутизации «%1».</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::TrafficModes</name>
+    <message>
+        <source>Crown · Smart</source>
+        <translation>Crown · Умный</translation>
+    </message>
+    <message>
+        <source>Crown · Whitelists</source>
+        <translation>Crown · Белые списки</translation>
+    </message>
+    <message>
+        <source>The routing profile of the smart mode is damaged.</source>
+        <translation>Профиль маршрутизации умного режима повреждён.</translation>
+    </message>
+    <message>
+        <source>The routing profile of the whitelist mode is damaged.</source>
+        <translation>Профиль маршрутизации режима «Белые списки» повреждён.</translation>
+    </message>
+    <message>
+        <source>Smart</source>
+        <translation>Умный</translation>
+    </message>
+    <message>
+        <source>Whitelists</source>
+        <translation>Белые списки</translation>
+    </message>
+    <message>
+        <source>Own rules</source>
+        <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>Russian sites go direct, the rest through the VPN.</source>
+        <translation>Российские сайты — напрямую, остальные — через VPN.</translation>
+    </message>
+    <message>
+        <source>Everything through the VPN except the local network. For networks where only allowed sites open.</source>
+        <translation>Всё через VPN, кроме локальной сети. Для сетей, где открываются только разрешённые сайты.</translation>
+    </message>
+    <message>
+        <source>Your own rules from the classic interface are in effect now. Choose a mode to go back to it.</source>
+        <translation>Сейчас действуют свои правила из классического интерфейса. Выберите режим, чтобы вернуться к нему.</translation>
+    </message>
+    <message>
+        <source>Own rules are set in the classic interface.</source>
+        <translation>Свои правила задаются в классическом интерфейсе.</translation>
+    </message>
+    <message>
+        <source>Close the routing settings of the classic interface first.</source>
+        <translation>Сначала закройте настройки маршрутизации в классическом интерфейсе.</translation>
+    </message>
+    <message>
+        <source>Close the group settings of the classic interface first.</source>
+        <translation>Сначала закройте настройки группы в классическом интерфейсе.</translation>
+    </message>
+    <message>
+        <source>Could not switch the routing profile.</source>
+        <translation>Не удалось переключить профиль маршрутизации.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::AddPage</name>
     <message>
         <source>Add a server</source>
@@ -686,12 +760,20 @@
 <context>
     <name>Crown::Ui::ModeCard</name>
     <message>
-        <source>What goes through VPN</source>
-        <translation>Что идёт через VPN</translation>
+        <source>Russian sites go direct, the rest through the VPN</source>
+        <translation>Российские сайты — напрямую, остальные — через VPN</translation>
     </message>
     <message>
-        <source>Smart</source>
-        <translation>Умный</translation>
+        <source>All traffic through the VPN except the local network</source>
+        <translation>Весь трафик через VPN, кроме локальной сети</translation>
+    </message>
+    <message>
+        <source>Set in the classic interface</source>
+        <translation>Заданы в классическом интерфейсе</translation>
+    </message>
+    <message>
+        <source>What goes through VPN</source>
+        <translation>Что идёт через VPN</translation>
     </message>
 </context>
 <context>
@@ -886,6 +968,28 @@
     <message>
         <source>Settings</source>
         <translation>Настройки</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::TrafficModeDialog</name>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
+    </message>
+    <message>
+        <source>With the VPN on, Crown reconnects to apply the mode.</source>
+        <translation>Если VPN включён, Crown переподключится, чтобы применить режим.</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Готово</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::TrafficModeRow</name>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
     </message>
 </context>
 <context>

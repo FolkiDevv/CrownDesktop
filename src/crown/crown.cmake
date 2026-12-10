@@ -95,6 +95,14 @@ set(CROWN_SOURCES_SERVERS
 
 # ---- #41 Traffic modes: «Умный» and «Белые списки» as managed profiles ----
 set(CROWN_SOURCES_MODES
+        src/crown/modes/ManagedRoutes.h
+        src/crown/modes/ManagedRoutes.cpp
+        src/crown/modes/SmartRoute.h
+        src/crown/modes/SmartRoute.cpp
+        src/crown/modes/TrafficModes.h
+        src/crown/modes/TrafficModes.cpp
+        src/crown/ui/modes/TrafficModeDialog.h
+        src/crown/ui/modes/TrafficModeDialog.cpp
 )
 
 # ---- #42, #45 Tray ----

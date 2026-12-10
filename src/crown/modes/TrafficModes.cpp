@@ -1,0 +1,261 @@
+#include "src/crown/modes/TrafficModes.h"
+
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTimer>
+#include <QtDebug>
+
+#include "include/database/DatabaseManager.h"
+#include "include/database/GroupsRepo.h"
+#include "include/database/RoutesRepo.h"
+#include "include/database/entities/Group.h"
+#include "include/database/entities/Profile.h"
+#include "include/database/entities/RouteProfile.h"
+#include "include/engine/EditLocks.h"
+#include "include/engine/EngineEvents.h"
+#include "include/engine/EngineHost.h"
+#include "include/engine/connection/ConnectionManager.h"
+#include "include/engine/services/GroupService.h"
+#include "include/global/RunningProfiles.hpp"
+#include "include/global/Utils.hpp"
+#include "src/crown/CheckConfig.h"
+#include "src/crown/CrownSettings.h"
+#include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/modes/ManagedRoutes.h"
+#include "src/crown/modes/SmartRoute.h"
+
+namespace {
+
+    const QString kCrownModeSmart = QStringLiteral("smart");
+    const QString kCrownModeWhitelist = QStringLiteral("whitelist");
+
+    QString crownSmartRouteName() {
+        return QCoreApplication::translate("Crown::TrafficModes", "Crown · Smart");
+    }
+
+    QString crownWhitelistRouteName() {
+        return QCoreApplication::translate("Crown::TrafficModes", "Crown · Whitelists");
+    }
+
+    // «Белые списки» as Crown for Android builds it (TrafficModes.whitelistRules): DNS into the DNS module, private
+    // networks direct, everything else through the proxy. Its own DNS keeps remote lookups in the tunnel and resolves
+    // the server addresses with the whitelisted DNS servers of the «Конфигурация проверок»; the global DNS settings
+    // stay as they are. Built through the share format, as «Умный» is, so both compare the same way.
+    std::shared_ptr<Configs::RouteProfile> crownWhitelistTemplate() {
+        const QJsonArray rules{
+            QJsonObject{{"type", "custom"}, {"name", "Route DNS"}, {"action", "hijack-dns"}, {"protocol", "dns"}},
+            QJsonObject{{"type", "custom"}, {"name", "Private networks"}, {"action", "route"}, {"ip_is_private", true}, {"outbound", "direct"}},
+        };
+        const QJsonObject share{
+            {"kind", "throne-route-profile"},
+            {"v", 1},
+            {"name", crownWhitelistRouteName()},
+            {"default_outbound", "proxy"},
+            {"rules", rules},
+        };
+        QString fatal;
+        QString warnings;
+        bool wasOldArray = false;
+        auto profile = Configs::RouteProfile::FromShareInput(QString::fromUtf8(QJsonDocument(share).toJson(QJsonDocument::Compact)),
+                                                             &fatal, &warnings, &wasOldArray, false);
+        if (profile == nullptr) {
+            qWarning() << "crown traffic modes: cannot build the whitelist routing profile:" << fatal;
+            return nullptr;
+        }
+        profile->id = -1;
+        auto dns = Configs::RouteDns::Global();
+        if (const auto &whitelistDns = Crown::CheckConfig::WhitelistDns(); !whitelistDns.isEmpty()) dns.direct_dns = whitelistDns.join(", ");
+        dns.dns_final_out = QStringLiteral("remote");
+        profile->customDns = true;
+        profile->dns = dns;
+        return profile;
+    }
+
+    Crown::ManagedRoutes::Ensured crownEnsureSmart() {
+        QString error;
+        const auto desired = Crown::SmartRoute::Parse(Crown::SmartRoute::CurrentLink(), crownSmartRouteName(), &error);
+        if (desired == nullptr) {
+            qWarning() << "crown traffic modes: the smart routing profile does not parse:" << error;
+            return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of the smart mode is damaged.")};
+        }
+        return Crown::ManagedRoutes::Ensure(Crown::TrafficModes::SmartRouteKey, *desired);
+    }
+
+    Crown::ManagedRoutes::Ensured crownEnsureWhitelist() {
+        const auto desired = crownWhitelistTemplate();
+        if (desired == nullptr) {
+            return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of the whitelist mode is damaged.")};
+        }
+        return Crown::ManagedRoutes::Ensure(Crown::TrafficModes::WhitelistRouteKey, *desired);
+    }
+
+}
+
+namespace Crown {
+
+    const QString TrafficModes::ModeKey = QStringLiteral("traffic_mode");
+    const QString TrafficModes::SmartRouteKey = QStringLiteral("managed_route_smart");
+    const QString TrafficModes::WhitelistRouteKey = QStringLiteral("managed_route_whitelist");
+
+    TrafficModes *TrafficModes::instance() {
+        // Never destroyed: the engine it listens to outlives the app object too.
+        static auto *modes = new TrafficModes;
+        return modes;
+    }
+
+    TrafficModes::TrafficModes(QObject *parent) : QObject(parent) {
+        auto *events = Engine::EngineEvents::instance();
+        connect(events, &Engine::EngineEvents::routesChanged, this, &TrafficModes::refresh);
+        connect(events, &Engine::EngineEvents::groupsChanged, this, &TrafficModes::refresh);
+        connect(events, &Engine::EngineEvents::settingsChanged, this, [this] { refresh(); });
+        // A routing profile chosen in the classic interface's menu reports nothing else.
+        connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, this, &TrafficModes::refresh);
+        connect(ConnectionModel::instance(), &ConnectionModel::targetChanged, this, &TrafficModes::refresh);
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &TrafficModes::refresh);
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ModeKey || key == SmartRouteKey || key == WhitelistRouteKey) refresh();
+        });
+        refresh();
+        // After the window is built: a first start applies «Умный», which may log and save.
+        QTimer::singleShot(0, this, &TrafficModes::start);
+    }
+
+    void TrafficModes::start() {
+        if (CrownSettings::instance()->value(ModeKey).isUndefined()) {
+            QString error;
+            if (!select(Mode::Smart, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the smart mode: %1").arg(error));
+        }
+        SmartRoute::UpdateIfDue(this, [this](const QString &previousLink) { onSmartLinkChanged(previousLink); });
+    }
+
+    void TrafficModes::onSmartLinkChanged(const QString &previousLink) {
+        const int id = SmartRouteId();
+        if (id < 0) return;
+        const auto existing = Configs::dataManager->routesRepo->GetRouteProfile(id);
+        QString error;
+        const auto previous = SmartRoute::Parse(previousLink, crownSmartRouteName(), &error);
+        // A profile edited in the classic interface stays as it is until the user applies a mode again.
+        if (existing == nullptr || previous == nullptr || ManagedRoutes::Fingerprint(*existing) != ManagedRoutes::Fingerprint(*previous)) return;
+        // Saved now, in effect from the next connection: a running core keeps its config.
+        if (const auto ensured = crownEnsureSmart(); ensured.id < 0) {
+            MW_show_log(QStringLiteral("[Crown] The new smart mode routing profile waits for the next application of the mode: %1").arg(ensured.error));
+        }
+    }
+
+    QList<TrafficModes::Option> TrafficModes::options() const {
+        return {
+            {Mode::Smart, title(Mode::Smart), description(Mode::Smart)},
+            {Mode::Whitelist, title(Mode::Whitelist), description(Mode::Whitelist)},
+        };
+    }
+
+    QString TrafficModes::title(Mode mode) {
+        switch (mode) {
+            case Mode::Smart: return tr("Smart");
+            case Mode::Whitelist: return tr("Whitelists");
+            case Mode::Custom: return tr("Own rules");
+        }
+        return {};
+    }
+
+    QString TrafficModes::description(Mode mode) {
+        switch (mode) {
+            case Mode::Smart: return tr("Russian sites go direct, the rest through the VPN.");
+            case Mode::Whitelist: return tr("Everything through the VPN except the local network. For networks where only allowed sites open.");
+            case Mode::Custom: return tr("Your own rules from the classic interface are in effect now. Choose a mode to go back to it.");
+        }
+        return {};
+    }
+
+    TrafficModes::Mode TrafficModes::Resolve(int effectiveRouteId, int smartRouteId, int whitelistRouteId) {
+        if (effectiveRouteId >= 0 && effectiveRouteId == smartRouteId) return Mode::Smart;
+        if (effectiveRouteId >= 0 && effectiveRouteId == whitelistRouteId) return Mode::Whitelist;
+        return Mode::Custom;
+    }
+
+    void TrafficModes::refresh() {
+        // The routing profile the server Crown would run is built with: its group's own one, else the global choice.
+        const auto target = ConnectionModel::instance()->targetProfile();
+        const int effective = target != nullptr ? Configs::RouteIdFor(target->gid) : Configs::dataManager->settingsRepo->current_route_id;
+        const Mode next = Resolve(effective, SmartRouteId(), WhitelistRouteId());
+        if (next == m_current) return;
+        m_current = next;
+        emit changed();
+    }
+
+    int TrafficModes::SmartRouteId() {
+        return ManagedRoutes::Id(SmartRouteKey);
+    }
+
+    int TrafficModes::WhitelistRouteId() {
+        return ManagedRoutes::Id(WhitelistRouteKey);
+    }
+
+    int TrafficModes::EnsureSmartRoute(QString *error) {
+        const auto ensured = crownEnsureSmart();
+        if (ensured.id < 0 && error != nullptr) *error = ensured.error;
+        return ensured.id;
+    }
+
+    int TrafficModes::EnsureWhitelistRoute(QString *error) {
+        const auto ensured = crownEnsureWhitelist();
+        if (ensured.id < 0 && error != nullptr) *error = ensured.error;
+        return ensured.id;
+    }
+
+    bool TrafficModes::select(Mode mode, QString *error) {
+        const auto fail = [this, error](const QString &why) {
+            if (error != nullptr) *error = why;
+            refresh();
+            return false;
+        };
+        if (mode == Mode::Custom) return fail(tr("Own rules are set in the classic interface."));
+
+        auto *model = ConnectionModel::instance();
+        const auto target = model->targetProfile();
+        auto group = target != nullptr ? Configs::dataManager->groupsRepo->GetGroup(target->gid) : nullptr;
+        const bool ownGroupRoute = group != nullptr && group->route_id >= 0 && Configs::dataManager->routesRepo->HasRouteProfile(group->route_id);
+        // Checked before anything changes: the open editors write the routing profiles and the group back on OK, and
+        // chooseRoute refuses while the routing settings are open.
+        if (Engine::IsBeingEdited(Engine::EditTarget::Routes)) return fail(tr("Close the routing settings of the classic interface first."));
+        if (ownGroupRoute && Engine::IsBeingEdited(Engine::EditTarget::Group, group->id)) {
+            return fail(tr("Close the group settings of the classic interface first."));
+        }
+
+        const auto ensured = mode == Mode::Smart ? crownEnsureSmart() : crownEnsureWhitelist();
+        if (ensured.id < 0) return fail(ensured.error);
+
+        // The server group's own routing profile would win over the mode's.
+        bool groupChanged = false;
+        if (ownGroupRoute && group->route_id != ensured.id) {
+            group->route_id = -1;
+            if (const auto saveError = Engine::GroupService::Save(group)) return fail(saveError->message);
+            groupChanged = true;
+            MW_show_log(QStringLiteral("[Crown] The group \"%1\" follows the traffic mode instead of its own routing profile").arg(group->name));
+        }
+
+        CrownSettings::instance()->setValue(ModeKey, mode == Mode::Smart ? kCrownModeSmart : kCrownModeWhitelist);
+
+        // A new routing profile means a new core config, so a running VPN reconnects («Переподключение…»). Switching
+        // without a reconnection needs the core's clash mode instead (#22, the Crown core API of #63); «Авто» (#33)
+        // switches that way.
+        const auto phase = model->phase();
+        const bool live = phase == ConnectionModel::Phase::Connecting || phase == ConnectionModel::Phase::Protected ||
+                          phase == ConnectionModel::Phase::Reconnecting;
+        bool restarted = false;
+        if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) {
+            const int routeId = ensured.id;
+            restarted = model->reconnectThrough([routeId](quint64 serial) {
+                return Engine::host()->connection()->chooseRoute(routeId, false, serial);
+            });
+            if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) return fail(tr("Could not switch the routing profile."));
+        }
+        // The same routing profile with new content, or without the group's own one: the running config is stale too.
+        if (!restarted && live && target != nullptr && (ensured.changed || groupChanged)) model->reconnect(target->id);
+        refresh();
+        return true;
+    }
+
+}

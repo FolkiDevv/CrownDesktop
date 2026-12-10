@@ -153,6 +153,28 @@ namespace Crown {
         start(profileId);
     }
 
+    bool ConnectionModel::reconnectThrough(const std::function<bool(quint64 serial)> &restart) {
+        auto *connection = Engine::host()->connection();
+        const bool live = m_phase == Phase::Protected || m_phase == Phase::Reconnecting;
+        const auto running = targetProfile();
+        const quint64 serial = connection->nextStartSerial();
+        const quint64 previousSerial = m_pendingSerial;
+        const bool previousReconnecting = m_reconnecting;
+        // Set before the call: the engine may report the start's state from inside it.
+        m_pendingSerial = serial;
+        m_reconnecting = live;
+        if (!restart(serial)) {
+            m_pendingSerial = previousSerial;
+            m_reconnecting = previousReconnecting;
+            return false;
+        }
+        m_userStopping = false;
+        m_startError.clear();
+        if (running != nullptr) m_startingId = running->id;
+        onState(connection->connectionState());
+        return true;
+    }
+
     void ConnectionModel::dismissProblem() {
         switch (problem()) {
             case Problem::ServerNotResponding: m_serverProblemHidden = true; break;
