@@ -82,6 +82,8 @@ en.GrantStatus=Allowing Crown to connect in TUN mode without asking for administ
 ru.GrantStatus=Разрешаем Crown подключаться в режиме TUN без запроса прав администратора...
 en.DeleteUserData=Also delete your Crown servers, subscriptions, settings and logs?%n%nChoose No if you plan to install Crown again and want to keep them.
 ru.DeleteUserData=Удалить также серверы, подписки, настройки и журналы Crown?%n%nВыберите «Нет», если собираетесь установить Crown снова и хотите их сохранить.
+en.DataLeft=Setup could not delete your Crown data. Delete this folder yourself if you no longer need it:%n%n%1
+ru.DataLeft=Не удалось удалить данные Crown. Если они больше не нужны, удалите эту папку сами:%n%n%1
 
 [Tasks]
 ; Offered on the first install only: afterwards Crown's own settings decide, and an update must not bring back what was turned off.
@@ -291,14 +293,31 @@ begin
   Sleep(500);
 end;
 
+// A full path with no relative parts and none of the characters cmd.exe or a command line give a meaning to.
+function IsPlainPath(const Path: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := (Path <> '') and (CompareText(ExpandFileName(Path), Path) = 0) and (Pos('\..', Path) = 0) and (Pos('\.\', Path) = 0);
+  if Result then
+    for I := 1 to Length(Path) do
+      if Pos(Path[I], '"%&^|<>!') > 0 then
+      begin
+        Result := False;
+        Exit;
+      end;
+end;
+
 // Only administrators can write below Program Files, which the core elevation grant relies on.
 function InProgramFiles: Boolean;
 var
   Root, App: String;
 begin
   Root := Lowercase(AddBackslash(ExpandConstant('{commonpf64}')));
-  App := Lowercase(AddBackslash(ExpandConstant('{app}')));
-  Result := (Pos(Root, App) = 1) and (Length(App) > Length(Root));
+  App := ExpandConstant('{app}');
+  Result := IsPlainPath(App);
+  App := Lowercase(AddBackslash(App));
+  Result := Result and (Pos(Root, App) = 1) and (Length(App) > Length(Root));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -331,7 +350,7 @@ end;
 // elevated Setup over the shoulder, the original user cannot write there, and no grant is made for the wrong account.
 procedure ReadOriginalUser;
 var
-  OutFile, Line: String;
+  OutFile, Line, Whoami: String;
   Lines: TArrayOfString;
   Code, P, I: Integer;
   Read: Boolean;
@@ -340,7 +359,9 @@ begin
     Exit;
   OriginalUserRead := True;
   OutFile := AddBackslash(GetTempDir) + 'crown-setup-user-' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0) + '.csv';
-  Read := ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c (whoami /user /fo csv /nh & whoami /groups /fo csv /nh) > "' + OutFile + '"',
+  Whoami := '"' + ExpandConstant('{sys}\whoami.exe') + '"';
+  Read := ExecAsOriginalUser(ExpandConstant('{cmd}'),
+                             '/c (' + Whoami + ' /user /fo csv /nh & ' + Whoami + ' /groups /fo csv /nh) > "' + OutFile + '"',
                              '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) and LoadStringsFromFile(OutFile, Lines);
   DeleteFile(OutFile);
   if Read and (GetArrayLength(Lines) > 0) then
@@ -459,13 +480,20 @@ end;
 
 // As the uninstalling user without administrator rights: the folder is the user's own, so an elevated delete could be steered
 // through a junction swapped in mid-way into folders only administrators may change. A limited-rights task runs it instead.
-procedure DeleteAsUser(const Dir: String);
+// The path comes from the user's shell folders, which the user can change: it goes into the command line only when plain.
+function DeleteAsUser(const Dir: String): Boolean;
 var
   Task, Schtasks: String;
   Code, I: Integer;
 begin
-  if not DirExists(Dir) then
+  Result := not DirExists(Dir);
+  if Result then
     Exit;
+  if not IsPlainPath(Dir) or (CompareText(ExtractFileName(Dir), 'Crown') <> 0) then
+  begin
+    Log('Not removing ' + Dir + ': unexpected path');
+    Exit;
+  end;
   Task := 'Crown uninstall ' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0);
   Schtasks := ExpandConstant('{sys}\schtasks.exe');
   if not Exec(Schtasks, '/Create /F /TN "' + Task + '" /SC ONCE /ST 00:00 /RL LIMITED /TR "cmd.exe /d /c rd /s /q \"' + Dir + '\""',
@@ -482,7 +510,8 @@ begin
       Sleep(250);
     end;
   Exec(Schtasks, '/Delete /F /TN "' + Task + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if DirExists(Dir) then
+  Result := not DirExists(Dir);
+  if not Result then
     Log('Could not remove ' + Dir);
 end;
 
@@ -501,7 +530,8 @@ begin
     if SuppressibleMsgBox(CustomMessage('DeleteUserData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin
       // Where Crown keeps its data when its own folder is not writable, as under Program Files (Qt's AppConfigLocation).
-      DeleteAsUser(ExpandConstant('{localappdata}\Crown'));
+      if not DeleteAsUser(ExpandConstant('{localappdata}\Crown')) then
+        SuppressibleMsgBox(FmtMessage(CustomMessage('DataLeft'), [ExpandConstant('{localappdata}\Crown')]), mbInformation, MB_OK, IDOK);
       // Only an elevated Crown can have written its config next to the exe; under Program Files only administrators can.
       if FileExists(App + '\config\crown.db') then
         DelTree(App + '\config', True, True, True);
