@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QMimeData>
 #include <QStringConverter>
+#include <QTextBoundaryFinder>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -65,14 +66,42 @@ namespace {
         return line;
     }
 
-    // A line break may fall anywhere in `text`: a long host or name with no space wraps in the dialog instead of running off
-    // its edge, where its end (the part that names the site) would be cut away.
+    // A run without a space this long gets line break points: a long host or name wraps in the dialog instead of running
+    // off its edge, where its end (the part that names the site) would be cut away.
+    constexpr qsizetype crownImportUnbrokenRun = 16;
+
+    // `text` with zero-width spaces as break points inside long runs, for display only. Only between whole characters
+    // (grapheme clusters) of simple scripts: a break point inside a flag, an emoji sequence, a combining mark, or between
+    // joining letters (Arabic, Devanagari, …) would change how the name is drawn.
     QString crownImportBreakable(const QString &text) {
+        const auto simple = [](char32_t c) {
+            const auto script = QChar::script(c);
+            return script == QChar::Script_Latin || script == QChar::Script_Common || script == QChar::Script_Cyrillic ||
+                   script == QChar::Script_Greek;
+        };
+        const auto codePoint = [&text](qsizetype i) -> char32_t {
+            if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+                return QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+            }
+            return text.at(i).unicode();
+        };
         QString out;
         out.reserve(text.size() * 2);
-        for (qsizetype i = 0; i < text.size(); i++) {
-            out += text.at(i);
-            if (i + 1 < text.size() && !text.at(i).isHighSurrogate()) out += QChar(0x200B);
+        QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+        qsizetype start = 0;
+        qsizetype run = 0;
+        char32_t previous = 0;
+        for (qsizetype end = finder.toNextBoundary(); end > 0; end = finder.toNextBoundary()) {
+            const char32_t first = codePoint(start);
+            if (QChar::isSpace(first)) {
+                run = 0;
+            } else {
+                if (run >= crownImportUnbrokenRun && simple(previous) && simple(first)) out += QChar(0x200B);
+                run++;
+            }
+            out += QStringView(text).mid(start, end - start);
+            previous = first;
+            start = end;
         }
         return out;
     }
