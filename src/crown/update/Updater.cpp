@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <algorithm>
 #include <utility>
 
 #include "NkrVersion.h"
@@ -306,7 +307,7 @@ namespace Crown::Update {
                 // The way any request of Crown goes (the proxy while one is set, the kill switch's rules); TLS is never
                 // relaxed for it.
                 error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true,
-                                                            offer.size > 0 ? offer.size : kCrownUpdateMaxBytes);
+                                                            offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
             }
             if (error.isEmpty()) {
                 const auto size = QFileInfo(path).size();

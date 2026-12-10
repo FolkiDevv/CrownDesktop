@@ -1011,25 +1011,6 @@
     </message>
 </context>
 <context>
-    <name>Crown::Ui::WelcomePane</name>
-    <message>
-        <source>Where do I get a link?</source>
-        <translation>Где взять ссылку?</translation>
-    </message>
-    <message>
-        <source>Your VPN service gives it after you sign up or pay: in your account on its website, in a Telegram bot or in an email. Copy it, and the app will offer to add it. A file or a picture with a QR code can be dragged into this window.</source>
-        <translation>Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её — приложение само предложит добавить. Файл или картинку с QR-кодом можно перетащить в это окно.</translation>
-    </message>
-    <message>
-        <source>Welcome</source>
-        <translation>Добро пожаловать</translation>
-    </message>
-    <message>
-        <source>To connect, add a server. The quickest way is a link from your VPN service.</source>
-        <translation>Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.</translation>
-    </message>
-</context>
-<context>
     <name>Crown::Ui::UpdateUi</name>
     <message>
         <source>Crown %1 is available (preview)</source>
@@ -1130,6 +1111,25 @@
     <message>
         <source>Crown update</source>
         <translation>Обновление Crown</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::WelcomePane</name>
+    <message>
+        <source>Where do I get a link?</source>
+        <translation>Где взять ссылку?</translation>
+    </message>
+    <message>
+        <source>Your VPN service gives it after you sign up or pay: in your account on its website, in a Telegram bot or in an email. Copy it, and the app will offer to add it. A file or a picture with a QR code can be dragged into this window.</source>
+        <translation>Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её — приложение само предложит добавить. Файл или картинку с QR-кодом можно перетащить в это окно.</translation>
+    </message>
+    <message>
+        <source>Welcome</source>
+        <translation>Добро пожаловать</translation>
+    </message>
+    <message>
+        <source>To connect, add a server. The quickest way is a link from your VPN service.</source>
+        <translation>Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.</translation>
     </message>
 </context>
 <context>

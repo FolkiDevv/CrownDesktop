@@ -333,13 +333,13 @@ func (c *Checker) client() (*http.Client, func()) {
 	}
 	client := &http.Client{
 		Transport: transport,
-		// GitHub redirects a release file to its storage host. A redirect goes only to https: never down from https,
-		// and never from a test source on loopback to another host.
+		// GitHub redirects a release file to its storage host. A redirect goes only from https to https: never down
+		// from https, and never from a test source on loopback to another host.
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("too many redirects")
 			}
-			if request.URL.Scheme != "https" {
+			if via[0].URL.Scheme != "https" || request.URL.Scheme != "https" {
 				return fmt.Errorf("redirect to %s", request.URL.Redacted())
 			}
 			return nil

@@ -108,6 +108,11 @@ namespace {
         auto &prompt = crownUpdatePrompt();
         const auto &offer = Updater::instance()->offer();
         if (!prompt.pending || !offer || Updater::instance()->state() != Updater::State::Idle) return;
+        // Dismissed meanwhile: in the offer a manual check opened while this one waited.
+        if (offer->version == Crown::CrownSettings::instance()->stringValue(QString::fromLatin1(kCrownUpdateDismissedKey), {})) {
+            prompt.pending = false;
+            return;
+        }
         auto *window = crownUpdateVisibleSimple();
         if (window == nullptr) return;
         // Opening would dismiss the dialog the user has open: the offer waits for it to close.

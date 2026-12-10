@@ -350,23 +350,28 @@ func TestCheckRefusesOversizedList(t *testing.T) {
 
 func TestCheckRefusesRedirectOffSource(t *testing.T) {
 	var reached atomic.Bool
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached.Store(true)
 		_, _ = w.Write([]byte("[]"))
-	}))
-	t.Cleanup(elsewhere.Close)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, elsewhere.URL+"/releases", http.StatusFound)
-	}))
-	t.Cleanup(server.Close)
-	source, _ := TestSource(server.URL)
-	checker := &Checker{Source: source, Timeout: 10 * time.Second}
-	if _, err := checker.Check(context.Background(), Request{Current: "1.0.0", Platform: "linux-x64"}); err == nil ||
-		!strings.Contains(err.Error(), "redirect to") {
-		t.Errorf("err = %v, want the redirect refused", err)
+	})
+	plain := httptest.NewServer(handler)
+	t.Cleanup(plain.Close)
+	secure := httptest.NewTLSServer(handler)
+	t.Cleanup(secure.Close)
+	for _, elsewhere := range []string{plain.URL, secure.URL} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere+"/releases", http.StatusFound)
+		}))
+		t.Cleanup(server.Close)
+		source, _ := TestSource(server.URL)
+		checker := &Checker{Source: source, Timeout: 10 * time.Second}
+		if _, err := checker.Check(context.Background(), Request{Current: "1.0.0", Platform: "linux-x64"}); err == nil ||
+			!strings.Contains(err.Error(), "redirect to") {
+			t.Errorf("%s: err = %v, want the redirect refused", elsewhere, err)
+		}
 	}
 	if reached.Load() {
-		t.Error("the redirect was followed")
+		t.Error("a redirect was followed")
 	}
 }
 
