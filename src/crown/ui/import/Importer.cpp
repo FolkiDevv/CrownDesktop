@@ -455,6 +455,7 @@ namespace Crown::Ui {
         });
 
         QPointer<Importer> guard(this);
+        // The outcome always comes: GroupUpdater::drain() answers every queued refresh, and the download has a timeout.
         Subscription::updater()->RefreshWithOutcome(gid, Subscription::GroupUpdater::Surface::Log,
                                                     [guard, finished, gid](const Subscription::UpdateOutcome &outcome) {
             runOnUiThread([guard, finished, gid, outcome] {
@@ -489,6 +490,8 @@ namespace Crown::Ui {
             }
         }
         QPointer<Importer> guard(this);
+        // Either a refusal comes back here, or the import is queued and its callback runs on the main thread
+        // (ImportService.h), so done() is reached on every path.
         const auto refusal = Engine::ImportService::Import({Engine::ImportService::Source::Text, plan.text, gid},
                                                            [guard](const Subscription::UpdateOutcome &outcome) {
             if (guard == nullptr) return;

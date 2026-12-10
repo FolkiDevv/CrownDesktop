@@ -19,7 +19,8 @@ namespace {
         return text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'));
     }
 
-    // Percent-decoding as UTF-8: '+' stays a plus (a token may hold it), a malformed escape stays as it is.
+    // Percent-decoding as UTF-8: '+' stays a plus (a token may hold it), a malformed escape stays as it is. Escapes that
+    // decode to invalid UTF-8 come out as U+FFFD: the name was malformed in the link itself.
     QString crownLinksDecode(const QString &text) {
         if (!text.contains(QLatin1Char('%'))) return text;
         const QByteArray in = text.toUtf8();

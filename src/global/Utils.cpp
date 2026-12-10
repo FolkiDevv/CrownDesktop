@@ -610,6 +610,7 @@ static bool launchArgTakesValue(const QString &arg) {
 
 static QString g_pendingDeeplink;
 
+// throne:// keeps Throne's case-sensitive check as before; crown:// is Crown's own scheme, any case.
 bool Deeplink_IsLink(const QString &text) {
     return text.startsWith("throne://") || text.startsWith("crown://", Qt::CaseInsensitive);
 }
