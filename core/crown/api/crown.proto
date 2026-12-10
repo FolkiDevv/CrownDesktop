@@ -15,6 +15,25 @@ service CrownService {
   rpc CrownPrepareStart(PrepareStartRequest) returns (PrepareStartResponse);
   // The check configuration in effect, with what the client derives from it.
   rpc CrownGetCheckConfig(GetCheckConfigRequest) returns (GetCheckConfigResponse);
+
+  // Starts or ends the «Авто» session (core/crown/auto): true when the client goes to «Подключение», before it builds
+  // the config (FolkiDevv/Crown#143); false on the disconnect or a failed start. Only a session checks the network.
+  // Stop and a failed Start end the session too, so a reload (Stop, then Start) starts it again first. A session
+  // already in the state asked for stays as it is.
+  rpc CrownSetSession(SetSessionRequest) returns (SetSessionResponse);
+  // The traffic mode the user chose. The running core takes the clash mode it asks for at once, without a restart.
+  // The mode alone checks nothing: CrownCheckNetwork asks for a check.
+  rpc CrownSetTrafficMode(SetTrafficModeRequest) returns (SetTrafficModeResponse);
+  // Checks the physical network now (the user chose «Авто», or a configuration for whitelists). Without a session
+  // nothing is checked: the next session checks at its start.
+  rpc CrownCheckNetwork(CheckNetworkRequest) returns (CheckNetworkResponse);
+  // A snapshot of the «Авто» watcher for the interface. With wait_ms it answers when the state changes (a long poll):
+  // the client can poll it as AutoSelectorMonitor polls QueryAutoSelectors, or follow every change from a thread of its
+  // own without a fast poll.
+  rpc CrownQueryAutoState(QueryAutoStateRequest) returns (AutoState);
+  // Downloads the check configuration now (core/crown/checkconfig Store.Refresh); the core also does it at its start
+  // and every 12 hours. A failed download is the call's error; the configuration in effect stays.
+  rpc CrownRefreshCheckConfig(RefreshCheckConfigRequest) returns (RefreshCheckConfigResponse);
 }
 
 message PrepareStartRequest {
@@ -32,6 +51,10 @@ message PrepareStartRequest {
   bool overlay_remote_dns_disable_ipv6 = 5;
   // The config's own tags the overlay names; required with overlay.
   OverlayTags overlay_tags = 6;
+  // The tags of the managed «Авто» and «Авто · белые списки» selectors in the config, "" for none: the «Авто» watcher
+  // reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
+  string auto_selector_tag = 7;
+  string auto_whitelist_selector_tag = 8;
 }
 
 // The tags of the client's generator (the desktop's are in include/configs/generate_internal.h).
@@ -59,4 +82,81 @@ message GetCheckConfigResponse {
   string ordinary_tier_pattern = 4;
   // The network check of the managed auto-selectors (core/crown/autotune ConnectivityURL).
   string connectivity_url = 5;
+}
+
+message SetSessionRequest {
+  bool active = 1;
+}
+
+message SetSessionResponse {}
+
+message SetTrafficModeRequest {
+  // "auto", "smart" or "whitelist"; "" while the user never chose one. Another value is refused.
+  string mode = 1;
+  // Grows with every choice of the user: a check that started under another mode or revision is discarded.
+  int64 revision = 2;
+  // A plain server for whitelists (not an auto-selector) is selected by hand: in any mode the network is then checked
+  // for the hint outside the whitelist zone.
+  bool whitelist_server_selected = 3;
+}
+
+message SetTrafficModeResponse {}
+
+message CheckNetworkRequest {
+  // Why, for the journal and AutoState.last_check_reason: the core keeps at most 128 bytes of it, escaped.
+  string reason = 1;
+}
+
+message CheckNetworkResponse {}
+
+message QueryAutoStateRequest {
+  // With wait_ms > 0 the core answers once the state's revision differs from known_revision, or after wait_ms,
+  // whichever comes first; 0 answers at once. The core caps wait_ms at 20000, under the client's 30-second call
+  // timeout.
+  int64 known_revision = 1;
+  int32 wait_ms = 2;
+}
+
+// The «Авто» watcher's snapshot (core/crown/auto State). Times are unix ms, 0 for none.
+message AutoState {
+  // Changes whenever another field does. Compare it for a difference, not for order: a new core process counts anew.
+  int64 revision = 1;
+  // A session runs, from «Подключение» to the disconnect.
+  bool session = 2;
+  // The physical network the session sees, 0 for none; an id lives as long as the core process.
+  uint64 network = 3;
+  // netwatch's word on the network, for the journal only: on the desktop every network may be mobile.
+  bool cellular = 4;
+  // What this session's checks last found in network: "normal", "whitelist" or "no_internet"; "" when nothing yet.
+  string verdict = 5;
+  int64 verdict_at_ms = 6;
+  // The rules in force are held over a network change.
+  bool held = 7;
+  // The running core routes by the whitelist rules now.
+  bool whitelist_rules = 8;
+  // The clash mode the state asks for: "Rule", or "whitelist" while «Авто» found whitelists.
+  string wanted_mode = 9;
+  // A check runs now; the last check started in this session and why.
+  bool checking = 10;
+  int64 last_check_at_ms = 11;
+  string last_check_reason = 12;
+  // When the session saw network arrive.
+  int64 network_since_ms = 13;
+  // What of the configuration is for whitelists: "mode", "server" or "" for nothing.
+  string zone_use = 14;
+  // Show the hint outside the whitelist zone: a configuration for whitelists in a network the last check found without
+  // them, while a core runs.
+  bool warn = 15;
+  // No internet was found in network a short while ago: a rebuild of an exhausted auto-selector cannot help.
+  bool network_unusable = 16;
+  // The version of the check configuration in effect.
+  int32 config_version = 17;
+}
+
+message RefreshCheckConfigRequest {}
+
+message RefreshCheckConfigResponse {
+  // The version of the check configuration in effect after the download: the one before when the download was not
+  // newer.
+  int32 version = 1;
 }

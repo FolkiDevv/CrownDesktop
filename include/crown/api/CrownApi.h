@@ -21,4 +21,28 @@ namespace Crown::API {
     // The check configuration in effect: the keywords of the servers for whitelists, the tier patterns built from them
     // and the network check of the managed auto-selectors.
     crown::GetCheckConfigResponse GetCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
+    // Starts the «Авто» session when the client goes to «Подключение», before it builds the config; ends it on the
+    // disconnect or a failed start. Stop and a failed Start end it in the core too, so every Start, a reload's as well,
+    // comes after SetSession(true).
+    void SetSession(::API::Client *client, bool *rpcOK, bool active, QString *coreError = nullptr);
+
+    // The traffic mode the user chose: "auto", "smart", "whitelist", or empty while never chosen. revision grows with
+    // every choice. The running core takes the mode's rules at once, without a restart; it checks nothing by itself.
+    void SetTrafficMode(::API::Client *client, bool *rpcOK, const QString &mode, qint64 revision, bool whitelistServerSelected,
+                        QString *coreError = nullptr);
+
+    // Checks the physical network now (the user chose «Авто», or a configuration for whitelists); reason goes to the
+    // journal. Without a session the next session checks at its start.
+    void CheckNetwork(::API::Client *client, bool *rpcOK, const QString &reason, QString *coreError = nullptr);
+
+    // The watcher's state. waitMs = 0 answers at once, for a poll as AutoSelectorMonitor's. waitMs > 0 is a long poll:
+    // the core answers once the state's revision differs from knownRevision, or after waitMs (at most 20000); call it
+    // in a loop from a thread of its own with the last revision to follow every change.
+    crown::AutoState QueryAutoState(::API::Client *client, bool *rpcOK, qint64 knownRevision = 0, int waitMs = 0,
+                                    QString *coreError = nullptr);
+
+    // Downloads the check configuration now and returns the version in effect after it; a failed download is an
+    // error, and the configuration in effect stays.
+    int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
 } // namespace Crown::API

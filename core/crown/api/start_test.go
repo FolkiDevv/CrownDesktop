@@ -16,6 +16,7 @@ import (
 	"ThroneCore/crown/api"
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/overlay"
+	"ThroneCore/crown/regime"
 	"ThroneCore/gen"
 	"ThroneCore/internal/rpc"
 
@@ -202,14 +203,21 @@ func listening(port int) bool {
 	return err == nil
 }
 
+// setSession gives the test a real «Авто» watcher whose wanted mode is mode: in overlay.ModeWhitelist a session in
+// «Авто» has found whitelists in its network (session_rpc_test.go); in overlay.ModeDefault no session runs.
 func setSession(t *testing.T, mode string) {
 	t.Helper()
-	initialMode, checkConfig := api.InitialMode, api.CheckConfig
-	t.Cleanup(func() { api.InitialMode, api.CheckConfig = initialMode, checkConfig })
-	api.InitialMode = func() string { return mode }
+	checkConfig := api.CheckConfig
+	t.Cleanup(func() { api.CheckConfig = checkConfig })
 	checkURL = silentServer(t)
 	api.CheckConfig = func() checkconfig.Config {
 		return checkconfig.Config{ProbesAllowed: []string{checkURL}}
+	}
+	w, _ := useWatcher(t, regime.Whitelist)
+	if mode == overlay.ModeWhitelist {
+		w.SetTrafficMode(new(regime.ModeAuto), 1, false)
+		w.StartSession()
+		waitFor(t, func() bool { return w.WantedMode() == overlay.ModeWhitelist })
 	}
 }
 

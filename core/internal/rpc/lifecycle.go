@@ -43,6 +43,8 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 			out.Error = To(err.Error())
 			setBoxInstance(nil, nil, nil)
 			autoRedirectMark.Store(0)
+			// Crown: a failed start ends the «Авто» session.
+			crownapi.StartFailed()
 		}
 	}()
 
@@ -159,6 +161,9 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 		stopEgressForwardingWatch = watchEgressForwarding(box.Network())
 	}
 
+	// Crown: the «Авто» watcher follows the core that runs now.
+	crownapi.CoreStarted(box.Context(), autoRedirectMark.Load(), crownStart)
+
 	return
 }
 
@@ -178,6 +183,10 @@ func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (out *gen.ErrorResp
 	// Before the box closes, so the system resolver never points at a listener that is already gone; also without a box,
 	// so no lost instance can keep the system DNS.
 	sysdns.Release()
+
+	// Crown: the «Авто» watcher lets the core go before it closes, and the session ends; also without a box, for a
+	// session whose Start never came.
+	crownapi.CoreStopping()
 
 	box, cancel := currentInstance()
 	if box == nil {

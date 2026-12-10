@@ -1,10 +1,12 @@
 // Package api answers the Crown methods of crown.proto on the core's RPC socket, next to Throne's libcore ones
 // (ADR 0001): the client prepares a Start with the overlay (core/crown/overlay) and the tuning of the managed
 // auto-selectors (core/crown/autotune), and reads the check configuration (core/crown/checkconfig) with the tier
-// patterns of the servers for whitelists (core/crown/keywords).
+// patterns of the servers for whitelists (core/crown/keywords). It runs the «Авто» session of the network watcher
+// (core/crown/auto, session.go): the session, the traffic mode, the checks asked for and the watcher's state.
 //
-// Throne's code reaches it at three hook points: core/internal/rpc/dispatch.go adds Handlers to its table, and
-// rpc.Start takes the prepared Start (TakeStart) and runs its Adjust and Started.
+// Throne's code reaches it at its hook points: core/main.go calls Setup before it serves the socket;
+// core/internal/rpc/dispatch.go adds Handlers to its table; rpc.Start takes the prepared Start (TakeStart), runs its
+// Adjust and Started, and ends with CoreStarted, or StartFailed on a failure; rpc.Stop begins with CoreStopping.
 //
 // crown.pb.go is generated and committed, so go test needs no protoc. After a change of crown.proto, regenerate it
 // with the toolchain of script/build_go.sh (protoc 36.2, protoc-gen-go v1.36.12):
@@ -17,24 +19,22 @@ import (
 	"time"
 
 	"ThroneCore/crown/autotune"
-	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/keywords"
-	"ThroneCore/crown/overlay"
 
 	"google.golang.org/protobuf/proto"
 )
 
-// What a Start learns from the «Авто» session. The session (FolkiDevv/CrownDesktop#31) sets them, before the core
-// serves its socket, to read its network observer; until then a Start is the cautious one: the core begins in
-// overlay.ModeDefault and no stored server result counts.
+// What a Start learns from the «Авто» session (session.go): the watcher's state. Without a session a Start is the
+// cautious one: the core begins in overlay.ModeDefault and no stored server result counts. Tests replace them.
 var (
-	// InitialMode is the clash mode a Start with the overlay begins in: overlay.ModeDefault or overlay.ModeWhitelist.
-	InitialMode = func() string { return overlay.ModeDefault }
+	// InitialMode is the clash mode a Start with the overlay begins in: overlay.ModeDefault or overlay.ModeWhitelist
+	// (auto.Watcher.WantedMode).
+	InitialMode = func() string { return currentWatcher().WantedMode() }
 	// NetworkSince is when the session first saw the physical network the device is in now; zero when it is new or
-	// unknown (autotune.Params).
-	NetworkSince = func() time.Time { return time.Time{} }
-	// CheckConfig is the check configuration in effect.
-	CheckConfig = checkconfig.Bundled
+	// unknown (autotune.Params, auto.Watcher.NetworkSince).
+	NetworkSince = func() time.Time { return currentWatcher().NetworkSince() }
+	// CheckConfig is the check configuration in effect: the downloaded one after Setup, the bundled one before.
+	CheckConfig = storedConfig
 )
 
 // Handler answers one method: the request's protobuf in, the response's out. An error goes to the client as the
@@ -45,8 +45,13 @@ type Handler = func(ctx context.Context, payload []byte) ([]byte, error)
 // shadows a Throne method.
 func Handlers() map[string]Handler {
 	return map[string]Handler{
-		"CrownPrepareStart":   handle(PrepareStart),
-		"CrownGetCheckConfig": handle(GetCheckConfig),
+		"CrownPrepareStart":       handle(PrepareStart),
+		"CrownGetCheckConfig":     handle(GetCheckConfig),
+		"CrownSetSession":         handle(SetSession),
+		"CrownSetTrafficMode":     handle(SetTrafficMode),
+		"CrownCheckNetwork":       handle(CheckNetwork),
+		"CrownQueryAutoState":     handle(QueryAutoState),
+		"CrownRefreshCheckConfig": handle(RefreshCheckConfig),
 	}
 }
 
