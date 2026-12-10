@@ -8,6 +8,7 @@
 #include <QTimer>
 
 #include "include/global/Configs.hpp"
+#include "src/crown/autoselector/PollPacer.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/NativeTitleBar.h"
 #include "src/crown/ui/NavRail.h"
@@ -31,6 +32,8 @@ namespace Crown::Ui {
         // The product name for the language: «Корона» in Russian, "Crown" elsewhere (Crown::Brand).
         setWindowTitle(software_name);
         setMinimumSize(360, 480);
+        // While this window is on screen the auto selector state is read every 2 s, not every 10 s.
+        Crown::AutoSelector::Pacer()->Watch(this);
         resize(980, 680);
 
         auto *layout = new QHBoxLayout(this);

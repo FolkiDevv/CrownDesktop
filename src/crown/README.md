@@ -10,7 +10,7 @@
 | `CrownSettings.*` | Собственные настройки Crown: `crown.json` в каталоге данных. Ключи Throne сюда не попадают. |
 | `CheckConfig.*` | `wlKeywords` и `whitelistDns` из `res/crown/config.json` (копия **Конфигурации проверок** Crown для Android до этапа 2). |
 | `ui/CrownUi.*` | Точки подключения к Throne и переключение интерфейсов. |
-| `ui/SimpleWindow.*` | Окно: навигация слева, страница справа. |
+| `ui/SimpleWindow.*` | Окно: навигация слева, страница справа. Наблюдается `Crown::AutoSelector::Pacer()`: пока окно на экране, автовыбор опрашивается раз в 2 с. |
 | `ui/NavRail.*` | Боковая навигация «Добавить / Главная / Серверы / Настройки», на узком окне — колонка иконок. |
 | `ui/pages/` | Страницы. `HomePage` и `SettingsPage` состоят из точек вставки. |
 | `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
