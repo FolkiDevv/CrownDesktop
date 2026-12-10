@@ -21,3 +21,7 @@ Throne (`throneproj/Throne`, branch `dev`) is merged into `dev` with a merge com
 ### CI and changelog
 
 `.github/workflows/ci.yml` checks every PR: Go vet and tests of `core/`, the app built on Windows, Linux and macOS, and the release plan. A PR into `dev` that changes the app (`src/`, `core/`, `core-patches/`, `res/`, build and deploy scripts) adds a line for the user under `#### Unreleased` in `CROWN_CHANGELOG.md`, in Russian; a change the user does not see takes the `no-changelog` label. The version and channel of the next release live in `crown.properties`.
+
+### Releases
+
+A release is a `dev → main` PR merged with a merge commit; `.github/workflows/release.yml` then publishes it. Asset names are a contract for the updater. See `docs/agents/release.md`.
