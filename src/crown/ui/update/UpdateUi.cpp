@@ -304,7 +304,10 @@ namespace Crown::Ui::UpdateUi {
             auto *dialog = new DialogUpdate(offer->version, offer->preview, offer->notes, QUrl(offer->pageUrl), true, {},
                                             parent != nullptr ? parent : crownUpdateClassicParent());
             dialog->setAttribute(Qt::WA_DeleteOnClose);
-            QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [] { Updater::instance()->install(); });
+            QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [] {
+                crownUpdatePrompt().pending = false;
+                Updater::instance()->install();
+            });
             dialog->open();
         });
         updater->check(true);
