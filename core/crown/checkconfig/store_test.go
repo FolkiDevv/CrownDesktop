@@ -319,11 +319,12 @@ func TestCurrentFollowsReplacedFile(t *testing.T) {
 	mustRefresh(t, store)
 	assertVersion(t, store, 5)
 
-	// Another writer replaces the file: Current reads it again.
-	if err := writeAtomically(store.Path(), []byte(versioned(8))); err != nil {
+	// Another writer replaces the file: Current reads it again. A different length, so a coarse file system clock
+	// cannot hide the replacement from the (modification time, size) stamp.
+	if err := writeAtomically(store.Path(), []byte(versioned(10))); err != nil {
 		t.Fatal(err)
 	}
-	assertVersion(t, store, 8)
+	assertVersion(t, store, 10)
 
 	// A damaged replacement leaves the bundled copy in effect, not the cached one.
 	if err := os.WriteFile(store.Path(), []byte("{"), 0o644); err != nil {
