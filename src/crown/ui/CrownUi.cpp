@@ -2,16 +2,22 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QTranslator>
 
 #include "include/engine/EngineHost.h"
 #include "include/engine/app/ExitController.h"
 #include "include/global/Configs.hpp"
+#include "include/ui/app/dialog_update.h"
 #include "include/ui/mainwindow.h"
+#include "include/ui/profile/dialog_vpn_auth.h"
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/advanced/ClassicScreens.h"
 
 namespace {
 
@@ -27,6 +33,19 @@ namespace {
         return state;
     }
 
+    // Leaving the classic interface cancels the windows the user opened from its menus (settings, editors, the command
+    // palette), which would otherwise stay over the simple window and hold Throne's one-dialog slot. Windows the engine
+    // raises in either interface stay: its message and progress boxes, the VPN sign-in and the update offer.
+    void crownCloseClassicWindows(MainWindow *classic) {
+        for (auto *dialog : classic->findChildren<QDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (!dialog->isVisible()) continue;
+            if (qobject_cast<QMessageBox *>(dialog) != nullptr || qobject_cast<QProgressDialog *>(dialog) != nullptr ||
+                qobject_cast<DialogVpnAuth *>(dialog) != nullptr || qobject_cast<DialogUpdate *>(dialog) != nullptr)
+                continue;
+            dialog->reject();
+        }
+    }
+
 }
 
 namespace Crown::Ui {
@@ -39,6 +58,7 @@ namespace Crown::Ui {
         // As MainWindow hides itself and the tray: the window would otherwise stay on screen, frozen, through shutdown.
         QObject::connect(Engine::host()->exitController(), &Engine::ExitController::coreShutDown, s.simple, [] {
             if (auto *simple = crownUiState().simple.data()) HideWindow(simple);
+            ClassicScreens::CloseAll();
         });
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
     }
@@ -101,6 +121,9 @@ namespace Crown::Ui {
         if (s.classic == nullptr) return;
         s.classicActive = true;
         if (s.simple != nullptr) HideWindow(s.simple);
+        // The advanced mode's screens belong to the simple window; left open they would hold Throne's dialog slot.
+        // After hiding it, so a closing screen does not bring the simple window back up.
+        ClassicScreens::CloseAll();
         ActivateWindow(s.classic);
     }
 
@@ -108,7 +131,10 @@ namespace Crown::Ui {
         auto &s = crownUiState();
         if (s.simple == nullptr) return;
         s.classicActive = false;
-        if (s.classic != nullptr) HideWindow(s.classic);
+        if (s.classic != nullptr) {
+            crownCloseClassicWindows(s.classic);
+            HideWindow(s.classic);
+        }
         ActivateWindow(s.simple);
     }
 
