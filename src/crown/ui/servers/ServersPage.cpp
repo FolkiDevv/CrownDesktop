@@ -604,7 +604,7 @@ namespace Crown::Ui {
         if (group == nullptr) return;
         auto *dialog = new InWindowDialog(this);
         dialog->setTitle(tr("Delete the subscription?"));
-        dialog->addParagraph(tr("«%1» and its servers will be deleted from Crown.").arg(group->name.toHtmlEscaped()));
+        dialog->addParagraph(tr("«%1» and its servers will be deleted from Crown.").arg(group->name));
         dialog->addButton(tr("Cancel"));
         QPointer<ServersPage> self(this);
         dialog->addButton(tr("Delete"), [self, groupId] {
