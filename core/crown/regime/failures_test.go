@@ -132,7 +132,7 @@ func TestTheChainIsWalkedEightLevelsDeep(t *testing.T) {
 	if IsNetworkGone(wrapped{err}) {
 		t.Error("errno at depth 9 found")
 	}
-	if !IsNetworkGone(errors.Join(errors.New("other"), dialError(wsaeNetUnreach))) {
+	if !IsNetworkGone(errors.Join(errors.New("other"), dialError(syscall.ENETUNREACH))) {
 		t.Error("errno inside errors.Join not found")
 	}
 }
