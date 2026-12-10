@@ -19,6 +19,7 @@ namespace Crown::Ui {
 
     class IconButton;
     class ServerListGroup;
+    class ServerSectionHeader;
     class ServerRow;
 
     // «Серверы» (#40): «Авто» on top; each subscription's card with its servers by country (a country opens to its
@@ -92,6 +93,8 @@ namespace Crown::Ui {
         QHash<QString, CountryRowRef> m_countryRows;
         // Each subscription card's «Обновить» of the current rows.
         QHash<int, IconButton *> m_refreshButtons;
+        // Each subscription's heading, for «Обновлено …».
+        QHash<int, ServerSectionHeader *> m_subscriptionHeaders;
         // What the current rows show (crownServersLayout): a reload with the same one keeps them.
         QString m_layout;
 

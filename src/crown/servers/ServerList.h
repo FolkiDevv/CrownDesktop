@@ -95,6 +95,11 @@ namespace Crown::Servers {
         // «Edge» does not admit «edge» or «Edge 2». No name: matches nothing.
         QString ExactNameFilter(const QStringList &names);
 
+        // ExactNameFilter of the longest prefix of names that still compiles: a pattern over the regex size limit is
+        // invalid, and the selector reads an invalid filter as none, letting in the whole group. used: how many names it
+        // took (0: none fit, the filter matches nothing). Order names best first.
+        QString FittingNameFilter(const QStringList &names, int *used = nullptr);
+
     }
 
 }

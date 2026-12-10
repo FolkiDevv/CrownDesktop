@@ -34,8 +34,9 @@ namespace Crown::Managed {
         std::function<bool(Configs::Profile &profile)> apply;
     };
 
-    // The profile id, or -1 with error set when the service group or the profile cannot be saved.
-    int Ensure(const ProfileSpec &spec, QString *error = nullptr);
+    // The profile id, or -1 with error set when the service group or the profile cannot be saved. changed: the stored
+    // definition is new (made, or put back): a running copy of it runs the old one until restarted.
+    int Ensure(const ProfileSpec &spec, QString *error = nullptr, bool *changed = nullptr);
 
     // The stored profile when it is still Crown's (in the service group, of the type it was made with), else -1.
     // Creates and changes nothing.

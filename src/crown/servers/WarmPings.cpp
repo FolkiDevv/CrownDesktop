@@ -117,6 +117,8 @@ namespace Crown::Servers {
         const quint64 gen = ++m_gen;
         m_session = kind;
         m_stopped = false;
+        auto done = std::make_shared<std::atomic_bool>(false);
+        m_sessionDone = done;
         m_sessionIds = ids;
         m_results.clear();
         m_testing = QSet<int>(ids.cbegin(), ids.cend());
@@ -131,7 +133,8 @@ namespace Crown::Servers {
             emit self->resultArrived(profile->id, profile->latency);
         };
         // On a test thread after every result hook ran, or at once on a refusal.
-        auto onFinished = [self, gen] {
+        auto onFinished = [self, gen, done] {
+            done->store(true);
             QMetaObject::invokeMethod(QCoreApplication::instance(), [self, gen] {
                 if (self != nullptr) self->onFinished(gen);
             }, Qt::QueuedConnection);
@@ -179,7 +182,7 @@ namespace Crown::Servers {
         m_wanted.clear();
         m_shownTimer->stop();
         // Only this section's round: the user's own check («Проверить задержку») runs on.
-        if (m_session == Session::Round) {
+        if (m_session == Session::Round && m_sessionDone != nullptr && !m_sessionDone->load()) {
             auto *tests = Engine::host()->tests();
             if (tests->isRunning()) {
                 qInfo() << "crown servers: hidden, stopping the background check";

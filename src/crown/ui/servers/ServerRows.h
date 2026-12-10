@@ -106,6 +106,10 @@ namespace Crown::Ui {
 
     public:
         ServerSectionHeader(const QString &title, const QString &note = {}, QWidget *parent = nullptr);
+        void setNote(const QString &note);
+
+    private:
+        QLabel *m_note;
     };
 
     // A subscription's card above its countries (the mockup's .subcard), minimal for #40: the name, the counts,

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 #include <QObject>
 #include <QSet>
@@ -78,6 +80,8 @@ namespace Crown::Servers {
         bool m_testAgain = false;
         // This section stopped its running session.
         bool m_stopped = false;
+        // Set on the test thread when this section's session finished: the runner may already serve another one.
+        std::shared_ptr<std::atomic_bool> m_sessionDone;
         // Rows asked for, and those asked for since the last full round.
         QList<int> m_wanted;
         QSet<int> m_shownAsked;

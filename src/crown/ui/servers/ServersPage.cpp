@@ -1,5 +1,6 @@
 #include "src/crown/ui/servers/ServersPage.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QClipboard>
@@ -64,7 +65,7 @@ namespace {
             .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(updatedAt).date(), QLocale::ShortFormat));
     }
 
-    // What the rows show apart from the pings and the choice: equal signatures need no new rows.
+    // What the rows show apart from the pings, the choice and the age of an update: equal signatures need no new rows.
     QString crownServersLayout(const Crown::Servers::ServerSections &sections) {
         QStringList parts;
         const auto add = [&parts](const QList<Crown::Servers::ServerEntry> &servers) {
@@ -72,7 +73,7 @@ namespace {
         };
         for (const auto &section : sections.subscriptions) {
             parts << QStringLiteral("g") << QString::number(section.group.id) << section.group.name
-                  << crownServersUpdated(section.group.updatedAt) << QString::number(section.whitelistCount);
+                  << QString::number(section.group.updatedAt) << QString::number(section.whitelistCount);
             for (const auto &row : section.countries) {
                 parts << QStringLiteral("c") << row.code;
                 add(row.servers);
@@ -92,7 +93,8 @@ namespace {
         auto *dialog = new Crown::Ui::InWindowDialog(inWindow);
         dialog->setTitle(title);
         auto *field = new Crown::Ui::TextField(current, dialog);
-        field->setMaxLength(200);
+        // Never shorter than the name: a longer one would be cut and saved cut.
+        field->setMaxLength(std::max(200, static_cast<int>(current.size())));
         dialog->contentLayout()->addWidget(field);
         auto text = std::make_shared<QString>(current);
         QObject::connect(field, &QLineEdit::textChanged, dialog, [text](const QString &value) { *text = value; });
@@ -218,7 +220,10 @@ namespace Crown::Ui {
         m_live.clear();
         const auto layout = crownServersLayout(m_snapshot.sections);
         if (m_content != nullptr && layout == m_layout) {
-            // Only the pings (or their age) changed: the rows stay, and so does a menu or a scroll position.
+            // Only the pings (or their age) changed: the rows stay, and so do the focus, a menu and the scroll position.
+            for (const auto &section : std::as_const(m_snapshot.sections.subscriptions)) {
+                if (auto *header = m_subscriptionHeaders.value(section.group.id)) header->setNote(crownServersUpdated(section.group.updatedAt));
+            }
             updateSelection();
             updatePings();
             return;
@@ -238,6 +243,7 @@ namespace Crown::Ui {
         m_serverRows.clear();
         m_countryRows.clear();
         m_refreshButtons.clear();
+        m_subscriptionHeaders.clear();
 
         m_content = new QWidget(this);
         auto *layout = new QVBoxLayout(m_content);
@@ -287,7 +293,9 @@ namespace Crown::Ui {
     }
 
     void ServersPage::buildSubscription(const Servers::SubscriptionSection &section, QWidget *host, QVBoxLayout *layout) {
-        layout->addWidget(new ServerSectionHeader(tr("Subscription"), crownServersUpdated(section.group.updatedAt), host));
+        auto *header = new ServerSectionHeader(tr("Subscription"), crownServersUpdated(section.group.updatedAt), host);
+        m_subscriptionHeaders.insert(section.group.id, header);
+        layout->addWidget(header);
 
         QString counts = tr("%n server(s)", "", section.serverCount()) + QLatin1Char(' ') + tr("in %n country(ies)", "", section.countryCount());
         if (section.whitelistCount > 0) counts += QStringLiteral(" · ") + tr("%n for whitelists", "", section.whitelistCount);
@@ -368,6 +376,12 @@ namespace Crown::Ui {
             }
             row->setTexts(Servers::CountryFromName::WithoutLeadingFlag(server.name),
                           subscription ? m_snapshot.groupName(server.groupId) : tr("My servers"));
+            if (!subscription) {
+                // An own server keeps its menu here too: this is the only place it is listed.
+                const int id = server.id;
+                auto *more = row->addTrailingButton(QStringLiteral("more"), tr("Server actions: %1").arg(server.name));
+                connect(more, &IconButton::clicked, this, [this, id, more] { serverMenu(id, more); });
+            }
             group->addRow(row);
         }
         layout->addWidget(group);
@@ -655,10 +669,10 @@ namespace Crown::Ui {
             auto *choice = Servers::ServerChoice::instance();
             bool busy = running != nullptr && running->gid == groupId;
             if (running != nullptr && choice->isManagedSelector(running->id)) {
+                // Its pick if known; else any group the selector draws from.
                 const auto pick = choice->runningPick();
-                const auto current = choice->current();
-                busy = busy || (pick != nullptr && pick->gid == groupId) ||
-                       (running->id == choice->countryProfileId() && current.kind == Choice::Kind::Country && current.groupId == groupId);
+                const auto *selector = running->AutoSelector();
+                busy = busy || (pick != nullptr ? pick->gid == groupId : selector != nullptr && selector->gids.contains(groupId));
             }
             if (busy) {
                 Snackbar::Show(self, tr("Disconnect first: a server of this subscription is connected."));

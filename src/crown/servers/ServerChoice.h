@@ -103,9 +103,10 @@ namespace Crown::Servers {
     private:
         explicit ServerChoice(QObject *parent = nullptr);
 
-        int ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error);
-        int ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error);
-        int ensure(const Choice &choice, QString *error);
+        // changed: the selector's stored definition is new (Managed::Ensure).
+        int ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
+        int ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
+        int ensure(const Choice &choice, QString *error, bool *changed = nullptr);
         void store(const Choice &choice);
 
         // The last pick runningPickChanged() reported; -2 = none since the last connection.

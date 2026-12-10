@@ -205,6 +205,26 @@ namespace Crown::Servers {
             return QStringLiteral("(?-i:\\A(?:%1)\\z)").arg(quoted.join(QLatin1Char('|')));
         }
 
+        QString FittingNameFilter(const QStringList &names, int *used) {
+            // As the selector compiles it (AutoSelectorPlan buildFilters).
+            const auto compiles = [&names](qsizetype count) {
+                return QRegularExpression(ExactNameFilter(names.mid(0, count)), QRegularExpression::CaseInsensitiveOption).isValid();
+            };
+            qsizetype fit = names.size();
+            if (!compiles(fit)) {
+                // The largest count that compiles: lo always does, hi never.
+                qsizetype lo = 0;
+                qsizetype hi = fit;
+                while (hi - lo > 1) {
+                    const qsizetype mid = lo + (hi - lo) / 2;
+                    (compiles(mid) ? lo : hi) = mid;
+                }
+                fit = lo;
+            }
+            if (used != nullptr) *used = static_cast<int>(fit);
+            return ExactNameFilter(names.mid(0, fit));
+        }
+
     }
 
 }

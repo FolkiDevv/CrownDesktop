@@ -1,5 +1,8 @@
 #include "src/crown/servers/ServerChoice.h"
 
+#include <algorithm>
+#include <utility>
+
 #include <QSet>
 #include <QtDebug>
 
@@ -16,6 +19,7 @@
 #include "src/crown/managed/ManagedProfiles.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
+#include "src/crown/servers/ServerRounds.h"
 #include "src/crown/servers/WhitelistKeywords.h"
 
 namespace {
@@ -155,7 +159,7 @@ namespace Crown::Servers {
         CrownSettings::instance()->setValue(SettingsKey, choice.encode());
     }
 
-    int ServerChoice::ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error) {
+    int ServerChoice::ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {
         const auto gids = crownAutoGroups(snapshot);
         if (gids.isEmpty()) {
             if (error != nullptr) *error = tr("There are no servers yet.");
@@ -170,27 +174,42 @@ namespace Crown::Servers {
             return crownApplySelector(profile, gids, {}, QStringLiteral("priority"), tiers);
         };
         QString why;
-        const int id = Managed::Ensure(spec, &why);
+        const int id = Managed::Ensure(spec, &why, changed);
         if (id < 0 && error != nullptr) *error = tr("Crown could not set up «Auto»: %1").arg(why);
         return id;
     }
 
-    int ServerChoice::ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error) {
+    int ServerChoice::ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {
         // The selector tells its members apart by name only: a name another server of the group (another country, a
         // server for whitelists) also has would let that server in, so such names are left out.
-        QStringList chosen;
+        QList<ServerEntry> members;
         QStringList others;
         for (const auto &server : snapshot.servers) {
             if (server.groupId != choice.groupId) continue;
-            if (!server.whitelist && server.country == choice.code) chosen << server.matchName;
+            if (!server.whitelist && server.country == choice.code) members << server;
             else others << server.matchName;
         }
+        // Best first: if the names do not all fit in one filter, the fastest stay.
+        const auto rank = [](const ServerEntry &server) {
+            if (server.latency > 0) return std::pair{0, server.latency};
+            if (server.latency == LatencyFreshness::kConnectOnly) return std::pair{1, 0};
+            if (Configs::Profile::IsUnavailable(server.latency)) return std::pair{3, 0};
+            return std::pair{2, 0};
+        };
+        std::stable_sort(members.begin(), members.end(), [&rank](const ServerEntry &a, const ServerEntry &b) { return rank(a) < rank(b); });
+        QStringList chosen;
+        for (const auto &server : members) chosen << server.matchName;
         const auto names = ServerList::ExclusiveNames(chosen, others);
-        if (names.isEmpty()) {
+        int used = 0;
+        const auto filter = ServerList::FittingNameFilter(names, &used);
+        if (used == 0) {
             if (error != nullptr) *error = tr("This country has no server Crown can choose from.");
             return -1;
         }
-        const auto filter = ServerList::ExactNameFilter(names);
+        if (used < names.size()) {
+            qWarning() << "crown servers: the country" << choice.code << "keeps the best" << used << "of" << names.size()
+                       << "servers: the rest do not fit in the selector's name filter";
+        }
         const QList<int> gids = {choice.groupId};
         Managed::ProfileSpec spec;
         spec.key = kCrownCountryKey;
@@ -200,12 +219,13 @@ namespace Crown::Servers {
             return crownApplySelector(profile, gids, filter, QStringLiteral("latency"), {});
         };
         QString why;
-        const int id = Managed::Ensure(spec, &why);
+        const int id = Managed::Ensure(spec, &why, changed);
         if (id < 0 && error != nullptr) *error = tr("Crown could not set up the country: %1").arg(why);
         return id;
     }
 
-    int ServerChoice::ensure(const Choice &choice, QString *error) {
+    int ServerChoice::ensure(const Choice &choice, QString *error, bool *changed) {
+        if (changed != nullptr) *changed = false;
         switch (choice.kind) {
             case Choice::Kind::Server: {
                 const auto profile = Configs::dataManager->profilesRepo->GetProfile(choice.serverId);
@@ -215,14 +235,15 @@ namespace Crown::Servers {
                 }
                 return profile->id;
             }
-            case Choice::Kind::Country: return ensureCountry(choice, ServerCatalog::Load(), error);
-            case Choice::Kind::Auto: return ensureAuto(ServerCatalog::Load(), error);
+            case Choice::Kind::Country: return ensureCountry(choice, ServerCatalog::Load(), error, changed);
+            case Choice::Kind::Auto: return ensureAuto(ServerCatalog::Load(), error, changed);
         }
         return -1;
     }
 
     bool ServerChoice::choose(const Choice &choice, QString *error) {
-        const int id = ensure(choice, error);
+        bool rewritten = false;
+        const int id = ensure(choice, error, &rewritten);
         if (id < 0) return false;
         const bool same = current() == choice;
         store(choice);
@@ -232,10 +253,11 @@ namespace Crown::Servers {
         const bool on = phase == ConnectionModel::Phase::Connecting || phase == ConnectionModel::Phase::Protected ||
                         phase == ConnectionModel::Phase::Reconnecting;
         if (on) {
-            // The same choice that already runs or starts: nothing to restart. Another country reuses the country
-            // selector's id, so a new choice restarts even then.
+            // The same choice that already runs or starts, unchanged: nothing to restart. Another country reuses the
+            // country selector's id, so a new choice restarts even then; so does a selector ensure() just rewrote (a new
+            // subscription for «Авто», an edit in the classic interface put back): the running copy is the old one.
             const auto target = model->targetProfile();
-            if (!same || target == nullptr || target->id != id) model->reconnect(id);
+            if (!same || rewritten || target == nullptr || target->id != id) model->reconnect(id);
         }
         emit changed();
         return true;

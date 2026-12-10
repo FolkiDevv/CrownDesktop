@@ -264,7 +264,14 @@ namespace Crown::Ui {
         layout->setSpacing(12);
         layout->addWidget(MakeText(title, TextRole::Section, this), 0, Qt::AlignBottom);
         layout->addStretch(1);
-        if (!note.isEmpty()) layout->addWidget(MakeText(note, TextRole::Sub, this), 0, Qt::AlignBottom);
+        m_note = MakeText({}, TextRole::Sub, this);
+        layout->addWidget(m_note, 0, Qt::AlignBottom);
+        setNote(note);
+    }
+
+    void ServerSectionHeader::setNote(const QString &note) {
+        m_note->setText(note);
+        m_note->setVisible(!note.isEmpty());
     }
 
     SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent) {

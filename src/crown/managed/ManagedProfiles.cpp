@@ -82,7 +82,8 @@ namespace Crown::Managed {
         return false;
     }
 
-    int Ensure(const ProfileSpec &spec, QString *error) {
+    int Ensure(const ProfileSpec &spec, QString *error, bool *changed) {
+        if (changed != nullptr) *changed = false;
         const int gid = crownManagedGroup(error);
         if (gid < 0) return -1;
 
@@ -94,20 +95,21 @@ namespace Crown::Managed {
         }
 
         if (profile != nullptr) {
-            bool changed = false;
+            bool edited = false;
             if (profile->outbound->name != spec.name) {
                 profile->outbound->name = spec.name;
                 profile->name = spec.name;
-                changed = true;
+                edited = true;
             }
-            if (spec.apply && spec.apply(*profile)) changed = true;
-            if (changed) {
+            if (spec.apply && spec.apply(*profile)) edited = true;
+            if (edited) {
                 if (auto refusal = Engine::ProfileService::Save({profile})) {
                     if (error != nullptr) *error = refusal->message;
                     qWarning() << "crown managed: cannot restore" << spec.key << refusal->message;
                     return -1;
                 }
                 qInfo() << "crown managed: restored" << spec.key << "profile" << profile->id;
+                if (changed != nullptr) *changed = true;
             }
             return profile->id;
         }
@@ -127,6 +129,7 @@ namespace Crown::Managed {
             return -1;
         }
         crownManagedRemember(spec.key, created->id, spec.type);
+        if (changed != nullptr) *changed = true;
         qInfo() << "crown managed: made" << spec.key << "profile" << created->id;
         return created->id;
     }
