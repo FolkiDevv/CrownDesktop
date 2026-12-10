@@ -8,6 +8,7 @@ package autotune
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,7 +124,8 @@ func ConnectivityURL(config checkconfig.Config) string {
 
 // IsAutoSelectorURL reports whether text is a URL the auto-selector takes, as Checks::AutoSelectorUrl of the desktop
 // (Validation::Url with http and https) and AutoSelectorChecks.autoSelectorUrl of Crown: http or https, a host, and a
-// port, when given, from 1 to 65535. Like there the text is trimmed and must hold no whitespace.
+// port, when given, from 1 to 65535. Like there the text is trimmed and must hold no whitespace; unlike there it must
+// also parse with net/url, as the core reads it.
 func IsAutoSelectorURL(text string) bool {
 	t := strings.TrimFunc(text, isSpace)
 	if t == "" || strings.ContainsFunc(t, isSpace) {
@@ -160,7 +162,13 @@ func IsAutoSelectorURL(text string) bool {
 			return false
 		}
 	}
-	return host != "" && !strings.ContainsAny(host, "<>\"\\^`{|}%")
+	if host == "" || strings.ContainsAny(host, "<>\"\\^`{|}%") {
+		return false
+	}
+	// The core fetches the address with net/url: one it cannot parse (a control byte, a broken %-escape, a signed
+	// port) would fail every network check, so it is refused even where the tolerant QUrl takes it.
+	_, err := url.Parse(t)
+	return err == nil
 }
 
 // isSpace is QChar::isSpace: the separator categories (Zs, Zl, Zp) and the controls 9–13 and 0x85.

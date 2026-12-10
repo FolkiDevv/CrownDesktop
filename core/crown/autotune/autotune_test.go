@@ -298,6 +298,12 @@ func TestIsAutoSelectorURL(t *testing.T) {
 		"https://[2001:db8::1/":          false,
 		"https://[2001:db8::1]x/":        false,
 		"https://ya<ru/":                 false,
+		// What the core's net/url cannot parse: it would fail every network check.
+		"https://ya.ru/\x00":   false,
+		"https://ya.ru/%ZZ":    false,
+		"https://ya.ru:+80/":   false,
+		"https://a:b:80/":      false,
+		"https://ya.ru/%D0%B0": true,
 	} {
 		if got := IsAutoSelectorURL(text); got != want {
 			t.Errorf("IsAutoSelectorURL(%q) = %v, want %v", text, got, want)
