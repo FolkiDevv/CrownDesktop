@@ -1,15 +1,15 @@
 name: Build
 # The Go checks of the core and the app for Windows x64, Linux x64 and macOS arm64, each packed into its release asset
-# (script/pack_release.sh): Crown-Setup-<version>-windows-x64.exe, Crown-<version>-linux-x64.zip and
-# Crown-<version>-macos-arm64.zip. ci.yml runs it on pull requests and pushes to dev; release.yml runs it with the version
-# being released and publishes the assets. No step needs a secret, so pull requests from forks run it unchanged.
+# (script/pack_release.sh): Crown-Setup-windows-x64.exe, Crown-linux-x64.zip and Crown-macos-arm64.zip, names without
+# the version (docs/agents/release.md). ci.yml runs it on pull requests and pushes to dev; release.yml runs it with the
+# version being released and publishes the assets. No step needs a secret, so pull requests from forks run it unchanged.
 on:
   workflow_call:
     inputs:
       version:
         description: >-
-          The version built into the app (INPUT_VERSION -> NKR_VERSION) and its asset names, without the v: 1.0.0-pre.3,
-          1.0.0. Empty for pull request builds: the app carries no version and the assets are named 0.0.0-dev.
+          The version built into the app (INPUT_VERSION -> NKR_VERSION) and the installer, without the v: 1.0.0-pre.3,
+          1.0.0. Empty for pull request builds: the app carries no version and the installer says 0.0.0-dev.
         type: string
         default: ""
 permissions:
@@ -25,7 +25,7 @@ env:
   QT_BUILD_REV: "1"
   # How long the app builds of a run stay downloadable.
   ARTIFACT_DAYS: 7
-  # The version of the app and of the assets (inputs.version).
+  # The version of the app and of the installer (inputs.version).
   INPUT_VERSION: ${{ inputs.version }}
   PACK_VERSION: ${{ inputs.version || '0.0.0-dev' }}
 jobs:
@@ -230,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-windows-x64
-          path: dist/Crown-Setup-*-windows-x64.exe
+          path: dist/Crown-Setup-windows-x64.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ env.ARTIFACT_DAYS }}
@@ -303,12 +303,12 @@ jobs:
           compression-level: 0
           retention-days: ${{ env.ARTIFACT_DAYS }}
       - name: Packing the release zip
-        run: bash script/pack_release.sh linux "$PACK_VERSION"
+        run: bash script/pack_release.sh linux
       - name: Uploading the release zip
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-linux-x64
-          path: dist/Crown-*-linux-x64.zip
+          path: dist/Crown-linux-x64.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ env.ARTIFACT_DAYS }}
@@ -387,12 +387,12 @@ jobs:
           compression-level: 0
           retention-days: ${{ env.ARTIFACT_DAYS }}
       - name: Packing the release zip
-        run: bash script/pack_release.sh macos "$PACK_VERSION"
+        run: bash script/pack_release.sh macos
       - name: Uploading the release zip
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-macos-arm64
-          path: dist/Crown-*-macos-arm64.zip
+          path: dist/Crown-macos-arm64.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ env.ARTIFACT_DAYS }}

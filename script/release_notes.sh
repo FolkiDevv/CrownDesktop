@@ -16,7 +16,7 @@ VERSION="${2:?$USAGE}"
 TAG="${3:?$USAGE}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGELOG="$ROOT/CROWN_CHANGELOG.md"
-ASSET_VERSION="${TAG#v}"
+APP_VERSION="${TAG#v}"
 
 # The lines of one "#### <heading>" section, without the blank lines around it.
 section() {
@@ -68,7 +68,7 @@ if [ -z "${CHANGES//[[:space:]]/}" ]; then
 fi
 
 if [ "$CHANNEL" = preview ]; then
-    echo "Предварительная версия Crown **$ASSET_VERSION**: может содержать ошибки. Стабильные версии помечены как Latest."
+    echo "Предварительная версия Crown **$APP_VERSION**: может содержать ошибки. Стабильные версии помечены как Latest."
     echo
 fi
 echo "## Что нового"
@@ -84,9 +84,9 @@ cat << EOF
 
 | Система | Файл |
 |---|---|
-| Windows 10 1809+ x64 | \`Crown-Setup-$ASSET_VERSION-windows-x64.exe\` |
-| Linux x64 (glibc 2.28+) | \`Crown-$ASSET_VERSION-linux-x64.zip\` |
-| macOS 14.4+ Apple Silicon | \`Crown-$ASSET_VERSION-macos-arm64.zip\` |
+| Windows 10 1809+ x64 | \`Crown-Setup-windows-x64.exe\` |
+| Linux x64 (glibc 2.28+) | \`Crown-linux-x64.zip\` |
+| macOS 14.4+ Apple Silicon | \`Crown-macos-arm64.zip\` |
 
 - **Windows.** Запустите установщик. Он не подписан, поэтому SmartScreen может показать «Система Windows защитила ваш компьютер»: нажмите «Подробнее» → «Выполнить в любом случае».
 - **Linux.** Распакуйте архив и запустите \`Crown/Crown\`. Qt уже внутри архива.

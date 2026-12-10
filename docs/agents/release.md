@@ -23,18 +23,37 @@ RELEASE=preview
 
 | Платформа | Файл | Внутри |
 |---|---|---|
-| Windows x64 | `Crown-Setup-<ver>-windows-x64.exe` | инсталлятор Inno Setup (`script/windows_installer.iss`) |
-| Linux x64 | `Crown-<ver>-linux-x64.zip` | папка `Crown/`: `Crown`, `ThroneCore`, `updater` и Qt в `usr/` |
-| macOS arm64 | `Crown-<ver>-macos-arm64.zip` | `Crown.app` с ad-hoc подписью, без подписи Apple |
+| Windows x64 | `Crown-Setup-windows-x64.exe` | инсталлятор Inno Setup (`script/windows_installer.iss`) |
+| Linux x64 | `Crown-linux-x64.zip` | папка `Crown/`: `Crown`, `ThroneCore`, `updater` и Qt в `usr/` |
+| macOS arm64 | `Crown-macos-arm64.zip` | `Crown.app` с ad-hoc подписью, без подписи Apple |
 
-`<ver>` — тег без `v`. **Имена файлов — контракт:** по ним апдейтер (#9) находит свой файл. Менять их можно только вместе с апдейтером.
+**Имена файлов без версии и не меняются — это контракт.** На них держатся постоянные ссылки и апдейтер (#9). Менять имена можно только вместе с апдейтером и этим разделом.
+
+Версия есть в теге и названии релиза, в самом приложении (`NKR_VERSION`) и в свойствах инсталлятора Windows (версия файла и `DisplayVersion` в «Программах и компонентах»).
 
 Отладочные символы (`Crown.pdb`, `Crown.debug`, `Crown.dSYM`) в файлы не попадают.
+
+### Постоянные ссылки
+
+| Канал | Ссылка |
+|---|---|
+| stable (последний релиз с отметкой Latest) | `https://github.com/FolkiDevv/CrownDesktop/releases/latest/download/<файл>` |
+| preview (последний preview) | `https://github.com/FolkiDevv/CrownDesktop/releases/download/preview/<файл>` |
+
+Например:
+
+- `https://github.com/FolkiDevv/CrownDesktop/releases/latest/download/Crown-Setup-windows-x64.exe`
+- `https://github.com/FolkiDevv/CrownDesktop/releases/download/preview/Crown-linux-x64.zip`
+- `https://github.com/FolkiDevv/CrownDesktop/releases/download/preview/SHA256SUMS`
+
+Ссылки `latest` заработают после первого stable. До этого GitHub отвечает 404: пре-релизы не бывают Latest.
+
+Конкретная версия: `https://github.com/FolkiDevv/CrownDesktop/releases/download/<tag>/<файл>`.
 
 **preview** публикует:
 
 - пре-релиз `v<ver>-pre.N` с тремя файлами и `SHA256SUMS`;
-- скользящий пре-релиз `preview`. Его пересоздают при каждом preview с теми же файлами, но под именами без версии: `Crown-Setup-windows-x64.exe`, `Crown-linux-x64.zip`, `Crown-macos-arm64.zip` и свой `SHA256SUMS`. Ссылки вида `https://github.com/FolkiDevv/CrownDesktop/releases/download/preview/Crown-Setup-windows-x64.exe` всегда ведут на последний preview. Тег `preview` — не версия: `release_plan.sh` его не учитывает, апдейтер должен пропускать его так же.
+- скользящий пре-релиз `preview` с теми же файлами и `SHA256SUMS`. Его пересоздают при каждом preview. Тег `preview` — не версия: `release_plan.sh` его не учитывает, апдейтер должен пропускать его так же.
 
 После этого из пре-релизов `v*-pre.*` остаются три самых новых. Более старые удаляются вместе с тегами.
 

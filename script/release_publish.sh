@@ -3,13 +3,13 @@
 #
 #   release_publish.sh <stable|preview> <tag> <dist dir> <notes file>
 #
-# <dist dir> holds the three assets of <tag> and SHA256SUMS. Needs gh with GH_TOKEN (contents: write) and GH_REPO; the
-# tag is created at $GITHUB_SHA.
+# <dist dir> holds the three assets and SHA256SUMS. The asset names carry no version (script/pack_release.sh), so
+# releases/latest/download/<name> gives the newest stable release and releases/download/preview/<name> the newest preview.
+# Needs gh with GH_TOKEN (contents: write) and GH_REPO; the tag is created at $GITHUB_SHA.
 #   stable   the release <tag>, marked Latest.
-#   preview  the pre-release <tag>; then the pre-release $PREVIEW_TAG (preview) is replaced by one with the same assets
-#            under names without the version, so releases/download/preview/Crown-Setup-windows-x64.exe and the others
-#            always give the newest preview; then only the newest $KEEP_PREVIEWS (3) v*-pre.* pre-releases are kept,
-#            the older ones are deleted with their tags.
+#   preview  the pre-release <tag>; then the pre-release $PREVIEW_TAG (preview) is replaced by one with the same files;
+#            then only the newest $KEEP_PREVIEWS (3) v*-pre.* pre-releases are kept, the older ones are deleted with
+#            their tags.
 # RELEASE_DRAFT=true creates drafts instead (no tags, nothing public) and deletes nothing: a test of this script.
 set -euo pipefail
 
@@ -24,9 +24,7 @@ KEEP_PREVIEWS="${KEEP_PREVIEWS:-3}"
 PREVIEW_TAG="${PREVIEW_TAG:-preview}"
 DRAFT="${RELEASE_DRAFT:-false}"
 VERSION="${TAG#v}"
-ASSETS=("Crown-Setup-$VERSION-windows-x64.exe" "Crown-$VERSION-linux-x64.zip" "Crown-$VERSION-macos-arm64.zip")
-# The same assets in the preview release: the version taken out of the name.
-STABLE_NAMES=("Crown-Setup-windows-x64.exe" "Crown-linux-x64.zip" "Crown-macos-arm64.zip")
+ASSETS=(Crown-Setup-windows-x64.exe Crown-linux-x64.zip Crown-macos-arm64.zip)
 
 DRAFT_FLAG=()
 if [ "$DRAFT" = true ]; then DRAFT_FLAG=(--draft); fi
@@ -54,21 +52,17 @@ preview)
     ;;
 esac
 
-# The preview release: the same files under the names without the version, and their own SHA256SUMS.
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-for i in "${!ASSETS[@]}"; do
-    cp "$DIST/${ASSETS[$i]}" "$work/${STABLE_NAMES[$i]}"
-done
-(cd "$work" && sha256sum "${STABLE_NAMES[@]}" > SHA256SUMS)
-cat > "$work/notes.md" << EOF
+# The preview release: the same files and SHA256SUMS, with a link to the release of $TAG.
+NOTES_PREVIEW="$(mktemp)"
+trap 'rm -f "$NOTES_PREVIEW"' EXIT
+cat > "$NOTES_PREVIEW" << EON
 Последняя предварительная версия Crown — [$TAG](https://github.com/$GH_REPO/releases/tag/$TAG): что в ней нового и как установить, написано там.
 
 Каждая новая предварительная версия заменяет этот релиз, поэтому ссылки на его файлы не меняются:
 - https://github.com/$GH_REPO/releases/download/$PREVIEW_TAG/Crown-Setup-windows-x64.exe
 - https://github.com/$GH_REPO/releases/download/$PREVIEW_TAG/Crown-linux-x64.zip
 - https://github.com/$GH_REPO/releases/download/$PREVIEW_TAG/Crown-macos-arm64.zip
-EOF
+EON
 if [ "$DRAFT" = true ]; then
     echo "Draft run: the existing $PREVIEW_TAG release is kept"
 else
@@ -80,8 +74,8 @@ else
         gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$PREVIEW_TAG"
     fi
 fi
-gh release create "$PREVIEW_TAG" "${STABLE_NAMES[@]/#/$work/}" "$work/SHA256SUMS" "${DRAFT_FLAG[@]}" --prerelease \
-    --latest=false --target "$GITHUB_SHA" --title "Crown preview ($TAG)" --notes-file "$work/notes.md"
+gh release create "$PREVIEW_TAG" "${FILES[@]}" "${DRAFT_FLAG[@]}" --prerelease --latest=false --target "$GITHUB_SHA" \
+    --title "Crown preview ($TAG)" --notes-file "$NOTES_PREVIEW"
 
 # The newest $KEEP_PREVIEWS published previews stay; drafts and the preview release are not counted.
 gh release list --limit 200 --exclude-drafts --json tagName,isPrerelease,createdAt --jq "

@@ -2,8 +2,9 @@ name: Release
 # Releases of CrownDesktop (docs/agents/release.md), as release.yml in FolkiDevv/Crown: every push to main (a merged
 # release pull request from dev, or a hotfix) publishes what crown.properties declares (script/release_plan.sh).
 # RELEASE=preview publishes the pre-release v<VERSION_NAME>-pre.<N>, N one above the newest published preview of that
-# version, replaces the pre-release "preview" (fixed download links) and keeps the newest three previews; RELEASE=stable
-# publishes v<VERSION_NAME> as Latest, or nothing when it is already out.
+# version, replaces the pre-release "preview" with the same assets and keeps the newest three previews; RELEASE=stable
+# publishes v<VERSION_NAME> as Latest, or nothing when it is already out. The asset names carry no version, so
+# releases/latest/download/<name> (stable) and releases/download/preview/<name> are fixed download links.
 # The app is built by crown-build.yml, the same jobs as the pull request checks, with the version of the release. A
 # manual run on main publishes too; a manual run with dry-run, or on any other branch, builds and assembles the release
 # (the assets, SHA256SUMS, the notes) into the artifact release-<tag> and publishes nothing.
@@ -82,7 +83,6 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       VERSION_NAME: ${{ needs.plan.outputs.version }}
       CHANNEL: ${{ needs.plan.outputs.channel }}
-      APP_VERSION: ${{ needs.plan.outputs.app-version }}
     steps:
       # The history and the tags: the notes link the changes since the previous release.
       - name: Checking out sources
@@ -101,7 +101,8 @@ jobs:
           set -euo pipefail
           cd release/dist
           ls -l
-          ASSETS=("Crown-Setup-$APP_VERSION-windows-x64.exe" "Crown-$APP_VERSION-linux-x64.zip" "Crown-$APP_VERSION-macos-arm64.zip")
+          # The names carry no version: fixed download links (docs/agents/release.md).
+          ASSETS=(Crown-Setup-windows-x64.exe Crown-linux-x64.zip Crown-macos-arm64.zip)
           for asset in "${ASSETS[@]}"; do
             [ -s "$asset" ] || { echo "::error::$asset was not built"; exit 1; }
           done
