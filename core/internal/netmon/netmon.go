@@ -11,8 +11,9 @@ import (
 
 var startOnce sync.Once
 
-// Always-on and independent of the box lifecycle; both stay nil until Start, or when the monitor could not be created.
+// Always-on and independent of the box lifecycle; all stay nil until Start, or when the monitor could not be created.
 var (
+	updates tun.NetworkUpdateMonitor
 	monitor tun.DefaultInterfaceMonitor
 	// Kept current by monitor on every network change.
 	finder control.InterfaceFinder
@@ -38,7 +39,7 @@ func start() {
 		fmt.Println("Could not create DefaultInterfaceMonitor")
 		return
 	}
-	monitor, finder = defaultMonitor, interfaceFinder
+	updates, monitor, finder = updMonitor, defaultMonitor, interfaceFinder
 	if err = updMonitor.Start(); err != nil {
 		fmt.Println("Could not start updMonitor")
 		return
@@ -47,6 +48,12 @@ func start() {
 		fmt.Println("Could not start monitor")
 		return
 	}
+}
+
+// UpdateMonitor reports every route and interface change, not only a change of the default interface, and before
+// Monitor settles on the new default: core/crown/netwatch needs it to see an interface that is not the default reconnect.
+func UpdateMonitor() tun.NetworkUpdateMonitor {
+	return updates
 }
 
 func Monitor() tun.DefaultInterfaceMonitor {
