@@ -188,6 +188,17 @@ namespace Crown::Servers {
         connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
             if (key == CheckConfig::SettingsKey) scheduleEnsure();
         });
+        // Every start between dispatch (before its ranking) and its one startFinished, a boot start of the engine too.
+        auto *connection = Engine::host()->connection();
+        connect(connection, &Engine::ConnectionManager::startDispatching, this,
+                [this](quint64 serial, int) { m_startsInFlight.insert(serial); }, Qt::DirectConnection);
+        connect(connection, &Engine::ConnectionManager::startFinished, this, [this](quint64 serial, int, Engine::StartOutcome, const QString &) {
+            m_startsInFlight.remove(serial);
+            if (m_ensureHeld) scheduleEnsure();
+        });
+        connect(connection, &Engine::ConnectionManager::connectionStateChanged, this, [this](Engine::ConnectionState state) {
+            if (state == Engine::ConnectionState::Idle && m_ensureHeld) scheduleEnsure();
+        });
     }
 
     Choice ServerChoice::current() const {
@@ -249,10 +260,12 @@ namespace Crown::Servers {
         pair.whitelistId = ensureAutoSelector(kCrownAutoWhitelistKey, tr("Crown · Auto · whitelists"), gids,
                                               CheckConfig::WhitelistTierPattern(), &why, &pair.whitelistChanged);
         if (pair.whitelistId < 0) qWarning() << "crown servers: cannot set up «Авто · белые списки», «Авто» runs instead:" << why;
-        // For the warm cutoff (#34) and the core's tuning (StartPrepare): which profiles are the managed «Авто».
+        // For the warm cutoff (#34) and the core's tuning (StartPrepare): which profiles are the managed «Авто». A
+        // selector that could not be made names none, not a deleted profile.
         auto *settings = CrownSettings::instance();
         settings->setValue(QString::fromLatin1(AutoSelector::kManagedAutoKey), pair.autoId);
-        if (pair.whitelistId >= 0) settings->setValue(QString::fromLatin1(AutoSelector::kManagedAutoWhitelistKey), pair.whitelistId);
+        settings->setValue(QString::fromLatin1(AutoSelector::kManagedAutoWhitelistKey),
+                           pair.whitelistId >= 0 ? QJsonValue(pair.whitelistId) : QJsonValue());
         return pair;
     }
 
@@ -273,11 +286,23 @@ namespace Crown::Servers {
         if (ensureAutoPair(snapshot, &error).autoId < 0) qWarning() << "crown servers:" << error;
     }
 
+    bool ServerChoice::engineBusy() const {
+        return !m_startsInFlight.isEmpty() || Engine::host()->connection()->connectionState() != Engine::ConnectionState::Idle;
+    }
+
     void ServerChoice::scheduleEnsure() {
         if (m_ensureQueued) return;
         m_ensureQueued = true;
         QTimer::singleShot(0, this, [this] {
             m_ensureQueued = false;
+            // A start ranks and builds the live selector on worker threads, and a running selector is ranked again
+            // there: rewriting it now would race them. The connection's own start ensures its selector first
+            // (prepareTarget), so a running one needs nothing until then; the rest waits for the engine to go idle.
+            if (engineBusy()) {
+                m_ensureHeld = true;
+                return;
+            }
+            m_ensureHeld = false;
             ensureManaged();
         });
     }

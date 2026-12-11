@@ -89,9 +89,23 @@ namespace Crown::CheckConfig {
     const QString SettingsKey = QStringLiteral("check_config");
 
     QStringList WlKeywords() {
-        const auto core = crownCoreCheckConfig();
-        if (core.contains(QStringLiteral("wl_keywords"))) return crownCheckConfigStrings(core.value(QStringLiteral("wl_keywords")).toArray());
-        return crownBundledCheckConfig().wlKeywords;
+        // Asked once per server by the catalog: read again only when the stored configuration changes. Main thread.
+        static QStringList cached;
+        static bool fresh = false;
+        static const bool hooked = [] {
+            QObject::connect(CrownSettings::instance(), &CrownSettings::changed, CrownSettings::instance(), [](const QString &key) {
+                if (key == SettingsKey) fresh = false;
+            });
+            return true;
+        }();
+        Q_UNUSED(hooked);
+        if (!fresh) {
+            const auto core = crownCoreCheckConfig();
+            cached = core.contains(QStringLiteral("wl_keywords")) ? crownCheckConfigStrings(core.value(QStringLiteral("wl_keywords")).toArray())
+                                                                  : crownBundledCheckConfig().wlKeywords;
+            fresh = true;
+        }
+        return cached;
     }
 
     QString WhitelistTierPattern() {

@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 #include "src/crown/servers/ServerCatalog.h"
@@ -49,7 +50,9 @@ namespace Crown::Servers {
     //   the core tunes their check at each Start (core/crown/autotune).
     // - A country runs the servers of that subscription in that country that a name filter can tell apart.
     // The two «Авто» are ensured at startup, after a subscription update or a group change and when the configuration
-    // changes; a selector deleted or edited in the classic interface comes back then, or at the next connection.
+    // changes, once the engine is idle (no start in flight, no connection); a selector deleted or edited in the classic
+    // interface comes back then, or at the next connection. A routing profile switched in the classic interface
+    // restarts the running selector as it is: the other «Авто» takes over at the next connection.
     // Choosing applies at once: while VPN is on, Crown::ConnectionModel reconnects; while off, the next connection uses it.
     class ServerChoice : public QObject {
         Q_OBJECT
@@ -142,6 +145,11 @@ namespace Crown::Servers {
         // The last pick runningPickChanged() reported; -2 = none since the last connection.
         int m_lastPick = -2;
         bool m_ensureQueued = false;
+        // An ensure asked while the engine was busy, run once it is idle.
+        bool m_ensureHeld = false;
+        // The serials of the starts dispatched and not finished yet.
+        QSet<quint64> m_startsInFlight;
+        bool engineBusy() const;
     };
 
 }

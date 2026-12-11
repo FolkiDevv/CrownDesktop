@@ -5,13 +5,20 @@
 namespace Crown::Servers::WhitelistKeywords {
 
     QString Regex(const QStringList &keywords) {
+        // Text for text what the core's keywords.Pattern builds (Java's Pattern.quote), so the managed «Авто» keep the same
+        // tiers when the core's configuration replaces the bundled one.
         QStringList words;
         for (const auto &keyword : keywords) {
-            const auto word = QRegularExpression::escape(keyword.trimmed());
+            const auto word = keyword.trimmed();
             if (!word.isEmpty() && !words.contains(word)) words << word;
         }
         if (words.isEmpty()) return QStringLiteral("(?!)");
-        return QStringLiteral("(?<!\\p{L})(?:%1)(?!\\p{L})").arg(words.join(QLatin1Char('|')));
+        QStringList quoted;
+        for (auto word : std::as_const(words)) {
+            word.replace(QStringLiteral("\\E"), QStringLiteral("\\E\\\\E\\Q"));
+            quoted << QStringLiteral("\\Q") + word + QStringLiteral("\\E");
+        }
+        return QStringLiteral("(?<!\\p{L})(?:%1)(?!\\p{L})").arg(quoted.join(QLatin1Char('|')));
     }
 
     QString NotRegex(const QStringList &keywords) {

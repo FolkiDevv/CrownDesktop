@@ -15,7 +15,8 @@ namespace Crown::CheckConfig {
     QStringList WlKeywords();
 
     // The tier filters of the managed auto-selectors (#32): the servers for whitelists, and the ordinary servers. The
-    // core's (CrownGetCheckConfig), else built from the bundled keywords the way the core builds them. Compiled with
+    // core's (CrownGetCheckConfig), else built from the bundled keywords as the core builds them, text for text
+    // (WhitelistKeywords::Regex), so the first answer of the core changes nothing for the same keywords. Compiled with
     // QRegularExpression::CaseInsensitiveOption, as AutoSelectorPlan compiles tier filters.
     QString WhitelistTierPattern();
     QString OrdinaryTierPattern();
