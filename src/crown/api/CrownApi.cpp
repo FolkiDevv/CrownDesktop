@@ -111,4 +111,11 @@ namespace Crown::API {
         *rpcOK = Call(client, "CrownRepairExport", request, reply, coreError, kRepairExportTimeoutMs);
         return *rpcOK ? reply : crown::RepairExportResponse{};
     }
+
+    crown::RepairRecordRunResponse RepairRecordRun(::API::Client *client, bool *rpcOK, const crown::RepairRecordRunRequest &request,
+                                                   QString *coreError) {
+        crown::RepairRecordRunResponse reply;
+        *rpcOK = Call(client, "CrownRepairRecordRun", request, reply, coreError);
+        return *rpcOK ? reply : crown::RepairRecordRunResponse{};
+    }
 } // namespace Crown::API

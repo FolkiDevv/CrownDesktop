@@ -17,7 +17,7 @@ namespace Crown::Telemetry {
     //  2. the settings, on the main thread, through Engine::SettingsService and TrafficModes as the settings screens do;
     //     a running VPN reconnects once, as after the user's edit; with the VPN off they are only written;
     //  3. the actions in their order: update_subscription, reconnect, select_server (service_off with the VPN off;
-    //     never turns it on), run_repair (unavailable until #109), send_log;
+    //     never turns it on), run_repair («Починка» without the window, RepairRunner::startRemote, #109), send_log;
     //  4. the result, then the notification (none for a change of only send_log and update_subscription).
     // A change the client already answered in this process gets the same result again, never a second application.
     class RemoteChanges : public QObject {

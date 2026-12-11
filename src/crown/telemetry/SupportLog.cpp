@@ -118,6 +118,33 @@ namespace Crown::Telemetry {
         return log;
     }
 
+    namespace {
+
+        // The send of request, waiting up to WaitMs for the backend's answer.
+        SupportLog::Result crownSupportSend(crown::TelemetrySendLogRequest &request) {
+            using Outcome = SupportLog::Outcome;
+            request.wait_ms = SupportLog::WaitMs;
+            request.profiles.push_back(crownSupportProfiles());
+            bool rpcOK = false;
+            QString error;
+            const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &rpcOK, request, &error);
+            if (!rpcOK) {
+                // A core without the sending (#100 not merged) answers "telemetry: not ready": nothing can go to support.
+                const bool notReady = error.contains(QLatin1String("telemetry: not ready"));
+                return {notReady ? Outcome::Unavailable : Outcome::Failed, {}, error};
+            }
+            const QString outcome = QString::fromStdString(reply.outcome.value_or(std::string()));
+            // log_id is the Crown-Log-Id of the bundle; number is the backend's short number for support (#100).
+            const QString number = QString::fromStdString(reply.number.value_or(std::string())).trimmed();
+            if (outcome == QLatin1String("sent") && !number.isEmpty()) return {Outcome::Sent, number, {}};
+            if (outcome == QLatin1String("sent") || outcome == QLatin1String("queued")) return {Outcome::Later, {}, outcome};
+            if (outcome == QLatin1String("rejected")) return {Outcome::Refused, {}, outcome};
+            if (outcome == QLatin1String("unavailable")) return {Outcome::Unavailable, {}, outcome};
+            return {Outcome::Failed, {}, QStringLiteral("unknown outcome \"%1\"").arg(outcome.left(40))};
+        }
+
+    } // namespace
+
     SupportLog::Result SupportLog::SendBlocking(const QString &reason, const QString &remoteChangeId) {
         const QByteArray log = Collect();
         if (log.isEmpty()) return {Outcome::Failed, {}, QStringLiteral("no log to send")};
@@ -125,34 +152,34 @@ namespace Crown::Telemetry {
         request.reason = reason.toStdString();
         request.log_text = Crown::API::Telemetry::ToBytes(log);
         if (!remoteChangeId.isEmpty()) request.remote_change_id = remoteChangeId.toStdString();
-        request.wait_ms = WaitMs;
-        request.profiles.push_back(crownSupportProfiles());
-        bool rpcOK = false;
-        QString error;
-        const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &rpcOK, request, &error);
-        if (!rpcOK) {
-            // A core without the sending (#100 not merged) answers "telemetry: not ready": nothing can go to support.
-            const bool notReady = error.contains(QLatin1String("telemetry: not ready"));
-            return {notReady ? Outcome::Unavailable : Outcome::Failed, {}, error};
-        }
-        const QString outcome = QString::fromStdString(reply.outcome.value_or(std::string()));
-        // log_id is the Crown-Log-Id of the bundle; number is the backend's short number for support (#100).
-        const QString number = QString::fromStdString(reply.number.value_or(std::string())).trimmed();
-        if (outcome == QLatin1String("sent") && !number.isEmpty()) return {Outcome::Sent, number, {}};
-        if (outcome == QLatin1String("sent") || outcome == QLatin1String("queued")) return {Outcome::Later, {}, outcome};
-        if (outcome == QLatin1String("rejected")) return {Outcome::Refused, {}, outcome};
-        if (outcome == QLatin1String("unavailable")) return {Outcome::Unavailable, {}, outcome};
-        return {Outcome::Failed, {}, QStringLiteral("unknown outcome \"%1\"").arg(outcome.left(40))};
+        return crownSupportSend(request);
+    }
+
+    SupportLog::Result SupportLog::SendRepairBlocking(const QByteArray &archive) {
+        if (archive.isEmpty()) return {Outcome::Failed, {}, QStringLiteral("no report to send")};
+        crown::TelemetrySendLogRequest request;
+        request.reason = "repair";
+        request.repair_archive = Crown::API::Telemetry::ToBytes(archive);
+        return crownSupportSend(request);
     }
 
     bool SupportLog::start() {
+        return run(QStringLiteral("button"), [] { return SendBlocking(QStringLiteral("button")); });
+    }
+
+    bool SupportLog::startRepair(const QByteArray &archive) {
+        return run(QStringLiteral("repair"), [archive] { return SendRepairBlocking(archive); });
+    }
+
+    bool SupportLog::run(const QString &reason, std::function<Result()> send) {
         if (m_busy) return false;
         m_busy = true;
         emit busyChanged(true);
-        MW_show_log(QStringLiteral("Crown support log: collecting and sending"));
+        MW_show_log(QStringLiteral("Crown support log: collecting and sending (%1)").arg(reason));
         const QPointer<SupportLog> self(this);
-        runOnNewThread([self] {
-            const Result result = SendBlocking(QStringLiteral("button"));
+        runOnNewThread([self, reason, send = std::move(send)] {
+            Result result = send();
+            result.reason = reason;
             // The app may have quit during the wait (up to 100 s): nobody to tell then.
             if (auto *app = QCoreApplication::instance()) {
                 QMetaObject::invokeMethod(app, [self, result] {

@@ -36,6 +36,7 @@
 #include "include/global/Utils.hpp"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/TrafficModes.h"
+#include "src/crown/repair/RepairRunner.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/telemetry/RemoteChangeText.h"
 #include "src/crown/telemetry/SupportLog.h"
@@ -537,8 +538,19 @@ namespace {
                 logId = sent.value_or(QString());
                 result = sent ? kCrownRemoteDone : kCrownRemoteUnavailable;
             } else if (action == QLatin1String("run_repair")) {
-                // Repair without its window comes with #109.
-                result = kCrownRemoteUnavailable;
+                // «Починка» without its window (#109; RemoteRepair.kt): started, or queued after the run that goes; its
+                // outcome goes as repair_run. No runner (no simple window): unavailable.
+                // As every action: after a reconnect of the settings or an action before it has settled (a run then would
+                // read the VPN as off and Crown's own adapter and proxy as foreign).
+                if (!crownRemoteSettle(generation)) return;
+                const auto started = crownRemoteOnMain([] {
+                    auto *runner = Crown::Repair::RepairRunner::Instance();
+                    if (runner == nullptr) return false;
+                    runner->startRemote();
+                    return true;
+                }, generation);
+                if (!started) return;
+                result = *started ? kCrownRemoteDone : kCrownRemoteUnavailable;
             } else {
                 if (!crownRemoteSettle(generation)) return;
                 const auto done = crownRemoteOnMain([action, object, ownGroups, reloaded]() -> std::pair<QString, bool> {

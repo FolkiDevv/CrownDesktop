@@ -365,8 +365,8 @@ namespace Crown::Repair {
     // ------------------------------------------------------------------------------------------------ the checks
 
     DesktopRepairChecks::DesktopRepairChecks(RepairJournal &journal, std::shared_ptr<StopSignal> stop, std::shared_ptr<ClientRepairFixes> fixes,
-                                             QStringList wlKeywords)
-        : m_journal(journal), m_stop(std::move(stop)), m_fixes(std::move(fixes)), m_wlKeywords(std::move(wlKeywords)) {}
+                                             QStringList wlKeywords, bool mayStartVpn)
+        : m_journal(journal), m_stop(std::move(stop)), m_fixes(std::move(fixes)), m_wlKeywords(std::move(wlKeywords)), m_mayStartVpn(mayStartVpn) {}
 
     crown::RepairInputs DesktopRepairChecks::inputs() const {
         return Threads::OnMain<crown::RepairInputs>([] {
@@ -740,6 +740,11 @@ namespace Crown::Repair {
         if (*phase != Phase::Off) {
             // Starting or stopping meanwhile (the user's button, a restart): a start in flight is waited for.
             return waitProtected(kVpnStartMs, deadline) ? std::nullopt : std::optional(QStringLiteral("vpn_off"));
+        }
+        // A remote run (#109) never starts the VPN: in TUN mode that can ask for the service, a dialog nobody answers.
+        if (!m_mayStartVpn) {
+            m_vpnProblem = QStringLiteral("vpn_off");
+            return m_vpnProblem;
         }
         // Another VPN or client: Crown's own would fight it (the core skips the checks through the VPN then too).
         if (const auto *other = FindResult(done, kStepOtherVpn);

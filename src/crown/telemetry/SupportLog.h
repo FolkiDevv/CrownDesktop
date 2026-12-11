@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QObject>
 #include <QString>
 
@@ -32,6 +34,9 @@ namespace Crown::Telemetry {
             QString number;
             // Why, for the client's log only (never shown: it may hold the core's error text).
             QString detail;
+            // What was sent: "button" (the log of «Настройки») or "repair" (the report of «Починка», #109); each screen
+            // shows the answer to its own send only.
+            QString reason;
         };
 
         // How long the button waits for the backend's answer (WAIT_MS of SupportLog.kt): /v1/sync, packets of events
@@ -55,9 +60,14 @@ namespace Crown::Telemetry {
         // Sends a collected log for reason ("button", "remote", …) and waits up to WaitMs; remoteChangeId only for
         // "remote" (the action send_log of a remote change, #105). Blocking: never on the main thread.
         static Result SendBlocking(const QString &reason, const QString &remoteChangeId = {});
+        // Sends the archive of «Починка» (CrownRepairExport, #93) for the reason "repair" and waits up to WaitMs: it holds
+        // the report, the config and the log, so nothing is collected here (#109). Blocking: never on the main thread.
+        static Result SendRepairBlocking(const QByteArray &archive);
 
         // Starts a send of the button in the background. False when one is already under way (nothing started).
         bool start();
+        // Starts a send of a «Починка» archive in the background, as start().
+        bool startRepair(const QByteArray &archive);
         bool busy() const { return m_busy; }
 
         // The last number the backend gave, kept so the user can read it again; empty when none.
@@ -72,6 +82,7 @@ namespace Crown::Telemetry {
 
     private:
         explicit SupportLog(QObject *parent = nullptr);
+        bool run(const QString &reason, std::function<Result()> send);
         void finish(const Result &result);
 
         bool m_busy = false;

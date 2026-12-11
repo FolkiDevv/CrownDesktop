@@ -1231,6 +1231,10 @@
         <translation>Сохранить отчёт</translation>
     </message>
     <message>
+        <source>Send to support</source>
+        <translation>Отправить в поддержку</translation>
+    </message>
+    <message>
         <source>Stopping: putting back the settings «Repair» changed…</source>
         <translation>Останавливаем: возвращаем настройки, изменённые «Починкой»…</translation>
     </message>
@@ -1262,12 +1266,20 @@
         <source>Preparing the report…</source>
         <translation>Готовим отчёт…</translation>
     </message>
+    <message>
+        <source>Sending to support…</source>
+        <translation>Отправляем в поддержку…</translation>
+    </message>
 </context>
 <context>
     <name>Crown::Ui::RepairReportSave</name>
     <message>
         <source>Could not prepare the report</source>
         <translation>Не удалось подготовить отчёт</translation>
+    </message>
+    <message>
+        <source>A log is already being sent to support</source>
+        <translation>Журнал уже отправляется в поддержку</translation>
     </message>
     <message>
         <source>Save report</source>

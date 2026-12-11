@@ -36,6 +36,13 @@ namespace {
     // before the last number is forgotten.
     constexpr qint64 kCrownTelemetryForgetAfterMs = 30000;
 
+    // Puts the number for support on the clipboard and says so in the window of where.
+    void crownTelemetryCopy(QWidget *where, const QString &number) {
+        if (number.isEmpty() || where == nullptr) return;
+        QGuiApplication::clipboard()->setText(number);
+        Crown::Ui::Snackbar::Show(where, TelemetrySettings::tr("Number %1 copied").arg(number));
+    }
+
     // «10:42» today, «9 дек., 10:42» on another day.
     QString crownTelemetryTime(qint64 ms) {
         const QDateTime t = QDateTime::fromMSecsSinceEpoch(ms);
@@ -242,53 +249,12 @@ namespace {
             updateLastLog();
             if (m_page == nullptr) return;
             if (result.outcome == SupportLog::Outcome::Sent) m_lastLog->setVisible(m_explain->isVisibleTo(m_page));
-            auto *dialog = new Crown::Ui::InWindowDialog(m_page);
-            switch (result.outcome) {
-                case SupportLog::Outcome::Sent: {
-                    dialog->setTitle(TelemetrySettings::tr("The log is sent"));
-                    dialog->addParagraph(TelemetrySettings::tr("Give this number to support:"));
-                    auto *number = Crown::Ui::MakeText(result.number, Crown::Ui::TextRole::Page, dialog);
-                    number->setTextInteractionFlags(Qt::TextSelectableByMouse);
-                    number->setAccessibleName(TelemetrySettings::tr("Number for support"));
-                    dialog->contentLayout()->addWidget(number);
-                    dialog->addButton(TelemetrySettings::tr("Close"));
-                    const QString text = result.number;
-                    const QPointer<CrownTelemetryRows> self(this);
-                    dialog->addButton(TelemetrySettings::tr("Copy"), [self, text] { if (self) self->copy(text); },
-                                      Crown::Ui::TextButton::Style::Filled);
-                    break;
-                }
-                case SupportLog::Outcome::Later:
-                    dialog->setTitle(TelemetrySettings::tr("We will send it when there is a connection"));
-                    dialog->addParagraph(TelemetrySettings::tr(
-                        "The log is kept on this computer and goes to support with the next delivery."));
-                    dialog->addButton(TelemetrySettings::tr("OK"));
-                    break;
-                case SupportLog::Outcome::Refused:
-                    dialog->setTitle(TelemetrySettings::tr("The server did not accept the log"));
-                    dialog->addParagraph(TelemetrySettings::tr("Save the log to a file and give it to support yourself."));
-                    dialog->addButton(TelemetrySettings::tr("OK"));
-                    break;
-                case SupportLog::Outcome::Failed:
-                    dialog->setTitle(TelemetrySettings::tr("Could not collect the log"));
-                    dialog->addParagraph(TelemetrySettings::tr("Try again later, or save the log to a file and give it to support "
-                                                               "yourself."));
-                    dialog->addButton(TelemetrySettings::tr("OK"));
-                    break;
-                case SupportLog::Outcome::Unavailable:
-                    dialog->setTitle(TelemetrySettings::tr("Sending the log is not available"));
-                    dialog->addParagraph(TelemetrySettings::tr("Save the log to a file and give it to support yourself."));
-                    dialog->addButton(TelemetrySettings::tr("OK"));
-                    break;
-            }
-            dialog->open();
+            // The report of «Починка» shows its answer there.
+            if (result.reason != QLatin1String("button")) return;
+            TelemetrySettings::ShowSendResult(m_page, result);
         }
 
-        void copy(const QString &number) {
-            if (number.isEmpty() || m_page == nullptr) return;
-            QGuiApplication::clipboard()->setText(number);
-            Crown::Ui::Snackbar::Show(m_page, TelemetrySettings::tr("Number %1 copied").arg(number));
-        }
+        void copy(const QString &number) { crownTelemetryCopy(m_page, number); }
 
         void saveLog() {
             if (m_page == nullptr) return;
@@ -330,6 +296,50 @@ namespace {
 
     void TelemetrySettings::AddRows(SettingsPage *page) {
         new CrownTelemetryRows(page);
+    }
+
+    void TelemetrySettings::ShowSendResult(QWidget *parent, const Crown::Telemetry::SupportLog::Result &result) {
+        if (parent == nullptr) return;
+        auto *dialog = new Crown::Ui::InWindowDialog(parent);
+        switch (result.outcome) {
+            case SupportLog::Outcome::Sent: {
+                dialog->setTitle(TelemetrySettings::tr("The log is sent"));
+                dialog->addParagraph(TelemetrySettings::tr("Give this number to support:"));
+                auto *number = Crown::Ui::MakeText(result.number, Crown::Ui::TextRole::Page, dialog);
+                number->setTextInteractionFlags(Qt::TextSelectableByMouse);
+                number->setAccessibleName(TelemetrySettings::tr("Number for support"));
+                dialog->contentLayout()->addWidget(number);
+                dialog->addButton(TelemetrySettings::tr("Close"));
+                const QString text = result.number;
+                const QPointer<QWidget> where(parent);
+                dialog->addButton(TelemetrySettings::tr("Copy"), [where, text] { crownTelemetryCopy(where, text); },
+                                  Crown::Ui::TextButton::Style::Filled);
+                break;
+            }
+            case SupportLog::Outcome::Later:
+                dialog->setTitle(TelemetrySettings::tr("We will send it when there is a connection"));
+                dialog->addParagraph(TelemetrySettings::tr(
+                    "The log is kept on this computer and goes to support with the next delivery."));
+                dialog->addButton(TelemetrySettings::tr("OK"));
+                break;
+            case SupportLog::Outcome::Refused:
+                dialog->setTitle(TelemetrySettings::tr("The server did not accept the log"));
+                dialog->addParagraph(TelemetrySettings::tr("Save the log to a file and give it to support yourself."));
+                dialog->addButton(TelemetrySettings::tr("OK"));
+                break;
+            case SupportLog::Outcome::Failed:
+                dialog->setTitle(TelemetrySettings::tr("Could not collect the log"));
+                dialog->addParagraph(TelemetrySettings::tr("Try again later, or save the log to a file and give it to support "
+                                                           "yourself."));
+                dialog->addButton(TelemetrySettings::tr("OK"));
+                break;
+            case SupportLog::Outcome::Unavailable:
+                dialog->setTitle(TelemetrySettings::tr("Sending the log is not available"));
+                dialog->addParagraph(TelemetrySettings::tr("Save the log to a file and give it to support yourself."));
+                dialog->addButton(TelemetrySettings::tr("OK"));
+                break;
+        }
+        dialog->open();
     }
 
 }

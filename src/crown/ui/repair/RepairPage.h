@@ -21,19 +21,25 @@ namespace Crown::Ui {
     // the checks in their order, a spinner at the one in progress, the status and a short explanation at the finished
     // ones, buttons to the system settings where only the user can change something, and the verdict card on top at the
     // end. It only draws the model it is given (setModel) and asks for the run through its signals: the run (#94)
-    // answers them, the report (#95) answers exportRequested. Opened in the simple window from «Настройки» and from
+    // answers them, the report (#95, #109) answers exportRequested and supportRequested. Opened in the simple window from «Настройки» and from
     // the home problem banner (SimpleWindow::showRepair); «Назад» goes back there.
     class RepairPage : public QWidget {
         Q_OBJECT
 
     public:
         explicit RepairPage(QWidget *parent = nullptr);
+        ~RepairPage() override;
 
         void setModel(const Repair::RepairScreenModel &model);
         const Repair::RepairScreenModel &model() const { return m_model; }
 
-        // While the report is made: «Сохранить отчёт» waits and says so.
+        // While the report is made: «Сохранить отчёт» and «Отправить в поддержку» wait and say so.
         void setExportBusy(bool busy);
+        // «Отправить в поддержку» (#109): shown only while telemetry is on (an own subscription and the backend in the
+        // build); with «Причину определить не удалось» it is the main button then, «Сохранить отчёт» the second one.
+        void setSupportAvailable(bool available);
+        // While a log goes to support (this report or the button of «Настройки»): the button waits and says so.
+        void setSupportBusy(bool busy);
         // A line under the title, e.g. that the screen shows a demonstration.
         void setNote(const QString &note);
         // The model is made up (RepairDemo): buttons that change the system are not shown.
@@ -50,6 +56,7 @@ namespace Crown::Ui {
         void startRequested();
         void stopRequested();
         void exportRequested();
+        void supportRequested();
         // «Назад» or Esc.
         void backRequested();
 
@@ -62,6 +69,7 @@ namespace Crown::Ui {
         void rebuildSteps();
         void requestStop();
         TextButton *makeExportButton(bool main, QWidget *parent);
+        TextButton *makeSupportButton(bool main, QWidget *parent);
 
         Repair::RepairScreenModel m_model;
         Page *m_page;
@@ -78,8 +86,11 @@ namespace Crown::Ui {
         QWidget *m_bar;
         TextButton *m_mainButton;
         QList<TextButton *> m_exportButtons;
+        QList<TextButton *> m_supportButtons;
         bool m_stopAsked = false;
         bool m_exportBusy = false;
+        bool m_supportAvailable = false;
+        bool m_supportBusy = false;
         bool m_demonstration = false;
     };
 
