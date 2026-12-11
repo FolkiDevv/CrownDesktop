@@ -360,6 +360,12 @@ if (CROWN_TESTS)
     target_include_directories(crown_crash_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(crown_crash_tests PRIVATE Qt6::Core)
     set_target_properties(crown_crash_tests PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    # #144: Throne's own kill of the core is no crash (Configs_sys::IsOwnKill), checked on real child processes.
+    qt_add_executable(crown_core_exit_test src/crown/telemetry/tests/CoreExitTest.cpp)
+    target_include_directories(crown_core_exit_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_core_exit_test PRIVATE Qt6::Core)
+    set_target_properties(crown_core_exit_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_core_exit_test COMMAND crown_core_exit_test)
     if (NOT WIN32)
         add_executable(crown_crash_record_posix_test
                 src/crown/telemetry/tests/CrashRecordPosixTest.cpp

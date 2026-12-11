@@ -246,9 +246,7 @@ namespace Engine {
         m_restartTimer->stop();
         m_connectTimer->stop();
         runOnThread([this] {
-            if (!m_process) return;
-            Configs_sys::KillChildGroup(m_process);
-            m_process->kill();
+            if (m_process) m_process->KillNow();
         }, DS_cores);
     }
 
@@ -564,12 +562,17 @@ namespace Engine {
             // A start failing inside Restart() on Windows reports only here: stateChanged then still sees restarting.
             if (error == QProcess::FailedToStart) postExit(process->generation.load(), true, -1, coreSupervisorOneLine(process->errorString()));
         });
-        connect(process, &QProcess::finished, process, [](int exitCode, QProcess::ExitStatus exitStatus) {
-            const bool crashed = exitStatus == QProcess::CrashExit || exitCode != 0;
+        connect(process, &QProcess::finished, process, [process](int exitCode, QProcess::ExitStatus exitStatus) {
+            // Qt reports its own kill() as a crash exit: the core that Throne stopped (exit, restart) did not crash.
+            const bool ownKill = Configs_sys::IsOwnKill(process->kill_requested, exitStatus, exitCode);
+            const bool crashed = !ownKill && (exitStatus == QProcess::CrashExit || exitCode != 0);
+            const QString status = ownKill ? QStringLiteral("killed by Throne")
+                                           : exitStatus == QProcess::CrashExit ? QStringLiteral("crash")
+                                                                               : QStringLiteral("normal");
             Logging::Write(crashed ? Logging::Level::Error : Logging::Level::Info,
                            QString("core process exited: code=%1 status=%2%3")
                                .arg(exitCode)
-                               .arg(exitStatus == QProcess::CrashExit ? "crash" : "normal")
+                               .arg(status)
                                .arg(Configs::dataManager->settingsRepo->prepare_exit ? " (during shutdown)" : ""));
         });
         const auto runningGen = std::make_shared<quint64>(0);
