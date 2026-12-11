@@ -196,8 +196,8 @@ namespace Crown::Ui {
         const auto target = ConnectionModel::instance()->targetProfile();
         if (target == nullptr) return {};
         auto *choice = Servers::ServerChoice::instance();
-        // The managed «Авто» is named by the server it runs now, as the home card does.
-        if (target->id == choice->autoProfileId()) {
+        // The managed «Авто» (either of the two, #32) is named by the server it runs now, as the home card does.
+        if (choice->isAutoSelector(target->id)) {
             const QString pick = crownTrayAutoPick();
             if (!pick.isEmpty()) return tr("Auto · %1").arg(pick);
         }
