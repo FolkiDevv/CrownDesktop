@@ -54,7 +54,7 @@ func TestRedactorAtTheLimits(t *testing.T) {
 		t.Skip("slow")
 	}
 	const long = 2048
-	values := make([]string, 0, maxRedactionBytes/long)
+	values := make([]string, 0, maxRedactionBytes/(2*long+2)) // each counts twice: value and quoted escaped form
 	for i := 0; len(values) < cap(values); i++ {
 		values = append(values, strings.Repeat("a", long-8)+fmt.Sprintf("%08d", i))
 	}
@@ -75,7 +75,7 @@ func TestRedactorAtTheLimits(t *testing.T) {
 	if !errors.Is(r.Err(), errRedactionTimeout) {
 		t.Log("finished within the budget")
 	}
-	request.Secrets = append(request.Secrets, "one more value")
+	request.Secrets = append(request.Secrets, strings.Repeat("b", long*2))
 	if checkRedactionLists(request) == nil {
 		t.Error("a request over the byte limit is taken")
 	}
@@ -112,6 +112,15 @@ func TestHostOf(t *testing.T) {
 	} {
 		if got := hostOf(link); got != want {
 			t.Errorf("hostOf(%q) = %q, want %q", link, got, want)
+		}
+	}
+}
+
+// A link url.Parse refuses gives its host by hand, never the scheme.
+func TestHostOfBrokenLink(t *testing.T) {
+	for _, link := range []string{"https://sub.example.org:443x/s", "https://us er@sub.example.org/x", "https://sub.example.org/%zz"} {
+		if got := hostOf(link); got != "sub.example.org" {
+			t.Errorf("hostOf(%q) = %q", link, got)
 		}
 	}
 }

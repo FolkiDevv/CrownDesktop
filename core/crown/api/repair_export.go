@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -117,7 +118,7 @@ func typed[K ~string](keys []string) []K {
 	return out
 }
 
-// The most values a request may list and their total size: they bound the cleaning's trie (its walk is bounded by
+// The most values a request may list and their total size (with the escaped forms): they bound the cleaning's trie (its walk is bounded by
 // redactionBudget). A request over them is refused, never cleaned in part.
 const (
 	maxRedactionValues = 20000
@@ -129,7 +130,9 @@ func checkRedactionLists(request *RepairExportRequest) error {
 	for _, list := range [][]string{request.GetServers(), request.GetSubscriptions(), request.GetSecrets()} {
 		count += len(list)
 		for _, value := range list {
-			total += len(value)
+			// The trie also holds the value's JSON-escaped forms, up to 6 times longer.
+			escaped, _ := json.Marshal(value)
+			total += len(value) + len(escaped)
 		}
 	}
 	if count > maxRedactionValues {

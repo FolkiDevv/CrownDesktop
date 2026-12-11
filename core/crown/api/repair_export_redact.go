@@ -46,12 +46,31 @@ func newReportRedactor(servers, subscriptions, secrets []string) *literalRedacto
 // hostOf is the host of a subscription link, with or without its scheme; "" when it has none.
 func hostOf(link string) string {
 	link = strings.TrimSpace(link)
-	for _, candidate := range []string{link, "https://" + link} {
+	candidates := []string{link}
+	// No scheme of its own (a "://" in its query is not one): read it as an https link.
+	if i := strings.Index(link, "://"); i <= 0 || strings.ContainsAny(link[:i], "/?#") {
+		candidates = append(candidates, "https://"+link)
+	}
+	for _, candidate := range candidates {
 		if u, err := url.Parse(candidate); err == nil && u.Hostname() != "" {
 			return u.Hostname()
 		}
 	}
-	return ""
+	// A link url.Parse refuses (a bad escape, a space): the host by hand.
+	host := link
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.Trim(host, "[]")
 }
 
 // literalRedactor replaces the longest listed value at each position of the text, in any ASCII case, by a walk of a
@@ -134,13 +153,18 @@ func (r *literalRedactor) RedactText(text string) string {
 	}
 	var b strings.Builder
 	start := 0 // text[start:i] is not copied yet
-	for i, steps := 0, 0; i < len(text); steps++ {
-		if steps%4096 == 0 && time.Now().After(r.deadline) {
-			r.err = errRedactionTimeout
-			return ""
+	// steps counts the trie steps; the clock is read every 4096 of them, however deep the walks go.
+	for i, steps, nextCheck := 0, 0, 0; i < len(text); {
+		if steps >= nextCheck {
+			if time.Now().After(r.deadline) {
+				r.err = errRedactionTimeout
+				return ""
+			}
+			nextCheck = steps + 4096
 		}
 		node, end, label := int32(0), 0, ""
 		for j := i; j < len(text); j++ {
+			steps++
 			node = r.child(node, lower(text[j]))
 			if node < 0 {
 				break
