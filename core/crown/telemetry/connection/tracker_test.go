@@ -398,8 +398,9 @@ func TestAForeignServerNeverLeaks(t *testing.T) {
 	}
 }
 
-// A stored session whose grace ran out while no core was up ends at once in the next core, never waits it again.
-func TestARestoredSessionWaitsOnlyWhatIsLeftOfItsGrace(t *testing.T) {
+// A restart after the grace, as from the next core long after the Stop, is no restart: the stored session ends where
+// it stopped and the Start is a new attempt.
+func TestARestartAfterTheGraceIsANewSession(t *testing.T) {
 	tr, _ := testTracker(t)
 	tr.Starting(manualOwn)
 	tr.Connected(nil)
@@ -410,12 +411,18 @@ func TestARestoredSessionWaitsOnlyWhatIsLeftOfItsGrace(t *testing.T) {
 	}
 	next, nr := testTracker(t)
 	next.grace = time.Hour
-	nr.advance(2 * time.Hour)
 	if err := next.load(raw); err != nil {
 		t.Fatal(err)
 	}
-	events := waitEvents(t, nr, 1)
-	assertJSON(t, `{"duration_s":0,"reason":"user","restarts":0}`, events[0].Fields)
+	nr.advance(2 * time.Hour)
+	restart := manualOwn
+	restart.Restart = true
+	next.Starting(restart)
+	assertTypes(t, nr, SessionEndType)
+	assertJSON(t, `{"duration_s":0,"reason":"user","restarts":0}`, nr.all()[0].Fields)
+	if next.attempt == nil || next.session != nil {
+		t.Fatal(next.attempt, next.session)
+	}
 }
 
 // A build without the backend has every hook return at once: no session, no event, no measurement.

@@ -141,7 +141,8 @@ func (t *Tracker) Starting(plan Plan) {
 		case running, restarting:
 			return
 		case stopped:
-			if plan.Restart {
+			// A restart continues the session only within the grace after its Stop, also one restored from the state.
+			if plan.Restart && !t.now().After(s.stoppedAt.Add(t.grace)) {
 				stopTimer(s.end)
 				s.state, s.plan = restarting, plan
 				s.restarts++
@@ -335,9 +336,8 @@ func (t *Tracker) endLocked(s *session, reason string, at time.Time) {
 
 func (t *Tracker) armEndLocked(s *session) {
 	stopTimer(s.end)
-	// A session restored from the state waits only what is left of its grace.
-	left := min(max(s.stoppedAt.Add(t.grace).Sub(t.now()), 0), t.grace)
-	s.end = time.AfterFunc(left, func() {
+	// A session restored from the state waits the whole grace too, so its end leaves after the client's SetDevice.
+	s.end = time.AfterFunc(t.grace, func() {
 		t.access.Lock()
 		defer t.access.Unlock()
 		if t.session == s && s.state == stopped {

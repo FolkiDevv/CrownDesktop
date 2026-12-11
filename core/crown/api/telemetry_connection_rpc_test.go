@@ -268,3 +268,44 @@ func TestAFailedStartThroughTheSocket(t *testing.T) {
 		t.Fatalf("session_end of no session: %v", ends)
 	}
 }
+
+// A session stopped in one core ends in the next one: the client stores the state, starts the next core after the
+// grace is over, gives the state back and then its device; the session_end leaves once telemetry can queue it.
+func TestAStoppedSessionEndsInTheNextCore(t *testing.T) {
+	useTelemetry(t)
+	connection.Std().ResetForTest(time.Hour)
+	checkURL = silentServer(t)
+	c := serve(t)
+	setDevice := func() {
+		device := &api.TelemetrySetDeviceResponse{}
+		if err := c.call(t, "CrownTelemetrySetDevice", &api.TelemetrySetDeviceRequest{
+			Subscriptions: []*api.TelemetrySubscription{{Url: "https://example.org/api/sub/Ab12Cd34", Hwid: "HWID000000000001"}},
+			AppVersion:    "1.0.0-pre.3",
+		}, device); err != nil || !device.Enabled {
+			t.Fatalf("telemetry on: %v, %v", device.Enabled, err)
+		}
+	}
+	setDevice()
+	c.prepare(t, &api.PrepareStartRequest{OwnServers: []*api.OwnServer{{Tag: "proxy", Name: "Test Server A"}}, ServerTag: "proxy"})
+	if _, err := c.start(t); err != "" {
+		t.Fatal(err)
+	}
+	c.stop(t)
+	state := &api.TelemetryState{}
+	if err := c.call(t, "CrownTelemetryExportState", &api.TelemetryExportStateRequest{}, state); err != nil || len(state.State) == 0 {
+		t.Fatalf("state %d bytes, %v", len(state.State), err)
+	}
+
+	// The next core process, started after the grace.
+	grace := 300 * time.Millisecond
+	telemetry.ResetForTest("https://t.example.org", "example.org")
+	connection.Std().ResetForTest(grace)
+	time.Sleep(2 * grace)
+	if err := c.call(t, "CrownTelemetryRestoreState", &api.TelemetryRestoreStateRequest{State: state.State},
+		&api.TelemetryRestoreStateResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	setDevice()
+	waitFor(t, func() bool { return len(ofType(queued(t), connection.SessionEndType)) == 1 })
+	assertLikeFixture(t, "session_end", ofType(queued(t), connection.SessionEndType)[0], "type", "reason")
+}
