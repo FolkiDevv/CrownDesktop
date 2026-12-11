@@ -244,13 +244,15 @@ namespace {
         }
 
         void showResult(const SupportLog::Result &result) {
-            if (result.outcome == SupportLog::Outcome::Unavailable) m_unavailable = true;
+            const bool button = result.reason == QLatin1String("button");
+            // Only the button's own answer: a «Починка» archive can be refused for reasons of its own (too large).
+            if (button && result.outcome == SupportLog::Outcome::Unavailable) m_unavailable = true;
             updateSend();
             updateLastLog();
             if (m_page == nullptr) return;
             if (result.outcome == SupportLog::Outcome::Sent) m_lastLog->setVisible(m_explain->isVisibleTo(m_page));
             // The report of «Починка» shows its answer there.
-            if (result.reason != QLatin1String("button")) return;
+            if (!button) return;
             TelemetrySettings::ShowSendResult(m_page, result);
         }
 
