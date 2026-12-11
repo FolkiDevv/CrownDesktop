@@ -12,7 +12,7 @@ import (
 )
 
 // testdata/native_record.windows.json is the record the client writes for the contract's fixture
-// events/crash.native.windows.json (delta 1.3.0), with a field the format does not know.
+// events/crash.native.windows.json (contract 1.3.0), with a field the format does not know.
 func TestANativeRecordIsANativeCrashOfTheContract(t *testing.T) {
 	record, err := os.ReadFile("testdata/native_record.windows.json")
 	if err != nil {

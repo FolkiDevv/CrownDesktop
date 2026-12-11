@@ -81,6 +81,8 @@ type Watcher struct {
 	lastID      int
 	// The addresses of TUN and VPN interfaces at the last snapshot: a DNS server in them is not the physical network's.
 	virtual []netip.Prefix
+	// tunnelsUp is the TUN and VPN interfaces up with an address at the last snapshot (TunnelsUp).
+	tunnelsUp int
 
 	wake    chan struct{}
 	done    chan struct{}
@@ -179,9 +181,13 @@ func (w *Watcher) refresh() {
 	current := w.tracker.current
 	after := w.tracker.networks
 	w.virtual = w.virtual[:0]
+	w.tunnelsUp = 0
 	for _, ifc := range snapshot.Interfaces {
 		if ifc.Virtual {
 			w.virtual = append(w.virtual, ifc.Addresses...)
+			if tunnelUp(ifc) {
+				w.tunnelsUp++
+			}
 		}
 	}
 	for index, handle := range before {
@@ -308,6 +314,28 @@ func (w *Watcher) DNSServers(h Handle) []netip.Addr {
 	return servers
 }
 
+// TunnelsUp is how many TUN and VPN interfaces are up with an address that is not loopback or link-local at the last
+// snapshot: Crown's own TUN and those of other VPNs (the telemetry sender binds no socket around another VPN, #100).
+func (w *Watcher) TunnelsUp() int {
+	w.access.Lock()
+	defer w.access.Unlock()
+	return w.tunnelsUp
+}
+
+// tunnelUp: a virtual interface (never loopback) that is up and carries an address of its own.
+func tunnelUp(ifc Interface) bool {
+	if !ifc.Up {
+		return false
+	}
+	for _, prefix := range ifc.Addresses {
+		addr := prefix.Addr().Unmap()
+		if addr.IsValid() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() && !addr.IsUnspecified() && !addr.IsMulticast() {
+			return true
+		}
+	}
+	return false
+}
+
 // usableDNS is internal/rpc's usableResolver: a server a socket bound to the interface can ask.
 func usableDNS(addr netip.Addr) bool {
 	if !addr.IsValid() || addr.IsUnspecified() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.Zone() != "" {
@@ -350,6 +378,9 @@ func Alive(h Handle) bool { return watcher().Alive(h) }
 
 // DNSServers are the DNS servers of network h's own interface; see Watcher.DNSServers.
 func DNSServers(h Handle) []netip.Addr { return watcher().DNSServers(h) }
+
+// TunnelsUp is the TUN and VPN interfaces up; see Watcher.TunnelsUp.
+func TunnelsUp() int { return watcher().TunnelsUp() }
 
 // Cellular reports whether network h is on a WWAN interface. It is for the journal and the state only: the «Авто»
 // rules on the desktop do not depend on it.

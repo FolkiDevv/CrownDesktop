@@ -55,11 +55,31 @@ func RegisterSection(name string, section Section) {
 	sections[name] = section
 }
 
-func registeredSections() map[string]Section {
+// AddSection adds the section name to the blob of t only, next to the registered ones: a sender of its own (its tests)
+// keeps its state in its own Telemetry this way. A name that is taken panics, as in RegisterSection.
+func (t *Telemetry) AddSection(name string, section Section) {
 	sectionsAccess.Lock()
 	defer sectionsAccess.Unlock()
-	out := make(map[string]Section, len(sections))
+	_, global := sections[name]
+	_, own := t.sections[name]
+	if global || own || name == switchSection || name == queueSectionName || name == "" {
+		panic("telemetry: section " + name + " is registered twice")
+	}
+	if t.sections == nil {
+		t.sections = map[string]Section{}
+	}
+	t.sections[name] = section
+}
+
+// registeredSections are the sections of every Telemetry and those of t alone.
+func (t *Telemetry) registeredSections() map[string]Section {
+	sectionsAccess.Lock()
+	defer sectionsAccess.Unlock()
+	out := make(map[string]Section, len(sections)+len(t.sections))
 	for name, section := range sections {
+		out[name] = section
+	}
+	for name, section := range t.sections {
 		out[name] = section
 	}
 	return out

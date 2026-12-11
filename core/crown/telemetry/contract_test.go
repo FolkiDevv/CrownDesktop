@@ -19,13 +19,13 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.2.0
-// and fixtures, plus the desktop fixture of the delta 1.3.0 (testdata/contract/README.md).
+// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.3.0
+// and fixtures (testdata/contract/README.md); testdata/batch.desktop.json is the batch this package builds.
 
 const contractDir = "testdata/contract"
 
-// loadSchemas is components.schemas of the copied openapi.yaml; with delta, the delta 1.3.0 of #96 applied.
-func loadSchemas(t *testing.T, delta bool) map[string]any {
+// loadSchemas is components.schemas of the copied openapi.yaml.
+func loadSchemas(t *testing.T) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(contractDir, "openapi.yaml"))
 	if err != nil {
@@ -45,42 +45,10 @@ func loadSchemas(t *testing.T, delta bool) map[string]any {
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Info.Version != "1.2.0" {
-		t.Fatalf("the copy is contract %s; update the delta below with the new copy", spec.Info.Version)
+	if spec.Info.Version != "1.3.0" {
+		t.Fatalf("the copy is contract %s; check the tests below against the new copy", spec.Info.Version)
 	}
-	schemas := spec.Components.Schemas
-	if delta {
-		applyDelta13(schemas)
-	}
-	return schemas
-}
-
-// applyDelta13 is the delta 1.3.0 from the text of #96: BatchHeader.platform and os_version; sdk, manufacturer,
-// model and boot required only for android (no platform means android); process and exit_process "core".
-func applyDelta13(schemas map[string]any) {
-	header := schemas["BatchHeader"].(map[string]any)
-	properties := header["properties"].(map[string]any)
-	properties["platform"] = map[string]any{"type": "string", "enum": []any{"android", "windows", "linux", "macos"}}
-	properties["os_version"] = map[string]any{"type": "string", "maxLength": 64.0}
-	androidOnly := []any{"sdk", "manufacturer", "model", "boot"}
-	var required []any
-	for _, name := range header["required"].([]any) {
-		if !slices.Contains(androidOnly, name) {
-			required = append(required, name)
-		}
-	}
-	header["required"] = required
-	header["anyOf"] = []any{
-		map[string]any{
-			"required":   []any{"platform"},
-			"properties": map[string]any{"platform": map[string]any{"enum": []any{"windows", "linux", "macos"}}},
-		},
-		map[string]any{"required": androidOnly},
-	}
-	for _, at := range [][2]string{{"EventCommon", "process"}, {"ExitCommon", "exit_process"}} {
-		field := schemas[at[0]].(map[string]any)["properties"].(map[string]any)[at[1]].(map[string]any)
-		field["enum"] = append(field["enum"].([]any), "core")
-	}
+	return spec.Components.Schemas
 }
 
 // validate checks value against the JSON Schema subset the contract uses and returns what fails. A keyword it does not
@@ -131,6 +99,20 @@ func validate(schemas map[string]any, schema any, value any, path string) []stri
 		case "not":
 			if len(validate(schemas, rule, value, path)) == 0 {
 				fail("matches not")
+			}
+		case "if":
+			branch := "else"
+			if len(validate(schemas, rule, value, path)) == 0 {
+				branch = "then"
+			}
+			if sub, ok := s[branch]; ok {
+				for _, err := range validate(schemas, sub, value, path) {
+					errs = append(errs, err+" (if → "+branch+")")
+				}
+			}
+		case "then", "else":
+			if _, ok := s["if"]; !ok {
+				fail("%s without if", key)
 			}
 		case "type":
 			types, ok := rule.([]any)
@@ -257,7 +239,7 @@ func check(schemas map[string]any, schema string, value any) []string {
 	return validate(schemas, map[string]any{"$ref": "#/components/schemas/" + schema}, value, schema)
 }
 
-// The validator passes every fixture of the contract, before and after the delta (it adds and never takes away).
+// The validator passes every fixture of the contract.
 func TestTheContractFixturesPass(t *testing.T) {
 	var index struct {
 		Fixtures []struct{ File, Schema string }
@@ -266,43 +248,61 @@ func TestTheContractFixturesPass(t *testing.T) {
 	if err := json.Unmarshal(raw, &index); err != nil || len(index.Fixtures) < 40 {
 		t.Fatal(err, len(index.Fixtures))
 	}
-	for _, delta := range []bool{false, true} {
-		schemas := loadSchemas(t, delta)
-		for _, fixture := range index.Fixtures {
-			if errs := check(schemas, fixture.Schema, readJSON(t, fixture.File)); len(errs) > 0 {
-				t.Errorf("%s (delta %v): %v", fixture.File, delta, errs)
-			}
+	schemas := loadSchemas(t)
+	for _, fixture := range index.Fixtures {
+		if errs := check(schemas, fixture.Schema, readJSON(t, fixture.File)); len(errs) > 0 {
+			t.Errorf("%s: %v", fixture.File, errs)
 		}
 	}
 }
 
-// The desktop fixture needs the delta, and the validator sees each part of it.
-func TestTheDesktopFixtureNeedsTheDelta(t *testing.T) {
-	desktop := readJSON(t, "http/events.request.desktop.json")
-	if errs := check(loadSchemas(t, true), "EventBatch", desktop); len(errs) > 0 {
+// The validator sees the platform rule of 1.3.0: a desktop batch goes without the android fields, an android one (no
+// platform, or platform android) needs them, an unknown platform is an error, and process core is known.
+func TestThePlatformRule(t *testing.T) {
+	schemas := loadSchemas(t)
+	desktop := readDesktopBatch(t)
+	if errs := check(schemas, "EventBatch", desktop); len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	errs := strings.Join(check(loadSchemas(t, false), "EventBatch", desktop), "\n")
-	for _, want := range []string{"no sdk", "no manufacturer", "no boot", `core is not in`} {
-		if !strings.Contains(errs, want) {
-			t.Errorf("1.2.0 did not refuse %q:\n%s", want, errs)
-		}
-	}
-	// Under the delta an android batch still needs its fields, and an unknown platform is an error.
-	schemas := loadSchemas(t, true)
 	android := readJSON(t, "http/events.request.json").(map[string]any)
 	delete(android, "sdk")
-	if errs := check(schemas, "EventBatch", android); len(errs) == 0 {
-		t.Error("an android batch without sdk passed")
+	if errs := strings.Join(check(schemas, "EventBatch", android), "\n"); !strings.Contains(errs, "no sdk") {
+		t.Errorf("an android batch without sdk: %s", errs)
 	}
 	android["platform"] = "android"
-	if errs := check(schemas, "EventBatch", android); len(errs) == 0 {
-		t.Error("platform android without sdk passed")
+	if errs := strings.Join(check(schemas, "EventBatch", android), "\n"); !strings.Contains(errs, "no sdk") {
+		t.Errorf("platform android without sdk: %s", errs)
 	}
-	desktop.(map[string]any)["platform"] = "ios"
+	without := readDesktopBatch(t)
+	delete(without, "platform")
+	errs := strings.Join(check(schemas, "EventBatch", without), "\n")
+	for _, want := range []string{"no sdk", "no manufacturer", "no boot"} {
+		if !strings.Contains(errs, want) {
+			t.Errorf("a batch without platform passed without %q:\n%s", want, errs)
+		}
+	}
+	desktop["platform"] = "ios"
 	if errs := check(schemas, "EventBatch", desktop); len(errs) == 0 {
 		t.Error("an unknown platform passed")
 	}
+	process := readDesktopBatch(t)
+	process["events"].([]any)[0].(map[string]any)["process"] = "service"
+	if errs := check(schemas, "EventBatch", process); len(errs) == 0 {
+		t.Error("an unknown process passed")
+	}
+}
+
+func readDesktopBatch(t *testing.T) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/batch.desktop.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch map[string]any
+	if err := json.Unmarshal(raw, &batch); err != nil {
+		t.Fatal(err)
+	}
+	return batch
 }
 
 // What this package builds, a header from Header and events from Emit (the core) and Record (the client), is the
@@ -345,11 +345,11 @@ func TestTheBatchMatchesTheDesktopFixture(t *testing.T) {
 		events = append(events, event)
 	}
 	batch["events"] = events
-	if errs := check(loadSchemas(t, true), "EventBatch", batch); len(errs) > 0 {
+	if errs := check(loadSchemas(t), "EventBatch", batch); len(errs) > 0 {
 		t.Fatal(errs)
 	}
 
-	want := readJSON(t, "http/events.request.desktop.json").(map[string]any)
+	want := readDesktopBatch(t)
 	if batch["abi"] != runtime.GOARCH || batch["platform"] != Platform() {
 		t.Fatal(batch["abi"], batch["platform"])
 	}

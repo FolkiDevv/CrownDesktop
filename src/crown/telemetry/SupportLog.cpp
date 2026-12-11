@@ -5,12 +5,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 
 #include <algorithm>
 
 #include "include/api/RPC.h"
 #include "include/crown/api/CrownTelemetryApi.h"
+#include "include/database/DatabaseManager.h"
+#include "include/database/ProfilesRepo.h"
 #include "include/global/Logger.hpp"
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
@@ -56,6 +61,26 @@ namespace {
         return files + current;
     }
 
+    // Every profile as sing-box JSON, an outbound's tag its profile's name: the core cleans the log of their servers,
+    // ports, secrets and names too, since the log covers earlier sessions and profiles the core never started (#100).
+    std::string crownSupportProfiles() {
+        if (Configs::dataManager == nullptr || Configs::dataManager->profilesRepo == nullptr) return {};
+        const QList<int> ids = Configs::dataManager->profilesRepo->GetAllProfileIds();
+        QJsonArray outbounds;
+        for (qsizetype off = 0; off < ids.size(); off += Configs::BATCH_LIMIT_READ) {
+            for (const auto &ent : Configs::dataManager->profilesRepo->GetProfileBatch(ids.mid(off, Configs::BATCH_LIMIT_READ))) {
+                if (ent == nullptr || ent->outbound == nullptr) continue;
+                QJsonObject outbound = ent->outbound->ExportToJson();
+                // Custom, Extra Core and chain profiles export their name as "name": the core maps names by tag.
+                if (!outbound.contains(QStringLiteral("tag")) && !ent->outbound->name.isEmpty()) {
+                    outbound[QStringLiteral("tag")] = ent->outbound->name;
+                }
+                outbounds.append(outbound);
+            }
+        }
+        return QJsonDocument(QJsonObject{{QStringLiteral("outbounds"), outbounds}}).toJson(QJsonDocument::Compact).toStdString();
+    }
+
 } // namespace
 
 namespace Crown::Telemetry {
@@ -68,6 +93,8 @@ namespace Crown::Telemetry {
         static auto *log = new SupportLog(QCoreApplication::instance());
         return log;
     }
+
+    std::string SupportLog::Profiles() { return crownSupportProfiles(); }
 
     QByteArray SupportLog::Collect(qint64 maxBytes) {
         const QStringList files = crownSupportLogFiles();
@@ -99,6 +126,7 @@ namespace Crown::Telemetry {
         request.log_text = Crown::API::Telemetry::ToBytes(log);
         if (!remoteChangeId.isEmpty()) request.remote_change_id = remoteChangeId.toStdString();
         request.wait_ms = WaitMs;
+        request.profiles.push_back(crownSupportProfiles());
         bool rpcOK = false;
         QString error;
         const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &rpcOK, request, &error);
@@ -108,7 +136,8 @@ namespace Crown::Telemetry {
             return {notReady ? Outcome::Unavailable : Outcome::Failed, {}, error};
         }
         const QString outcome = QString::fromStdString(reply.outcome.value_or(std::string()));
-        const QString number = QString::fromStdString(reply.log_id.value_or(std::string())).trimmed();
+        // log_id is the Crown-Log-Id of the bundle; number is the backend's short number for support (#100).
+        const QString number = QString::fromStdString(reply.number.value_or(std::string())).trimmed();
         if (outcome == QLatin1String("sent") && !number.isEmpty()) return {Outcome::Sent, number, {}};
         if (outcome == QLatin1String("sent") || outcome == QLatin1String("queued")) return {Outcome::Later, {}, outcome};
         if (outcome == QLatin1String("rejected")) return {Outcome::Refused, {}, outcome};

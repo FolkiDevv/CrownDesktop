@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 
+#include <string>
+
 namespace Crown::Telemetry {
 
     // «Отправить журнал в поддержку» (FolkiDevv/CrownDesktop#106; SupportLog.kt of FolkiDevv/Crown, telemetry D4): the
@@ -45,6 +47,10 @@ namespace Crown::Telemetry {
         // oldest first, each file under a header with its name, at most maxBytes: the newest part. Falls back to the
         // lines kept in memory when there is no log file. Empty when there is nothing at all. Any thread.
         static QByteArray Collect(qint64 maxBytes = SendBytes);
+
+        // Every profile as sing-box JSON for TelemetrySendLogRequest.profiles: the core cleans the log of their servers,
+        // ports, secrets and names (#100). Any thread.
+        static std::string Profiles();
 
         // Sends a collected log for reason ("button", "remote", …) and waits up to WaitMs; remoteChangeId only for
         // "remote" (the action send_log of a remote change, #105). Blocking: never on the main thread.

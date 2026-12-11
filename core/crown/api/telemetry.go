@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"ThroneCore/crown/telemetry"
+	"ThroneCore/crown/telemetry/sender"
 )
 
-// The telemetry methods of telemetry.proto (FolkiDevv/CrownDesktop#96). Every one is a function of its own here, so the
-// task that fills a method (#99 crashes, #100 sending and remote changes) replaces only its function; until then it
-// answers TelemetryNotReady. The filled ones put no URL or HWID into an error or the log.
+// The telemetry methods of telemetry.proto (FolkiDevv/CrownDesktop#96), each a function of its own here: #96 the state,
+// #99 crashes, #100 sending and remote changes. None puts a URL or an HWID into an error or the log.
 
-// TelemetryNotReady is the error of a telemetry method whose task is not merged yet.
+// TelemetryNotReady was the answer of a method whose task was not merged yet; every method is filled now, and the
+// client still takes it as "nothing to do" (src/crown/telemetry: Crashes.cpp, SupportLog.cpp).
 var TelemetryNotReady = errors.New("telemetry: not ready")
 
 // The bounds of CrownTelemetrySetDevice's device fields (contract BatchHeader: vn, model and os_version).
@@ -50,9 +51,15 @@ func TelemetrySetDevice(_ context.Context, request *TelemetrySetDeviceRequest) (
 	for _, sub := range request.Subscriptions {
 		subs = append(subs, telemetry.Subscription{URL: sub.Url, HWID: sub.Hwid})
 	}
+	// The links and HWIDs stay in memory for the cleaning of a log bundle (#100).
+	sender.Std().SetSubscriptions(subs)
 	enabled := telemetry.Std().SetDevice(subs, telemetry.Device{
 		AppVersion: request.AppVersion, OSVersion: request.OsVersion, Model: request.Model,
 	})
+	// The schedule of sending starts with the first SetDevice: before it no event is queued.
+	if telemetry.Std().Config().Configured() {
+		sender.Std().Start()
+	}
 	return &TelemetrySetDeviceResponse{Enabled: enabled}, nil
 }
 
@@ -102,27 +109,71 @@ func TelemetryStatusOf(_ context.Context, _ *TelemetryStatusRequest) (*Telemetry
 	}, nil
 }
 
-// TelemetryTrigger answers CrownTelemetryTrigger (#100).
-func TelemetryTrigger(_ context.Context, _ *TelemetryTriggerRequest) (*TelemetryTriggerResponse, error) {
-	return nil, TelemetryNotReady
+// TelemetryTrigger answers CrownTelemetryTrigger (#100): foreground, subscription, or exit (a short attempt now, at
+// most 5 s, answered when it ends).
+func TelemetryTrigger(ctx context.Context, request *TelemetryTriggerRequest) (*TelemetryTriggerResponse, error) {
+	if err := sender.Std().Trigger(ctx, request.GetReason()); err != nil {
+		return nil, err
+	}
+	return &TelemetryTriggerResponse{}, nil
 }
 
-// TelemetryRemoteChangesOf answers CrownTelemetryRemoteChanges (#100).
-func TelemetryRemoteChangesOf(_ context.Context, _ *TelemetryRemoteChangesRequest) (*TelemetryRemoteChanges, error) {
-	return nil, TelemetryNotReady
+// TelemetryRemoteChangesOf answers CrownTelemetryRemoteChanges (#100): a long poll of the checked changes waiting for
+// the client.
+func TelemetryRemoteChangesOf(ctx context.Context, request *TelemetryRemoteChangesRequest) (*TelemetryRemoteChanges, error) {
+	wait := time.Duration(max(request.GetWaitMs(), 0)) * time.Millisecond
+	answer, err := sender.Std().RemoteChanges(ctx, request.GetKnownRevision(), wait)
+	if err != nil {
+		return nil, err
+	}
+	response := &TelemetryRemoteChanges{
+		Revision: answer.Revision, LogRequested: answer.LogRequest != "", LogRequestChangeId: answer.LogRequest,
+	}
+	for _, change := range answer.Changes {
+		response.Changes = append(response.Changes, &TelemetryRemoteChange{
+			Id: change.ID, N: change.N, Kid: change.Kid, SettingsJson: string(change.Settings),
+			ActionsJson: string(change.Actions), Iat: change.Iat,
+		})
+	}
+	return response, nil
 }
 
 // TelemetryRemoteChangeResult answers CrownTelemetryRemoteChangeResult (#100).
-func TelemetryRemoteChangeResult(_ context.Context, _ *TelemetryRemoteChangeResultRequest) (*TelemetryRemoteChangeResultResponse, error) {
-	return nil, TelemetryNotReady
+func TelemetryRemoteChangeResult(_ context.Context, request *TelemetryRemoteChangeResultRequest) (*TelemetryRemoteChangeResultResponse, error) {
+	err := sender.Std().RemoteChangeResult(sender.RemoteResult{
+		ChangeID: request.GetChangeId(), Status: request.GetStatus(), Reasons: request.GetReasons(),
+		Skipped: request.GetSkipped(), LogID: request.GetLogId(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &TelemetryRemoteChangeResultResponse{}, nil
 }
 
 // TelemetryRemoteHistoryOf answers CrownTelemetryRemoteHistory (#100).
 func TelemetryRemoteHistoryOf(_ context.Context, _ *TelemetryRemoteHistoryRequest) (*TelemetryRemoteHistory, error) {
-	return nil, TelemetryNotReady
+	response := &TelemetryRemoteHistory{}
+	for _, entry := range sender.Std().RemoteHistory() {
+		response.Entries = append(response.Entries, &TelemetryRemoteHistoryEntry{
+			ChangeId: entry.ChangeID, N: entry.N, ReceivedT: entry.ReceivedT, Status: entry.Status,
+			SettingsJson: string(entry.Settings), ActionsJson: string(entry.Actions), Skipped: entry.Skipped,
+			LogId: entry.LogID, Reasons: entry.Reasons,
+		})
+	}
+	return response, nil
 }
 
-// TelemetrySendLog answers CrownTelemetrySendLog (#100).
-func TelemetrySendLog(_ context.Context, _ *TelemetrySendLogRequest) (*TelemetrySendLogResponse, error) {
-	return nil, TelemetryNotReady
+// TelemetrySendLog answers CrownTelemetrySendLog (#100): the log is cleaned, packed and sent with an attempt that
+// starts now; the call waits for the answer up to wait_ms (at most 100 s).
+func TelemetrySendLog(ctx context.Context, request *TelemetrySendLogRequest) (*TelemetrySendLogResponse, error) {
+	result, err := sender.Std().SendLog(ctx, sender.LogRequest{
+		Reason: request.GetReason(), Log: request.GetLogText(), CrashID: request.GetCrashId(),
+		RemoteChangeID: request.GetRemoteChangeId(), RepairArchive: request.GetRepairArchive(),
+		Profiles: request.GetProfiles(),
+		Wait:     time.Duration(max(request.GetWaitMs(), 0)) * time.Millisecond,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &TelemetrySendLogResponse{LogId: result.ID, Outcome: result.Outcome, Number: result.Number}, nil
 }
