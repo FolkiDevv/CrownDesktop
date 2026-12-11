@@ -125,9 +125,14 @@ namespace Crown {
     void ConnectionModel::connectNow() {
         // A server selectServer() set while off goes first; then the choice of «Серверы», its managed selector made or put
         // back first; without one, what targetProfile() names.
+        auto *choice = Servers::ServerChoice::instance();
         int targetId = -1;
-        if (m_selectedId >= 0 && Configs::dataManager->profilesRepo->GetProfile(m_selectedId) != nullptr) targetId = m_selectedId;
-        if (targetId < 0) targetId = Servers::ServerChoice::instance()->prepareTarget();
+        // A Crown selector goes through prepareTarget(), which puts it back if it was edited in the classic interface.
+        if (m_selectedId >= 0 && !choice->isManagedSelector(m_selectedId) &&
+            Configs::dataManager->profilesRepo->GetProfile(m_selectedId) != nullptr) {
+            targetId = m_selectedId;
+        }
+        if (targetId < 0) targetId = choice->prepareTarget();
         if (targetId < 0) {
             const auto target = targetProfile();
             if (target == nullptr) return;

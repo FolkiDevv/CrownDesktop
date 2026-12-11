@@ -267,6 +267,9 @@ namespace Crown::Servers {
             // subscription for «Авто», an edit in the classic interface put back): the running copy is the old one.
             const auto target = model->targetProfile();
             if (!same || rewritten || target == nullptr || target->id != id) model->reconnect(id);
+        } else {
+            // Off: the next connect's target, in place of a server «Починка» may have set, and the resume target.
+            model->selectServer(id);
         }
         emit changed();
         return true;
