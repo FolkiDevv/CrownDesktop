@@ -352,7 +352,7 @@ namespace Crown::CrashRecord {
             return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip);
 #elif defined(__APPLE__) && defined(__aarch64__)
 #ifdef __darwin_arm_thread_state64_get_pc
-            // The accessor strips pointer authentication where there is any.
+            // Where there is pointer authentication, the accessor authenticates the signed pc.
             return toAddress(__darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss));
 #else
             return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__pc);
