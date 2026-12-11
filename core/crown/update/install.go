@@ -249,6 +249,9 @@ func readArchive(reader *zip.Reader, layout installLayout) ([]archiveEntry, erro
 			entry.link = link
 		case mode.Type() == 0:
 			entry.kind = kindFile
+			if file.UncompressedSize64 > MaxInstallBytes {
+				return nil, fmt.Errorf("%q is larger than %d bytes", name, MaxInstallBytes)
+			}
 			total += file.UncompressedSize64
 		default:
 			return nil, fmt.Errorf("%q is neither a file, a folder nor a link", name)
@@ -343,8 +346,9 @@ func unpack(entries []archiveEntry, dir string) error {
 }
 
 func unpackFile(entry archiveEntry, name string) error {
-	// No setuid, setgid or sticky bit from an archive; the owner can always read and write what it unpacked.
-	perm := entry.perm&0o777 | 0o600
+	// No setuid, setgid or sticky bit and no write for the group or others from an archive; the owner can always read
+	// and write what it unpacked.
+	perm := entry.perm&0o755 | 0o600
 	reader, err := entry.file.Open()
 	if err != nil {
 		return err

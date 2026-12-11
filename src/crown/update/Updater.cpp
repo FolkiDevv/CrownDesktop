@@ -410,10 +410,12 @@ namespace Crown::Update {
                     // folder, as for an installation this user cannot write.
                     MW_show_log(QStringLiteral("Crown update: not installed in place (code %1), saving the archive instead").arg(step.code));
                     result = crownUpdateSaveToDownloads(path, offer, &error);
-                    if (step.code == kCrownInstallDamaged && error.isEmpty()) {
+                    if (step.code == kCrownInstallDamaged) {
+                        // Said even when the archive could not be saved: then it is to be downloaded again.
+                        if (!error.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(error));
                         error = tr("Crown could not replace all of its files and could not put the old ones back. Quit Crown and "
                                    "unpack %1 over it; the log says where the old files are.")
-                                    .arg(QDir::toNativeSeparators(result));
+                                    .arg(error.isEmpty() ? QDir::toNativeSeparators(result) : offer.fileUrl);
                     }
                 }
             }

@@ -224,6 +224,7 @@ func TestInstallLinuxLinksAndModes(t *testing.T) {
 		exe("Crown/Crown", "new crown"),
 		exe("Crown/ThroneCore", "new core"),
 		zipEntry{name: "Crown/suid", content: "x", mode: fs.ModeSetuid | 0o755},
+		zipEntry{name: "Crown/open", content: "x", mode: 0o777},
 		file("Crown/usr/lib/libQt6Core.so.6.12.1", "qt"),
 		link("Crown/usr/lib/libQt6Core.so.6", "libQt6Core.so.6.12.1"),
 		file("Crown/share/keep", "inside"),
@@ -254,6 +255,10 @@ func TestInstallLinuxLinksAndModes(t *testing.T) {
 	}
 	if info.Mode()&(fs.ModeSetuid|fs.ModeSetgid) != 0 {
 		t.Fatalf("an archive set %v", info.Mode())
+	}
+	// Nobody but the owner may write what an update installs.
+	if info, err := os.Stat(filepath.Join(target, "open")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("an archive's 0777 became %v (%v), want 0755", info, err)
 	}
 	leftovers, _ := filepath.Glob(filepath.Join(target, ".crown-update-*"))
 	if len(leftovers) > 0 {
