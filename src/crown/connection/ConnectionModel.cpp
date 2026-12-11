@@ -5,6 +5,7 @@
 
 #include "include/database/DatabaseManager.h"
 #include "include/database/ProfilesRepo.h"
+#include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
 #include "include/engine/EngineHost.h"
@@ -33,6 +34,8 @@ namespace Crown {
         // Direct only (the engine's rule): the profile a start is building, whoever asked for it.
         connect(connection, &Engine::ConnectionManager::startDispatching, this, [this](quint64, int profileId) {
             m_startingId = profileId;
+            // Any start (the boot start, the classic interface) replaces a choice made while off.
+            m_selectedId = -1;
             emit targetChanged();
         }, Qt::DirectConnection);
         connect(connection, &Engine::ConnectionManager::statusChanged, this, &ConnectionModel::targetChanged);
@@ -92,6 +95,9 @@ namespace Crown {
         if (m_startingId >= 0 && (m_phase == Phase::Connecting || m_phase == Phase::Reconnecting)) {
             if (auto profile = profiles->GetProfile(m_startingId); profile != nullptr) return profile;
         }
+        if (m_selectedId >= 0) {
+            if (auto profile = profiles->GetProfile(m_selectedId); profile != nullptr) return profile;
+        }
         if (const int last = connection->resolveLastProfile(); last >= 0) {
             if (auto profile = profiles->GetProfile(last); profile != nullptr) return profile;
         }
@@ -122,6 +128,7 @@ namespace Crown {
     void ConnectionModel::start(int profileId) {
         auto *connection = Engine::host()->connection();
         m_startingId = profileId;
+        m_selectedId = -1;
         m_pendingSerial = connection->nextStartSerial();
         // Unattended: its failure comes back through startFinished and shows in the window, not in Throne's dialogs.
         connection->start(Engine::StartRequest{profileId, false, m_pendingSerial});
@@ -179,6 +186,24 @@ namespace Crown {
         }
         onState(connection->connectionState());
         return true;
+    }
+
+    void ConnectionModel::selectServer(int profileId) {
+        if (profileId < 0) return;
+        if (m_phase != Phase::Off && m_phase != Phase::Disconnecting) {
+            reconnect(profileId);
+            return;
+        }
+        m_selectedId = profileId;
+        // remember_id is the resume target: an engine with remember_enable starts it at launch. Only one that is set
+        // follows the choice (the connection a killed client was running goes back to the old server); a stopped one
+        // (-1) stays stopped.
+        auto *settings = Configs::dataManager->settingsRepo.get();
+        if (settings->remember_id >= 0 && settings->remember_id != profileId) {
+            settings->remember_id = profileId;
+            settings->Save();
+        }
+        emit targetChanged();
     }
 
     void ConnectionModel::dismissProblem() {

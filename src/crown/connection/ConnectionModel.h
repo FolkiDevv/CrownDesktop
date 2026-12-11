@@ -79,6 +79,10 @@ namespace Crown {
         // with a new routing profile): «Переподключение…» until it runs, as reconnect(). `restart` gets the serial and
         // returns whether the engine started anything; false (the VPN is off) leaves the phase as it was.
         bool reconnectThrough(const std::function<bool(quint64 serial)> &restart);
+        // The server of the simple interface (#91: «Починка» switches it and puts it back; #40 takes this over): in place
+        // of the running one through reconnect(); while off (or turning off), the target of the next connect, and the
+        // resume target when one is set.
+        void selectServer(int profileId);
         // «Скрыть»: hides «Сервер … перестал отвечать» until a check succeeds again, or clears a start error.
         void dismissProblem();
         // The server checks run only while the home screen is on screen.
@@ -130,6 +134,8 @@ namespace Crown {
         quint64 m_pendingSerial = 0;
         // The profile being started, so the screen names it before it runs.
         int m_startingId = -1;
+        // selectServer() while off: the target of the next connect, until a start.
+        int m_selectedId = -1;
         QElapsedTimer m_since;
         // When the connection last dropped without a stop asked for here.
         QElapsedTimer m_droppedAt;
