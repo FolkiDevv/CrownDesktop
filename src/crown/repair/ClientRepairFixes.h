@@ -78,7 +78,8 @@ namespace Crown::Repair {
         // A test hook for the live check of the journal (#91) until the run of «Починка» (#94) exists: with
         // CROWN_REPAIR_DEBUG_APPLY=vpn_dns_alternative (or direct_dns_whitelisted, mtu_lowered) in the environment, the
         // client records and applies that fix once at its start, without its preconditions, and never rolls it back
-        // itself — as a run killed after the fix. The next start without the variable puts the value back.
+        // itself — as a run killed after the fix. The next start without the variable puts the value back. Only in a build
+        // configured with -DCROWN_REPAIR_TEST_HOOK=ON; elsewhere it does nothing.
         static void DebugApplyFromEnvironment();
         // A free local TCP port; 0 when none could be had. A stand-in until the primitive of #90.
         static int PickFreePort();

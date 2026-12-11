@@ -157,6 +157,9 @@ set(CROWN_SOURCES_REPAIR_JOURNAL
         src/crown/repair/RepairJournal.h
         src/crown/repair/RepairJournal.cpp
 )
+# A test build applies one fix at its start from CROWN_REPAIR_DEBUG_APPLY (ClientRepairFixes::DebugApplyFromEnvironment),
+# for the live check of the journal; release builds never do.
+option(CROWN_REPAIR_TEST_HOOK "Apply the fix named by CROWN_REPAIR_DEBUG_APPLY at the start (test builds only)" OFF)
 
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
@@ -182,6 +185,9 @@ if (CROWN_UPDATE_TEST_SOURCE)
 endif ()
 # OsPlatform.cpp includes <windows.h> and TaskSchedulerCom.h, whose anonymous helpers AutoRun.cpp and CoreElevation.cpp also define.
 set_property(SOURCE src/crown/repair/os/OsPlatform.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+if (CROWN_REPAIR_TEST_HOOK)
+    target_compile_definitions(Throne PRIVATE CROWN_REPAIR_TEST_HOOK)
+endif ()
 if (WIN32)
     target_link_libraries(Throne PRIVATE dwmapi)
 endif ()

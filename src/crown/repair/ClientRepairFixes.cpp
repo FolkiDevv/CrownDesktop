@@ -412,6 +412,10 @@ namespace Crown::Repair {
     }
 
     void ClientRepairFixes::DebugApplyFromEnvironment() {
+#ifndef CROWN_REPAIR_TEST_HOOK
+        // A release build: the environment never changes a setting past the interface.
+        return;
+#else
         const QString kind = qEnvironmentVariable("CROWN_REPAIR_DEBUG_APPLY").trimmed();
         if (kind.isEmpty()) return;
         const auto fixes = create();
@@ -446,6 +450,7 @@ namespace Crown::Repair {
         fix->apply([kind](bool ok, const QString &error) {
             repairFixesLog(QStringLiteral("debug: %1 applied (%2); the client may be killed now").arg(kind, ok ? QStringLiteral("ok") : error));
         });
+#endif
     }
 
     int ClientRepairFixes::PickFreePort() {
