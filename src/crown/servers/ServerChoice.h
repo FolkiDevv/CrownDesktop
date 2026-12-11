@@ -73,8 +73,8 @@ namespace Crown::Servers {
         // The same without making or changing anything: -1 when the selector does not exist yet.
         int storedTarget() const;
 
-        // The managed «Авто» to run in a mode, made or put back first; -1 when the choice is not «Авто» or nothing can
-        // run. whitelistMode: the mode «Белые списки».
+        // The managed «Авто» to run in a mode: the stored one, made first only when missing; -1 when the choice is not
+        // «Авто» or nothing can run. whitelistMode: the mode «Белые списки».
         int autoTargetForMode(bool whitelistMode);
 
         // Makes or puts back the two managed «Авто» when there are servers; scheduleEnsure() does it once on the next
