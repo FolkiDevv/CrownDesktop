@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QSsl>
+#include <QUrl>
 #include <functional>
 
 class QNetworkProxy;
@@ -13,6 +14,10 @@ namespace Configs_network {
         QList<QPair<QByteArray, QByteArray>> header;
         // HTTP status; 0 when no response arrived.
         int status = 0;
+        // QNetworkReply::NetworkError of the request; 0 for none.
+        int networkError = 0;
+        // The body grew past HttpGetOptions::maxBytes.
+        bool tooLarge = false;
     };
 
     struct DownloadProgressReport
@@ -33,6 +38,9 @@ namespace Configs_network {
         bool http2 = true;
         // Verifies the certificate even when net_insecure is on.
         bool strictTls = false;
+        // Extra headers for one hop of the request, its redirects included: asked with each hop's URL. When set, HttpGet
+        // follows the redirects itself (never from https to http, at most 50).
+        std::function<QList<QPair<QByteArray, QByteArray>>(const QUrl &hop)> hopHeaders;
     };
 
     // Whether an app request goes through the mixed inbound. With net_use_proxy, the system proxy mode, useProxy or an armed

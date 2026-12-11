@@ -18,6 +18,7 @@
 #include "include/global/Logger.hpp"
 #include "src/crown/CheckConfig.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/telemetry/SubscriptionTelemetry.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
 
 namespace Crown::Repair {
@@ -189,6 +190,11 @@ namespace Crown::Repair {
             bool reversible() const override { return false; }
 
             void apply(const ApplyDone &done) override {
+                // Marked before the refreshes are queued: their subscription_update says «Починка» asked for them.
+                for (const int gid : Configs::dataManager->groupsRepo->GetGroupsTabOrder()) {
+                    const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
+                    if (group != nullptr && !group->url.isEmpty() && !group->archive) Crown::Telemetry::MarkNextTrigger(gid, QStringLiteral("repair"));
+                }
                 Engine::GroupService::UpdateAll([takeUp = m_takeUp, done](const QList<Subscription::UpdateOutcome> &outcomes) {
                     int updated = 0;
                     for (const auto &o : outcomes) {

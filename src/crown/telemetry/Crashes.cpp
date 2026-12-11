@@ -88,7 +88,7 @@ namespace Crown::Telemetry::Crashes {
 #ifdef CROWN_TELEMETRY_TEST_HOOKS
         // A test build only: --crown-test-crash[=segv|abort|terminate] crashes the GUI 3 s after the start, and
         // --crown-test-send-crashes sends the crash files at every core connection as if SetDevice had said "on"
-        // (until #103 calls OnDeviceSet).
+        // (without waiting for a SetDevice that turns telemetry on).
         void crashesInstallTestHooks(const QStringList &arguments) {
             for (const auto &argument : arguments) {
                 if (argument != QLatin1String("--crown-test-crash") && !argument.startsWith(QLatin1String("--crown-test-crash=")))
@@ -145,15 +145,20 @@ namespace Crown::Telemetry::Crashes {
 #endif
     }
 
-    void OnDeviceSet(::API::Client *client, bool enabled) {
+    void OnDeviceSet(::API::Client *client, bool enabled, std::function<bool()> stillCurrent) {
         if (!enabled || client == nullptr || crashesDir().isEmpty()) return;
         if (g_sending.exchange(true)) return;
-        runOnNewThread([client] {
+        runOnNewThread([client, stillCurrent = std::move(stillCurrent)] {
             const CrashFolder folder(crashesDir());
-            const int sent = folder.drain([client](const CrashFolder::Entry &entry) {
+            const int sent = folder.drain([client, &stillCurrent](const CrashFolder::Entry &entry) {
                 if (!entry.valid) {
                     LOG_WARN(QStringLiteral("crash file %1 is broken, dropped").arg(entry.fileName));
                     return CrashFolder::Take::Done;
+                }
+                // A new core process takes events only after its own RestoreState and SetDevice.
+                if (stillCurrent && !stillCurrent()) {
+                    LOG_INFO(QStringLiteral("crash file %1 kept for later: the core changed").arg(entry.fileName));
+                    return CrashFolder::Take::Keep;
                 }
                 crown::TelemetryReportCrashRequest request;
                 request.source = entry.source.toStdString();

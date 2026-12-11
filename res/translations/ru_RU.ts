@@ -10089,6 +10089,18 @@ Error: %2</source>
         <translation>Размер ответа превышает %1 МБ</translation>
     </message>
     <message>
+        <source>Unsupported redirect</source>
+        <translation>Перенаправление на неподдерживаемый адрес</translation>
+    </message>
+    <message>
+        <source>Insecure redirect</source>
+        <translation>Небезопасное перенаправление</translation>
+    </message>
+    <message>
+        <source>Too many redirects</source>
+        <translation>Слишком много перенаправлений</translation>
+    </message>
+    <message>
         <source>Download failed: server returned HTTP status %1.</source>
         <translation>Загрузка не удалась: сервер вернул HTTP-статус %1.</translation>
     </message>
