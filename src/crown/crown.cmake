@@ -251,6 +251,8 @@ set(CROWN_SOURCES_REPAIR_RUN
         src/crown/repair/DesktopRepairChecks.cpp
         src/crown/repair/RepairRunner.h
         src/crown/repair/RepairRunner.cpp
+        src/crown/repair/RepairRunRecord.h
+        src/crown/repair/RepairRunRecord.cpp
 )
 
 # ---- #106 Telemetry: «Телеметрия», the log to support ----

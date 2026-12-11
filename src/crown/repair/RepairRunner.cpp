@@ -1,5 +1,6 @@
 #include "src/crown/repair/RepairRunner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -14,6 +15,7 @@
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/repair/DesktopRepairChecks.h"
 #include "src/crown/repair/RepairJournal.h"
+#include "src/crown/repair/RepairRunRecord.h"
 #include "src/crown/repair/RepairThreads.h"
 #include "src/crown/servers/WhitelistKeywords.h"
 #include "src/crown/ui/repair/RepairPage.h"
@@ -82,6 +84,25 @@ namespace Crown::Repair {
             }
             return verdict;
         }
+
+        // A run stopped before it read anything: every step «не проверено: остановлено».
+        RepairProgress repairRunnerStoppedAtOnce() {
+            RepairProgress progress;
+            progress.steps = RepairScreenModel::StepOrder();
+            progress.stopped = true;
+            for (const auto &step : progress.steps) {
+                auto skipped = StepResult::Skipped(Skip::Stopped);
+                skipped.step = step;
+                progress.results.insert(step, skipped);
+            }
+            return progress;
+        }
+
+        std::vector<crown::RepairStepResult> repairRunnerProto(const Done &results) {
+            std::vector<crown::RepairStepResult> out;
+            for (const auto &r : results) out.push_back(ToProto(r));
+            return out;
+        }
     } // namespace
 
     RepairScreenModel ScreenModel(const RepairProgress &progress, bool running, const std::optional<crown::RepairVerdict> &verdict) {
@@ -125,8 +146,21 @@ namespace Crown::Repair {
         return model;
     }
 
+    namespace {
+        QPointer<RepairRunner> &repairRunnerInstance() {
+            static QPointer<RepairRunner> instance;
+            return instance;
+        }
+    } // namespace
+
     RepairRunner *RepairRunner::Attach(Ui::RepairPage *page) {
-        return new RepairRunner(page);
+        auto *runner = new RepairRunner(page);
+        repairRunnerInstance() = runner;
+        return runner;
+    }
+
+    RepairRunner *RepairRunner::Instance() {
+        return repairRunnerInstance();
     }
 
     RepairRunner::RepairRunner(Ui::RepairPage *page) : QObject(page), m_page(page), m_model(RepairScreenModel::Initial()) {
@@ -138,6 +172,9 @@ namespace Crown::Repair {
         // and drop its record. aboutToQuit stays for a quit without that shutdown.
         const auto quitting = [this] {
             Threads::MarkQuitting();
+            // Nothing waiting starts any more.
+            m_remotePending = false;
+            m_userPending = false;
             if (m_stop) m_stop->stop();
         };
         if (auto *host = Engine::host(); host != nullptr && host->exitController() != nullptr) {
@@ -147,50 +184,87 @@ namespace Crown::Repair {
     }
 
     void RepairRunner::start() {
-        if (m_running) return;
+        if (m_running && m_trigger == QLatin1String(kRunTriggerRemote)) {
+            // The remote run is not shown: the user's starts after it, and the screen shows it starting meanwhile.
+            if (m_userPending || Threads::Quitting()) return;
+            repairRunnerLog(QStringLiteral("run asked for; it starts after the remote run in progress"));
+            m_userPending = true;
+            m_model = RepairScreenModel::Initial();
+            m_model.running = true;
+            publish();
+            return;
+        }
+        begin(QString::fromLatin1(kRunTriggerUser));
+    }
+
+    void RepairRunner::startRemote() {
+        if (Threads::Quitting()) return;
+        if (m_running) {
+            // After the run that goes now (APPEND_OR_REPLACE of RemoteRepair.kt): a second change's run is not lost.
+            repairRunnerLog(QStringLiteral("remote run asked for; it starts after the run in progress"));
+            m_remotePending = true;
+            return;
+        }
+        begin(QString::fromLatin1(kRunTriggerRemote));
+    }
+
+    void RepairRunner::begin(const QString &trigger) {
+        if (m_running || Threads::Quitting()) return;
         m_running = true;
+        m_trigger = trigger;
+        const bool remote = trigger == QLatin1String(kRunTriggerRemote);
         const quint64 run = ++m_run;
         m_stop = std::make_shared<StopSignal>();
-        m_results.clear();
-        m_verdict.reset();
-        m_endedAtMs = 0;
-        m_model = RepairScreenModel::Initial();
-        m_model.running = true;
-        publish();
-        repairRunnerLog(QStringLiteral("started"));
+        // A remote run stays off the screen: the user's last run, its verdict and its report stay as they are.
+        if (!remote) {
+            m_results.clear();
+            m_verdict.reset();
+            m_endedAtMs = 0;
+            m_model = RepairScreenModel::Initial();
+            m_model.running = true;
+            publish();
+        }
+        repairRunnerLog(QStringLiteral("started (%1)").arg(trigger));
+        // Only the user's run may start the VPN for the checks through it: starting it can ask for the TUN service.
+        const bool mayStartVpn = !remote;
         // A change an earlier run could not put back is tried again before this run reads any setting.
         const auto stop = m_stop;
         QPointer<RepairRunner> self(this);
-        repairRunnerCarry().retry([self, run, stop] {
-            if (self != nullptr) self->launch(run, stop);
+        repairRunnerCarry().retry([self, run, stop, mayStartVpn] {
+            if (self != nullptr) self->launch(run, stop, mayStartVpn);
         });
     }
 
     void RepairRunner::stop() {
-        if (!m_running || m_stop == nullptr || m_stop->stopped()) return;
+        if (m_userPending) {
+            // The user's run that waits for the remote one: it does not start, and the screen ends as stopped.
+            m_userPending = false;
+            repairRunnerLog(QStringLiteral("the run waiting for the remote run was stopped by the user"));
+            const auto progress = repairRunnerStoppedAtOnce();
+            m_results = progress.ordered();
+            m_verdict.reset();
+            m_endedAtMs = QDateTime::currentMSecsSinceEpoch();
+            m_model = ScreenModel(progress, false, std::nullopt);
+            publish();
+            return;
+        }
+        // The screen stops only what it shows: never the remote run.
+        if (!m_running || m_trigger == QLatin1String(kRunTriggerRemote) || m_stop == nullptr || m_stop->stopped()) return;
         repairRunnerLog(QStringLiteral("stopped by the user"));
         m_stop->stop();
     }
 
-    void RepairRunner::launch(quint64 run, const std::shared_ptr<StopSignal> &stop) {
+    void RepairRunner::launch(quint64 run, const std::shared_ptr<StopSignal> &stop, bool mayStartVpn) {
         if (repairRunnerCarry().pending()) LOG_WARN(QStringLiteral("crown repair: a change of an earlier run is still not put back"));
         // Stopped while it waited for the retry: it ends at once, as stopped, and reads nothing.
         if (stop->stopped()) {
-            RepairProgress progress;
-            progress.steps = RepairScreenModel::StepOrder();
-            progress.stopped = true;
-            for (const auto &step : progress.steps) {
-                auto skipped = StepResult::Skipped(Skip::Stopped);
-                skipped.step = step;
-                progress.results.insert(step, skipped);
-            }
-            onFinished(run, progress, std::nullopt);
+            onFinished(run, repairRunnerStoppedAtOnce(), std::nullopt);
             return;
         }
         const auto fixes = ClientRepairFixes::create();
         const auto bundledKeywords = Servers::WhitelistKeywords::Keywords();
         QPointer<RepairRunner> self(this);
-        std::thread([self, run, stop, fixes, bundledKeywords] {
+        std::thread([self, run, stop, fixes, bundledKeywords, mayStartVpn] {
             const QDeadlineTimer quick(kQuickCallMs);
             // The plan: the steps in order. Without it, the contract's order; each step then asks the core and is not
             // checked if the core cannot answer.
@@ -236,7 +310,7 @@ namespace Crown::Repair {
             if (keywords.isEmpty()) keywords = bundledKeywords;
 
             RepairJournal journal(repairRunnerRestoreFailed, repairRunnerSuperseded, repairRunnerAtomically, ClientRepairFixes::File());
-            DesktopRepairChecks checks(journal, stop, fixes, keywords);
+            DesktopRepairChecks checks(journal, stop, fixes, keywords, mayStartVpn);
             RepairEngine engine(checks, journal, stop);
             const auto progress = engine.run(steps, [self, run](const RepairProgress &p) {
                 Threads::Post([self, run, p] {
@@ -286,7 +360,7 @@ namespace Crown::Repair {
     }
 
     void RepairRunner::onProgress(quint64 run, const RepairProgress &progress) {
-        if (run != m_run || !m_running) return;
+        if (run != m_run || !m_running || m_trigger == QLatin1String(kRunTriggerRemote)) return;
         m_model = ScreenModel(progress, true, std::nullopt);
         publish();
     }
@@ -294,12 +368,28 @@ namespace Crown::Repair {
     void RepairRunner::onFinished(quint64 run, const RepairProgress &progress, const std::optional<crown::RepairVerdict> &verdict) {
         if (run != m_run) return;
         m_running = false;
-        m_results = progress.ordered();
-        m_verdict = verdict;
-        m_endedAtMs = QDateTime::currentMSecsSinceEpoch();
-        m_model = ScreenModel(progress, false, verdict);
-        publish();
+        const auto ordered = progress.ordered();
+        if (m_trigger != QLatin1String(kRunTriggerRemote)) {
+            m_results = ordered;
+            m_verdict = verdict;
+            m_endedAtMs = QDateTime::currentMSecsSinceEpoch();
+            m_model = ScreenModel(progress, false, verdict);
+            publish();
+        }
+        // To telemetry, finished or stopped; a run stopped before its first check said nothing (Kotlin: no results).
+        const bool checkedAny = std::any_of(ordered.cbegin(), ordered.cend(), [](const StepResult &r) {
+            return !(r.status == Status::Skipped && r.skip == Skip::Stopped);
+        });
+        if (checkedAny) RecordRun(m_trigger, repairRunnerProto(ordered), progress.stopped);
         emit finished();
+        // The user's run first; a remote one still waiting starts after it.
+        if (m_userPending) {
+            m_userPending = false;
+            begin(QString::fromLatin1(kRunTriggerUser));
+        } else if (m_remotePending) {
+            m_remotePending = false;
+            begin(QString::fromLatin1(kRunTriggerRemote));
+        }
     }
 
     void RepairRunner::publish() {
@@ -307,9 +397,7 @@ namespace Crown::Repair {
     }
 
     std::vector<crown::RepairStepResult> RepairRunner::results() const {
-        std::vector<crown::RepairStepResult> out;
-        for (const auto &r : m_results) out.push_back(ToProto(r));
-        return out;
+        return repairRunnerProto(m_results);
     }
 
 } // namespace Crown::Repair

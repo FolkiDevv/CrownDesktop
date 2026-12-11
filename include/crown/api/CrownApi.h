@@ -68,4 +68,8 @@ namespace Crown::API {
     // The redacted report archive as bytes, with its suggested file name; the client saves it.
     crown::RepairExportResponse RepairExport(::API::Client *client, bool *rpcOK, const crown::RepairExportRequest &request,
                                              QString *coreError = nullptr);
+
+    // Queues the telemetry event repair_run of a run that ended (#109); queued is false while telemetry is off.
+    crown::RepairRecordRunResponse RepairRecordRun(::API::Client *client, bool *rpcOK, const crown::RepairRecordRunRequest &request,
+                                                   QString *coreError = nullptr);
 } // namespace Crown::API

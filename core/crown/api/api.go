@@ -59,6 +59,7 @@ func Handlers() map[string]Handler {
 		"CrownRepairCheck":        handle(answerRepairCheck),
 		"CrownRepairVerdict":      handle(answerRepairVerdict),
 		"CrownRepairExport":       handle(answerRepairExport),
+		"CrownRepairRecordRun":    handle(RepairRecordRun),
 	}
 	for name, fn := range telemetryHandlers() {
 		handlers[name] = fn

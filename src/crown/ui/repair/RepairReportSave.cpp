@@ -10,12 +10,15 @@
 
 #include "include/api/RPC.h"
 #include "include/crown/api/CrownApi.h"
+#include "include/crown/api/CrownTelemetryApi.h"
 #include "include/global/Utils.hpp"
 #include "include/sys/CoreDiagnostics.hpp"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/TrafficModes.h"
+#include "src/crown/telemetry/SupportLog.h"
 #include "src/crown/ui/repair/RepairPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/settings/TelemetrySettings.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
@@ -90,12 +93,45 @@ namespace Crown::Ui {
     }
 
     RepairReportSave::RepairReportSave(RepairPage *page, RunSource source) : QObject(page), m_page(page), m_source(std::move(source)) {
-        connect(page, &RepairPage::exportRequested, this, &RepairReportSave::start);
+        using Crown::Telemetry::SupportLog;
+        connect(page, &RepairPage::exportRequested, this, [this] { start(Purpose::Save); });
+        connect(page, &RepairPage::supportRequested, this, [this] { start(Purpose::Send); });
+        // Each run asks again: an own subscription may have come or gone since.
+        connect(page, &RepairPage::startRequested, this, &RepairReportSave::checkSupport);
+        auto *log = SupportLog::instance();
+        page->setSupportBusy(log->busy());
+        connect(log, &SupportLog::busyChanged, this, [this](bool busy) {
+            if (m_page != nullptr) m_page->setSupportBusy(busy);
+        });
+        connect(log, &SupportLog::finished, this, [this](const SupportLog::Result &result) {
+            // The log of «Настройки» answers there.
+            if (result.reason != QLatin1String("repair") || m_page == nullptr) return;
+            TelemetrySettings::ShowSendResult(m_page, result);
+        });
+        checkSupport();
     }
 
-    void RepairReportSave::start() {
+    void RepairReportSave::checkSupport() {
+        if (m_checking) return;
+        m_checking = true;
+        runOnNewThread([self = QPointer<RepairReportSave>(this)] {
+            bool ok = false;
+            const auto status = Crown::API::Telemetry::Status(::API::defaultClient, &ok);
+            // A core that does not answer (starting, restarting) offers nothing: the next run asks again.
+            const bool enabled = ok && status.enabled.value_or(false);
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self, enabled] {
+                if (self == nullptr) return;
+                self->m_checking = false;
+                if (self->m_page != nullptr) self->m_page->setSupportAvailable(enabled);
+            }, Qt::QueuedConnection);
+        });
+    }
+
+    void RepairReportSave::start(Purpose purpose) {
         if (m_busy || m_page == nullptr) return;
+        if (purpose == Purpose::Send && Crown::Telemetry::SupportLog::instance()->busy()) return;
         m_busy = true;
+        m_purpose = purpose;
         m_page->setExportBusy(true);
         const auto run = m_source ? m_source() : Repair::Report::Run{};
         const auto state = crownReportClientState();
@@ -125,6 +161,15 @@ namespace Crown::Ui {
             Snackbar::Show(m_page, tr("Could not prepare the report"));
             return finish();
         }
+        if (m_purpose == Purpose::Send) {
+            // The answer comes through SupportLog::finished; a send of «Настройки» that started meanwhile wins.
+            if (!Crown::Telemetry::SupportLog::instance()->startRepair(archive)) Snackbar::Show(m_page, tr("A log is already being sent to support"));
+            return finish();
+        }
+        save(archive, fileName);
+    }
+
+    void RepairReportSave::save(const QByteArray &archive, const QString &fileName) {
         // Only a file name from the core, in a folder the user picks: the name can never point elsewhere.
         // Throne turns the native dialogs off (AA_DontUseNativeDialogs). A child of the simple window would take its style
         // sheet, which leaves Qt's file list black: no parent, modal for the application, placed over the window.

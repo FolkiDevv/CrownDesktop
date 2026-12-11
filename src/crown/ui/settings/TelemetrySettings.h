@@ -2,6 +2,10 @@
 
 #include <QObject>
 
+#include "src/crown/telemetry/SupportLog.h"
+
+class QWidget;
+
 namespace Crown::Ui {
 
     class SettingsPage;
@@ -15,6 +19,9 @@ namespace Crown::Ui {
 
     public:
         static void AddRows(SettingsPage *page);
+        // The answer to a send to support, in a dialog over parent's window: the number with «Скопировать», or why it did
+        // not go. The send of «Настройки» shows it there, the report of «Починка» (#109) there.
+        static void ShowSendResult(QWidget *parent, const Crown::Telemetry::SupportLog::Result &result);
 
         // How often the status is read while the settings are on screen.
         static constexpr int StatusIntervalMs = 5000;

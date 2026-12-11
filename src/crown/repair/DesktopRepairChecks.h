@@ -27,9 +27,10 @@ namespace Crown::Repair {
     class DesktopRepairChecks : public RepairChecks {
     public:
         // journal and stop are the run's; fixes is its ClientRepairFixes (made on the main thread). wlKeywords: the keywords
-        // of the servers for whitelists (CrownGetCheckConfig, else the bundled ones).
+        // of the servers for whitelists (CrownGetCheckConfig, else the bundled ones). mayStartVpn: a VPN that is off may be
+        // started for the checks through it (the user's run); a remote run (#109) leaves them «не проверено: vpn_off».
         DesktopRepairChecks(RepairJournal &journal, std::shared_ptr<StopSignal> stop, std::shared_ptr<ClientRepairFixes> fixes,
-                            QStringList wlKeywords);
+                            QStringList wlKeywords, bool mayStartVpn = true);
 
         StepResult run(const QString &step, const Done &done, const QDeadlineTimer &deadline) override;
         std::optional<QList<std::shared_ptr<RepairFix>>> fixesFor(const QString &step, const StepResult &result, const Done &done) override;
@@ -66,6 +67,7 @@ namespace Crown::Repair {
         QStringList m_wlKeywords;
         // Why the VPN could not be had for the checks through it; both checks share the answer.
         std::optional<QString> m_vpnProblem;
+        bool m_mayStartVpn = true;
     };
 
     // Between the engine's results and the contract's messages.

@@ -230,6 +230,7 @@ namespace Crown::Ui {
         m_stoppedLayout->setSpacing(4);
         m_stoppedLayout->addWidget(MakeText(tr("The check is stopped"), TextRole::Title, m_stoppedBox));
         m_stoppedLayout->addWidget(makeExportButton(false, m_stoppedBox), 0, Qt::AlignLeft);
+        m_stoppedLayout->addWidget(makeSupportButton(false, m_stoppedBox), 0, Qt::AlignLeft);
         m_stoppedBox->hide();
         column->addWidget(m_stoppedBox);
 
@@ -265,6 +266,12 @@ namespace Crown::Ui {
         refresh();
     }
 
+    // The buttons go in ~QWidget, after the lists: their destroyed must not reach them then.
+    RepairPage::~RepairPage() {
+        for (auto *button : std::as_const(m_exportButtons)) disconnect(button, &QObject::destroyed, this, nullptr);
+        for (auto *button : std::as_const(m_supportButtons)) disconnect(button, &QObject::destroyed, this, nullptr);
+    }
+
     void RepairPage::setModel(const Repair::RepairScreenModel &model) {
         const bool verdictChanged = crownRepairVerdictKey(model.verdict) != crownRepairVerdictKey(m_model.verdict);
         const bool currentChanged = model.current != m_model.current;
@@ -288,6 +295,19 @@ namespace Crown::Ui {
 
     void RepairPage::setExportBusy(bool busy) {
         m_exportBusy = busy;
+        refresh();
+    }
+
+    void RepairPage::setSupportAvailable(bool available) {
+        if (available == m_supportAvailable) return;
+        m_supportAvailable = available;
+        // Which button is the main one of «Причину определить не удалось» depends on it.
+        rebuildVerdict();
+        refresh();
+    }
+
+    void RepairPage::setSupportBusy(bool busy) {
+        m_supportBusy = busy;
         refresh();
     }
 
@@ -341,6 +361,16 @@ namespace Crown::Ui {
         return button;
     }
 
+    TextButton *RepairPage::makeSupportButton(bool main, QWidget *parent) {
+        auto *button = new TextButton(tr("Send to support"), main ? TextButton::Style::Filled : TextButton::Style::Text, parent);
+        connect(button, &TextButton::clicked, this, [this] {
+            if (!m_exportBusy && !m_supportBusy) emit supportRequested();
+        });
+        connect(button, &QObject::destroyed, this, [this, button] { m_supportButtons.removeAll(button); });
+        m_supportButtons << button;
+        return button;
+    }
+
     void RepairPage::rebuildVerdict() {
         if (m_verdict != nullptr) {
             m_verdict->hide();
@@ -377,9 +407,12 @@ namespace Crown::Ui {
             connect(button, &TextButton::clicked, this, [this, action] { RepairActions::Run(action, this); });
             buttons->addWidget(button, 0, Qt::AlignLeft);
         }
-        // «Причину определить не удалось»: the report is the main thing left to do (connection-repair "Итоговый вердикт").
-        // A place for «Отправить в поддержку» (stage 4 of #1) is next to it.
-        buttons->addWidget(makeExportButton(verdict.kind == QLatin1String("unknown"), m_verdict), 0, Qt::AlignLeft);
+        // «Причину определить не удалось»: the report is the main thing left to do (connection-repair "Итоговый вердикт"):
+        // sent to support when telemetry is on, else saved (add-proactive-telemetry, connection-repair delta).
+        const bool unknown = verdict.kind == QLatin1String("unknown");
+        const bool supportMain = unknown && m_supportAvailable && !m_demonstration;
+        buttons->addWidget(makeSupportButton(supportMain, m_verdict), 0, Qt::AlignLeft);
+        buttons->addWidget(makeExportButton(unknown && !supportMain, m_verdict), 0, Qt::AlignLeft);
         body->addLayout(buttons);
 
         // Fixed: done; cause found: something for the user to do; unknown: neutral.
@@ -428,6 +461,13 @@ namespace Crown::Ui {
         for (auto *button : std::as_const(m_exportButtons)) {
             button->setText(m_exportBusy ? tr("Preparing the report…") : tr("Save report"));
             button->setEnabled(!m_exportBusy && !running);
+        }
+        // A made-up run (RepairDemo) has no report for support.
+        const bool supportShown = (m_supportAvailable || m_supportBusy) && !m_demonstration;
+        for (auto *button : std::as_const(m_supportButtons)) {
+            button->setVisible(supportShown);
+            button->setText(m_supportBusy ? tr("Sending to support…") : tr("Send to support"));
+            button->setEnabled(!m_exportBusy && !m_supportBusy && !running);
         }
     }
 
