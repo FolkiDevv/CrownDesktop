@@ -388,6 +388,11 @@ func (r *Redactor) spans(s string) []span {
 	// longer sees the line as one — so the domains are hidden here, before.
 	if isReportDestinationLine(s, asciiLower(s)) {
 		findDomains(s, domainRules{notAfterLT: true, upperTLD: true}, func(m, tld match) {
+			// A top-level domain that is a single-label server ("foo.mybox." in a lookup) is that server's label.
+			if label, ok := r.labels[strings.ToLower(s[tld.start:tld.end])]; ok {
+				add(m.start, m.end, kindOf(label), "<domain>."+label, false)
+				return
+			}
 			add(m.start, m.end, kindHost, "<domain>."+s[tld.start:tld.end], false)
 		})
 	}
@@ -422,7 +427,7 @@ func (r *Redactor) maskKept(text string) string {
 		f := fold(text)
 		var labels []match // rune ranges
 		if strings.Contains(text, "<") {
-			for _, m := range labelPattern.FindAllStringIndex(text, -1) {
+			for _, m := range keptLabelPattern.FindAllStringIndex(text, -1) {
 				labels = append(labels, match{utf8.RuneCountInString(text[:m[0]]), utf8.RuneCountInString(text[:m[1]])})
 			}
 		}
@@ -599,6 +604,10 @@ func (r *Redactor) labelFor(host string) string {
 		}
 	}
 	if isLoopback(address) {
+		// Loopback stays readable, but not a zone id, which may spell anything ("[::1%25vpn.example.com]").
+		if unzoned != name {
+			return "[" + unzoned + "]"
+		}
 		return host
 	}
 	r.hosts++
@@ -618,6 +627,11 @@ const (
 var (
 	// labelPattern: the labels LogRedactor and the own pass put in the text; kept whole, nothing inside them is matched.
 	labelPattern = regexp.MustCompile(`<(?:redacted|uuid|ip|key|domain|(?:server|host|subscription)-\d+(?:-host)?)>`)
+
+	// keptLabelPattern: those and the named labels `<server:Имя>` (NamedLabel), which the name pass of maskKept must not
+	// rewrite: a word of a display name may be another server's single-label name. The secrets in a named label are
+	// still masked, as in Kotlin.
+	keptLabelPattern = regexp.MustCompile(labelPattern.String() + `|<server:[^<>]+>`)
 
 	// reportURL is a URL: scheme (group 1, RFC 3986), credentials (group 2, up to the last "@" before the host — a
 	// password may hold one), host (group 3: a bracketed IPv6 address, which may carry a zone id, or a name / IPv4

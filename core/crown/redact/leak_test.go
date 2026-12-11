@@ -183,7 +183,7 @@ func TestReviewLeaks(t *testing.T) {
 	r := plain([]string{"vpn.example.com", "mybox7"})
 	for in, want := range map[string]string{
 		"error vpn.example.com://x":        "error <server-1>://<host-1>",
-		"http://[::1%vpn.example.com]:80/": "http://[::1%<server-1>]:80/<redacted>",
+		"http://[::1%vpn.example.com]:80/": "http://[::1]:80/<redacted>",
 		"probe mybox7:2001:db9::1":         "probe <server-2>:<ip>",
 	} {
 		assertEq(t, want, r.Redact(in))
@@ -207,4 +207,24 @@ func TestCraftedLinesStayFast(t *testing.T) {
 			t.Errorf("%d bytes took %v", len(line), elapsed)
 		}
 	}
+}
+
+// A named label is never rewritten by the name pass of the kept text: a word of the display name may be another
+// server's single-label name.
+func TestNamedLabelKeptWhole(t *testing.T) {
+	r := New([]string{"vpn.example.com", "nas", "home"}, nil, nil,
+		map[string]string{"vpn.example.com": "My NAS Home"}, map[string]string{"Office box": "vpn.example.com"})
+	assertEq(t, "via <server:My NAS Home>", r.Redact("via vpn.example.com"))
+	assertEq(t, "<server:My NAS Home> up", r.Redact("Office box up"))
+	assertEq(t, "dial https://<server:My NAS Home>:443/<redacted>", r.Redact("dial https://vpn.example.com:443/x"))
+	assertEq(t, "<server-1> and <server-2>", r.Redact("nas and home"))
+}
+
+// A single-label server as the top-level domain of a destination, and a name in the zone id of a loopback URL.
+func TestKeptTopLevelDomainAndZone(t *testing.T) {
+	r := plain([]string{"mybox", "vpn.example.com"})
+	assertEq(t, "lookup <domain>.<server-1> failed", r.Redact("lookup foo.mybox. failed"))
+	assertEq(t, "dns: resolve <domain>.<server-1> ok", r.Redact("dns: resolve a.b.mybox. ok"))
+	assertEq(t, "GET http://[::1]:80/<redacted>", r.Redact("GET http://[::1%25vpn.example.com]:80/x"))
+	assertEq(t, "GET http://[::1]:9090/<redacted>", r.Redact("GET http://[::1]:9090/ui"))
 }
