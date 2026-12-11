@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/service"
+	"golang.org/x/net/idna"
 )
 
 // RemoteDNSTag is the remote DNS server of the configs the client builds (tags::dnsRemote of src/configs): the one
@@ -33,6 +35,9 @@ const MaxWhitelistServers = 4
 
 // maxDoHAnswer bounds the body of a DNS-over-HTTPS answer.
 const maxDoHAnswer = 64 << 10
+
+// maxTargets is how many addresses of a DNS server named by host name are asked at once.
+const maxTargets = 8
 
 var (
 	// ErrNoName: the configuration has no name to look up.
@@ -249,7 +254,8 @@ func (q query) lookup(ctx context.Context, server dnsServer, name string) ([]net
 		if err != nil {
 			return nil, err
 		}
-		for _, address := range addresses {
+		// The answer of the network's DNS decides how many: a few are enough.
+		for _, address := range addresses[:min(len(addresses), maxTargets)] {
 			targets = append(targets, netip.AddrPortFrom(address, server.port))
 		}
 	}
@@ -480,7 +486,14 @@ func parseServer(entry string) (dnsServer, bool) {
 			if ip, err := netip.ParseAddr(host); err != nil || !ip.Is4() {
 				return dnsServer{}, false
 			}
+			break
 		}
+		// A host name as the core gets it: in ASCII (toAceHost), by the same rule.
+		ace, err := idna.ToASCII(host)
+		if err != nil || len(strings.TrimSuffix(ace, ".")) > 253 || !hostName.MatchString(ace) {
+			return dnsServer{}, false
+		}
+		host = ace
 	}
 	if hasPort {
 		if len(port) < 1 || len(port) > 5 || strings.Trim(port, "0123456789") != "" {
@@ -495,6 +508,9 @@ func parseServer(entry string) (dnsServer, bool) {
 	server.host = host
 	return server, true
 }
+
+// hostName is hostnameRe of Configs::ParseDnsAddress, its length check aside.
+var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$`)
 
 // isLocal reports the system resolver of the settings: an address that starts with «local», as Throne reads it.
 func isLocal(entry string) bool {

@@ -305,6 +305,12 @@ func TestParseServer(t *testing.T) {
 		{"[1.1.1.1]:53", dnsServer{}, false},
 		{"2606:4700::zzzz", dnsServer{}, false},
 		{"a b", dnsServer{}, false},
+		{"https://tok@evil.example", dnsServer{}, false},
+		{"https://evil.example?x=1", dnsServer{}, false},
+		{"tcp://-dns.example", dnsServer{}, false},
+		// A host name in ASCII, as the core asks it.
+		{"udp://пример.рф", dnsServer{scheme: "udp", host: "xn--e1afmkfd.xn--p1ai", port: 53}, true},
+		{"tcp://dns_1.example.", dnsServer{scheme: "tcp", host: "dns_1.example.", port: 53}, true},
 		{"[::1", dnsServer{}, false},
 		{"udp://", dnsServer{}, false},
 	} {
