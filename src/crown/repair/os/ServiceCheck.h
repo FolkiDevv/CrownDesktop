@@ -11,9 +11,9 @@
 // Crown::Ui::ConnectionMethod::ServiceAvailable asks about:
 // - Windows: the core elevation grant (Sys::CoreElevation), a scheduled task the installer registers. Not granted or stale
 //   (the core changed since) — missing; the task disabled — stopped.
-// - Linux: the systemd unit the packages ship, throne.service, once someone enabled it (the packages leave it disabled).
-//   Enabled and inactive or failed — stopped; not enabled — TUN goes through pkexec at connect, there is no service to check.
-// - macOS: no service yet (ADR 0005).
+// - Linux and macOS: no service yet (ADR 0005); TUN asks for the rights at connect. The packages' throne.service is a
+//   separate headless Throne: while it runs, it owns TUN and the desktop's TUN is refused (HostPresence::OtherHeadless), so
+//   it is never started from here.
 // Wherever the core already has the rights (an elevated Crown, a setuid or setcap core), TUN needs no service: ok.
 namespace Crown::Repair::Os {
 
@@ -29,8 +29,9 @@ namespace Crown::Repair::Os {
         QString error;
     };
 
-    // Starts the installed, stopped service as this user, without UAC: enables the Windows task, or
-    // `systemctl --no-ask-password start` on Linux. Already running: ok, unchanged. No right to do it: !ok with why.
+    // Starts the installed, stopped service as this user, without UAC: enables the Windows task. Already running: ok,
+    // unchanged. No right to do it (an unelevated user, as a rule: an administrator registered the task) or no service on
+    // this OS: !ok with why.
     // Not StartService: <windows.h> turns that name into StartServiceW in every file that includes it.
     ServiceAction StartTunService();
 

@@ -33,7 +33,7 @@ namespace Crown::Repair::Os {
         QString note;
     };
 
-    // What the OS says about the TUN service: the Windows scheduled task of the core elevation grant, the Linux systemd unit.
+    // What the OS says about the TUN service: the Windows scheduled task of the core elevation grant.
     enum class ServiceState {
         Missing,
         Stopped,
@@ -49,7 +49,7 @@ namespace Crown::Repair::Os {
 
     // The «Служба TUN» step. tun: the chosen connection method is TUN. corePrivileged: TUN runs without the service (the core
     // already has the rights: an elevated Crown, a setuid or setcap core), as ConnectionMethod::ServiceAvailable says.
-    // serviceSupported: this OS has a TUN service in use (not macOS; on Linux, an enabled or running unit); probe.note goes along.
+    // serviceSupported: this OS has a TUN service (Windows; on Linux and macOS TUN asks for the rights at connect).
     CheckResult DecideService(bool tun, bool corePrivileged, bool serviceSupported, const ServiceProbe &probe);
 
     // The «Брандмауэр» step. supported: Windows. blockingRules: names of enabled outbound block rules for Crown or its core in

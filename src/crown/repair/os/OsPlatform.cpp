@@ -11,11 +11,6 @@
 #include "include/sys/windows/TaskSchedulerCom.h"
 #endif
 
-#ifdef Q_OS_LINUX
-#include <QProcess>
-#include <QStandardPaths>
-#endif
-
 namespace Crown::Repair::Os::Platform {
 
 #ifdef Q_OS_WIN
@@ -168,68 +163,6 @@ namespace Crown::Repair::Os::Platform {
             if (!names.contains(ruleName)) names << ruleName;
         }
         return names;
-    }
-#endif
-
-#ifdef Q_OS_LINUX
-    namespace {
-        constexpr int kRepairOsSystemctlMs = 8000;
-
-        // systemctl with args; *output gets stdout, the result is empty or why it failed.
-        QString repairOsSystemctl(const QStringList &args, QByteArray *output) {
-            const QString systemctl = QStandardPaths::findExecutable(QStringLiteral("systemctl"));
-            if (systemctl.isEmpty()) return QStringLiteral("no_systemctl");
-            QProcess process;
-            process.start(systemctl, args);
-            if (!process.waitForStarted(kRepairOsSystemctlMs)) return QStringLiteral("no_systemctl");
-            if (!process.waitForFinished(kRepairOsSystemctlMs)) {
-                process.kill();
-                process.waitForFinished(1000);
-                return QStringLiteral("timeout");
-            }
-            if (output) *output = process.readAllStandardOutput();
-            if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-                const QString message = QString::fromUtf8(process.readAllStandardError()).simplified();
-                return message.isEmpty() ? QStringLiteral("exit %1").arg(process.exitCode()) : message;
-            }
-            return {};
-        }
-    } // namespace
-
-    ServiceProbe SystemdUnit(const QString &unit) {
-        QByteArray output;
-        const QString failure = repairOsSystemctl({QStringLiteral("show"), QStringLiteral("--no-pager"),
-                                                   QStringLiteral("--property=LoadState,ActiveState,SubState,UnitFileState"), unit},
-                                                  &output);
-        // No systemd: nothing could have installed the unit.
-        if (failure == QLatin1String("no_systemctl")) return {ServiceState::Missing, failure};
-        if (!failure.isEmpty()) return {ServiceState::Unknown, QStringLiteral("systemctl ") + failure};
-        QString load;
-        QString active;
-        QString sub;
-        QString file;
-        for (const QByteArray &line : output.split('\n')) {
-            const int eq = line.indexOf('=');
-            if (eq <= 0) continue;
-            const QByteArray key = line.left(eq);
-            const QString value = QString::fromUtf8(line.mid(eq + 1)).trimmed();
-            if (key == "LoadState") load = value;
-            else if (key == "ActiveState") active = value;
-            else if (key == "SubState") sub = value;
-            else if (key == "UnitFileState") file = value;
-        }
-        if (load.isEmpty() || active.isEmpty()) return {ServiceState::Unknown, QStringLiteral("systemctl_output")};
-        const QString note = QStringLiteral("%1 %2 %3/%4").arg(unit, file.isEmpty() ? load : file, active, sub);
-        if (active == QLatin1String("active") || active == QLatin1String("activating") || active == QLatin1String("reloading")) {
-            return {ServiceState::Running, note};
-        }
-        // A unit the packages ship disabled is not in use until someone enables it: not installed, as far as TUN goes.
-        if (load != QLatin1String("loaded") || !file.startsWith(QLatin1String("enabled"))) return {ServiceState::Missing, note};
-        return {ServiceState::Stopped, note};
-    }
-
-    QString SystemctlRun(const QString &verb, const QString &unit) {
-        return repairOsSystemctl({QStringLiteral("--no-ask-password"), verb, unit}, nullptr);
     }
 #endif
 

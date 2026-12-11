@@ -5,7 +5,7 @@
 
 #include "src/crown/repair/os/OsCheck.h"
 
-// Raw OS probes and actions behind the OS steps of «Починка», without any Throne state: the caller passes names and paths.
+// Raw Windows probes and actions behind the OS steps of «Починка», without any Throne state: the caller passes names and paths.
 // Synchronous, for a worker thread (never the UI thread); each one returns within 10 s.
 namespace Crown::Repair::Os::Platform {
 
@@ -21,16 +21,6 @@ namespace Crown::Repair::Os::Platform {
     // of programs (any case, environment variables expanded) and apply to a current profile whose firewall is on. *error is
     // set when the policy could not be read.
     QStringList FirewallOutboundBlocks(const QStringList &programs, QString *error);
-#endif
-
-#ifdef Q_OS_LINUX
-    // A system unit through systemctl: Running (active, activating, reloading), Stopped (enabled, but inactive or failed),
-    // Missing (not found, masked, not enabled, or no systemd), or Unknown (systemctl failed or timed out).
-    ServiceProbe SystemdUnit(const QString &unit);
-
-    // systemctl --no-ask-password <verb> <unit>: polkit may allow it, never asks. Empty on success; otherwise systemctl's
-    // message or a machine word ("timeout", "no_systemctl").
-    QString SystemctlRun(const QString &verb, const QString &unit);
 #endif
 
 } // namespace Crown::Repair::Os::Platform
