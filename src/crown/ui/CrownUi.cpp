@@ -17,6 +17,7 @@
 #include "include/ui/profile/dialog_vpn_auth.h"
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/autoselector/WarmCutoff.h"
+#include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -60,6 +61,9 @@ namespace {
 namespace Crown::Ui {
 
     void Install(MainWindow *classic) {
+        // Before Engine::host()->init and so before the first Start: what an interrupted «Починка» left goes back (#91).
+        Crown::Repair::ClientRepairFixes::RecoverAtStart();
+        Crown::Repair::ClientRepairFixes::DebugApplyFromEnvironment();
         Crown::AutoSelector::InstallManaged();
         auto &s = crownUiState();
         s.classic = classic;

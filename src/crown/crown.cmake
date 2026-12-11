@@ -149,6 +149,15 @@ set(CROWN_SOURCES_REPAIR_OS_SERVICE
         src/crown/repair/os/FirewallCheck.cpp
 )
 
+# ---- #91 «Починка»: the rollback journal on disk and the fixes of the client's settings ----
+set(CROWN_SOURCES_REPAIR_JOURNAL
+        src/crown/repair/ClientRepairFixes.h
+        src/crown/repair/ClientRepairFixes.cpp
+        src/crown/repair/RepairFix.h
+        src/crown/repair/RepairJournal.h
+        src/crown/repair/RepairJournal.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -162,6 +171,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_AUTOSELECTOR}
         ${CROWN_SOURCES_UPDATES}
         ${CROWN_SOURCES_REPAIR_OS_SERVICE}
+        ${CROWN_SOURCES_REPAIR_JOURNAL}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
@@ -204,3 +214,11 @@ qt_add_resources(Throne crown_translations
         PREFIX /crown/i18n
         BASE ${CROWN_QM_DIR}
         FILES ${CROWN_QM_FILES})
+
+# #91: the self-test of the rollback journal of «Починка» (the scenarios of RepairRollbackTest.kt), Qt Core only and
+# built on demand: `cmake --build build --target crown_repair_journal_selftest`, then run it; exit code 0 = all pass.
+add_executable(crown_repair_journal_selftest EXCLUDE_FROM_ALL
+        src/crown/repair/RepairJournal.cpp
+        src/crown/repair/RepairJournalSelftest.cpp)
+target_include_directories(crown_repair_journal_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(crown_repair_journal_selftest PRIVATE Qt6::Core)
