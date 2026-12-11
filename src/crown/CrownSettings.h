@@ -17,6 +17,8 @@ namespace Crown {
         static CrownSettings *instance();
 
         QJsonValue value(const QString &key) const;
+        // Every stored value, as in the file.
+        QJsonObject values() const { return m_values; }
         bool boolValue(const QString &key, bool fallback) const;
         QString stringValue(const QString &key, const QString &fallback) const;
 

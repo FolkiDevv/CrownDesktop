@@ -26,6 +26,7 @@
 #ifdef CROWN_REPAIR_OS_PROBE
 #include "src/crown/repair/os/OsProbe.h"
 #endif
+#include "src/crown/telemetry/TelemetrySnapshot.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -93,6 +94,7 @@ namespace Crown::Ui {
         ApplyTrays();
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
         UpdateUi::Install();
+        Telemetry::TelemetrySnapshot::Install();
     }
 
     void ApplyTrays() {
