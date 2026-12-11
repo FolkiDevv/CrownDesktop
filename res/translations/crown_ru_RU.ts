@@ -2134,7 +2134,7 @@
     </message>
     <message>
         <source>Could not open the page</source>
-        <translation>Обновлено только что</translation>
+        <translation>Не удалось открыть страницу</translation>
     </message>
     <message>
         <source>Personal account</source>
@@ -2154,7 +2154,7 @@
     </message>
     <message>
         <source>The subscription was deleted while you were editing it</source>
-        <translation>Удалить подписку</translation>
+        <translation>Подписку удалили, пока вы её редактировали</translation>
     </message>
     <message>
         <source>The subscription is updated</source>
@@ -2307,7 +2307,7 @@
     </message>
     <message>
         <source>Your subscription %1</source>
-        <translation>Обновить подписку</translation>
+        <translation>Ваша подписка %1</translation>
     </message>
 </context>
 <context>
