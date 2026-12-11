@@ -61,7 +61,7 @@ namespace Crown::Subscriptions {
             case Reason::LowTraffic:
                 out.title = QCoreApplication::translate("Crown::Subscriptions", "Little traffic left in %1").arg(name);
                 out.body = QCoreApplication::translate("Crown::Subscriptions", "%1 of %2 left. Top it up in advance so the VPN keeps working.")
-                               .arg(Texts::Size(std::max<qint64>(facts.total - facts.used, 0)), Texts::Size(facts.total));
+                               .arg(Texts::Size(Notices::RemainingOf(facts.total, facts.used)), Texts::Size(facts.total));
                 break;
             case Reason::Announce:
                 out.title = NoticeWords::AnnounceTitle(name);

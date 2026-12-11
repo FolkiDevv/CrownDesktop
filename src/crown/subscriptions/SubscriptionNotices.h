@@ -31,6 +31,8 @@ namespace Crown::Subscriptions::Notices {
     // expire in epoch seconds, 0 = not reported.
     Expiry ExpiryOf(qint64 expire, qint64 now);
     // hasQuota: the provider reported traffic at all; a total of 0 with it is unlimited.
+    // What is left of a quota; a negative used (a provider's overflow) counts as nothing used.
+    qint64 RemainingOf(qint64 total, qint64 used);
     Traffic TrafficOf(bool hasQuota, qint64 total, qint64 used);
     // Calendar days in `zone` from today to the day of `expire` (the date the texts name): 0 for an end later today or
     // one that is over, 1 for tomorrow.

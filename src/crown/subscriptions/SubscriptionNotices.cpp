@@ -97,11 +97,15 @@ namespace Crown::Subscriptions::Notices {
         return Expiry::Ok;
     }
 
+    qint64 RemainingOf(qint64 total, qint64 used) {
+        if (used <= 0) return total;
+        return used >= total ? 0 : total - used;
+    }
+
     Traffic TrafficOf(bool hasQuota, qint64 total, qint64 used) {
         if (!hasQuota) return Traffic::None;
         if (total <= 0) return Traffic::Unlimited;
-        // A negative used is a provider's overflow: no traffic counted rather than a wrapped subtraction.
-        const qint64 remaining = used <= 0 ? total : (used >= total ? 0 : total - used);
+        const qint64 remaining = RemainingOf(total, used);
         if (remaining == 0) return Traffic::Exhausted;
         // remaining / total < 10 % without overflowing on huge quotas.
         const bool lowShare = static_cast<double>(remaining) * 100.0 < static_cast<double>(total) * kLowTrafficPercent;

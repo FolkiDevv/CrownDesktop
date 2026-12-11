@@ -4,11 +4,12 @@
     python test-subscription.py [--port 18080] [--ss-base 18400] [--singbox server.json] [--bind-interface Ethernet]
                                 [--variant 1] [--server-host 192.168.1.5]
 
-Serves http://127.0.0.1:<port>/sub: a base64 list of shadowsocks links (aes-128-gcm, password crown-test) whose names
+Serves http://127.0.0.1:<port>/sub: a base64 list of shadowsocks links (aes-128-gcm, a password new on each run) whose names
 carry what Crown reads: flags, English and Russian country names, ISO codes, whitelist keywords, names of no country.
 The working servers are <server-host>:<ss-base>+i; --singbox writes a sing-box config with an inbound for each, so their
-pings succeed (`sing-box run -c server.json`). The server host is this machine's own IPv4 address, not 127.0.0.1: Crown
-hides loopback servers as a provider's placeholders (#44). The dead ones point at TEST-NET-3 (203.0.113.0/24): no answer.
+pings succeed (`sing-box run -c server.json`; write it anew on each run: the password changes). The server host is
+this machine's own IPv4 address, not 127.0.0.1: Crown hides loopback servers as a provider's placeholders (#44). The
+dead ones point at TEST-NET-3 (203.0.113.0/24): no answer.
 
 GET /variant/<n> switches the list (2: one server gone, one added, one renamed) to test a refresh; GET / prints the
 links. Prints the link to add the subscription to Crown (throne://addsub/...) and one more link for «Мои серверы».
@@ -35,6 +36,7 @@ until the text changes.
 import argparse
 import base64
 import json
+import secrets
 import socket
 import sys
 import time
@@ -42,7 +44,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 METHOD = "aes-128-gcm"
-PASSWORD = "crown-test"
+# New on each run: the servers listen on the network address, so no one else on the network knows it.
+PASSWORD = secrets.token_urlsafe(16)
 DEAD_HOST = "203.0.113.{}"
 
 # (name, working). Working servers get consecutive ports from --ss-base, the dead ones TEST-NET addresses.
