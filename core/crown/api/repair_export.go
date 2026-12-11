@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"ThroneCore/crown/redact"
 	"ThroneCore/crown/repair"
 	"ThroneCore/crown/repair/report"
 )
@@ -35,11 +35,10 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 		Config:    request.GetConfig(),
 		CreatedAt: createdAt,
 	}
-	redactor := newReportRedactor(request.GetServers(), request.GetSubscriptions(), request.GetSecrets())
+	// One redactor for the whole archive: a name has one label in every file. No named servers and no other
+	// profiles' names: every server is numbered, as in the «Починка» export of Crown.
+	redactor := redact.New(request.GetServers(), request.GetSubscriptions(), request.GetSecrets(), nil, nil)
 	archive, err := report.Archive(in, redactor)
-	if err == nil {
-		err = redactor.Err()
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -118,11 +117,11 @@ func typed[K ~string](keys []string) []K {
 	return out
 }
 
-// The most values a request may list and their total size (with the escaped forms): they bound the cleaning's trie (its walk is bounded by
-// redactionBudget). A request over them is refused, never cleaned in part.
+// The most values a request may list and their total size: they bound the redactor's work over up to 10 MB of
+// text. A request over them is refused, never cleaned in part.
 const (
 	maxRedactionValues = 20000
-	maxRedactionBytes  = 256 << 10
+	maxRedactionBytes  = 1 << 20
 )
 
 func checkRedactionLists(request *RepairExportRequest) error {
@@ -130,9 +129,7 @@ func checkRedactionLists(request *RepairExportRequest) error {
 	for _, list := range [][]string{request.GetServers(), request.GetSubscriptions(), request.GetSecrets()} {
 		count += len(list)
 		for _, value := range list {
-			// The trie also holds the value's JSON-escaped forms, up to 6 times longer.
-			escaped, _ := json.Marshal(value)
-			total += len(value) + len(escaped)
+			total += len(value)
 		}
 	}
 	if count > maxRedactionValues {

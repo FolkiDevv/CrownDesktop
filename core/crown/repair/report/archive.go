@@ -22,10 +22,16 @@ const MaxConfig = 5 << 20
 // Entries are the archive's files, in this order.
 var Entries = []string{"report.txt", "report.json", "core.log", "config.json"}
 
-// Redactor cleans a text of the archive of servers, subscriptions and secrets (core/crown/redact, issue #86). One
+// Redactor cleans a text of the archive of servers, subscriptions and secrets (core/crown/redact.Redactor). One
 // instance cleans the whole archive, so a name has one label in every file.
 type Redactor interface {
 	RedactText(text string) string
+}
+
+// JSONRedactor also cleans a JSON document as a tree and keeps it valid JSON (redact.Redactor.RedactJSON). The JSON
+// files of a Redactor without it are cleaned by RedactJSON.
+type JSONRedactor interface {
+	RedactJSON(text string) string
 }
 
 // Input is everything the archive is built from; nothing is read from the disk.
@@ -72,9 +78,13 @@ func Archive(in Input, redactor Redactor) ([]byte, error) {
 			return nil, err
 		}
 		text := files[name]
-		if json.Valid([]byte(text)) {
+		jsonRedactor, tree := redactor.(JSONRedactor)
+		switch valid := json.Valid([]byte(text)); {
+		case valid && tree:
+			text = jsonRedactor.RedactJSON(text)
+		case valid:
 			text = RedactJSON(text, redactor)
-		} else {
+		default:
 			text = redactor.RedactText(text)
 		}
 		if _, err := w.Write([]byte(text)); err != nil {
