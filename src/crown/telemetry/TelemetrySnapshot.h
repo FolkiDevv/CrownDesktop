@@ -32,6 +32,8 @@ namespace Crown::Telemetry {
         QTimer m_soon;
         QTimer m_hourly;
         QString m_soonReason;
+        // <data dir>/crown/telemetry/snapshot.json, fixed at Install: the current directory is the data dir then (Bootstrap).
+        QString m_statePath;
         bool m_running = false;
         bool m_again = false;
         // The last SnapshotQueue::Outcome, -1 before the first check.

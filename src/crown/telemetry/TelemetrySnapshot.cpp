@@ -287,6 +287,7 @@ namespace Crown::Telemetry {
 
     void TelemetrySnapshot::Install() {
         auto *self = instance();
+        self->m_statePath = SnapshotQueue::StatePath(QDir::currentPath());
         auto *events = Engine::EngineEvents::instance();
         connect(events, &Engine::EngineEvents::settingsChanged, self, [self] { self->checkSoon(QStringLiteral("settings")); });
         connect(events, &Engine::EngineEvents::groupsChanged, self, [self] { self->checkSoon(QStringLiteral("groups")); });
@@ -316,7 +317,7 @@ namespace Crown::Telemetry {
             return;
         }
         m_running = true;
-        const QString statePath = SnapshotQueue::StatePath(QDir::currentPath());
+        const QString statePath = m_statePath;
         QPointer<TelemetrySnapshot> guard(this);
         runOnNewThread([guard, statePath, reason] {
             QString note;
