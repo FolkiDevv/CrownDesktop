@@ -44,6 +44,7 @@
 | `telemetry/RemoteChange*` | #105: `RemoteChanges` — применение **Удалённых изменений** и ответ ядру, `RemoteChangeText` — их тексты. Подробнее — «Удалённые изменения». |
 | `ui/telemetry/` | #105: `RemoteHistory` — «Изменения администратора» и уведомление в трее. |
 | `repair/RepairReport.*`, `ui/repair/RepairReportSave.*` | #95, #109: отчёт «Починки» — что клиент отдаёт ядру (`BuildRequest`), «Сохранить отчёт» и «Отправить в поддержку» (`RepairReportSave`). Подробнее — «Починка». |
+| `telemetry/TelemetryClient.*`, `telemetry/Subscription*` | #103: `TelemetryClient` — Устройство для ядра, файл состояния телеметрии, поводы для отправки; `SubscriptionTelemetry` — HWID Своей подписки по хопам и событие `subscription_update`; `SubscriptionEvent` — поля события, чистые функции. Подробнее — «Телеметрия». |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -76,6 +77,8 @@
 | `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
 | `src/engine/autoselector/AutoSelectorController.cpp` | #139: старты пересборки несут причину в `StartRequest::autoRebuild`: `exhausted` (`onPoolExhausted`), `group_changed` (`onSubscriptionGroupChanged`), `finish_early` (`finishEarlySweep`) |
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
+| `include/global/HTTPRequestHelper.hpp`, `src/global/HTTPRequestHelper.cpp` | #103: `HttpGetOptions::hopHeaders` — заголовки для каждого хопа запроса; с ними `HttpGet` сам проходит редиректы (не с https на http, не больше 50). `HTTPResponse` несёт `networkError` и `tooLarge` |
+| `include/configs/sub/GroupUpdater.hpp`, `src/configs/sub/GroupUpdater.cpp` | #103: `fetch` при выключенной отправке HWID берёт `Crown::Telemetry::OwnHopHeaders`; `UpdateOutcome` несёт `FetchFailure`, `received`, `admitted`; конец задачи обновления зовёт `Crown::Telemetry::SubscriptionUpdated` |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 | `src/global/Logger.cpp` | #106: `Init` после чистого завершения сохраняет журнал прошлого запуска как `logs/previous.log` (вместо обрезки), чтобы «Отправить журнал в поддержку» отправил и его |
 | `src/main.cpp` | #102: `Crown::Telemetry::Crashes::Start(Logging::CrashDir(), arguments)` сразу после `StartLogging` |
@@ -350,3 +353,14 @@
 - Настройки по умолчанию (`SubscriptionDefaults::ApplyOnce`, один раз на профиль, ключ `CrownSettings` `subscription_defaults_applied`): `sub_send_hwid`, `sub_respect_server_interval` и `sub_auto_update = 1440`. Меняется только значение, которое всё ещё равно умолчанию Throne; любое другое — выбор пользователя, его не трогаем. Выключенное автообновление остаётся выключенным.
 - После первой подписки (других подписок нет) импорт показывает сводку «Подписка добавлена» (`SubscriptionDialogs::Summary`): серверы и страны, трафик, срок и «Мы включили:» — «Авто», если выбран он; обновление подписки, если оно идёт (`ResolveAutoUpdate`); «Умный режим», пока нет режима трафика «Авто» (#33). Подписка, добавленная по ссылке без имени, получает имя из `Profile-Title`.
 - Проверка вживую: `script/crown/test-subscription.py` отдаёт все заголовки подписки и печатает User-Agent и HWID каждого запроса.
+
+## Телеметрия
+
+Логика телеметрии — в ядре (`core/crown/telemetry`, #96); клиент собирает входы, хранит файл состояния и даёт поводы. `Crown::Telemetry::TelemetryClient::instance()` (`telemetry/TelemetryClient.h`, #103) запускается из `Crown::Ui::Install`.
+
+- **Каждый процесс ядра** (`CoreSupervisor::rpcConnected`): сначала `CrownTelemetryRestoreState` с содержимым `<данные>/crown/telemetry/state.bin`, затем `CrownTelemetrySetDevice`, затем сигнал `restored()`. Файла нет или он битый — ядро начинает с пустого состояния, пользователю ничего не показывается. Ядро без телеметрии (ответ «telemetry: not ready») — клиент молчит до следующего ядра.
+- **Файл состояния** пишется только для ядра, которому уже отдано состояние: долгий опрос `CrownTelemetryExportState`, запись целиком через временный файл (`QSaveFile`) при каждой новой ревизии и при выходе. Когда ядро уходит (`CoreSupervisor::stateChanged`), ответы старого ядра в файл не попадают. `SaveNow()` — синхронная запись с рабочего потока (#105 зовёт её перед применением Удалённого изменения).
+- **Устройство** (`SetDevice`): все подписки с URL и эффективным HWID (`Subscription::ResolveIdentity(группа).device.hwid`: свой параметр, затем HWID группы), версии клиента и ОС, модель из `x-device-model` (группы первой Своей подписки, иначе общая). Отправляется после рестора, через 0,5 с после записи групп (`EngineEvents::groupsChanged`, `subscriptionNewGroup`) и после смены `sub_custom_hwid_params`.
+- **Поводы** (`CrownTelemetryTrigger`): `foreground` — простое окно показано (или уже было на экране к рестору); `subscription` — среди подписок появилась новая Своя (первый `SetDevice` процесса ядра только запоминает их); `exit` — при выходе (`ExitController::sessionPersisting`), ожидание отправки не больше 5 с, затем последний экспорт.
+- **HWID Своей подписки**: при выключенной отправке HWID `GroupUpdater::fetch` спрашивает `OwnHopHeaders`. Для Своей подписки (`CrownTelemetryIsOwn`) HWID-заголовки получает каждый хоп, чей хост Свой; редирект на чужой хост их не получает. Хэши хостов есть только в ядре.
+- **`subscription_update`**: конец каждого обновления группы (`GroupUpdater::refreshJob`) → `SubscriptionUpdated`. Только для Своей подписки с shortUuid и только после рестора. Поля — `SubscriptionEvent::FieldsOf`: хэш подписки, повод (`first`/`manual`/`auto`; `MarkNextTrigger(gid, "repair"|"remote")` для «Починки» и Удалённых изменений), исход, длительность, счёт серверов, вид ошибки, группы проблем разбора без текста.

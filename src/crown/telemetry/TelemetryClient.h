@@ -1,0 +1,92 @@
+#pragma once
+
+#include <atomic>
+#include <mutex>
+
+#include <QByteArray>
+#include <QObject>
+#include <QPointer>
+#include <QSet>
+#include <QString>
+
+class QThreadPool;
+class QTimer;
+
+namespace Crown::Telemetry {
+    // The client's side of telemetry (#103): the core keeps the queue in memory and writes no file of it (PR #63), so
+    // this class
+    // - gives every new core process its stored state (CrownTelemetryRestoreState) and then the device
+    //   (CrownTelemetrySetDevice: every subscription with its effective HWID, the versions, the model);
+    // - stores each new revision of the state (a long poll of CrownTelemetryExportState) in
+    //   <data>/crown/telemetry/state.bin, written whole or not at all;
+    // - sends the device again after every write of the groups, and the causes to send: the window shown
+    //   ("foreground"), an own subscription appeared ("subscription"), the exit ("exit", waited for up to 5 s).
+    // The logic of telemetry is the core's (core/crown/telemetry). The object lives on the main thread; the RPC calls run
+    // on worker threads.
+    class TelemetryClient : public QObject {
+        Q_OBJECT
+
+    public:
+        // Path of the state file under the data directory (the working directory).
+        static constexpr auto StatePath = "crown/telemetry/state.bin";
+
+        static TelemetryClient *instance();
+
+        // Once, from Crown::Ui::Install on the main thread: follows the core, the groups and the exit; window is the
+        // simple window, whose showing is the "foreground" cause.
+        void install(QObject *window);
+
+        // Exports the state and writes the file now (ExportState without a wait). Any thread but the main one: it
+        // blocks on the core. False when the state of the running core was not restored yet (nothing may be written
+        // then), the core did not answer or the file was not written. A remote change the core has claimed is saved
+        // so before it is applied (#105).
+        bool SaveNow();
+
+        // The running core process got its stored state and the device: the other telemetry calls may start.
+        [[nodiscard]] bool isRestored() const;
+
+    signals:
+        // Main thread: after the stored state and the device went to a new core process. Not for a core without
+        // telemetry (a build before #96). A new core connection (CoreSupervisor::rpcConnected) makes it stale.
+        void restored();
+
+    protected:
+        bool eventFilter(QObject *watched, QEvent *event) override;
+
+    private:
+        explicit TelemetryClient(QObject *parent = nullptr);
+
+        // Main thread.
+        void onCoreConnected();
+        void onCoreStateChanged(int state);
+        void scheduleDevice();
+        void onExit();
+        void trigger(const QString &reason);
+        // Worker threads: CrownTelemetryTrigger for the core of gen; false when it did not take the cause.
+        bool sendCause(quint64 gen, const QString &reason);
+
+        // Worker threads.
+        void restore(quint64 gen);
+        void sendDevice(quint64 gen, bool afterRestore);
+        void exportLoop(quint64 gen);
+        bool writeState(quint64 gen, const QByteArray &state);
+        [[nodiscard]] QByteArray readState() const;
+        [[nodiscard]] bool current(quint64 gen) const;
+
+        QString m_path;
+        QPointer<QObject> m_window;
+        QThreadPool *m_serial = nullptr;
+        QTimer *m_deviceTimer = nullptr;
+        // Bumped whenever the core connection changes: a call of an older generation must never write the file.
+        std::atomic<quint64> m_gen{0};
+        // The generation whose RestoreState has answered (and whose SetDevice went out).
+        std::atomic<quint64> m_restoredGen{0};
+        // The generation whose core answered CrownTelemetryTrigger with "not ready".
+        std::atomic<quint64> m_causesOffGen{0};
+        std::mutex m_fileMu;
+        // The serial pool only: the URLs of the own subscriptions the last SetDevice saw.
+        QSet<QString> m_ownUrls;
+        bool m_ownKnown = false;
+        bool m_installed = false;
+    };
+} // namespace Crown::Telemetry

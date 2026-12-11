@@ -32,6 +32,7 @@
 #include "src/crown/subscriptions/SubscriptionDefaults.h"
 #include "src/crown/telemetry/TelemetrySnapshot.h"
 #include "src/crown/telemetry/RemoteChanges.h"
+#include "src/crown/telemetry/TelemetryClient.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/telemetry/RemoteHistory.h"
@@ -109,6 +110,7 @@ namespace Crown::Ui {
         Crown::Telemetry::RemoteChanges::instance()->install();
         // Once the engine is up (Engine::host()->init runs after Install): the subscription defaults of #43, once per profile.
         QTimer::singleShot(0, qApp, [] { Crown::Subscriptions::Defaults::ApplyOnce(); });
+        Crown::Telemetry::TelemetryClient::instance()->install(s.simple);
     }
 
     void ApplyTrays() {

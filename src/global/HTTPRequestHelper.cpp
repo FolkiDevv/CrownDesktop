@@ -23,6 +23,8 @@ namespace Configs_network {
     namespace {
         constexpr int kDownloadAssetIdleTimeoutMs = 30000;
         constexpr int kDownloadAssetBatchBytes = 1024 * 1024;
+        // QNetworkRequest's own default limit, for the redirects HttpGet follows itself.
+        constexpr int kHttpGetMaxRedirects = 50;
 
         QMutex downloadProgressSinkMutex;
         NetworkRequestHelper::DownloadProgressSink downloadProgressSink;
@@ -84,61 +86,91 @@ namespace Configs_network {
             return HTTPResponse{QObject::tr("The selected TLS version is not supported on this system.")};
         }
         const qint64 maxBytes = options.maxBytes;
-        QNetworkRequest request;
         QNetworkAccessManager accessManager;
         accessManager.setTransferTimeout(10000);
-        request.setUrl(url);
         QString proxyError;
         if (RequestUsesMixedInbound(options.useProxy, &proxyError)) accessManager.setProxy(MixedInboundProxy());
         else if (!proxyError.isEmpty()) return HTTPResponse{proxyError};
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-        request.setAttribute(QNetworkRequest::Http2AllowedAttribute, options.http2);
-        request.setHeader(QNetworkRequest::KnownHeaders::UserAgentHeader,
-                          options.userAgent.isEmpty() ? Configs::dataManager->settingsRepo->GetUserAgent() : options.userAgent);
         const bool insecure = Configs::dataManager->settingsRepo->net_insecure && !options.strictTls;
-        auto ssl = request.sslConfiguration();
-        ssl.setProtocol(options.tlsProtocol);
-        if (insecure) ssl.setPeerVerifyMode(QSslSocket::PeerVerifyMode::VerifyNone);
-        request.setSslConfiguration(ssl);
-        for (const auto &[name, value] : options.headers) request.setRawHeader(name, value);
-        auto _reply = accessManager.get(request);
-        connect(_reply, &QNetworkReply::sslErrors, _reply, [insecure](const QList<QSslError> &errors) {
-            QStringList error_str;
-            for (const auto &err: errors) {
-                error_str << err.errorString();
+        // With hopHeaders the redirects are followed here, one request per hop, under the same rule as
+        // NoLessSafeRedirectPolicy: never from https to http.
+        const bool manualRedirects = static_cast<bool>(options.hopHeaders);
+        QUrl target(url);
+        for (int redirects = 0;; ++redirects) {
+            QNetworkRequest request;
+            request.setUrl(target);
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                                 manualRedirects ? QNetworkRequest::ManualRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
+            request.setAttribute(QNetworkRequest::Http2AllowedAttribute, options.http2);
+            request.setHeader(QNetworkRequest::KnownHeaders::UserAgentHeader,
+                              options.userAgent.isEmpty() ? Configs::dataManager->settingsRepo->GetUserAgent() : options.userAgent);
+            auto ssl = request.sslConfiguration();
+            ssl.setProtocol(options.tlsProtocol);
+            if (insecure) ssl.setPeerVerifyMode(QSslSocket::PeerVerifyMode::VerifyNone);
+            request.setSslConfiguration(ssl);
+            for (const auto &[name, value] : options.headers) request.setRawHeader(name, value);
+            if (manualRedirects) {
+                for (const auto &[name, value] : options.hopHeaders(target)) request.setRawHeader(name, value);
             }
-            MW_show_log(QString("SSL Errors: %1 %2").arg(error_str.join(","), insecure ? "(Ignored)" : ""));
-        });
-        QByteArray body;
-        bool tooLarge = false;
-        connect(_reply, &QNetworkReply::readyRead, _reply, [&] {
-            if (body.isEmpty()) {
-                const auto expected = _reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-                const qint64 reserveCap = maxBytes > 0 ? maxBytes : 256LL * 1024 * 1024;
-                if (expected > 0 && expected <= reserveCap) body.reserve(static_cast<qsizetype>(expected));
-            }
+            auto _reply = accessManager.get(request);
+            connect(_reply, &QNetworkReply::sslErrors, _reply, [insecure](const QList<QSslError> &errors) {
+                QStringList error_str;
+                for (const auto &err: errors) {
+                    error_str << err.errorString();
+                }
+                MW_show_log(QString("SSL Errors: %1 %2").arg(error_str.join(","), insecure ? "(Ignored)" : ""));
+            });
+            QByteArray body;
+            bool tooLarge = false;
+            connect(_reply, &QNetworkReply::readyRead, _reply, [&] {
+                if (body.isEmpty()) {
+                    const auto expected = _reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+                    const qint64 reserveCap = maxBytes > 0 ? maxBytes : 256LL * 1024 * 1024;
+                    if (expected > 0 && expected <= reserveCap) body.reserve(static_cast<qsizetype>(expected));
+                }
+                body += _reply->readAll();
+                if (maxBytes > 0 && body.size() > maxBytes) {
+                    tooLarge = true;
+                    _reply->abort();
+                }
+            });
+            QEventLoop loop;
+            connect(_reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            loop.exec();
             body += _reply->readAll();
-            if (maxBytes > 0 && body.size() > maxBytes) {
-                tooLarge = true;
-                _reply->abort();
-            }
-        });
-        QEventLoop loop;
-        connect(_reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-        loop.exec();
-        body += _reply->readAll();
 
-        HTTPResponse result;
-        result.header = _reply->rawHeaderPairs();
-        result.status = _reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (tooLarge) {
-            result.error = QObject::tr("Response larger than %1 MB").arg(maxBytes / (1024 * 1024));
-        } else {
-            result.error = _reply->error() == QNetworkReply::NetworkError::NoError ? "" : _reply->errorString();
-            result.data = std::move(body);
+            HTTPResponse result;
+            result.header = _reply->rawHeaderPairs();
+            result.status = _reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            result.networkError = _reply->error();
+            const QUrl location = _reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+            if (manualRedirects && !tooLarge && _reply->error() == QNetworkReply::NoError && result.status >= 300 &&
+                result.status < 400 && location.isValid()) {
+                _reply->deleteLater();
+                const QUrl next = target.resolved(location);
+                if (target.scheme() == QLatin1String("https") && next.scheme() != QLatin1String("https")) {
+                    result.error = QObject::tr("Insecure redirect");
+                    result.networkError = QNetworkReply::InsecureRedirectError;
+                    return result;
+                }
+                if (redirects >= kHttpGetMaxRedirects) {
+                    result.error = QObject::tr("Too many redirects");
+                    result.networkError = QNetworkReply::TooManyRedirectsError;
+                    return result;
+                }
+                target = next;
+                continue;
+            }
+            if (tooLarge) {
+                result.tooLarge = true;
+                result.error = QObject::tr("Response larger than %1 MB").arg(maxBytes / (1024 * 1024));
+            } else {
+                result.error = _reply->error() == QNetworkReply::NetworkError::NoError ? "" : _reply->errorString();
+                result.data = std::move(body);
+            }
+            _reply->deleteLater();
+            return result;
         }
-        _reply->deleteLater();
-        return result;
     }
 
     QString NetworkRequestHelper::GetHeader(const QList<QPair<QByteArray, QByteArray>> &header, const QString &name) {

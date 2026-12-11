@@ -320,6 +320,16 @@ set(CROWN_SOURCES_START_TELEMETRY
         src/crown/telemetry/StartServers.cpp
 )
 
+# ---- #103 Telemetry: the device, the state on disk, the causes to send, subscription_update ----
+set(CROWN_SOURCES_TELEMETRY_DEVICE
+        src/crown/telemetry/SubscriptionEvent.h
+        src/crown/telemetry/SubscriptionEvent.cpp
+        src/crown/telemetry/SubscriptionTelemetry.h
+        src/crown/telemetry/SubscriptionTelemetry.cpp
+        src/crown/telemetry/TelemetryClient.h
+        src/crown/telemetry/TelemetryClient.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -343,6 +353,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_REPORT}
         ${CROWN_SOURCES_REMOTE_CHANGES}
         ${CROWN_SOURCES_START_TELEMETRY}
+        ${CROWN_SOURCES_TELEMETRY_DEVICE}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
