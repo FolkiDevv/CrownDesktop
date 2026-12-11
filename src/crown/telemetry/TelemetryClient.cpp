@@ -195,8 +195,9 @@ namespace Crown::Telemetry {
         if (!ok) return false;
         if (revision != nullptr) *revision = exported.revision.value_or(0);
         const QByteArray state = Crown::API::Telemetry::FromBytes(exported.state);
-        // A core without the backend's address keeps no state: no file for it.
-        if (state.isEmpty() && !QFileInfo::exists(m_path)) return true;
+        // A core without the backend's address keeps no state (a core with it always exports its sections): an empty
+        // blob is never written, so such a build leaves the queue a build with telemetry stored.
+        if (state.isEmpty()) return true;
         if (!QDir().mkpath(QFileInfo(m_path).absolutePath())) {
             qWarning() << "telemetry: no folder for the state";
             return false;
