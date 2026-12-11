@@ -11,6 +11,7 @@
 #include "include/global/Utils.hpp"
 #include "include/stats/autoselector/AutoSelectorMonitor.hpp"
 #include "src/crown/autoselector/ExhaustedPool.h"
+#include "src/crown/connection/StartPrepare.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -238,7 +239,9 @@ namespace Engine {
                 if (const auto running = control_->runningSnapshot(); running == nullptr || running->id != ent->id) return;
                 MW_show_log(MainWindowTr::tr("[Auto selector] Every profile is measured and the best ones changed — rebuilding "
                                              "with the full ranking."));
-                startRanked(ent->id, [=, this] { control_->start(StartRequest{ent->id, false}); });
+                startRanked(ent->id, [=, this] {
+                    control_->start(StartRequest{ent->id, false, 0, Crown::Connection::kRebuildFinishEarly});
+                });
             });
         });
     }
@@ -279,7 +282,7 @@ namespace Engine {
 
         if (restartID < 0) return;
         MW_show_log(MainWindowTr::tr("[Auto selector] The subscription replaced profiles it was running on — rebuilding."));
-        control_->start(StartRequest{restartID, false});
+        control_->start(StartRequest{restartID, false, 0, Crown::Connection::kRebuildGroupChanged});
     }
 
     void AutoSelectorController::onPoolExhausted(int profileID, int pauseSecs) {
@@ -300,7 +303,7 @@ namespace Engine {
                     if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
                     MW_show_log(MainWindowTr::tr("[Auto selector] Every running profile stopped working through the hops in front "
                                                  "of it — rebuilding with the next candidates."));
-                    control_->start(StartRequest{runningID, false});
+                    control_->start(StartRequest{runningID, false, 0, Crown::Connection::kRebuildExhausted});
                 }, Qt::QueuedConnection);
             });
             return;
@@ -324,7 +327,9 @@ namespace Engine {
                 ++rankingInFlight_;
                 const auto restart = [=, this] {
                     if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
-                    startRanked(runningID, [=, this] { control_->start(StartRequest{runningID, false}); });
+                    startRanked(runningID, [=, this] {
+                        control_->start(StartRequest{runningID, false, 0, Crown::Connection::kRebuildExhausted});
+                    });
                 };
                 runOnNewThread([=, this] {
                     const bool startedEarly = rank(ent, false, rebuild.retested, restart);

@@ -238,7 +238,8 @@ namespace Engine {
             if (!resolved.interactive && !error.isEmpty()) MW_show_log(error);
             runOnUiThread([=, this] { emit startFinished(resolved.serial, resolved.profileId, outcome, error); });
         };
-        auto profile_start_stage2 = [=, this](const Engine::SlowOperation &slowStart) {
+        // switching: this start stops the running profile itself first (below).
+        auto profile_start_stage2 = [=, this](const Engine::SlowOperation &slowStart, bool switching) {
             libcore::LoadConfigReq req;
             req.core_config = QJsonObject2QString(result->coreConfig, true).toStdString();
             req.tun_ipv4_cidr = result->tunIPv4CIDR.toStdString();
@@ -279,8 +280,9 @@ namespace Engine {
                 req.extra_process_conf = result->extraCoreData->config.toStdString();
                 req.extra_no_out = result->extraCoreData->noLog;
             }
-            // Crown hook (#32): what the core does on top of this config at this Start (CrownPrepareStart).
-            Crown::Connection::PrepareStart(*result);
+            // Crown hook (#32, #139): what the core does on top of this config at this Start (CrownPrepareStart); a switch
+            // is a restart of the connection for its telemetry.
+            Crown::Connection::PrepareStart(*result, ent, switching, resolved.autoRebuild);
             bool rpcOK;
             const QString error = API::defaultClient->Start(&rpcOK, req);
             // Queued ahead of every dialog below, so none of them can be shown over the prompt.
@@ -410,7 +412,7 @@ namespace Engine {
 
         startCoordinatorQueue([=, this] {
             MW_show_log(">>>>>>>> " + MainWindowTr::tr("Starting profile %1").arg(ent->outbound->DisplayTypeAndName()));
-            const bool started = profile_start_stage2(slowStart);
+            const bool started = profile_start_stage2(slowStart, switching);
             if (!started) {
                 MW_show_log("<<<<<<<< " + MainWindowTr::tr("Failed to start profile %1").arg(ent->outbound->DisplayTypeAndName()));
             }
