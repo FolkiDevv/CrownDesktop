@@ -76,8 +76,11 @@ type Telemetry struct {
 	queue    queue
 	revision int64
 	changed  chan struct{}
-	// restoreClosed: SetDevice or an event came, or the state was restored: Restore is refused from then on.
+	// restoreClosed: SetDevice came, or the state was restored: Restore is refused from then on.
 	restoreClosed bool
+	// restoring is held by RestoreState for the whole restore and by SetDevice, so the two never overlap: the RPC
+	// server runs each call in its own goroutine, and a SetDevice sent before the restore answered waits for it.
+	restoring sync.Mutex
 
 	// OnTransition runs after a SetDevice turned telemetry on or off, outside the lock (#100: the farewell send).
 	OnTransition func(Transition)
@@ -162,6 +165,7 @@ func (t *Telemetry) SetDevice(subs []Subscription, device Device) bool {
 }
 
 func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transition) {
+	t.restoring.Lock()
 	t.access.Lock()
 	t.restoreClosed = true
 	t.device = device
@@ -190,6 +194,7 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 	enabled := t.enabledLocked()
 	hook := t.OnTransition
 	t.access.Unlock()
+	t.restoring.Unlock()
 	if transition != NoChange {
 		log.Printf("telemetry: %s", map[Transition]string{TurnedOn: "on", TurnedOff: "off"}[transition])
 		if hook != nil {
@@ -435,6 +440,8 @@ func (t *Telemetry) ExportState(ctx context.Context, known int64, wait time.Dura
 // RestoreState answers CrownTelemetryRestoreState: once, before the first SetDevice and the first event. An empty
 // blob restores nothing. A broken or foreign one is an error, and every section starts empty.
 func (t *Telemetry) RestoreState(data []byte) error {
+	t.restoring.Lock()
+	defer t.restoring.Unlock()
 	t.access.Lock()
 	if t.restoreClosed {
 		t.access.Unlock()

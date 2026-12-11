@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -344,6 +345,74 @@ func TestVersionCodeIsCrownsFormula(t *testing.T) {
 	} {
 		if got := VersionCode(version); got != want {
 			t.Fatalf("%s: %d", version, got)
+		}
+	}
+}
+
+// A SetDevice sent while the restore runs waits for it and applies on top: the restored switch cannot overwrite it.
+func TestSetDeviceWaitsForTheRestore(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	release := make(chan struct{})
+	loading := make(chan struct{})
+	RegisterSection("test_slow", Section{
+		Save: func() (json.RawMessage, error) { return json.RawMessage(`{}`), nil },
+		Load: func(raw json.RawMessage) error {
+			if raw != nil {
+				close(loading)
+				<-release
+			}
+			return nil
+		},
+	})
+	t.Cleanup(func() {
+		sectionsAccess.Lock()
+		delete(sections, "test_slow")
+		sectionsAccess.Unlock()
+	})
+	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
+
+	next, _ := testTelemetry(true)
+	restored := make(chan error)
+	go func() { restored <- next.RestoreState(blob) }()
+	<-loading
+	set := make(chan Transition)
+	// The last own subscription is gone since the blob was stored.
+	go func() { set <- reconcile(next, foreign) }()
+	select {
+	case <-set:
+		t.Fatal("SetDevice did not wait for the restore")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-restored; err != nil {
+		t.Fatal(err)
+	}
+	if transition := <-set; transition != TurnedOff || next.Enabled() {
+		t.Fatal(transition, next.Enabled())
+	}
+}
+
+// A restored body is taken as the export writes it again, so a stored body cannot grow past the limits on export.
+func TestRestoredBodiesAreNormalized(t *testing.T) {
+	blob := func(body string) []byte {
+		return []byte(string(stateMagic) + `{"format":1,"sections":{"switch":{"enabled":true,"on_since":1,"pairs":[]},` +
+			`"queue":{"seq":1,"dropped":{"age":0,"overflow":0,"rejected":0},"events":[{"id":"a","seq":1,"vc":1,"t":1,` +
+			`"body":` + body + `}]}}}`)
+	}
+	tm, _ := testTelemetry(true)
+	if err := tm.RestoreState(blob(`{ "x" : "<>" }`)); err != nil {
+		t.Fatal(err)
+	}
+	// encoding/json escapes < and > as a backslash, u003c and u003e.
+	escaped := `{"x":"` + `\` + "u003c" + `\` + "u003e" + `"}`
+	if events := tm.Pending(1, MaxBytes); string(events[0].Body) != escaped || tm.queue.bytes != len(events[0].Body) {
+		t.Fatal(string(events[0].Body), tm.queue.bytes)
+	}
+	for _, body := range []string{`[1]`, `"x"`, `null`, `{"x":"` + strings.Repeat("<", MaxEventBytes/6) + `"}`} {
+		next, _ := testTelemetry(true)
+		if err := next.RestoreState(blob(body)); !errors.Is(err, errBadState) {
+			t.Fatal(body[:min(len(body), 20)], err)
 		}
 	}
 }

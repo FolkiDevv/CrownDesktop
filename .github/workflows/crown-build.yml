@@ -15,8 +15,9 @@ on:
       telemetry-url:
         description: >-
           The telemetry build values (core/crown/telemetry, checked by script/build_go.sh): the backend's address,
-          the own subscription hosts and the public keys of remote changes. Empty builds the core without telemetry,
-          as every pull request build does.
+          the SHA-256 hashes of the own subscription hosts (never the hosts: the logs show these values; go run
+          ./crown/telemetry/cmd/ldflags -hash host) and the public keys of remote changes. Empty builds the core
+          without telemetry, as every pull request build does.
         type: string
         default: ""
       telemetry-domains:

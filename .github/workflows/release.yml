@@ -74,7 +74,9 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.app-version }}
       # The telemetry build values are repository variables (not secrets: an address, host hashes and public keys, as
-      # Crown keeps them); a called workflow sees no environment's. Without them the release has no telemetry (#107).
+      # Crown keeps them); a called workflow sees no environment's. CROWN_TELEMETRY_DOMAINS holds the hosts' hashes,
+      # never the hosts: the logs show it, and the build refuses a host there. Without them the release has no telemetry
+      # (#107).
       telemetry-url: ${{ vars.CROWN_TELEMETRY_URL }}
       telemetry-domains: ${{ vars.CROWN_TELEMETRY_DOMAINS }}
       telemetry-keys: ${{ vars.CROWN_TELEMETRY_KEYS }}

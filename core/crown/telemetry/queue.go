@@ -111,7 +111,9 @@ func (q *queue) trimOverflow() int {
 		delete(q.ids, e.ID)
 		q.bytes -= e.Size()
 	}
-	q.events = slices.Clone(q.events[cut:])
+	if cut > 0 {
+		q.events = slices.Clone(q.events[cut:])
+	}
 	q.dropped.Overflow += int64(cut)
 	return cut
 }
@@ -184,7 +186,9 @@ func (q *queue) save() queueSection {
 	return queueSection{Seq: q.seq, Dropped: q.dropped, Events: q.events}
 }
 
-// load checks a stored queue whole before it takes it: a foreign or damaged one is an error.
+// load checks a stored queue whole before it takes it: a foreign or damaged one is an error. Each body is taken as
+// encoding/json writes it (compact, HTML escaped), as the export writes it again: a stored body written otherwise would
+// grow on export past the limits it was checked against.
 func loadQueue(s queueSection) (queue, error) {
 	var q queue
 	if s.Seq < 0 || s.Dropped.Age < 0 || s.Dropped.Overflow < 0 || s.Dropped.Rejected < 0 {
@@ -193,6 +197,11 @@ func loadQueue(s queueSection) (queue, error) {
 	q.seq, q.dropped = s.Seq, s.Dropped
 	last := int64(0)
 	for _, e := range s.Events {
+		if body, err := json.Marshal(e.Body); err == nil && len(body) > 0 && body[0] == '{' {
+			e.Body = body
+		} else {
+			return queue{}, errBadState
+		}
 		if e.ID == "" || len(e.ID) > 64 || q.ids[e.ID] || e.Seq <= last || e.Seq > s.Seq || len(e.Body) > MaxEventBytes ||
 			!json.Valid(e.Body) {
 			return queue{}, errBadState
