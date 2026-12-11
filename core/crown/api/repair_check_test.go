@@ -498,17 +498,6 @@ func TestRepairStepErrorAndPanic(t *testing.T) {
 	}
 }
 
-// Until netcheck is in, every check of the core is skipped/error with a note that says so.
-func TestRepairPendingNetcheck(t *testing.T) {
-	useChecks(t)
-	repairNet = pendingNetcheck{}
-	got := check(t, repair.Internet, nil)
-	wants(t, got, repair.Skipped, repair.SkipError)
-	if !strings.Contains(got.GetNote(), "#87") {
-		t.Errorf("note %q", got.GetNote())
-	}
-}
-
 // The client stops «Починка»: the call ends with the cancellation.
 func TestRepairStepStopped(t *testing.T) {
 	f := useChecks(t)

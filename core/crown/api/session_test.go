@@ -377,6 +377,10 @@ func TestCoreHooks(t *testing.T) {
 	if running.AutoTag != "Авто" || running.AutoWhitelistTag != "Авто · белые списки" || running.Mark != 0x2023 || running.Core == nil {
 		t.Fatalf("attached %+v", running)
 	}
+	// «Починка» asks DNS through the running core and gets past its Tun.
+	if box, mark := runningCore(); box == nil || mark != 0x2023 {
+		t.Fatalf("running core %v, mark %#x", box, mark)
+	}
 	// A core with a default outbound gave the store its dialer; Stop takes it back.
 	wiringAccess.Lock()
 	coreDialer = checkconfig.DialFunc(func(context.Context, string, string) (net.Conn, error) { return nil, nil })
@@ -387,6 +391,9 @@ func TestCoreHooks(t *testing.T) {
 	if currentDialer() != nil {
 		t.Fatal("the stopped core still dials the check configuration")
 	}
+	if box, mark := runningCore(); box != nil || mark != 0 {
+		t.Fatalf("the stopped core is still running for «Починка»: %v, mark %#x", box, mark)
+	}
 
 	// A Start without CrownPrepareStart: no managed selectors.
 	CoreStarted(context.Background(), 0, nil)
@@ -396,6 +403,10 @@ func TestCoreHooks(t *testing.T) {
 	if running.AutoTag != "" || running.AutoWhitelistTag != "" {
 		t.Fatalf("attached %+v", running)
 	}
+	// The core of this test does not run on for the tests after it.
+	wiringAccess.Lock()
+	coreBox, coreMark = nil, 0
+	wiringAccess.Unlock()
 }
 
 func equalState(a, b *AutoState) bool {
