@@ -1146,11 +1146,13 @@ type TelemetryRemoteHistoryEntry struct {
 	// When the core took the change.
 	ReceivedT int64 `protobuf:"varint,3,opt,name=received_t,json=receivedT,proto3" json:"received_t,omitempty"`
 	// "" while the client has not answered, then the status of its result.
-	Status        string   `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
-	SettingsJson  string   `protobuf:"bytes,5,opt,name=settings_json,json=settingsJson,proto3" json:"settings_json,omitempty"`
-	ActionsJson   string   `protobuf:"bytes,6,opt,name=actions_json,json=actionsJson,proto3" json:"actions_json,omitempty"`
-	Skipped       []string `protobuf:"bytes,7,rep,name=skipped,proto3" json:"skipped,omitempty"`
-	LogId         string   `protobuf:"bytes,8,opt,name=log_id,json=logId,proto3" json:"log_id,omitempty"`
+	Status       string   `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	SettingsJson string   `protobuf:"bytes,5,opt,name=settings_json,json=settingsJson,proto3" json:"settings_json,omitempty"`
+	ActionsJson  string   `protobuf:"bytes,6,opt,name=actions_json,json=actionsJson,proto3" json:"actions_json,omitempty"`
+	Skipped      []string `protobuf:"bytes,7,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	LogId        string   `protobuf:"bytes,8,opt,name=log_id,json=logId,proto3" json:"log_id,omitempty"`
+	// The reasons of a rejected change (bad_signature, replay, …).
+	Reasons       []string `protobuf:"bytes,9,rep,name=reasons,proto3" json:"reasons,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1239,6 +1241,13 @@ func (x *TelemetryRemoteHistoryEntry) GetLogId() string {
 		return x.LogId
 	}
 	return ""
+}
+
+func (x *TelemetryRemoteHistoryEntry) GetReasons() []string {
+	if x != nil {
+		return x.Reasons
+	}
+	return nil
 }
 
 type TelemetryRemoteHistory struct {
@@ -1616,7 +1625,7 @@ const file_telemetry_proto_rawDesc = "" +
 	"\askipped\x18\x04 \x03(\tR\askipped\x12\x15\n" +
 	"\x06log_id\x18\x05 \x01(\tR\x05logId\"%\n" +
 	"#TelemetryRemoteChangeResultResponse\"\x1f\n" +
-	"\x1dTelemetryRemoteHistoryRequest\"\xf8\x01\n" +
+	"\x1dTelemetryRemoteHistoryRequest\"\x92\x02\n" +
 	"\x1bTelemetryRemoteHistoryEntry\x12\x1b\n" +
 	"\tchange_id\x18\x01 \x01(\tR\bchangeId\x12\f\n" +
 	"\x01n\x18\x02 \x01(\x03R\x01n\x12\x1d\n" +
@@ -1626,7 +1635,8 @@ const file_telemetry_proto_rawDesc = "" +
 	"\rsettings_json\x18\x05 \x01(\tR\fsettingsJson\x12!\n" +
 	"\factions_json\x18\x06 \x01(\tR\vactionsJson\x12\x18\n" +
 	"\askipped\x18\a \x03(\tR\askipped\x12\x15\n" +
-	"\x06log_id\x18\b \x01(\tR\x05logId\"V\n" +
+	"\x06log_id\x18\b \x01(\tR\x05logId\x12\x18\n" +
+	"\areasons\x18\t \x03(\tR\areasons\"V\n" +
 	"\x16TelemetryRemoteHistory\x12<\n" +
 	"\aentries\x18\x01 \x03(\v2\".crown.TelemetryRemoteHistoryEntryR\aentries\"\xd1\x01\n" +
 	"\x17TelemetrySendLogRequest\x12\x16\n" +

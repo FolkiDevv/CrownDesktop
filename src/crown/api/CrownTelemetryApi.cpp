@@ -14,6 +14,8 @@ namespace Crown::API::Telemetry {
         constexpr int kMaxSendLogWaitMs = 100000;
         // A waiting call waits this much longer than the core: the answer is on its way when the wait runs out.
         constexpr int kWaitMarginMs = 10000;
+        // CrownTelemetrySendLog packs the log before it answers, even without a wait: never under the channel's default.
+        constexpr int kMinSendLogTimeoutMs = 30000;
 
         int Clamp(int waitMs, int max) { return std::clamp(waitMs, 0, max); }
     } // namespace
@@ -23,8 +25,9 @@ namespace Crown::API::Telemetry {
         return {begin, begin + data.size()};
     }
 
-    QByteArray FromBytes(const std::vector<std::byte> &data) {
-        return {reinterpret_cast<const char *>(data.data()), static_cast<qsizetype>(data.size())};
+    QByteArray FromBytes(const std::optional<std::vector<std::byte>> &data) {
+        if (!data || data->empty()) return {};
+        return {reinterpret_cast<const char *>(data->data()), static_cast<qsizetype>(data->size())};
     }
 
     bool SetDevice(::API::Client *client, bool *rpcOK, const crown::TelemetrySetDeviceRequest &request, QString *coreError) {
@@ -120,7 +123,8 @@ namespace Crown::API::Telemetry {
         const int waitMs = Clamp(request.wait_ms.value_or(0), kMaxSendLogWaitMs);
         clamped.wait_ms = waitMs;
         crown::TelemetrySendLogResponse reply;
-        *rpcOK = Call(client, "CrownTelemetrySendLog", clamped, reply, coreError, waitMs + kWaitMarginMs);
+        *rpcOK = Call(client, "CrownTelemetrySendLog", clamped, reply, coreError,
+                       std::max(waitMs + kWaitMarginMs, kMinSendLogTimeoutMs));
         return *rpcOK ? reply : crown::TelemetrySendLogResponse{};
     }
 

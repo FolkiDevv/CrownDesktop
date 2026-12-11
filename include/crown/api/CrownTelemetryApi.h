@@ -5,6 +5,7 @@
 #endif
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include <QByteArray>
@@ -21,7 +22,8 @@ namespace API {
 // error or why the call failed. A method whose task is not merged yet fails with the core's "telemetry: not ready".
 //
 // The core keeps the state of telemetry in memory only: the client stores ExportState's blob and gives it back with
-// RestoreState at the next start, before the first event.
+// RestoreState at the next start. The order at the start of every core process: RestoreState, then SetDevice, then the
+// rest; no ExportState blob is written over the stored one before RestoreState has answered.
 namespace Crown::API::Telemetry {
     // Every subscription with its effective HWID, the client's and the OS's version and the model. Returns whether
     // telemetry is on: the build has the backend's address and an own subscription is among them.
@@ -41,7 +43,8 @@ namespace Crown::API::Telemetry {
     crown::TelemetryState ExportState(::API::Client *client, bool *rpcOK, qint64 knownRevision = 0, int waitMs = 0,
                                       QString *coreError = nullptr);
 
-    // Gives the stored blob to a new core process, before the first event. A broken or foreign blob fails the call.
+    // Gives the stored blob to a new core process: once, before the first SetDevice. An empty blob restores nothing and
+    // succeeds; a broken or foreign one fails the call, and the state starts empty.
     void RestoreState(::API::Client *client, bool *rpcOK, const QByteArray &state, QString *coreError = nullptr);
 
     // What the «Телеметрия» section shows.
@@ -71,5 +74,5 @@ namespace Crown::API::Telemetry {
 
     // QByteArray and the bytes fields of telemetry.proto.
     std::vector<std::byte> ToBytes(const QByteArray &data);
-    QByteArray FromBytes(const std::vector<std::byte> &data);
+    QByteArray FromBytes(const std::optional<std::vector<std::byte>> &data);
 } // namespace Crown::API::Telemetry

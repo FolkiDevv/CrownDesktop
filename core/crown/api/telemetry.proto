@@ -12,6 +12,10 @@ option go_package = "ThroneCore/crown/api;api";
 // core neither (PR #63): the client stores the state blob of CrownTelemetryExportState and gives it back with
 // CrownTelemetryRestoreState at the next start.
 //
+// The order at the start of every core process (a restart by the client too): CrownTelemetryRestoreState first, then
+// CrownTelemetrySetDevice, then everything else. The client writes no CrownTelemetryExportState blob over its stored
+// one before CrownTelemetryRestoreState has answered, or a fresh core's empty state would replace the stored queue.
+//
 // Without the backend's address in the build (CROWN_TELEMETRY_URL) or without an own subscription telemetry is off:
 // nothing is queued or sent, CrownTelemetryStatus says enabled = false and CrownTelemetryRecord queues nothing.
 //
@@ -21,7 +25,7 @@ option go_package = "ThroneCore/crown/api;api";
 service CrownTelemetryService {
   // The device as the client sees it: every subscription with its effective HWID, the client's and the OS's version
   // and the model. The core decides which subscriptions are own (the host hash of the build) and so whether telemetry
-  // is on. Call it at the start, before the first CrownTelemetryRecord, and after every write of the groups. The URLs
+  // is on. Call it at the start, after CrownTelemetryRestoreState, and after every write of the groups. The URLs
   // are never logged.
   rpc CrownTelemetrySetDevice(TelemetrySetDeviceRequest) returns (TelemetrySetDeviceResponse);
   // Which of the URLs belong to own subscriptions: they get x-hwid and the other HWID headers even when sending the
@@ -32,8 +36,10 @@ service CrownTelemetryService {
   // The state blob for the client to store. A long poll as CrownQueryAutoState: with wait_ms > 0 the core answers
   // once the revision differs from known_revision, or after wait_ms (at most 20000).
   rpc CrownTelemetryExportState(TelemetryExportStateRequest) returns (TelemetryState);
-  // Gives the stored blob back to a new core process. Only before the first event: a later or a second call is an
-  // error. A broken or foreign blob is an error too, and the queue starts empty.
+  // Gives the stored blob back to a new core process. Accepted once, and only before the first
+  // CrownTelemetrySetDevice and the first event: a later or a second call is an error. An empty blob (nothing stored)
+  // succeeds and restores nothing. A broken or foreign blob is an error, and the state starts empty; the call still
+  // counts as the one.
   rpc CrownTelemetryRestoreState(TelemetryRestoreStateRequest) returns (TelemetryRestoreStateResponse);
   // What the «Телеметрия» section shows (#106).
   rpc CrownTelemetryStatus(TelemetryStatusRequest) returns (TelemetryStatus);
@@ -189,6 +195,8 @@ message TelemetryRemoteHistoryEntry {
   string actions_json = 6;
   repeated string skipped = 7;
   string log_id = 8;
+  // The reasons of a rejected change (bad_signature, replay, …).
+  repeated string reasons = 9;
 }
 
 message TelemetryRemoteHistory {
