@@ -998,6 +998,15 @@ namespace Subscription {
             subInfo.valid = true;
         }
 
+        // Crown (#44): panels such as Remnawave tell a device limit in a header, with the old servers or without any.
+        for (const auto *limitHeader : {"x-hwid-max-devices-reached", "x-hwid-limit"}) {
+            const QString flag = NetworkRequestHelper::GetHeader(resp.header, QString::fromLatin1(limitHeader)).trimmed();
+            if (flag.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0 || flag == QLatin1String("1")) {
+                subInfo.device_limit = true;
+                subInfo.valid = true;
+            }
+        }
+
         const QByteArray head = metadataHead(body);
         scan::forEachLine(scan::view(head), [&](std::string_view rawLine) -> bool {
             auto line = scan::trim(rawLine);
@@ -1171,8 +1180,10 @@ namespace Subscription {
             if (subInfo.valid) {
                 if (!subInfo.announce.isEmpty()) probeReport.addFatal(QObject::tr("Announcement from %1: %2").arg(group->name, subInfo.announce));
                 group->sub_info = subInfo;
+                group->sub_info.no_servers = true; // Crown (#44): the message replaces the servers, the old ones stay.
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44): the message shows now, not at the next redraw.
             }
             probeReport.addFatal(QObject::tr("No profiles found in the subscription: %1 was left unchanged.").arg(group->name));
             logImportReport(probeReport);
@@ -1188,6 +1199,7 @@ namespace Subscription {
                 group->sub_info = subInfo;
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44)
             }
             ImportReport filteredReport;
             filteredReport.addFatal(QObject::tr("The filters of %1 remove all %2 profiles of the subscription, so the group was left unchanged.")

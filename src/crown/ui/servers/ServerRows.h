@@ -148,11 +148,13 @@ namespace Crown::Ui {
 
     // A subscription's card above its countries (the mockup's .subcard): the name and the counts, «Обновить» and «⋯»;
     // under them what the provider sends (#43): the traffic meter, the traffic left and the term, one line of its
-    // announcement.
+    // announcement, which opens it whole (#44). Its message (#44): an amber or red edge, and a part under the rest.
     class SubscriptionCard : public QWidget {
         Q_OBJECT
 
     public:
+        enum class Accent { None, Warning, Error };
+
         struct Details {
             // Subscriptions::Texts::LeftShare: negative hides the meter.
             double leftShare = -1;
@@ -166,17 +168,30 @@ namespace Crown::Ui {
         IconButton *refreshButton() const { return m_refresh; }
         IconButton *moreButton() const { return m_more; }
         void setDetails(const Details &details);
+        // The edge of an amber or red subscription, and the colour of its traffic and term line.
+        void setAccent(Accent accent);
+        // The message's part under the rest of the card; nullptr removes it. Takes ownership.
+        void setNoticePart(QWidget *part);
+
+    signals:
+        // The line of the announcement was clicked: it opens whole.
+        void announceClicked();
 
     protected:
         void paintEvent(QPaintEvent *event) override;
 
     private:
+        void applyAccent();
+
         IconButton *m_refresh;
         IconButton *m_more;
         SubscriptionMeter *m_meter;
         QLabel *m_line;
-        QWidget *m_announceRow;
+        Pressable *m_announceRow;
         ElidedLabel *m_announce;
+        QVBoxLayout *m_column;
+        QWidget *m_noticePart = nullptr;
+        Accent m_accent = Accent::None;
     };
 
 }

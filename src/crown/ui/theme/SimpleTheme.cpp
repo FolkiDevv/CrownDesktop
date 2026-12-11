@@ -136,6 +136,7 @@ namespace Crown::Ui {
 #CrownSimpleWindow QLabel[crownText="label"] { font-size: 12px; color: %3; }
 #CrownSimpleWindow QLabel[crownText="dialogTitle"] { font-size: 22px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="dialogBody"] { font-size: 14px; color: %3; }
+#CrownSimpleWindow QTextBrowser[crownText="dialogBody"] { font-size: 14px; color: %3; }
 #CrownSimpleWindow [crownTone="warning"] QLabel { color: %4; }
 #CrownSimpleWindow [crownTone="error"] QLabel { color: %10; }
 #CrownSimpleWindow [crownTone="info"] QLabel { color: %11; }

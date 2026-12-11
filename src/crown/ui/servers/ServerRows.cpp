@@ -337,6 +337,7 @@ namespace Crown::Ui {
 
     SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent) {
         auto *column = new QVBoxLayout(this);
+        m_column = column;
         column->setContentsMargins(16, 14, 10, 14);
         column->setSpacing(8);
         auto *top = new QHBoxLayout;
@@ -368,7 +369,9 @@ namespace Crown::Ui {
         m_line->hide();
         column->addWidget(m_line);
 
-        m_announceRow = new QWidget(this);
+        m_announceRow = new Pressable(this);
+        m_announceRow->setFocusPolicy(Qt::NoFocus);
+        connect(m_announceRow, &Pressable::clicked, this, &SubscriptionCard::announceClicked);
         auto *announceLayout = new QHBoxLayout(m_announceRow);
         announceLayout->setContentsMargins(0, 0, 6, 0);
         announceLayout->setSpacing(8);
@@ -379,7 +382,35 @@ namespace Crown::Ui {
         column->addWidget(m_announceRow);
 
         setAccessibleName(tr("Your subscription %1").arg(name));
-        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &SubscriptionCard::applyAccent);
+    }
+
+    void SubscriptionCard::setAccent(Accent accent) {
+        if (accent == m_accent) return;
+        m_accent = accent;
+        applyAccent();
+    }
+
+    void SubscriptionCard::applyAccent() {
+        const auto &c = Colors();
+        // The amber readable on the surface (Crown for Android's warningColor); the red one stays in its part below.
+        if (m_accent == Accent::Warning) m_line->setStyleSheet(QStringLiteral("color: %1;").arg(c.warning.name()));
+        else m_line->setStyleSheet({});
+        update();
+    }
+
+    void SubscriptionCard::setNoticePart(QWidget *part) {
+        if (m_noticePart != nullptr) {
+            // Deleted later: a click on one of its buttons may be what replaced it.
+            m_noticePart->hide();
+            m_noticePart->deleteLater();
+        }
+        m_noticePart = part;
+        if (part != nullptr) {
+            part->setParent(this);
+            m_column->addWidget(part);
+            part->show();
+        }
     }
 
     void SubscriptionCard::setDetails(const Details &details) {
@@ -401,9 +432,16 @@ namespace Crown::Ui {
     void SubscriptionCard::paintEvent(QPaintEvent *) {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(Colors().container);
-        p.drawRoundedRect(QRectF(rect()), 16, 16);
+        const auto &c = Colors();
+        if (m_accent == Accent::None) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.container);
+            p.drawRoundedRect(QRectF(rect()), 16, 16);
+            return;
+        }
+        p.setPen(QPen(m_accent == Accent::Error ? c.error : c.warning, 2));
+        p.setBrush(c.container);
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 15, 15);
     }
 
 }

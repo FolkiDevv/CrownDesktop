@@ -9,6 +9,7 @@
 #include "src/crown/ui/home/ModeCard.h"
 #include "src/crown/ui/home/ProblemBanner.h"
 #include "src/crown/ui/home/ServerCard.h"
+#include "src/crown/ui/home/SubscriptionNotice.h"
 #include "src/crown/ui/home/WhitelistZoneCard.h"
 #include "src/crown/ui/import/ImportViews.h"
 #include "src/crown/ui/pages/Page.h"
@@ -103,7 +104,7 @@ namespace Crown::Ui {
         // #33 The hint outside the whitelist zone, under the problem banner.
         setSlot(Slot::WhitelistZone, new WhitelistZoneCard(this));
         // #44 Subscription messages above the cards, under the problem banner.
-        // (free)
+        setSlot(Slot::Messages, new SubscriptionNotice(this));
         // #40 Server card.
         setSlot(Slot::ServerCard, new ServerCard(this));
         // #41 Traffic mode card.

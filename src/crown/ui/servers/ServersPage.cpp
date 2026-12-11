@@ -33,11 +33,16 @@
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/servers/WarmPings.h"
+#include "src/crown/subscriptions/AnnounceLinks.h"
+#include "src/crown/subscriptions/NoticeBoard.h"
+#include "src/crown/subscriptions/NoticeTexts.h"
 #include "src/crown/subscriptions/ProviderLinks.h"
 #include "src/crown/subscriptions/SubscriptionTexts.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/home/SubscriptionNotice.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/servers/ProviderPages.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/servers/ServerRows.h"
 #include "src/crown/ui/servers/SubscriptionDialogs.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
@@ -84,7 +89,19 @@ namespace {
         if (const auto term = Texts::Term(info, QDateTime::currentSecsSinceEpoch()); !term.isEmpty()) parts << term;
         details.line = parts.join(QStringLiteral(" · "));
         details.announce = Texts::AnnounceLine(info);
+        // A red or amber message that quotes the announcement shows it already (#44).
+        const auto notice = Crown::Subscriptions::NoticeBoard::instance()->mainOf(groupId);
+        if (notice && !notice->message.isEmpty() && notice->message == notice->facts.announce) details.announce.clear();
         return details;
+    }
+
+    // What the subscription's message changes on its card (#44): equal ones need no new rows.
+    QString crownServersNoticeLayout(int groupId) {
+        const auto notice = Crown::Subscriptions::NoticeBoard::instance()->mainOf(groupId);
+        if (!notice) return QStringLiteral("-");
+        const auto texts = Crown::Subscriptions::NoticeTexts::Of(*notice);
+        return QStringList{QString::number(static_cast<int>(notice->level)), texts.body, texts.quote, texts.providerLabel, texts.providerUrl}
+            .join(QChar(0x1E));
     }
 
     // What the rows show apart from the pings, the choice and the age of an update: equal signatures need no new rows.
@@ -95,7 +112,8 @@ namespace {
         };
         for (const auto &section : sections.subscriptions) {
             parts << QStringLiteral("g") << QString::number(section.group.id) << section.group.name
-                  << QString::number(section.group.updatedAt) << QString::number(section.whitelistCount);
+                  << QString::number(section.group.updatedAt) << QString::number(section.whitelistCount)
+                  << crownServersNoticeLayout(section.group.id);
             for (const auto &row : section.countries) {
                 parts << QStringLiteral("c") << row.code;
                 add(row.servers);
@@ -181,6 +199,7 @@ namespace Crown::Ui {
         connect(events, &Engine::EngineEvents::groupsChanged, this, &ServersPage::scheduleReload);
         connect(events, &Engine::EngineEvents::subscriptionFinished, this, &ServersPage::scheduleReload);
         connect(events, &Engine::EngineEvents::subscriptionGroupChanged, this, &ServersPage::scheduleReload);
+        connect(Subscriptions::NoticeBoard::instance(), &Subscriptions::NoticeBoard::changed, this, &ServersPage::scheduleReload);
 
         auto *choice = Servers::ServerChoice::instance();
         connect(choice, &Servers::ServerChoice::changed, this, &ServersPage::updateSelection);
@@ -335,7 +354,18 @@ namespace Crown::Ui {
         connect(refresh, &IconButton::clicked, this, [this, gid] { updateSubscription(gid); });
         auto *more = card->moreButton();
         connect(more, &IconButton::clicked, this, [this, gid, more] { subscriptionMenu(gid, more); });
+        connect(card, &SubscriptionCard::announceClicked, this, [this, gid] {
+            if (const auto whole = Subscriptions::NoticeBoard::instance()->announcementOf(gid)) AnnouncementDialog::Open(this, *whole);
+        });
         layout->addWidget(card);
+
+        // #44: a red subscription says why instead of its countries, which the VPN cannot use; an amber one is marked.
+        if (const auto notice = Subscriptions::NoticeBoard::instance()->mainOf(gid)) {
+            const bool blocked = notice->level == Subscriptions::Notices::Level::Blocked;
+            card->setAccent(blocked ? SubscriptionCard::Accent::Error : SubscriptionCard::Accent::Warning);
+            card->setNoticePart(noticePart(*notice));
+            if (blocked) return;
+        }
 
         if (section.countries.isEmpty()) return;
         auto *group = new ServerListGroup(host);
@@ -370,6 +400,64 @@ namespace Crown::Ui {
         layout->addWidget(group);
     }
 
+    QWidget *ServersPage::noticePart(const Subscriptions::Notices::Notice &notice) {
+        using Subscriptions::Notices::Level;
+        const auto texts = Subscriptions::NoticeTexts::Of(notice);
+        const bool blocked = notice.level == Level::Blocked;
+        auto *part = new QWidget;
+        auto *column = new QVBoxLayout(part);
+        column->setContentsMargins(0, 2, 6, 0);
+        column->setSpacing(8);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto *icon = new LineIcon(QStringLiteral("warn"), 16, part);
+        row->addWidget(icon, 0, Qt::AlignTop);
+        auto *body = MakeText(texts.body, TextRole::Sub, part);
+        row->addWidget(body, 1);
+        column->addLayout(row);
+        // The colours follow the theme, as the card's edge does; the quote reads its own when painted.
+        const auto paint = [icon, body, blocked] {
+            const auto &now = Colors();
+            const QColor tone = blocked ? now.error : now.warning;
+            icon->setColor(tone);
+            body->setStyleSheet(QStringLiteral("color: %1;").arg(tone.name()));
+        };
+        paint();
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, part, paint);
+        if (!texts.quote.isEmpty()) {
+            auto *quote = new NoticeQuote(part);
+            quote->setText(texts.quote);
+            if (texts.quote == notice.facts.announce) {
+                quote->setClickable(true);
+                const int gid = notice.groupId();
+                connect(quote, &NoticeQuote::clicked, this, [this, gid] {
+                    if (const auto whole = Subscriptions::NoticeBoard::instance()->announcementOf(gid)) AnnouncementDialog::Open(this, *whole);
+                });
+            }
+            column->addWidget(quote);
+        }
+        if (!blocked) return part;
+        // «Проверить снова» and the provider's page, as Crown for Android's BlockedPart.
+        auto *buttons = new QHBoxLayout;
+        buttons->setSpacing(8);
+        buttons->addStretch(1);
+        const int gid = notice.groupId();
+        auto *recheck = new TextButton(Subscriptions::NoticeWords::CheckAgain(), TextButton::Style::Tonal, part);
+        connect(recheck, &TextButton::clicked, this, [this, gid] { updateSubscription(gid); });
+        buttons->addWidget(recheck);
+        if (!texts.providerLabel.isEmpty()) {
+            auto *provider = new TextButton(texts.providerLabel, TextButton::Style::Filled, part);
+            const QString url = texts.providerUrl;
+            const bool support = texts.providerIsSupport;
+            connect(provider, &TextButton::clicked, this, [this, gid, url, support] {
+                if (!ProviderPages::Open(this, gid, url, support)) Snackbar::Show(this, tr("Could not open the page"));
+            });
+            buttons->addWidget(provider);
+        }
+        column->addLayout(buttons);
+        return part;
+    }
+
     void ServersPage::buildMine(QWidget *host, QVBoxLayout *layout) {
         const auto &mine = m_snapshot.sections.mine;
         if (mine.isEmpty()) return;
@@ -386,7 +474,12 @@ namespace Crown::Ui {
     }
 
     void ServersPage::buildWhitelist(QWidget *host, QVBoxLayout *layout) {
-        const auto &whitelist = m_snapshot.sections.whitelist;
+        // A red subscription's servers cannot work (#44): its card says why, and they are not offered here.
+        auto whitelist = m_snapshot.sections.whitelist;
+        whitelist.removeIf([](const auto &server) {
+            const auto notice = Subscriptions::NoticeBoard::instance()->mainOf(server.groupId);
+            return notice.has_value() && notice->level == Subscriptions::Notices::Level::Blocked;
+        });
         if (whitelist.isEmpty()) return;
         layout->addWidget(new ServerSectionHeader(tr("For whitelists"), {}, host));
         auto *hint = MakeText(tr("They work when the network lets only whitelisted sites through, for example mobile internet "
@@ -698,7 +791,8 @@ namespace Crown::Ui {
             self->m_updating.remove(groupId);
             if (auto *button = self->m_refreshButtons.value(groupId)) button->setEnabled(true);
             if (outcome.ok()) Snackbar::Show(self, tr("The subscription is updated"));
-            else Snackbar::Show(self, tr("Could not update the subscription: %1").arg(outcome.error));
+            // The error may quote the provider's announcement (#44): one cleaned line of it.
+            else Snackbar::Show(self, tr("Could not update the subscription: %1").arg(Subscriptions::AnnounceLinks::OneLine(outcome.error)));
         });
         if (refusal.has_value()) {
             m_updating.remove(groupId);
