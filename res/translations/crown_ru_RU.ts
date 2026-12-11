@@ -751,6 +751,10 @@
         <translation>Открыть файл</translation>
     </message>
     <message>
+        <source>Could not read the file</source>
+        <translation>Не удалось открыть файл</translation>
+    </message>
+    <message>
         <source>Waiting for the previous subscription to load</source>
         <translation>Ждём, пока загрузится предыдущая подписка</translation>
     </message>
@@ -806,6 +810,18 @@
         <source>The subscription is still loading. It is added once it loads</source>
         <translation>Подписка ещё загружается. Она добавится, когда загрузится</translation>
     </message>
+    <message numerus="yes">
+        <source>Subscription added: %n server(s)</source>
+        <translation>
+            <numerusform>Подписка добавлена: %n сервер</numerusform>
+            <numerusform>Подписка добавлена: %n сервера</numerusform>
+            <numerusform>Подписка добавлена: %n серверов</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The subscription did not load, so nothing was added. Check the link and the internet connection, then try again.</source>
+        <translation>Подписка не загрузилась, поэтому ничего не добавлено. Проверьте ссылку и интернет и попробуйте снова.</translation>
+    </message>
     <message>
         <source>My servers</source>
         <translation>Мои серверы</translation>
@@ -829,6 +845,18 @@
             <numerusform>В буфере обмена %n сервера.</numerusform>
             <numerusform>В буфере обмена %n серверов.</numerusform>
         </translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n server(s)</source>
+        <translation>
+            <numerusform>Добавлен %n сервер</numerusform>
+            <numerusform>Добавлено %n сервера</numerusform>
+            <numerusform>Добавлено %n серверов</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing was added.</source>
+        <translation>Ничего не добавлено.</translation>
     </message>
     <message>
         <source>Not now</source>
