@@ -250,6 +250,22 @@ if (CROWN_REPAIR_OS_PROBE)
     target_compile_definitions(Throne PRIVATE CROWN_REPAIR_OS_PROBE)
 endif ()
 
+# ---- #104 Telemetry: the settings snapshot without secrets ----
+# The pure part (labels, building, the queue's rules) also goes into crown_snapshot_test.
+set(CROWN_SOURCES_SNAPSHOT_PURE
+        src/crown/telemetry/SettingsSnapshot.h
+        src/crown/telemetry/SettingsSnapshot.cpp
+        src/crown/telemetry/SnapshotLabels.h
+        src/crown/telemetry/SnapshotLabels.cpp
+        src/crown/telemetry/SnapshotQueue.h
+        src/crown/telemetry/SnapshotQueue.cpp
+)
+set(CROWN_SOURCES_SNAPSHOT
+        ${CROWN_SOURCES_SNAPSHOT_PURE}
+        src/crown/telemetry/TelemetrySnapshot.h
+        src/crown/telemetry/TelemetrySnapshot.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -268,8 +284,31 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TELEMETRY_SUPPORT}
         ${CROWN_SOURCES_REPAIR_OS_CONFLICT}
         ${CROWN_SOURCES_TELEMETRY_CRASHES}
+        ${CROWN_SOURCES_SNAPSHOT}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
+
+# The settings snapshot test (CROWN_TESTS, above), run by ctest: `cmake --build build --target crown_snapshot_test`,
+# `ctest --test-dir build`. It builds only the pure sources it covers, without the app.
+if (CROWN_TESTS)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    set(CROWN_SNAPSHOT_TEST_SOURCES
+            src/crown/telemetry/tests/SnapshotTest.h
+            src/crown/telemetry/tests/SnapshotTest.cpp
+            ${CROWN_SOURCES_SNAPSHOT_PURE}
+            src/database/SettingsSchema.cpp
+    )
+    if (WIN32)
+        list(APPEND CROWN_SNAPSHOT_TEST_SOURCES src/sys/windows/WinVersion.cpp)
+    endif ()
+    qt_add_executable(crown_snapshot_test ${CROWN_SNAPSHOT_TEST_SOURCES})
+    set_property(TARGET crown_snapshot_test PROPERTY AUTOMOC ON)
+    target_include_directories(crown_snapshot_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_snapshot_test PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
+    set_target_properties(crown_snapshot_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_snapshot_test COMMAND crown_snapshot_test)
+endif ()
 
 # <windows.h> stays in its own translation unit.
 set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp src/crown/telemetry/CrashRecord.cpp
