@@ -488,9 +488,16 @@ func parseServer(entry string) (dnsServer, bool) {
 			}
 			break
 		}
-		// A host name as the core gets it: in ASCII (toAceHost), by the same rule.
-		ace, err := idna.ToASCII(host)
-		if err != nil || len(strings.TrimSuffix(ace, ".")) > 253 || !hostName.MatchString(ace) {
+		// A host name as the core gets it (toAceHost): ASCII as written, else mapped (UTS #46, as QUrl::toAce) and in
+		// ASCII; by the same rule.
+		ace := host
+		if strings.ContainsFunc(host, func(r rune) bool { return r > 0x7F }) {
+			var err error
+			if ace, err = aceProfile.ToASCII(host); err != nil {
+				return dnsServer{}, false
+			}
+		}
+		if len(strings.TrimSuffix(ace, ".")) > 253 || !hostName.MatchString(ace) {
 			return dnsServer{}, false
 		}
 		host = ace
@@ -511,6 +518,10 @@ func parseServer(entry string) (dnsServer, bool) {
 
 // hostName is hostnameRe of Configs::ParseDnsAddress, its length check aside.
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$`)
+
+// aceProfile maps a host name before it encodes it, as QUrl::toAce does; StrictDomainName after MapForLookup lets
+// '_' through, as hostnameRe does.
+var aceProfile = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
 
 // isLocal reports the system resolver of the settings: an address that starts with «local», as Throne reads it.
 func isLocal(entry string) bool {
