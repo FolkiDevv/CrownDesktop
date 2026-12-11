@@ -6,7 +6,7 @@
 #include <QString>
 
 // «Починка», step `other_vpn` «Другие VPN и прокси-клиенты» (#90). Another VPN or a second client takes the traffic or the
-// ports Crown needs. Nothing here changes them: another app's VPN is the user's, «Починка» only opens the network
+// ports Crown needs. Nothing here changes them: another app's VPN is the user's, the screen only offers a button to the VPN
 // settings (connection-repair: «Чужие VPN, прокси и правила брандмауэра — только кнопкой»). Synchronous, any thread but
 // the UI one, each well within 10 s.
 namespace Crown::Repair::Os {
@@ -32,8 +32,6 @@ namespace Crown::Repair::Os {
     QList<ClientProcess> OtherClients();
 
     // `other_vpn`: fail with other_tun and/or other_client, else ok.
+    // The button for it is the screen's (#88): RepairActions::ForStep, «Открыть параметры VPN».
     CheckResult CheckOtherVpn(bool ownTunActive);
-
-    // The button «Открыть параметры сети»: the OS's VPN/network settings. UI thread; false when nothing could be opened.
-    bool OpenNetworkSettings();
 } // namespace Crown::Repair::Os

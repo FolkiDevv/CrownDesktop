@@ -5,12 +5,8 @@
 #include "include/sys/HostTun.hpp"
 
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QFileInfo>
-#include <QProcess>
 #include <QSet>
-#include <QStandardPaths>
-#include <QUrl>
 
 namespace Crown::Repair::Os {
     namespace {
@@ -87,26 +83,5 @@ namespace Crown::Repair::Os {
         if (!result.findings.isEmpty()) result.status = QLatin1String(Key::Fail);
         result.note = notes.join("; ");
         return result;
-    }
-
-    bool OpenNetworkSettings() {
-#if defined(Q_OS_WIN)
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:network-vpn")));
-#elif defined(Q_OS_MACOS)
-        if (QDesktopServices::openUrl(QUrl(QStringLiteral("x-apple.systempreferences:com.apple.Network-Settings.extension")))) return true;
-        return QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("/System/Library/PreferencePanes/Network.prefPane")});
-#else
-        const QList<QStringList> tools = {
-            {QStringLiteral("gnome-control-center"), QStringLiteral("network")},
-            {QStringLiteral("systemsettings"), QStringLiteral("kcm_networkmanagement")},
-            {QStringLiteral("systemsettings5"), QStringLiteral("kcm_networkmanagement")},
-            {QStringLiteral("nm-connection-editor")},
-        };
-        for (const auto &tool : tools) {
-            const auto program = QStandardPaths::findExecutable(tool.first());
-            if (!program.isEmpty() && QProcess::startDetached(program, tool.mid(1))) return true;
-        }
-        return false;
-#endif
     }
 } // namespace Crown::Repair::Os
