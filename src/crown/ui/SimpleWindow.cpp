@@ -15,6 +15,8 @@
 #include "src/crown/ui/pages/HomePage.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/pages/StubPages.h"
+#include "src/crown/ui/repair/RepairDemo.h"
+#include "src/crown/ui/repair/RepairPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/tray/CrownTray.h"
 
@@ -54,6 +56,13 @@ namespace Crown::Ui {
         m_pages->addWidget(m_home);
         m_pages->addWidget(m_servers);
         m_pages->addWidget(m_settings);
+        // Not a section: shown over one by showRepair().
+        m_repair = new RepairPage(m_pages);
+        m_pages->addWidget(m_repair);
+        connect(m_repair, &RepairPage::backRequested, this, [this] { showSection(m_section); });
+        // #94 The run of «Починка» answers the screen here. Until then the screen plays a demonstration, marked as one;
+        // CROWN_REPAIR_DEMO plays it unmarked, for screenshots.
+        RepairDemo::Attach(m_repair, !RepairDemo::Requested());
         m_nav->addItem(QStringLiteral("home"), tr("Home"));
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
@@ -70,9 +79,16 @@ namespace Crown::Ui {
     }
 
     void SimpleWindow::showSection(Section section) {
+        if (m_pages->currentWidget() == m_repair) m_repair->leave();
         m_section = section;
         m_pages->setCurrentIndex(static_cast<int>(section));
         m_nav->setCurrent(static_cast<int>(section));
+    }
+
+    void SimpleWindow::showRepair() {
+        if (m_pages->currentWidget() == m_repair) return;
+        m_pages->setCurrentWidget(m_repair);
+        m_repair->enter();
     }
 
     void SimpleWindow::applyTheme() {
@@ -112,6 +128,7 @@ namespace Crown::Ui {
         m_servers->setCompact(compact);
         m_add->setCompact(compact);
         m_settings->setCompact(compact);
+        m_repair->setCompact(compact);
     }
 
     void SimpleWindow::changeEvent(QEvent *event) {

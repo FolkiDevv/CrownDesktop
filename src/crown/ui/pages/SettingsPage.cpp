@@ -9,6 +9,7 @@
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/modes/TrafficModeDialog.h"  // #41
+#include "src/crown/ui/repair/RepairEntry.h"  // #88
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -38,6 +39,14 @@ namespace Crown::Ui {
 
     SettingsPage::SettingsPage(QWidget *parent) : Page(tr("Settings"), Placement::Left, parent) {
         column()->setSpacing(0);
+
+        // The mockup's .repair: under the title, above «Подключение».
+        m_repairSlot = new QWidget(this);
+        auto *repairLayout = new QVBoxLayout(m_repairSlot);
+        repairLayout->setContentsMargins(0, 10, 0, 0);
+        repairLayout->setSpacing(8);
+        m_repairSlot->hide();
+        column()->addWidget(m_repairSlot);
 
         m_connection = new SettingsSection(tr("Connection"), this);
         m_trafficModeAnchor = crownSettingsAnchor(m_connection);
@@ -93,6 +102,8 @@ namespace Crown::Ui {
     // Insertion points of the settings. Each task replaces only the "(free)" line under its own header, so parallel
     // PRs never touch the same lines; the headers stay as they are.
     void SettingsPage::fillSlots() {
+        // #88 «Что-то не работает?»: Slot::Repair.
+        addRow(Slot::Repair, new RepairEntry(this));
         // #41 «Режим трафика»: Slot::TrafficMode.
         addRow(Slot::TrafficMode, new TrafficModeRow(this));
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
@@ -107,6 +118,10 @@ namespace Crown::Ui {
 
     void SettingsPage::addRow(Slot slot, QWidget *row) {
         switch (slot) {
+            case Slot::Repair:
+                m_repairSlot->layout()->addWidget(row);
+                m_repairSlot->show();
+                break;
             case Slot::TrafficMode: m_connection->insertRow(row, m_trafficModeAnchor); break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
@@ -122,6 +137,7 @@ namespace Crown::Ui {
     void SettingsPage::reveal(Slot slot) {
         QWidget *group = nullptr;
         switch (slot) {
+            case Slot::Repair: group = m_repairSlot; break;
             case Slot::TrafficMode:
             case Slot::ConnectionMethod: group = m_connection; break;
             case Slot::Transfer: group = m_general; break;

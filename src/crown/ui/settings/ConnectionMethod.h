@@ -31,6 +31,10 @@ namespace Crown::Ui::ConnectionMethod {
     // there?" asks here, so another mechanism changes only this function.
     bool ServiceAvailable();
 
+    // «Установить службу» of «Починка» (#88): the same in-window permission dialog as a TUN connection without the
+    // right; «Разрешить» registers the service and chooses TUN.
+    void InstallService(QWidget *inWindow);
+
     // Before the simple interface (the connect button, the tray) starts a profile: runs connect now, or after the user
     // answered the permission dialog; never when they dismissed it. A start that skipped this (Throne's tray or hotkey,
     // the autoconnect at launch) while TUN cannot run is stopped and asks the same question.

@@ -87,9 +87,11 @@ namespace Crown::Ui {
         auto *actions = new QHBoxLayout;
         actions->setContentsMargins(0, 6, 0, 0);
         actions->setSpacing(4);
-        // «Починить» comes with «Починка» in stage 3 of #1; its place is first, as in Crown for Android.
+        // «Починить» (#88) opens «Починка»; first, as in Crown for Android.
         m_repair = new BannerAction(tr("Repair"), this, this);
-        m_repair->hide();
+        connect(m_repair, &BannerAction::clicked, this, [this] {
+            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showRepair();
+        });
         m_primary = new BannerAction({}, this, this);
         m_dismiss = new BannerAction(tr("Hide"), this, this);
         actions->addWidget(m_repair);

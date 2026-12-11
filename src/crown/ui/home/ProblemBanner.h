@@ -12,8 +12,8 @@ namespace Crown::Ui {
     // - «Сервер … перестал отвечать»: «Сменить сервер» opens «Серверы», «Скрыть» hides it;
     // - «Соединение потеряно»: «Подключить снова»;
     // - «Не удалось подключиться» with the start error: «Повторить», «Скрыть».
-    // «Починить» (stage 3 of #1) has its place in the actions but stays hidden. The banner hides its insertion point
-    // while there is no problem, so the column keeps no gap for it.
+    // «Починить», first with every problem, opens «Починка» (#88). The banner hides its insertion point while there is no
+    // problem, so the column keeps no gap for it.
     class ProblemBanner : public Card {
         Q_OBJECT
 

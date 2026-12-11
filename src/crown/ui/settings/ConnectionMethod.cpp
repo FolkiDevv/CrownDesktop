@@ -325,6 +325,10 @@ namespace Crown::Ui::ConnectionMethod {
         crownMethodAskPermission(inWindow, connect, {});
     }
 
+    void InstallService(QWidget *inWindow) {
+        crownMethodAskPermission(inWindow, {}, {});
+    }
+
     bool AskCorePrivileges() {
         if (!SimpleActive()) return false;
         crownMethodAskPermission(nullptr, {}, {});
