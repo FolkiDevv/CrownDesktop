@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ThroneCore/crown/prober"
@@ -141,5 +142,25 @@ func TestRepairNetcheckRunningCore(t *testing.T) {
 	wants(t, got, repair.Fail, "", repair.FindingVPNDNSNoAnswer)
 	if !strings.Contains(got.GetNote(), "DNS router") {
 		t.Errorf("note %q", got.GetNote())
+	}
+}
+
+// A core that reloads between the looks of «DNS через VPN» is asked again as the new core, not as the one stopped.
+func TestRepairNetcheckVPNDNSAsksTheReloadedCore(t *testing.T) {
+	useChecks(t)
+	var looks atomic.Int32
+	repairNet = netcheckNetwork{
+		networks: func() (prober.Network, bool) { return newFakeNetwork("wifi"), true },
+		box: func() netcheck.Box {
+			if looks.Add(1) == 1 {
+				return boxOf{err: errors.New("dns router closed")}
+			}
+			return boxOf{addresses: []netip.Addr{netip.MustParseAddr("192.0.2.9")}}
+		},
+	}
+	inputs := &RepairInputs{RemoteDns: "tcp://8.8.8.8", ConnectionMethod: "tun", VpnConnected: true}
+	wants(t, check(t, repair.DNSVPN, inputs, vpnReady()...), repair.OK, "")
+	if got := looks.Load(); got != 2 {
+		t.Errorf("%d looks, want 2", got)
 	}
 }

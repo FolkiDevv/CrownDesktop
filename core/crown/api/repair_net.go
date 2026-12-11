@@ -71,12 +71,25 @@ func runningCore() (context.Context, uint32) {
 	return coreBox, coreMark
 }
 
+// physical is the physical network past the Tun of the core running at the moment of each ask: Internet asks again
+// after a pause, and a core may start or stop in it.
 func (n netcheckNetwork) physical() netcheck.Networks {
 	if n.networks != nil {
 		return n.networks
 	}
-	_, mark := runningCore()
-	return netcheck.Physical(mark)
+	return func() (prober.Network, bool) {
+		_, mark := runningCore()
+		return netcheck.Physical(mark)()
+	}
+}
+
+// runningBox is the core running at the moment of the call; nil while none runs.
+func (n netcheckNetwork) runningBox() netcheck.Box {
+	if n.box != nil {
+		return n.box()
+	}
+	boxCtx, _ := runningCore()
+	return netcheck.RunningBox(boxCtx)
 }
 
 func (n netcheckNetwork) Physical() prober.Network {
@@ -104,16 +117,11 @@ func (netcheckNetwork) DirectDNS(ctx context.Context, network prober.Network, se
 	return dnsOf(measured), nil
 }
 
+// VPNDNS asks the core running at each look: the second look is for a core that has just started or reloaded, and a
+// reload replaces the box.
 func (n netcheckNetwork) VPNDNS(ctx context.Context, server string, cfg checkconfig.Config) (repairDNS, error) {
-	var box netcheck.Box
-	if n.box != nil {
-		box = n.box()
-	} else {
-		boxCtx, _ := runningCore()
-		box = netcheck.RunningBox(boxCtx)
-	}
 	measured := netcheck.SecondLook(ctx, dnsLooks, netcheck.DNSResult.Failed, func(ctx context.Context) netcheck.DNSResult {
-		return netcheck.VPNDNS(ctx, box, server, cfg)
+		return netcheck.VPNDNS(ctx, n.runningBox(), server, cfg)
 	})
 	return dnsOf(measured), nil
 }
