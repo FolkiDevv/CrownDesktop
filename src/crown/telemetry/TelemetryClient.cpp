@@ -15,6 +15,7 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include "NkrVersion.h"
 #include "include/api/RPC.h"
 #include "include/configs/sub/GroupUpdater.hpp"
 #include "include/crown/api/CrownTelemetryApi.h"
@@ -82,7 +83,7 @@ namespace Crown::Telemetry {
         connect(m_deviceTimer, &QTimer::timeout, this, [this] {
             const quint64 gen = m_gen.load();
             if (m_restoredGen.load() != gen) return; // the restore of this core sends the device itself
-            m_serial->start([this, gen] { sendDevice(gen, false); });
+            m_serial->start([this, gen] { sendDevice(gen); });
         });
     }
 
@@ -161,20 +162,38 @@ namespace Crown::Telemetry {
         return QObject::eventFilter(watched, event);
     }
 
-    QByteArray TelemetryClient::readState() const {
+    bool TelemetryClient::readState(QByteArray *state) const {
+        state->clear();
         QFile file(m_path);
-        if (!file.exists()) return {};
-        if (file.size() > kCrownTelemetryMaxStateBytes || !file.open(QIODevice::ReadOnly)) {
-            qWarning() << "telemetry: the stored state is unreadable; starting empty";
-            return {};
+        if (!file.exists()) return true;
+        if (file.size() > kCrownTelemetryMaxStateBytes) {
+            // Not a blob of the core (8 MiB at most): a broken file, the state starts empty.
+            qWarning() << "telemetry: the stored state is too large; starting empty";
+            return true;
         }
-        return file.readAll();
+        const qint64 size = file.size();
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "telemetry: the stored state cannot be opened:" << file.errorString();
+            return false;
+        }
+        *state = file.readAll();
+        if (state->size() != size) {
+            qWarning() << "telemetry: the stored state was not read whole:" << file.errorString();
+            return false;
+        }
+        return true;
     }
 
-    bool TelemetryClient::writeState(quint64 gen, const QByteArray &state) {
+    bool TelemetryClient::saveLatest(quint64 gen, qint64 *revision, QString *error) {
+        // The export is taken under the lock too: a slower path can never write an older state over a newer one.
         std::lock_guard lock(m_fileMu);
         // Only the restored core's state: a fresh core's empty one would replace the stored queue.
         if (m_gen.load() != gen || m_restoredGen.load() != gen) return false;
+        bool ok = false;
+        const auto exported = Crown::API::Telemetry::ExportState(::API::defaultClient, &ok, 0, 0, error);
+        if (!ok) return false;
+        if (revision != nullptr) *revision = exported.revision.value_or(0);
+        const QByteArray state = Crown::API::Telemetry::FromBytes(exported.state);
         // A core without the backend's address keeps no state: no file for it.
         if (state.isEmpty() && !QFileInfo::exists(m_path)) return true;
         if (!QDir().mkpath(QFileInfo(m_path).absolutePath())) {
@@ -192,9 +211,13 @@ namespace Crown::Telemetry {
 
     void TelemetryClient::restore(quint64 gen) {
         if (!current(gen)) return;
+        // An unreadable file is not an empty one: without a restore nothing is written over it. The next core
+        // connection (a restart of the client or of the core) reads it again.
+        QByteArray stored;
+        if (!readState(&stored)) return;
         bool ok = false;
         QString error;
-        Crown::API::Telemetry::RestoreState(::API::defaultClient, &ok, readState(), &error);
+        Crown::API::Telemetry::RestoreState(::API::defaultClient, &ok, stored, &error);
         if (!ok) {
             if (crownTelemetryNotReady(error)) return; // a core without telemetry: nothing to store or send
             if (crownTelemetryUnanswered(error)) {
@@ -207,7 +230,7 @@ namespace Crown::Telemetry {
         }
         if (!current(gen)) return;
         m_restoredGen = gen;
-        sendDevice(gen, true);
+        sendDevice(gen);
         QMetaObject::invokeMethod(this, [this, gen] {
             if (m_restoredGen.load() != gen || m_gen.load() != gen) return;
             // A window shown before the core could take the cause.
@@ -217,7 +240,7 @@ namespace Crown::Telemetry {
         std::thread([this, gen] { exportLoop(gen); }).detach();
     }
 
-    void TelemetryClient::sendDevice(quint64 gen, bool afterRestore) {
+    void TelemetryClient::sendDevice(quint64 gen) {
         if (!current(gen)) return;
         const auto &groups = Configs::dataManager->groupsRepo;
         QStringList urls;
@@ -265,9 +288,10 @@ namespace Crown::Telemetry {
             return;
         }
 
-        // A new own subscription is a cause to send now; the first device of a core process only sets the baseline.
+        // A new own subscription is a cause to send now. The first device of the client's run only sets the baseline;
+        // one added while a core was restarting is compared with the list of the core before.
         bool appeared = false;
-        if (!afterRestore && m_ownKnown) {
+        if (m_ownKnown) {
             for (const auto &url : ownUrls) {
                 if (!m_ownUrls.contains(url)) appeared = true;
             }
@@ -281,18 +305,21 @@ namespace Crown::Telemetry {
         qint64 known = 0;
         bool first = true;
         while (current(gen)) {
-            bool ok = false;
             QString error;
-            const auto state = Crown::API::Telemetry::ExportState(::API::defaultClient, &ok, known, first ? 0 : kCrownTelemetryPollMs, &error);
-            if (!ok) {
-                if (crownTelemetryNotReady(error)) return;
-                QThread::msleep(kCrownTelemetryRetryMs);
-                continue;
+            if (!first) {
+                // The long poll only wakes the loop: what is written is a fresh export (saveLatest).
+                bool ok = false;
+                const auto polled = Crown::API::Telemetry::ExportState(::API::defaultClient, &ok, known, kCrownTelemetryPollMs, &error);
+                if (!ok) {
+                    if (crownTelemetryNotReady(error)) return;
+                    QThread::msleep(kCrownTelemetryRetryMs);
+                    continue;
+                }
+                if (polled.revision.value_or(0) == known) continue;
             }
-            const qint64 revision = state.revision.value_or(0);
-            if (!first && revision == known) continue;
-            if (!writeState(gen, Crown::API::Telemetry::FromBytes(state.state))) {
-                if (!current(gen)) return;
+            qint64 revision = 0;
+            if (!saveLatest(gen, &revision, &error)) {
+                if (crownTelemetryNotReady(error) || !current(gen)) return;
                 QThread::msleep(kCrownTelemetryRetryMs);
                 continue;
             }
@@ -301,17 +328,26 @@ namespace Crown::Telemetry {
         }
     }
 
-    bool TelemetryClient::SaveNow() {
+    void TelemetryClient::EnsureOwnKnown(const QString &url) {
         const quint64 gen = m_gen.load();
-        if (m_restoredGen.load() != gen) return false;
-        bool ok = false;
-        QString error;
-        const auto state = Crown::API::Telemetry::ExportState(::API::defaultClient, &ok, 0, 0, &error);
-        if (!ok) {
-            qWarning() << "telemetry: the state was not exported:" << error;
-            return false;
+        if (m_restoredGen.load() != gen) return;
+        // On the serial pool, as every other SetDevice: m_ownUrls is the list the core has.
+        auto done = std::make_shared<std::promise<void>>();
+        auto future = done->get_future();
+        m_serial->start([this, gen, url, done] {
+            if (!m_ownUrls.contains(url)) sendDevice(gen);
+            done->set_value();
+        });
+        if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+            qWarning() << "telemetry: the device was not sent in time";
         }
-        return writeState(gen, Crown::API::Telemetry::FromBytes(state.state));
+    }
+
+    bool TelemetryClient::SaveNow() {
+        QString error;
+        if (saveLatest(m_gen.load(), nullptr, &error)) return true;
+        if (!error.isEmpty()) qWarning() << "telemetry: the state was not exported:" << error;
+        return false;
     }
 
     void TelemetryClient::onExit() {
@@ -336,15 +372,16 @@ namespace Crown::Telemetry {
                     }
                 }
             }
-            if (m_gen.load() != gen) return;
-            const auto state = Crown::API::Telemetry::ExportState(::API::defaultClient, &ok, 0, 0, &error);
-            if (ok) writeState(gen, Crown::API::Telemetry::FromBytes(state.state));
+            saveLatest(gen, nullptr, &error);
         });
         auto done = work->get_future();
+        const auto started = std::chrono::steady_clock::now();
         std::thread([work] { (*work)(); }).detach();
-        // The exit blocks here: never longer than the wait and a last export, whatever the core does.
+        // The exit blocks here at most 7 s: the 5 s wait for the send and 2 s for the last export, whatever the core does.
         if (done.wait_for(std::chrono::milliseconds(kCrownTelemetryExitWaitMs + 2000)) != std::future_status::ready) {
             qWarning() << "telemetry: the exit's send did not end in time";
         }
+        qDebug() << "telemetry: the exit took"
+                 << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count() << "ms";
     }
 } // namespace Crown::Telemetry

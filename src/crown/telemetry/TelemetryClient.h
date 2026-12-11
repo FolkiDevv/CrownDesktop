@@ -42,6 +42,11 @@ namespace Crown::Telemetry {
         // so before it is applied (#105).
         bool SaveNow();
 
+        // Any thread, blocks up to 10 s: the core's device lists the own subscription url before an event of it is
+        // recorded. The first own subscription turns telemetry on only through SetDevice; its first update ends before
+        // the delayed SetDevice of the group write, and an event recorded while telemetry is off is dropped.
+        void EnsureOwnKnown(const QString &url);
+
         // The running core process got its stored state and the device: the other telemetry calls may start.
         [[nodiscard]] bool isRestored() const;
 
@@ -67,10 +72,12 @@ namespace Crown::Telemetry {
 
         // Worker threads.
         void restore(quint64 gen);
-        void sendDevice(quint64 gen, bool afterRestore);
+        void sendDevice(quint64 gen);
         void exportLoop(quint64 gen);
-        bool writeState(quint64 gen, const QByteArray &state);
-        [[nodiscard]] QByteArray readState() const;
+        // A fresh CrownTelemetryExportState written under m_fileMu: whichever path writes last writes the latest state.
+        bool saveLatest(quint64 gen, qint64 *revision, QString *error);
+        // False when the file exists but cannot be read: then nothing is restored and nothing written over it.
+        [[nodiscard]] bool readState(QByteArray *state) const;
         [[nodiscard]] bool current(quint64 gen) const;
 
         QString m_path;
@@ -84,7 +91,7 @@ namespace Crown::Telemetry {
         // The generation whose core answered CrownTelemetryTrigger with "not ready".
         std::atomic<quint64> m_causesOffGen{0};
         std::mutex m_fileMu;
-        // The serial pool only: the URLs of the own subscriptions the last SetDevice saw.
+        // The serial pool only: the URLs of the own subscriptions the last SetDevice saw (of any core process).
         QSet<QString> m_ownUrls;
         bool m_ownKnown = false;
         bool m_installed = false;

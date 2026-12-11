@@ -93,7 +93,7 @@ namespace Configs_network {
         else if (!proxyError.isEmpty()) return HTTPResponse{proxyError};
         const bool insecure = Configs::dataManager->settingsRepo->net_insecure && !options.strictTls;
         // With hopHeaders the redirects are followed here, one request per hop, under the same rule as
-        // NoLessSafeRedirectPolicy: never from https to http.
+        // NoLessSafeRedirectPolicy: http and https only, never from https to http.
         const bool manualRedirects = static_cast<bool>(options.hopHeaders);
         QUrl target(url);
         for (int redirects = 0;; ++redirects) {
@@ -148,6 +148,12 @@ namespace Configs_network {
                 result.status < 400 && location.isValid()) {
                 _reply->deleteLater();
                 const QUrl next = target.resolved(location);
+                // As Qt's own policy: only http and https are followed (never file:, a UNC path on Windows).
+                if (next.scheme() != QLatin1String("http") && next.scheme() != QLatin1String("https")) {
+                    result.error = QObject::tr("Unsupported redirect");
+                    result.networkError = QNetworkReply::ProtocolUnknownError;
+                    return result;
+                }
                 if (target.scheme() == QLatin1String("https") && next.scheme() != QLatin1String("https")) {
                     result.error = QObject::tr("Insecure redirect");
                     result.networkError = QNetworkReply::InsecureRedirectError;

@@ -23,7 +23,8 @@ namespace Crown::Telemetry {
     void SubscriptionUpdated(const Subscription::UpdateOutcome &outcome, Subscription::GroupUpdater::Surface surface,
                              qint64 durationMs);
 
-    // The next refresh of gid in this process was asked for by «Починка» ("repair") or a remote change ("remote"):
-    // its subscription_update carries that trigger.
+    // The next refresh of gid in this process was asked for by a new subscription ("first"), «Починка» ("repair") or
+    // a remote change ("remote"): its subscription_update carries that trigger. Mark right before queueing a refresh
+    // that will run: a mark no refresh takes stays for the next one of gid.
     void MarkNextTrigger(int gid, const QString &trigger);
 } // namespace Crown::Telemetry

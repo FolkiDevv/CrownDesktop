@@ -62,6 +62,8 @@ namespace Crown::Telemetry {
         const QString trigger = marked.isEmpty() ? SubscriptionEvent::TriggerOf(surface) : marked;
         const QByteArray fields = SubscriptionEvent::FieldsOf(url, trigger, outcome, durationMs);
         if (fields.isEmpty()) return;
+        // A new own subscription: telemetry turns on with the device that lists it, before its first event.
+        TelemetryClient::instance()->EnsureOwnKnown(url);
         bool ok = false;
         QString error;
         Crown::API::Telemetry::Record(::API::defaultClient, &ok, QString::fromLatin1(SubscriptionEvent::Type), fields, &error);

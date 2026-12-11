@@ -70,6 +70,11 @@ namespace Crown::Telemetry::SubscriptionEvent {
     QString ErrorKind(const Subscription::FetchFailure &failure) {
         if (failure.webPage) return QStringLiteral("web_page");
         if (failure.tooLarge) return QStringLiteral("too_large");
+        // A refused redirect carries its 3xx status, but the server did not fail.
+        if (failure.networkError == QNetworkReply::InsecureRedirectError || failure.networkError == QNetworkReply::TooManyRedirectsError ||
+            failure.networkError == QNetworkReply::ProtocolUnknownError) {
+            return QStringLiteral("other");
+        }
         if (failure.httpStatus >= 100 && failure.httpStatus <= 599 && (failure.httpStatus < 200 || failure.httpStatus >= 300)) {
             return QStringLiteral("http_%1").arg(failure.httpStatus);
         }

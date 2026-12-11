@@ -36,6 +36,7 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/import/CrownLinks.h"
 #include "src/crown/import/ImportText.h"
+#include "src/crown/telemetry/SubscriptionTelemetry.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/servers/SubscriptionDialogs.h"
@@ -496,6 +497,8 @@ namespace Crown::Ui {
         QPointer<Importer> guard(this);
         // Without a name of its own: the name it got here, which the provider's title replaces unless the user renamed it meanwhile.
         const QString givenName = name.isEmpty() ? spec.name : QString();
+        // The first download of a new subscription: its subscription_update says "first".
+        Crown::Telemetry::MarkNextTrigger(gid, QStringLiteral("first"));
         // The outcome always comes: GroupUpdater::drain() answers every queued refresh, and the download has a timeout.
         Subscription::updater()->RefreshWithOutcome(gid, Subscription::GroupUpdater::Surface::Log,
                                                     [guard, finished, gid, givenName](const Subscription::UpdateOutcome &outcome) {

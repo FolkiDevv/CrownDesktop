@@ -760,7 +760,10 @@ namespace Subscription {
             // Stored before the download: a failed one is fixed through the group's own TLS, HTTP and User Agent settings.
             Configs::dataManager->groupsRepo->AddGroup(group);
             Engine::EngineEvents::SubscriptionNewGroup(group->id);
-            refresh(group->id, Surface::Report);
+            QElapsedTimer took;
+            took.start();
+            const auto outcome = refresh(group->id, Surface::Report);
+            Crown::Telemetry::SubscriptionUpdated(outcome, Surface::Report, took.elapsed());
             emit asyncUpdateCallback(group->id);
         }, finish});
     }
