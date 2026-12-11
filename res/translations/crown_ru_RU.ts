@@ -386,6 +386,14 @@
 <context>
     <name>Crown::TrafficModes</name>
     <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>«Smart» on an ordinary network, «Whitelists» where they are found. Switches by itself.</source>
+        <translation>«Умный» в обычной сети, «Белые списки» там, где они обнаружены. Переключается сам.</translation>
+    </message>
+    <message>
         <source>Crown · Smart</source>
         <translation>Crown · Умный</translation>
     </message>
@@ -798,6 +806,38 @@
 <context>
     <name>Crown::Ui::CrownTray</name>
     <message>
+        <source>You are outside the whitelist zone</source>
+        <translation>Вы вне зоны белых списков</translation>
+    </message>
+    <message>
+        <source>Turn on «Auto»</source>
+        <translation>Включить «Авто»</translation>
+    </message>
+    <message>
+        <source>Turn on «Smart»</source>
+        <translation>Включить «Умный»</translation>
+    </message>
+    <message>
+        <source>Auto · whitelists</source>
+        <translation>Авто · белые списки</translation>
+    </message>
+    <message>
+        <source>Auto · smart mode</source>
+        <translation>Авто · умный режим</translation>
+    </message>
+    <message>
+        <source>Auto · checking the network</source>
+        <translation>Авто · проверяем сеть</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Auto» or «Smart».</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». Нажмите, чтобы включить «Авто» или «Умный».</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and a server for whitelists is chosen. Click to turn on «Auto» or «Smart».</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. Нажмите, чтобы включить «Авто» или «Умный».</translation>
+    </message>
+    <message>
         <source>Add from the clipboard</source>
         <translation>Добавить из буфера обмена</translation>
     </message>
@@ -1128,6 +1168,34 @@
 </context>
 <context>
     <name>Crown::Ui::ModeCard</name>
+    <message>
+        <source>The mode is chosen when you connect</source>
+        <translation>Определим режим при подключении</translation>
+    </message>
+    <message>
+        <source>Auto · whitelists</source>
+        <translation>Авто · белые списки</translation>
+    </message>
+    <message>
+        <source>Whitelists found: all traffic through the VPN</source>
+        <translation>Найдены белые списки: весь трафик через VPN</translation>
+    </message>
+    <message>
+        <source>Auto · smart mode</source>
+        <translation>Авто · умный режим</translation>
+    </message>
+    <message>
+        <source>Ordinary network: Russian sites go direct, the rest through the VPN</source>
+        <translation>Обычная сеть: российские сайты — напрямую, остальные — через VPN</translation>
+    </message>
+    <message>
+        <source>No internet in this network yet: checking again</source>
+        <translation>В этой сети пока нет интернета: проверяем ещё раз</translation>
+    </message>
+    <message>
+        <source>Checking the network…</source>
+        <translation>Проверяем сеть…</translation>
+    </message>
     <message>
         <source>Russian sites go direct, the rest through the VPN</source>
         <translation>Российские сайты — напрямую, остальные — через VPN</translation>
@@ -2579,8 +2647,8 @@
         <translation>Режим трафика</translation>
     </message>
     <message>
-        <source>With the VPN on, Crown reconnects to apply the mode.</source>
-        <translation>Если VPN включён, Crown переподключится, чтобы применить режим.</translation>
+        <source>With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes.</source>
+        <translation>Если VPN включён, «Авто» и «Умный» переключаются друг на друга без переподключения, а для остальных режимов Crown переподключится.</translation>
     </message>
     <message>
         <source>Done</source>
@@ -2891,6 +2959,36 @@
     <message>
         <source>Could not start the installer (error %1)</source>
         <translation>Не удалось запустить установщик (ошибка %1)</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::AutoMode</name>
+    <message>
+        <source>Whitelists</source>
+        <translation>Белые списки</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::WhitelistZoneCard</name>
+    <message>
+        <source>You are outside the whitelist zone</source>
+        <translation>Вы вне зоны белых списков</translation>
+    </message>
+    <message>
+        <source>Turn on «Auto»</source>
+        <translation>Включить «Авто»</translation>
+    </message>
+    <message>
+        <source>Turn on «Smart»</source>
+        <translation>Включить «Умный»</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
     </message>
 </context>
 </TS>

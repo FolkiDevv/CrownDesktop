@@ -24,6 +24,7 @@
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/managed/ManagedProfiles.h"
+#include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
@@ -423,6 +424,8 @@ namespace Crown::Servers {
             model->selectServer(id);
         }
         emit changed();
+        // #33: the core learns whether a plain server for whitelists runs now, and checks the network for one.
+        AutoMode::instance()->afterChoice(false);
         return true;
     }
 

@@ -237,6 +237,7 @@ namespace {
 
     QString crownRemoteModeKey(Crown::TrafficModes::Mode mode) {
         switch (mode) {
+            case Crown::TrafficModes::Mode::Auto: return QStringLiteral("auto");
             case Crown::TrafficModes::Mode::Smart: return QStringLiteral("smart");
             case Crown::TrafficModes::Mode::Whitelist: return QStringLiteral("whitelist");
             case Crown::TrafficModes::Mode::Custom: return QStringLiteral("custom");
@@ -330,12 +331,13 @@ namespace {
             }
         }
 
-        // The traffic mode, as the mode card chooses it. «Авто» comes with #33.
+        // The traffic mode, as the mode card chooses it.
         bool modeRestarted = false;
         if (mode != nullptr) {
             auto *modes = Crown::TrafficModes::instance();
             const QString wanted = mode->after.toString();
-            const auto target = wanted == QLatin1String("smart")       ? std::optional(Crown::TrafficModes::Mode::Smart)
+            const auto target = wanted == QLatin1String("auto")        ? std::optional(Crown::TrafficModes::Mode::Auto)
+                                : wanted == QLatin1String("smart")     ? std::optional(Crown::TrafficModes::Mode::Smart)
                                 : wanted == QLatin1String("whitelist") ? std::optional(Crown::TrafficModes::Mode::Whitelist)
                                                                        : std::nullopt;
             RemoteSetting row = *mode;

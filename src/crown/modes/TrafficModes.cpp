@@ -23,12 +23,14 @@
 #include "src/crown/CheckConfig.h"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/ManagedRoutes.h"
 #include "src/crown/modes/SmartRoute.h"
 #include "src/crown/servers/ServerChoice.h"
 
 namespace {
 
+    const QString kCrownModeAuto = QStringLiteral("auto");
     const QString kCrownModeSmart = QStringLiteral("smart");
     const QString kCrownModeWhitelist = QStringLiteral("whitelist");
 
@@ -173,8 +175,9 @@ namespace Crown {
             });
             return;
         }
+        // «Авто» is the default mode (traffic-modes «Набор режимов трафика»).
         QString error;
-        if (!select(Mode::Smart, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the smart mode: %1").arg(error));
+        if (!select(Mode::Auto, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the auto mode: %1").arg(error));
     }
 
     void TrafficModes::onSmartLinkChanged(const QString &previousLink) {
@@ -193,6 +196,7 @@ namespace Crown {
 
     QList<TrafficModes::Option> TrafficModes::options() const {
         return {
+            {Mode::Auto, title(Mode::Auto), description(Mode::Auto)},
             {Mode::Smart, title(Mode::Smart), description(Mode::Smart)},
             {Mode::Whitelist, title(Mode::Whitelist), description(Mode::Whitelist)},
         };
@@ -200,6 +204,7 @@ namespace Crown {
 
     QString TrafficModes::title(Mode mode) {
         switch (mode) {
+            case Mode::Auto: return tr("Auto");
             case Mode::Smart: return tr("Smart");
             case Mode::Whitelist: return tr("Whitelists");
             case Mode::Custom: return tr("Own rules");
@@ -209,6 +214,7 @@ namespace Crown {
 
     QString TrafficModes::description(Mode mode) {
         switch (mode) {
+            case Mode::Auto: return tr("«Smart» on an ordinary network, «Whitelists» where they are found. Switches by itself.");
             case Mode::Smart: return tr("Russian sites go direct, the rest through the VPN.");
             case Mode::Whitelist: return tr("Everything through the VPN except the local network. For networks where only allowed sites open.");
             case Mode::Custom: return tr("Your own rules from the classic interface are in effect now. Choose a mode to go back to it.");
@@ -216,8 +222,8 @@ namespace Crown {
         return {};
     }
 
-    TrafficModes::Mode TrafficModes::Resolve(int effectiveRouteId, int smartRouteId, int whitelistRouteId) {
-        if (effectiveRouteId >= 0 && effectiveRouteId == smartRouteId) return Mode::Smart;
+    TrafficModes::Mode TrafficModes::Resolve(int effectiveRouteId, int smartRouteId, int whitelistRouteId, bool autoChosen) {
+        if (effectiveRouteId >= 0 && effectiveRouteId == smartRouteId) return autoChosen ? Mode::Auto : Mode::Smart;
         if (effectiveRouteId >= 0 && effectiveRouteId == whitelistRouteId) return Mode::Whitelist;
         return Mode::Custom;
     }
@@ -226,7 +232,8 @@ namespace Crown {
         // The routing profile the server Crown would run is built with: its group's own one, else the global choice.
         const auto target = ConnectionModel::instance()->targetProfile();
         const int effective = target != nullptr ? Configs::RouteIdFor(target->gid) : Configs::dataManager->settingsRepo->current_route_id;
-        const Mode next = Resolve(effective, SmartRouteId(), WhitelistRouteId());
+        const bool autoChosen = CrownSettings::instance()->value(ModeKey).toString() == kCrownModeAuto;
+        const Mode next = Resolve(effective, SmartRouteId(), WhitelistRouteId(), autoChosen);
         if (next == m_current) return;
         m_current = next;
         emit changed();
@@ -252,11 +259,17 @@ namespace Crown {
         return ensured.id;
     }
 
-    bool TrafficModes::select(Mode mode, QString *error) {
+    bool TrafficModes::select(Mode mode, QString *error, bool replaceWhitelistServer) {
         const auto fail = [this, error](const QString &why) {
             if (error != nullptr) *error = why;
             refresh();
             return false;
+        };
+        // The core gets the new mode (AutoMode) and, for «Авто» or a configuration for whitelists, checks the network.
+        const auto done = [this, mode] {
+            refresh();
+            AutoMode::instance()->afterChoice(mode == Mode::Auto);
+            return true;
         };
         if (mode == Mode::Custom) return fail(tr("Own rules are set in the classic interface."));
 
@@ -273,7 +286,8 @@ namespace Crown {
             return fail(tr("Close the group settings of the classic interface first."));
         }
 
-        const auto ensured = mode == Mode::Smart ? crownEnsureSmart() : crownEnsureWhitelist();
+        // «Авто» runs on the routing profile of «Умный»: its config carries the whitelist rules for the core to switch to.
+        const auto ensured = mode == Mode::Whitelist ? crownEnsureWhitelist() : crownEnsureSmart();
         if (ensured.id < 0) return fail(ensured.error);
 
         // The server group's own routing profile would win over the mode's.
@@ -291,25 +305,32 @@ namespace Crown {
         auto *servers = Servers::ServerChoice::instance();
         const int autoTarget = targetNow != nullptr && servers->isAutoSelector(targetNow->id) ? servers->autoTargetForMode(mode == Mode::Whitelist, targetNow->id) : -1;
         const bool swapSelector = autoTarget >= 0 && autoTarget != targetNow->id;
+        // The hint outside the whitelist zone: a plain server for whitelists gives way to the choice «Авто».
+        const bool replaceServer = replaceWhitelistServer && AutoMode::PlainWhitelistServer(targetNow);
 
-        CrownSettings::instance()->setValue(ModeKey, mode == Mode::Smart ? kCrownModeSmart : kCrownModeWhitelist);
+        CrownSettings::instance()->setValue(ModeKey, mode == Mode::Auto    ? kCrownModeAuto
+                                                     : mode == Mode::Smart ? kCrownModeSmart
+                                                                           : kCrownModeWhitelist);
 
-        // A new routing profile means a new core config, so a running VPN reconnects («Переподключение…»). Switching
-        // without a reconnection needs the core's clash mode instead (#22, the Crown core API of #63); «Авто» (#33)
-        // switches that way.
+        // A new routing profile means a new core config, so a running VPN reconnects («Переподключение…»). «Авто» ↔ «Умный»
+        // keep the routing profile: the running core switches its clash mode (#22) once AutoMode sends it the new mode.
         const bool live = model->phase() == ConnectionModel::Phase::Protected;
         bool restarted = false;
         bool switched = false;
-        if (swapSelector) {
+        if (swapSelector || replaceServer) {
             // chooseRoute would restart the old selector: the routing is saved as it saves it, and the new selector
             // starts with it (selectServer reconnects while on and is the next target while off).
             if (auto &settings = Configs::dataManager->settingsRepo; settings->current_route_id != ensured.id) {
                 settings->current_route_id = ensured.id;
                 settings->Save();
             }
-            model->selectServer(autoTarget);
-            refresh();
-            return true;
+            if (replaceServer) {
+                // The managed «Авто» of the new routing (#32), in the same reconnection while on.
+                if (QString chooseError; !servers->choose(Servers::Choice::Auto(), &chooseError)) return fail(chooseError);
+            } else {
+                model->selectServer(autoTarget);
+            }
+            return done();
         }
         if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) {
             const int routeId = ensured.id;
@@ -325,8 +346,7 @@ namespace Crown {
         if (const auto running = model->targetProfile(); !restarted && live && running != nullptr && (switched || ensured.changed || groupChanged)) {
             model->reconnect(running->id);
         }
-        refresh();
-        return true;
+        return done();
     }
 
 }

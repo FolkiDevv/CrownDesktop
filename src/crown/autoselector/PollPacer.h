@@ -36,6 +36,9 @@ namespace Crown::AutoSelector {
         // Called by the watch on its window's thread.
         void SetOnScreen(const void *window, bool onScreen);
 
+        // Any thread: a watched window is on screen now. The «Авто» state (modes/AutoMode) is polled at this pace too.
+        bool OnScreen();
+
     private:
         QMutex mutex;
         QWaitCondition wake;

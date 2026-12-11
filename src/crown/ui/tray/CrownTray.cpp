@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QFont>
 #include <QMenu>
+#include <QTimer>
 
 #ifdef Q_OS_MAC
 #include "include/ui/widget/TrayIcon.hpp"
@@ -18,6 +19,7 @@
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/modes/AutoMode.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerChoice.h"
@@ -72,10 +74,11 @@ namespace {
 #endif
     }
 
-    void crownTrayOpenWindow(bool addSection) {
+    void crownTrayOpenWindow(bool addSection, bool home = false) {
         auto *window = Crown::Ui::Window();
         if (window == nullptr) return;
         if (addSection) window->showSection(Crown::Ui::SimpleWindow::Section::Add);
+        else if (home) window->showSection(Crown::Ui::SimpleWindow::Section::Home);
         ActivateWindow(window);
     }
 
@@ -105,7 +108,11 @@ namespace Crown::Ui {
           m_status(new QAction(m_menu)),
           m_connect(new QAction(m_menu)),
           m_serverMenu(new QMenu(m_menu)),
-          m_modeMenu(new QMenu(m_menu)) {
+          m_modeMenu(new QMenu(m_menu)),
+          m_zoneTitle(new QAction(m_menu)),
+          m_zoneAuto(new QAction(m_menu)),
+          m_zoneSmart(new QAction(m_menu)),
+          m_zoneRepeat(new QTimer(this)) {
         // No parent widget: a tray menu must not be a child of a hidden window. It lives as long as the app, like Throne's
         // trayMenu (mainwindow_menus.cpp): deleting a QMenu after QApplication is gone is unsafe.
 
@@ -116,6 +123,18 @@ namespace Crown::Ui {
         m_menu->addAction(m_status);
         connect(m_connect, &QAction::triggered, this, &CrownTray::onConnectAction);
         m_menu->addAction(m_connect);
+        // #33: the hint outside the whitelist zone with its two actions, while the core warns. A notification of the
+        // desktop has no buttons of its own; they are here and on the home screen's card.
+        m_zoneSeparator = m_menu->addSeparator();
+        m_zoneTitle->setText(tr("You are outside the whitelist zone"));
+        m_zoneTitle->setEnabled(false);
+        m_zoneAuto->setText(tr("Turn on «Auto»"));
+        m_zoneSmart->setText(tr("Turn on «Smart»"));
+        connect(m_zoneAuto, &QAction::triggered, this, [this] { leaveWhitelists(true); });
+        connect(m_zoneSmart, &QAction::triggered, this, [this] { leaveWhitelists(false); });
+        m_menu->addAction(m_zoneTitle);
+        m_menu->addAction(m_zoneAuto);
+        m_menu->addAction(m_zoneSmart);
         m_menu->addSeparator();
         m_menu->addMenu(m_serverMenu);
         m_menu->addMenu(m_modeMenu);
@@ -157,7 +176,13 @@ namespace Crown::Ui {
         connect(servers, &Servers::ServerChoice::changed, this, &CrownTray::refresh);
         connect(servers, &Servers::ServerChoice::runningPickChanged, this, &CrownTray::refresh);
         connect(TrafficModes::instance(), &TrafficModes::changed, this, &CrownTray::refresh);
+        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &CrownTray::refresh);
+        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &CrownTray::onZoneWarning);
+        // Again every 15 minutes, with its sound, while the warning holds (traffic-modes «Повтор и снятие подсказки…»).
+        m_zoneRepeat->setInterval(kZoneRepeatMs);
+        connect(m_zoneRepeat, &QTimer::timeout, this, &CrownTray::notifyZoneWarning);
         refresh();
+        onZoneWarning();
     }
 
     void CrownTray::setVisible(bool visible) {
@@ -258,6 +283,14 @@ namespace Crown::Ui {
             case ConnectionModel::Phase::Disconnecting: m_connect->setText(tr("Disconnect")); break;
         }
         m_connect->setEnabled(phase != ConnectionModel::Phase::Disconnecting);
+        const bool zone = AutoMode::instance()->zoneWarning() != AutoMode::ZoneWarning::None;
+        m_zoneSeparator->setVisible(zone);
+        m_zoneTitle->setVisible(zone);
+        m_zoneAuto->setVisible(zone);
+        m_zoneSmart->setVisible(zone);
+        // As the card's buttons: a mode is chosen only while connected, not during a reconnect.
+        m_zoneAuto->setEnabled(phase == ConnectionModel::Phase::Protected);
+        m_zoneSmart->setEnabled(phase == ConnectionModel::Phase::Protected);
         refreshSubmenuItems();
     }
 
@@ -281,7 +314,59 @@ namespace Crown::Ui {
         serverItem->setText(crownTraySubmenuItem(tr("Server"), chosen));
         serverItem->setEnabled(servers);
 
-        m_modeMenu->menuAction()->setText(crownTraySubmenuItem(tr("Traffic mode"), TrafficModes::title(TrafficModes::instance()->current())));
+        m_modeMenu->menuAction()->setText(crownTraySubmenuItem(tr("Traffic mode"), modeText()));
+    }
+
+    QString CrownTray::modeText() {
+        const auto mode = TrafficModes::instance()->current();
+        const auto phase = ConnectionModel::instance()->phase();
+        // «Авто» says what its check found while connected (#33), as the home's mode card.
+        if (mode != TrafficModes::Mode::Auto || phase == ConnectionModel::Phase::Off || phase == ConnectionModel::Phase::Disconnecting) {
+            return TrafficModes::title(mode);
+        }
+        switch (AutoMode::instance()->finding()) {
+            case AutoMode::Finding::Whitelist: return tr("Auto · whitelists");
+            case AutoMode::Finding::Normal:
+            case AutoMode::Finding::NoInternet: return tr("Auto · smart mode");
+            case AutoMode::Finding::Checking:
+            case AutoMode::Finding::None: return tr("Auto · checking the network");
+        }
+        return TrafficModes::title(mode);
+    }
+
+    void CrownTray::onZoneWarning() {
+        auto *autoMode = AutoMode::instance();
+        const auto warning = autoMode->zoneWarning();
+        if (warning == AutoMode::ZoneWarning::None) {
+            // A reconnect or an unanswered poll says nothing: the same warning after it is not a new one.
+            const auto phase = ConnectionModel::instance()->phase();
+            if (phase != ConnectionModel::Phase::Off && (phase != ConnectionModel::Phase::Protected || !autoMode->hasState())) return;
+            // Taken away with the change of settings, of the network, whitelists found or the disconnect.
+            m_zoneRepeat->stop();
+            m_zoneShown = {};
+            return;
+        }
+        // A new warning (another configuration or another network) is shown at once, the same one every 15 minutes.
+        const auto key = QStringLiteral("%1:%2").arg(static_cast<int>(warning)).arg(autoMode->zoneNetwork());
+        if (key == m_zoneShown) return;
+        m_zoneShown = key;
+        notifyZoneWarning();
+        m_zoneRepeat->start();
+    }
+
+    void CrownTray::notifyZoneWarning() {
+        const auto warning = AutoMode::instance()->zoneWarning();
+        // Not now (a reconnect): the next repeat tells it, onZoneWarning stops the repeats when it ends.
+        if (warning == AutoMode::ZoneWarning::None) return;
+        const QString text = warning == AutoMode::ZoneWarning::Mode
+                                 ? tr("This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Auto» or «Smart».")
+                                 : tr("This network opens any sites, and a server for whitelists is chosen. Click to turn on «Auto» or «Smart».");
+        showNotification(tr("You are outside the whitelist zone"), text, [] { crownTrayOpenWindow(false, true); });
+    }
+
+    void CrownTray::leaveWhitelists(bool autoMode) {
+        QString error;
+        if (!AutoMode::instance()->leaveWhitelists(autoMode, &error)) showError(error);
     }
 
     void CrownTray::fillServerMenu() {

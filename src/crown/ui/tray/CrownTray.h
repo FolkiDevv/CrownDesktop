@@ -10,6 +10,7 @@
 
 class QAction;
 class QMenu;
+class QTimer;
 #ifdef Q_OS_MAC
 class TrayIcon;
 #else
@@ -25,7 +26,9 @@ namespace Crown::Ui {
     // Crown's tray icon of the simple interface (ADR 0004, #42): the main way to control Crown. The icon and its
     // tooltip follow ConnectionModel; the left click opens the window, the right click the menu: status, the connect
     // action, the «Сервер ›» and «Режим трафика ›» submenus and «Добавить из буфера обмена» (#45), «Открыть Crown»,
-    // «Выход». Throne's tray icon is hidden while this one is shown, and the other way round (CrownUi's ApplyTrays).
+    // «Выход». With «Авто» (#33) the mode item says what its check found, and the hint outside the whitelist zone brings
+    // its two actions into the menu and a notification with sound, again every 15 minutes while it holds. Throne's tray
+    // icon is hidden while this one is shown, and the other way round (CrownUi's ApplyTrays).
     class CrownTray : public QObject {
         Q_OBJECT
 
@@ -51,6 +54,9 @@ namespace Crown::Ui {
         // The flag in CrownSettings that the «Crown работает в трее» notification was shown.
         static const QString HintShownKey;
 
+        // The hint outside the whitelist zone repeats this often while it holds.
+        static constexpr int kZoneRepeatMs = 15 * 60 * 1000;
+
     signals:
         // macOS: a click on the Dock icon, or opening Crown again from Finder. Creating this tray took the Dock
         // clicks over from Throne's tray icon (one reflection delegate per app).
@@ -67,6 +73,11 @@ namespace Crown::Ui {
         void chooseServer(const Servers::Choice &choice);
         void chooseMode(TrafficModes::Mode mode);
         void pasteClipboard();
+        // «Режим трафика · …»: the mode, and with «Авто» what its check found.
+        static QString modeText();
+        void onZoneWarning();
+        void notifyZoneWarning();
+        void leaveWhitelists(bool autoMode);
         // A choice the tray could not apply: the window opens with the reason in a snackbar.
         static void showError(const QString &text);
         // The server part of «Защищено · …»: «Авто · Германия» while «Авто» runs, otherwise the choice's name.
@@ -84,6 +95,13 @@ namespace Crown::Ui {
         QAction *m_connect;
         QMenu *m_serverMenu;
         QMenu *m_modeMenu;
+        QAction *m_zoneSeparator = nullptr;
+        QAction *m_zoneTitle;
+        QAction *m_zoneAuto;
+        QAction *m_zoneSmart;
+        QTimer *m_zoneRepeat;
+        // The warning last notified ("<use>:<network>"), empty while none.
+        QString m_zoneShown;
         QString m_toolTip;
         State m_state = State::Off;
         bool m_stateSet = false;

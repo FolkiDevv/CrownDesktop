@@ -20,6 +20,10 @@ namespace Crown::Connection {
     inline constexpr auto kRebuildGroupChanged = "group_changed";
     inline constexpr auto kRebuildFinishEarly = "finish_early";
 
+    // Any thread (the build worker): a Start begins, before its config is built. The «Авто» session starts now, so the
+    // network check runs while the config builds (#33, FolkiDevv/Crown#143).
+    void BeginStart();
+
     // Any thread (the start worker): sends CrownPrepareStart for the config in result, built for ent.
     // - managed_selector_tags names the groups of the managed «Авто» and «Авто · белые списки» built into it (#32), so
     //   the core tunes their checks (core/crown/autotune); auto_selector_tag and auto_whitelist_selector_tag say which
@@ -29,8 +33,10 @@ namespace Crown::Connection {
     //   Start follows the Stop the engine itself made to switch the running profile (a reconnect after a change of
     //   settings, mode or server, an «Авто» rebuild), so the core goes on with the session. autoRebuild: the trigger of
     //   the «Авто» rebuild this Start is, "" for none.
+    // - A config built with the managed «Умный» gets the whitelist overlay (#33, modes/AutoMode); result's route rule
+    //   origins then name its two rules «Белые списки».
     // A core that does not answer only logs: the Start goes on untuned, its servers foreign.
-    void PrepareStart(const Configs::BuildConfigResult &result, const std::shared_ptr<Configs::Profile> &ent, bool restart,
+    void PrepareStart(Configs::BuildConfigResult &result, const std::shared_ptr<Configs::Profile> &ent, bool restart,
                       const QString &autoRebuild);
 
 }
