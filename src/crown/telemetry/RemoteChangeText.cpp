@@ -4,6 +4,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 namespace {
 
@@ -26,12 +27,21 @@ namespace {
         return name;
     }
 
-    // scheme://host of one address; without a scheme, what follows the last '@', short.
+    // What precedes the path, query or fragment.
+    QString crownRemoteTextAuthority(const QString &rest) {
+        static const QRegularExpression end(QStringLiteral("[/?#]"));
+        const qsizetype at = rest.indexOf(end);
+        return at < 0 ? rest : rest.left(at);
+    }
+
+    // scheme://host of one address; without a scheme, the host after the last '@', short.
     QString crownRemoteTextDnsOne(const QString &value) {
         const qsizetype sep = value.indexOf(QLatin1String("://"));
-        if (sep < 0) return value.mid(value.lastIndexOf(QLatin1Char('@')) + 1).left(32);
-        const QString rest = value.mid(sep + 3);
-        QString authority = rest.left(rest.indexOf(QLatin1Char('/')) < 0 ? rest.size() : rest.indexOf(QLatin1Char('/')));
+        if (sep < 0) {
+            const QString authority = crownRemoteTextAuthority(value);
+            return authority.mid(authority.lastIndexOf(QLatin1Char('@')) + 1).left(32);
+        }
+        QString authority = crownRemoteTextAuthority(value.mid(sep + 3));
         authority = authority.mid(authority.lastIndexOf(QLatin1Char('@')) + 1);
         QString host;
         if (authority.startsWith(QLatin1Char('['))) {
@@ -113,10 +123,12 @@ namespace Crown::Telemetry {
             const QString prefix = setting.key + QLatin1Char(':');
             if (std::any_of(skipped.cbegin(), skipped.cend(), [&](const QString &entry) { return entry.startsWith(prefix); })) continue;
             const QString after = Value(setting.key, setting.after);
-            if (setting.before.isNull() || setting.before.isUndefined()) {
+            if (after.isEmpty()) continue;
+            const QString before = setting.before.isNull() || setting.before.isUndefined() ? QString() : Value(setting.key, setting.before);
+            if (before.isEmpty()) {
                 out << tr("%1: %2").arg(label, after);
             } else {
-                out << tr("%1: %2 → %3").arg(label, Value(setting.key, setting.before), after);
+                out << tr("%1: %2 → %3").arg(label, before, after);
             }
         }
         for (const auto &item : actions) {

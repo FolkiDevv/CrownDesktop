@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QString>
 
 class MainWindow;
@@ -57,5 +59,8 @@ namespace Crown::Ui {
     bool TrayVisible();
     // Crown's tray icon (#42); nullptr before Install().
     CrownTray *Tray();
+    // An OS notification from the tray icon the active interface shows (Crown's, or the classic one while the classic
+    // interface is active); a click runs onClick. Nothing when the tray is off, and on macOS (no notifications there yet).
+    void ShowNotification(const QString &title, const QString &text, const std::function<void()> &onClick = {});
 
 }

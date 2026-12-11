@@ -212,4 +212,23 @@ namespace Crown::Ui {
         return crownUiState().tray;
     }
 
+    void ShowNotification(const QString &title, const QString &text, const std::function<void()> &onClick) {
+        auto *tray = crownUiState().tray.data();
+        if (tray != nullptr && tray->isVisible()) {
+            tray->showNotification(title, text, onClick);
+            return;
+        }
+#ifndef Q_OS_MAC
+        // The classic interface's icon (ApplyTrays hides Crown's while it is active): its QSystemTrayIcon child.
+        const auto *classic = crownClassicTray();
+        auto *icon = classic != nullptr && classic->isVisible() ? classic->findChild<QSystemTrayIcon *>() : nullptr;
+        if (icon == nullptr) return;
+        // One notification at a time: the click belongs to the last one shown.
+        static QMetaObject::Connection clicked;
+        QObject::disconnect(clicked);
+        if (onClick) clicked = QObject::connect(icon, &QSystemTrayIcon::messageClicked, icon, onClick);
+        icon->showMessage(title, text, QIcon(QStringLiteral(":/Throne/Crown.png")));
+#endif
+    }
+
 }

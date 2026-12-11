@@ -30,16 +30,13 @@
 #include "include/database/entities/Group.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineHost.h"
-#include "include/engine/connection/ConnectionManager.h"
-#include "include/engine/connection/EngineState.h"
 #include "include/engine/services/GroupService.h"
 #include "include/engine/services/SettingsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Utils.hpp"
-#include "src/crown/CrownSettings.h"
-#include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/TrafficModes.h"
+#include "src/crown/servers/ServerChoice.h"
 #include "src/crown/telemetry/RemoteChangeText.h"
 #include "src/crown/telemetry/SupportLog.h"
 
@@ -153,7 +150,7 @@ namespace {
         std::map<QString, crown::TelemetryRemoteChangeResultRequest> answered;
         // Changes being applied right now (a restarted poll must not take them again).
         std::set<QString> inFlight;
-        // The Crown-Log-Id of the log sent for a change, by change id ("" once it could not be sent).
+        // The Crown-Log-Id of the log the core took for a change, by change id ("" when queued without one).
         std::map<QString, QString> logs;
     };
 
@@ -366,14 +363,12 @@ namespace {
         return crownRemoteReconnect() ? kCrownRemoteDone : kCrownRemoteServiceOff;
     }
 
-    // select_server: an own server by its exact name, or the managed «Авто» (#32). With the VPN on it runs now; off,
-    // the choice waits for the next connection (service_off), the VPN is never turned on from here.
+    // select_server: an own server by its exact name, or «Авто», chosen as in «Серверы» (ServerChoice, #40): the choice
+    // is stored, a running VPN switches to it; off, the next connection uses it (service_off), the VPN is never turned on.
     QString crownRemoteSelectServer(const QJsonObject &server, const QList<int> &ownGroups, bool *restarted) {
-        int id = -1;
-        if (server.value(QLatin1String("auto")).toBool()) {
-            id = Crown::CrownSettings::instance()->value(QLatin1String(Crown::AutoSelector::kManagedAutoKey)).toInt(-1);
-            if (id >= 0 && Configs::dataManager->profilesRepo->GetProfile(id) == nullptr) id = -1;
-        } else {
+        auto choice = Crown::Servers::Choice::Auto();
+        if (!server.value(QLatin1String("auto")).toBool()) {
+            int id = -1;
             const QString name = server.value(QLatin1String("name")).toString();
             for (const int gid : ownGroups) {
                 const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
@@ -387,50 +382,47 @@ namespace {
                 }
                 if (id >= 0) break;
             }
+            if (id < 0) return kCrownRemoteUnavailable;
+            choice = Crown::Servers::Choice::Server(id);
         }
-        if (id < 0) return kCrownRemoteUnavailable;
-        if (crownRemoteLive()) {
-            const auto running = Engine::host()->runningSnapshot();
-            if (running == nullptr || running->id != id) {
-                Crown::ConnectionModel::instance()->reconnect(id);
-                *restarted = true;
-            }
-            return kCrownRemoteDone;
+        const bool live = crownRemoteLive();
+        const auto before = Crown::ConnectionModel::instance()->targetProfile();
+        auto *servers = Crown::Servers::ServerChoice::instance();
+        if (QString error; !servers->choose(choice, &error)) {
+            MW_show_log(QStringLiteral("[Crown] Remote change: the server not chosen: %1").arg(error));
+            return kCrownRemoteUnavailable;
         }
-        // The next connection starts it: the engine's last target, kept as remember_id across restarts.
-        Engine::host()->connection()->state()->lastTarget = id;
-        Engine::SettingsService::Update([id](Configs::SettingsValues &values) { values.remember_id = id; });
-        return kCrownRemoteServiceOff;
+        if (!live) return kCrownRemoteServiceOff;
+        // choose() restarted the VPN when the target changed.
+        *restarted = before == nullptr || before->id != servers->storedTarget();
+        return kCrownRemoteDone;
     }
 
-    // send_log: the log as the button collects it (#106), sent with reason remote. Worker thread. "" when it could not go.
-    QString crownRemoteSendLog(const QString &changeId) {
+    // send_log: the log as the button collects it (#106), sent with reason remote. Worker thread. The Crown-Log-Id once
+    // the core took the log ("" while queued without one); none when it could not go, so a later log_requested tries again.
+    std::optional<QString> crownRemoteSendLog(const QString &changeId) {
         auto &shared = crownRemoteShared();
         {
             std::lock_guard lock(shared.mutex);
             if (const auto it = shared.logs.find(changeId); it != shared.logs.end()) return it->second;
         }
-        QString logId;
-        {
-            const QByteArray log = Crown::Telemetry::SupportLog::Collect();
-            if (!log.isEmpty()) {
-                crown::TelemetrySendLogRequest request;
-                request.reason = std::string("remote");
-                request.log_text = Crown::API::Telemetry::ToBytes(log);
-                request.remote_change_id = changeId.toStdString();
-                // Queued at once: the core sends it with the next attempt and keeps it until it is delivered.
-                request.wait_ms = 0;
-                bool ok = false;
-                QString error;
-                const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &ok, request, &error);
-                const QString outcome = QString::fromStdString(reply.outcome.value_or(std::string()));
-                if (ok && (outcome == QLatin1String("sent") || outcome == QLatin1String("queued"))) {
-                    logId = QString::fromStdString(reply.log_id.value_or(std::string()));
-                } else {
-                    qWarning() << "crown remote changes: the log for" << changeId << "not sent:" << (ok ? outcome : error);
-                }
-            }
+        const QByteArray log = Crown::Telemetry::SupportLog::Collect();
+        if (log.isEmpty()) return std::nullopt;
+        crown::TelemetrySendLogRequest request;
+        request.reason = std::string("remote");
+        request.log_text = Crown::API::Telemetry::ToBytes(log);
+        request.remote_change_id = changeId.toStdString();
+        // Queued at once: the core sends it with the next attempt and keeps it until it is delivered.
+        request.wait_ms = 0;
+        bool ok = false;
+        QString error;
+        const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &ok, request, &error);
+        const QString outcome = QString::fromStdString(reply.outcome.value_or(std::string()));
+        if (!ok || (outcome != QLatin1String("sent") && outcome != QLatin1String("queued"))) {
+            qWarning() << "crown remote changes: the log for" << changeId << "not sent:" << (ok ? outcome : error);
+            return std::nullopt;
         }
+        const QString logId = QString::fromStdString(reply.log_id.value_or(std::string()));
         std::lock_guard lock(shared.mutex);
         shared.logs[changeId] = logId;
         return logId;
@@ -520,8 +512,9 @@ namespace {
             const QString action = object.value(QLatin1String("action")).toString();
             QString result = kCrownRemoteUnavailable;
             if (action == QLatin1String("send_log")) {
-                logId = crownRemoteSendLog(parsed.id);
-                result = logId.isEmpty() ? kCrownRemoteUnavailable : kCrownRemoteDone;
+                const auto sent = crownRemoteSendLog(parsed.id);
+                logId = sent.value_or(QString());
+                result = sent ? kCrownRemoteDone : kCrownRemoteUnavailable;
             } else if (action == QLatin1String("run_repair")) {
                 // Repair without its window comes with #109.
                 result = kCrownRemoteUnavailable;
@@ -575,7 +568,7 @@ namespace {
         });
     }
 
-    // The core asks for the log of a change (log_requested) it still waits for: sent once per change.
+    // The core asks for the log of a change (log_requested) it still waits for: sent until the core takes it.
     void crownRemoteLogRequest(const QString &changeId) {
         if (changeId.isEmpty()) return;
         crownRemoteSendLog(changeId);

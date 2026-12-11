@@ -1,6 +1,7 @@
 #include "src/crown/ui/telemetry/RemoteHistory.h"
 
 #include <QDateTime>
+#include <QEvent>
 #include <QFrame>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,12 +26,28 @@
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
-#include "src/crown/ui/tray/CrownTray.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
 
 namespace {
+
+    // Runs onShow each time the watched widget is shown: the settings page opened.
+    class CrownHistoryOnShow : public QObject {
+    public:
+        CrownHistoryOnShow(QWidget *watched, std::function<void()> onShow) : QObject(watched), m_onShow(std::move(onShow)) {
+            watched->installEventFilter(this);
+        }
+
+    protected:
+        bool eventFilter(QObject *watched, QEvent *event) override {
+            if (event->type() == QEvent::Show) m_onShow();
+            return QObject::eventFilter(watched, event);
+        }
+
+    private:
+        std::function<void()> m_onShow;
+    };
 
     struct CrownHistoryRead {
         bool ok = false;
@@ -69,11 +86,20 @@ namespace {
         layout->addWidget(Crown::Ui::MakeText(RemoteChangeText::Status(status), Crown::Ui::TextRole::Title, item));
 
         QList<Crown::Telemetry::RemoteSetting> settings;
-        const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(entry.settings_json.value_or(std::string()))).object();
-        // The history keeps the values after only.
-        for (const QString key : {QStringLiteral("traffic_mode"), QStringLiteral("remote_dns"), QStringLiteral("direct_dns"), QStringLiteral("mtu"),
-                                  QStringLiteral("vpn_ipv6"), QStringLiteral("sub_auto_update")}) {
-            if (object.contains(key)) settings.append({key, QJsonValue::Null, object.value(key)});
+        const auto document = QJsonDocument::fromJson(QByteArray::fromStdString(entry.settings_json.value_or(std::string())));
+        if (document.isArray()) {
+            // The record's form (remote.Record.Settings): [{key, before, after}].
+            for (const auto &item : document.array()) {
+                const auto row = item.toObject();
+                settings.append({row.value(QLatin1String("key")).toString(), row.value(QLatin1String("before")), row.value(QLatin1String("after"))});
+            }
+        } else {
+            // The change's form: {key: after}, the values after only.
+            const auto object = document.object();
+            for (const QString key : {QStringLiteral("traffic_mode"), QStringLiteral("remote_dns"), QStringLiteral("direct_dns"), QStringLiteral("mtu"),
+                                      QStringLiteral("vpn_ipv6"), QStringLiteral("sub_auto_update")}) {
+                if (object.contains(key)) settings.append({key, QJsonValue::Null, object.value(key)});
+            }
         }
         const auto actions = QJsonDocument::fromJson(QByteArray::fromStdString(entry.actions_json.value_or(std::string()))).array();
         QStringList skipped;
@@ -121,9 +147,8 @@ namespace Crown::Ui {
 
     void RemoteHistory::Install() {
         QObject::connect(Telemetry::RemoteChanges::instance(), &Telemetry::RemoteChanges::notificationDue, qApp, [](const QStringList &lines) {
-            auto *tray = Tray();
-            if (tray == nullptr || lines.isEmpty()) return;
-            tray->showNotification(Telemetry::RemoteChangeText::Title(), lines.join(QLatin1Char('\n')), [] { OpenFromNotification(); });
+            if (lines.isEmpty()) return;
+            ShowNotification(Telemetry::RemoteChangeText::Title(), lines.join(QLatin1Char('\n')), [] { OpenFromNotification(); });
         });
     }
 
@@ -141,6 +166,8 @@ namespace Crown::Ui {
         QObject::connect(Telemetry::RemoteChanges::instance(), &Telemetry::RemoteChanges::historyChanged, row, refresh);
         // Telemetry turns on with an own subscription, which the core learns after each connection.
         QObject::connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::rpcConnected, row, refresh);
+        // The core knows whether telemetry is on only once the client gave it the device; the settings opened later ask again.
+        if (parent != nullptr) new CrownHistoryOnShow(parent, refresh);
         return row;
     }
 
