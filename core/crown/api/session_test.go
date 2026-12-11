@@ -386,7 +386,7 @@ func TestCoreHooks(t *testing.T) {
 	coreDialer = checkconfig.DialFunc(func(context.Context, string, string) (net.Conn, error) { return nil, nil })
 	wiringAccess.Unlock()
 	CoreStopping()
-	StartFailed()
+	StartFailed(nil)
 	assertCalls(t, fake, "Attach", "Detach", "StopSession", "StopSession")
 	if currentDialer() != nil {
 		t.Fatal("the stopped core still dials the check configuration")

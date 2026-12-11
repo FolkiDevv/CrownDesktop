@@ -130,6 +130,9 @@ func (w *Watcher) run(ctx context.Context, s *session, run *checkRun, ticket reg
 		// In effect without a rebuild; a core still being built takes it when it starts (WantedMode).
 		w.sync(fmt.Sprintf("%s: %s", tag, verdict))
 		w.log("%s: %s applied (was %s)", tag, verdict, previous)
+		if w.onRegime != nil && string(verdict) != previous {
+			w.onRegime(previous, string(verdict))
+		}
 	case regime.Superseded:
 		w.log("%s: result %s discarded, a newer check replaced it", tag, verdict)
 	case regime.OtherNetwork:

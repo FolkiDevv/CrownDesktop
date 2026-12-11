@@ -11,8 +11,10 @@ import (
 	"ThroneCore/crown/auto"
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/regime"
+	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/protocol/group"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
 	"google.golang.org/protobuf/proto"
@@ -106,7 +108,10 @@ func currentWatcher() Watcher {
 	wiringAccess.Lock()
 	defer wiringAccess.Unlock()
 	if watcher == nil {
-		watcher = auto.New(auto.Options{Config: func() checkconfig.Config { return CheckConfig() }})
+		watcher = auto.New(auto.Options{
+			Config:         func() checkconfig.Config { return CheckConfig() },
+			OnRegimeChange: connection.Std().RegimeChanged,
+		})
 	}
 	return watcher
 }
@@ -151,11 +156,36 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 	coreBox, coreMark = ctx, mark
 	wiringAccess.Unlock()
 	currentWatcher().Attach(running)
+	var selector connection.Selector
+	if start != nil && start.telemetry.Auto {
+		selector = autoSelector(running.Core, start.telemetry.ServerTag)
+	}
+	connection.Std().Connected(selector)
 }
 
-// StartFailed ends the session after a Start that failed: the client may not get to say it.
-func StartFailed() {
+// autoSelector reads the «Авто» selector tag of core for telemetry.
+func autoSelector(core auto.Core, tag string) connection.Selector {
+	return func() (group.AutoSelectorStatus, bool) {
+		for _, status := range core.Selectors() {
+			if status.Tag == tag {
+				return status, true
+			}
+		}
+		return group.AutoSelectorStatus{}, false
+	}
+}
+
+// CurrentTested is a URL test of the running core's outbound tag: ms the delay, or failed with errText. Telemetry takes
+// a success as the connection's first good check and an own server's result as a measurement, never errText itself.
+func CurrentTested(tag string, ms int, errText string) {
+	connection.Std().Tested(tag, ms, errText)
+}
+
+// StartFailed ends the session after a Start that failed with err: the client may not get to say it. Telemetry takes
+// the kind of err, never its text.
+func StartFailed(err error) {
 	currentWatcher().StopSession()
+	connection.Std().StartFailed(err)
 }
 
 // CoreStopping is Stop, before the core closes: the watcher lets the core go and the session ends. It waits for a
@@ -168,6 +198,7 @@ func CoreStopping() {
 	w := currentWatcher()
 	w.Detach()
 	w.StopSession()
+	connection.Std().Stopped()
 }
 
 // SetSession answers CrownSetSession.

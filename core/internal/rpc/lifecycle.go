@@ -43,8 +43,8 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 			out.Error = To(err.Error())
 			setBoxInstance(nil, nil, nil)
 			autoRedirectMark.Store(0)
-			// Crown: a failed start ends the «Авто» session.
-			crownapi.StartFailed()
+			// Crown: a failed start ends the «Авто» session; telemetry takes its kind.
+			crownapi.StartFailed(err)
 		}
 	}()
 

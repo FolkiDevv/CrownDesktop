@@ -124,6 +124,28 @@ message PrepareStartRequest {
   // reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
   string auto_selector_tag = 7;
   string auto_whitelist_selector_tag = 8;
+
+  // Telemetry (core/crown/telemetry/connection, FolkiDevv/CrownDesktop#101). The events name a server only when it is
+  // an own server (a server of an own subscription, CrownTelemetryIsOwn); every other one is foreign.
+  // The outbounds of the own servers in the config, by tag, with the name the subscription gave the server. An «Авто»
+  // selector's members go by their own tags.
+  repeated OwnServer own_servers = 9;
+  // The outbound the connection runs: its server, or a managed «Авто» selector (auto_selector_tag,
+  // auto_whitelist_selector_tag), whose running member is then the server. "" for none.
+  string server_tag = 10;
+  // This Start brings back the connection the Stop before it took down (an «Авто» rebuild, a change of settings): the
+  // session goes on and no connect_attempt is made. It holds only within 30 s of that Stop.
+  bool restart = 11;
+  // The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
+  // pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
+  string auto_rebuild = 12;
+}
+
+// An own server of the config.
+message OwnServer {
+  string tag = 1;
+  // At most 200 characters are kept.
+  string name = 2;
 }
 
 // The tags of the client's generator (the desktop's are in include/configs/generate_internal.h).
