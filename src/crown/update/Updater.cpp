@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
@@ -16,6 +17,7 @@
 #include "include/api/RPC.h"
 #include "include/crown/api/CrownApi.h"
 #include "include/engine/EngineEvents.h"
+#include "include/engine/EngineHost.h"
 #include "include/engine/services/SettingsService.h"
 #include "include/global/Configs.hpp"
 #include "include/global/HTTPRequestHelper.hpp"
@@ -111,6 +113,50 @@ namespace Crown::Update {
             return target;
         }
 
+#ifndef Q_OS_WIN
+        // core/crown/update RunInstall's exit codes: installed; a step failed and putting the old files back failed too.
+        // Any other code (3: this user cannot write the installation) left the installation as it was.
+        constexpr int kCrownInstallOk = 0;
+        constexpr int kCrownInstallDamaged = 4;
+
+        struct CrownInstallStep {
+            int code = -1;
+            QString output;
+        };
+
+        // Puts the verified archive over the installation at target (FolkiDevv/CrownDesktop#80). A copy of ThroneCore runs
+        // the step: the copy is the user's, without the setuid bit or the capabilities the core may have for TUN, and the
+        // step refuses to run with them. It checks the SHA-256 again, on the bytes it unpacks.
+        CrownInstallStep crownUpdateInstallInPlace(const QString &archive, const Offer &offer, const QString &target) {
+            CrownInstallStep step;
+            const QString copy = QFileInfo(archive).absolutePath() + QStringLiteral("/crown-update-installer");
+            QFile::remove(copy);
+            if (!QFile::copy(Configs::FindCoreRealPath(), copy) ||
+                !QFile::setPermissions(copy, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
+                QFile::remove(copy);
+                step.output = QStringLiteral("could not copy the core to %1").arg(copy);
+                return step;
+            }
+            QProcess process;
+            process.setProgram(copy);
+            process.setArguments({QStringLiteral("--crown-update-install"), Updater::Platform(), QFileInfo(archive).absoluteFilePath(),
+                                  offer.sha256, target});
+            process.setProcessChannelMode(QProcess::MergedChannels);
+            process.start();
+            if (!process.waitForStarted(30000)) {
+                step.output = process.errorString();
+            } else {
+                // No time limit: the step reads and writes local files only, and one cut short would leave the
+                // installation half replaced.
+                process.waitForFinished(-1);
+                step.output = QString::fromLocal8Bit(process.readAll()).trimmed();
+                step.code = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
+            }
+            QFile::remove(copy);
+            return step;
+        }
+#endif
+
     }
 
     Updater *Updater::instance() {
@@ -183,6 +229,7 @@ namespace Crown::Update {
             QFile::remove(dir + file);
             QFile::remove(dir + file + QStringLiteral(".tmp"));
         }
+        QFile::remove(dir + QStringLiteral("crown-update-installer"));
         applyPreviewDefault();
         m_autoTimer = new QTimer(this);
         m_autoTimer->setSingleShot(true);
@@ -286,7 +333,29 @@ namespace Crown::Update {
 #ifdef Q_OS_WIN
         return true;
 #else
-        return false;
+        // The core's step checks for itself; this decides what the offer says, and whether to try.
+        const QString target = InstallTarget();
+        if (target.isEmpty() || !QFileInfo(target).isWritable()) return false;
+#ifdef Q_OS_MACOS
+        // The bundle is swapped with one unpacked next to it.
+        if (!QFileInfo(QFileInfo(target).absolutePath()).isWritable()) return false;
+#endif
+        return true;
+#endif
+    }
+
+    QString Updater::InstallTarget() {
+#if defined(Q_OS_LINUX) && !defined(NKR_CPP_USE_APPDATA) && !defined(NKR_CORE_IN_PATH)
+        // Where the user unpacked the release zip. A distribution's package (appdata, a core on PATH) updates with the
+        // distribution.
+        return QCoreApplication::applicationDirPath();
+#elif defined(Q_OS_MACOS)
+        // Crown.app/Contents/MacOS: the bundle is two folders up, whatever the user named it.
+        QDir bundle(QCoreApplication::applicationDirPath());
+        if (!bundle.cdUp() || !bundle.cdUp() || !bundle.absolutePath().endsWith(QLatin1String(".app"))) return {};
+        return bundle.absolutePath();
+#else
+        return {};
 #endif
     }
 
@@ -324,14 +393,51 @@ namespace Crown::Update {
                 if (!error.isEmpty()) QFile::remove(path);
             }
             QString result = path;
-            if (error.isEmpty() && !InstallsItself()) result = crownUpdateSaveToDownloads(path, offer, &error);
-            QMetaObject::invokeMethod(this, [this, result, error] { finishDownload(result, error); }, Qt::QueuedConnection);
+            bool installed = false;
+            const bool installsItself = InstallsItself();
+#ifndef Q_OS_WIN
+            if (error.isEmpty() && installsItself) {
+                const QString target = InstallTarget();
+                MW_show_log(QStringLiteral("Crown update: %1 matches its SHA-256, installing it over %2").arg(path, target));
+                QMetaObject::invokeMethod(this, [this] { setState(State::Installing); }, Qt::QueuedConnection);
+                const auto step = crownUpdateInstallInPlace(path, offer, target);
+                if (!step.output.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(step.output));
+                if (step.code == kCrownInstallOk) {
+                    QFile::remove(path);
+                    installed = true;
+                } else {
+                    // The installation is as it was (unless putting it back failed): the archive goes to the downloads
+                    // folder, as for an installation this user cannot write.
+                    MW_show_log(QStringLiteral("Crown update: not installed in place (code %1), saving the archive instead").arg(step.code));
+                    result = crownUpdateSaveToDownloads(path, offer, &error);
+                    if (step.code == kCrownInstallDamaged) {
+                        // Said even when the archive could not be saved: then it is to be downloaded again.
+                        if (!error.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(error));
+                        error = tr("Crown could not replace all of its files and could not put the old ones back. Quit Crown and "
+                                   "unpack %1 over it; the log says where the old files are.")
+                                    .arg(error.isEmpty() ? QDir::toNativeSeparators(result) : offer.fileUrl);
+                    }
+                }
+            }
+#endif
+            if (error.isEmpty() && !installsItself) result = crownUpdateSaveToDownloads(path, offer, &error);
+            QMetaObject::invokeMethod(this, [this, result, error, installed] { finishDownload(result, error, installed); }, Qt::QueuedConnection);
         });
     }
 
-    void Updater::finishDownload(const QString &path, const QString &error) {
+    void Updater::finishDownload(const QString &path, const QString &error, bool installed) {
         if (!error.isEmpty()) {
             failInstall(error);
+            return;
+        }
+        if (installed) {
+            // The files are new; this process runs from the old ones until it restarts, as the Windows installer does.
+            MW_show_log(QStringLiteral("Crown update: installed, restarting Crown"));
+            if (!Engine::host()->requestExit(Engine::ExitReason::Restart)) {
+                // Crown is already closing: the next start is the new version.
+                MW_show_log(QStringLiteral("Crown update: Crown is closing, the next start runs the update"));
+                setState(State::Idle);
+            }
             return;
         }
         MW_show_log(QStringLiteral("Crown update: %1 matches its SHA-256").arg(QDir::toNativeSeparators(path)));

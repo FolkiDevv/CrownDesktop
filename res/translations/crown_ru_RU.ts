@@ -1141,6 +1141,10 @@
         <translation>Crown скачает архив и проверит его. Затем замените Crown его содержимым сами.</translation>
     </message>
     <message>
+        <source>Crown downloads the update, checks it, replaces its files and starts again.</source>
+        <translation>Crown скачает обновление, проверит его, заменит свои файлы и запустится снова.</translation>
+    </message>
+    <message>
         <source>Later</source>
         <translation>Позже</translation>
     </message>
@@ -1265,6 +1269,10 @@
     <message>
         <source>The downloaded file does not match the checksum of the release</source>
         <translation>Скачанный файл не совпадает с контрольной суммой релиза</translation>
+    </message>
+    <message>
+        <source>Crown could not replace all of its files and could not put the old ones back. Quit Crown and unpack %1 over it; the log says where the old files are.</source>
+        <translation>Crown не смог заменить все свои файлы и вернуть старые. Закройте Crown и распакуйте %1 поверх него. Где лежат старые файлы, написано в журнале.</translation>
     </message>
     <message>
         <source>The update was installed, but not over this copy of Crown: start the installed Crown</source>

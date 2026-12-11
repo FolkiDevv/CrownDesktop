@@ -9,8 +9,10 @@ class QTimer;
 
 // Crown's updates (FolkiDevv/CrownDesktop#9): the core finds the release (core/crown/update, CrownCheckUpdate), this
 // downloads the platform's file, compares its SHA-256 with the release's SHA256SUMS and installs it. On Windows that is
-// the installer run silently: it closes Crown, installs and starts Crown again (script/windows_installer.iss). Linux
-// and macOS have no installer yet (FolkiDevv/CrownDesktop#80): the verified archive goes to the downloads folder.
+// the installer run silently: it closes Crown, installs and starts Crown again (script/windows_installer.iss). On Linux
+// and macOS (FolkiDevv/CrownDesktop#80) an unprivileged copy of the core puts the verified archive over the installation
+// (core/crown/update Install) and Crown restarts into it; an installation this user cannot write gets the archive in the
+// downloads folder instead, to unpack by hand.
 //
 // Settings: Throne's allow_beta_update is the preview channel, shared with the classic interface. Until the user
 // changes it, it follows the build: on for a preview build, off for a stable one (as FolkiDevv/Crown#18), so testers
@@ -64,16 +66,19 @@ namespace Crown::Update {
         // Checks now; manual for the user's «Check for updates». A check already running is not repeated: its result
         // comes as checked() of the manual one if either was manual.
         void check(bool manual);
-        // Downloads offer(), compares its SHA-256 with the release's and installs it (InstallsItself) or saves it. Nothing
-        // happens without an offer or while busy.
+        // Downloads offer(), compares its SHA-256 with the release's and installs it (InstallsItself) or saves it; an update
+        // installed on Linux or macOS restarts Crown. Nothing happens without an offer or while busy.
         void install();
 
         State state() const { return m_state; }
         // The update the last check found; empty when it found none.
         const std::optional<Offer> &offer() const { return m_offer; }
-        // Windows installs the update itself (the installer, silently); Linux and macOS save the verified archive to the
-        // downloads folder for the user to unpack (FolkiDevv/CrownDesktop#80).
+        // The update installs itself: on Windows always (the installer, silently); on Linux and macOS when this user can
+        // write InstallTarget(). Otherwise the verified archive goes to the downloads folder for the user to unpack.
         static bool InstallsItself();
+        // Linux: the folder of the Crown executable (the Crown/ folder of the release zip); none for a distribution's
+        // package. macOS: the Crown.app bundle. Empty elsewhere.
+        static QString InstallTarget();
 
     signals:
         void stateChanged();
@@ -90,7 +95,7 @@ namespace Crown::Update {
         void applyPreviewDefault();
         void scheduleAuto();
         void finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer);
-        void finishDownload(const QString &path, const QString &error);
+        void finishDownload(const QString &path, const QString &error, bool installed);
         void failInstall(const QString &error);
 
         State m_state = State::Idle;

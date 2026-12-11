@@ -86,9 +86,13 @@ namespace {
         dialog->setTitle(crownUpdateTitle(offer));
         if (offer.preview) dialog->addParagraph(QCoreApplication::translate("Crown::Ui::UpdateUi", "A preview version can have bugs."));
         if (!offer.notes.trimmed().isEmpty()) dialog->contentLayout()->addWidget(crownUpdateNotesView(offer.notes, dialog));
+#ifdef Q_OS_WIN
+        dialog->addParagraph(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown closes, installs the update and starts again. Windows asks for administrator rights."));
+#else
         dialog->addParagraph(Updater::InstallsItself()
-                                 ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown closes, installs the update and starts again. Windows asks for administrator rights.")
+                                 ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown downloads the update, checks it, replaces its files and starts again.")
                                  : QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown downloads the archive and checks it. Then replace Crown with its contents yourself."));
+#endif
         const QString version = offer.version;
         dialog->addButton(QCoreApplication::translate("Crown::Ui::UpdateUi", "Later"), [version] {
             Crown::CrownSettings::instance()->setValue(QString::fromLatin1(kCrownUpdateDismissedKey), version);
