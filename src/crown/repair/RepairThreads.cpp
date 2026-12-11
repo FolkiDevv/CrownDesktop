@@ -41,6 +41,12 @@ namespace Crown::Repair::Threads {
             {
                 std::lock_guard lock(slot->mutex);
                 if (slot->cancelled) return;
+                // Crown began quitting after it was posted: refused here too, before the waiter wakes to see it.
+                if (Quitting()) {
+                    slot->cancelled = true;
+                    slot->cv.notify_all();
+                    return;
+                }
                 slot->started = true;
             }
             task();
@@ -48,6 +54,7 @@ namespace Crown::Repair::Threads {
         });
         std::unique_lock lock(slot->mutex);
         while (!slot->value) {
+            if (slot->cancelled) return false;
             // Given up only before it began: a task under way on the main thread is always waited for.
             if (!slot->started && Quitting()) {
                 slot->cancelled = true;

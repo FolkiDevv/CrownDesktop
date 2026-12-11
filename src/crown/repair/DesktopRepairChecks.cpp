@@ -107,10 +107,14 @@ namespace Crown::Repair {
         // Two reads of the start of one connection differ by the clock's steps only.
         constexpr qint64 kSessionSlackMs = 2000;
 
-        // When the running connection became «Защищено» (epoch ms; a reconnect keeps it); 0 without one. Main thread.
+        // When the running connection became «Защищено» (ms of the monotonic clock connectedMs counts on; a reconnect keeps
+        // it); 0 without one. Main thread.
         qint64 desktopRepairSessionStart() {
             const qint64 since = ConnectionModel::instance()->connectedMs();
-            return since > 0 ? QDateTime::currentMSecsSinceEpoch() - since : 0;
+            if (since <= 0) return 0;
+            QElapsedTimer now;
+            now.start();
+            return now.msecsSinceReference() - since;
         }
 
         // Calls done(true) once the connection is «Защищено»; done(false) when it is off (after kStartGraceMs, or once it
@@ -181,7 +185,7 @@ namespace Crown::Repair {
                     }
                     if (undo) {
                         desktopRepairLog(QStringLiteral("rollback service_started: the start ended after the rollback; stopping the TUN service again"));
-                        Os::StopTunService();
+                        if (const auto undone = Os::StopTunService(); !undone.ok) LOG_WARN(QStringLiteral("crown repair: the TUN service could not be stopped again: %1").arg(undone.error));
                     }
                     Threads::Post([done, action] { done(action.ok, action.error); });
                 }).detach();
@@ -236,7 +240,7 @@ namespace Crown::Repair {
                     }
                     if (undo) {
                         desktopRepairLog(QStringLiteral("rollback stale_proxy_cleared: the switch-off ended after the rollback; switching the proxy back on"));
-                        Os::RestoreProxy(snapshot);
+                        if (const auto failed = Os::RestoreProxy(snapshot); !failed.isEmpty()) LOG_WARN(QStringLiteral("crown repair: the system proxy could not be switched back on: %1").arg(failed));
                     }
                     Threads::Post([done, snapshot, error] {
                         if (snapshot.isEmpty()) {
@@ -751,8 +755,8 @@ namespace Crown::Repair {
             bool ok = false;
         };
         auto *journal = &m_journal;
-        // When the connection started here became «Защищено» (epoch ms; 0 until then). Main thread only. The rollback stops
-        // only that connection: one the user stopped and started again meanwhile is theirs and stays.
+        // When the connection started here became «Защищено» (desktopRepairSessionStart; 0 until then). Main thread only.
+        // The rollback stops only that connection: one the user stopped and started again meanwhile is theirs and stays.
         auto session = std::make_shared<qint64>(0);
         const auto started = Threads::OnMain<Started>([journal, step, chosen, session] {
             Started s;
