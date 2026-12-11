@@ -11,8 +11,8 @@ namespace Crown::Ui {
     class RepairPage;
 
     // A demonstration of «Починка» on scripted data: «Исправили сами», «Причина найдена», «Причину определить не
-    // удалось», one per run, with the progress, «Остановить» and the rollback. Until the run (#94) answers the screen it
-    // plays there, marked as a demonstration; with CROWN_REPAIR_DEMO set it plays unmarked, for screenshots:
+    // удалось», one per run, with the progress, «Остановить» and the rollback. With CROWN_REPAIR_DEMO set it plays in
+    // place of the run (#94), unmarked, for screenshots:
     // - "1" (or anything else): the three outcomes in turn, one per run;
     // - "fixed", "cause_found", "unknown": always that one.
     class RepairDemo : public QObject {

@@ -231,6 +231,18 @@ set(CROWN_SOURCES_REPAIR_SCREEN
         src/crown/ui/repair/RepairTexts.cpp
 )
 
+# ---- #94 «Починка»: the run — the steps of the core and the client, the fixes with their rollback, the stop ----
+set(CROWN_SOURCES_REPAIR_RUN
+        src/crown/repair/RepairEngine.h
+        src/crown/repair/RepairEngine.cpp
+        src/crown/repair/RepairThreads.h
+        src/crown/repair/RepairThreads.cpp
+        src/crown/repair/DesktopRepairChecks.h
+        src/crown/repair/DesktopRepairChecks.cpp
+        src/crown/repair/RepairRunner.h
+        src/crown/repair/RepairRunner.cpp
+)
+
 # ---- #106 Telemetry: «Телеметрия», the log to support ----
 set(CROWN_SOURCES_TELEMETRY_SUPPORT
         src/crown/telemetry/SupportLog.h
@@ -303,6 +315,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_OS_SERVICE}
         ${CROWN_SOURCES_REPAIR_JOURNAL}
         ${CROWN_SOURCES_REPAIR_SCREEN}
+        ${CROWN_SOURCES_REPAIR_RUN}
         ${CROWN_SOURCES_TELEMETRY_SUPPORT}
         ${CROWN_SOURCES_REPAIR_OS_CONFLICT}
         ${CROWN_SOURCES_TELEMETRY_CRASHES}
@@ -408,3 +421,13 @@ add_executable(crown_repair_journal_selftest EXCLUDE_FROM_ALL
         src/crown/repair/RepairJournalSelftest.cpp)
 target_include_directories(crown_repair_journal_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(crown_repair_journal_selftest PRIVATE Qt6::Core)
+
+# #94: the self-test of the run of «Починка» (the engine scenarios of RepairEngineTest.kt and RepairRollbackTest.kt), Qt
+# Core only and built on demand: `cmake --build build --target crown_repair_engine_selftest`, then run it; exit code 0 =
+# all pass.
+add_executable(crown_repair_engine_selftest EXCLUDE_FROM_ALL
+        src/crown/repair/RepairEngine.cpp
+        src/crown/repair/RepairJournal.cpp
+        src/crown/repair/RepairEngineSelftest.cpp)
+target_include_directories(crown_repair_engine_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(crown_repair_engine_selftest PRIVATE Qt6::Core)

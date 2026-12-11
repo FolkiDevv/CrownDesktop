@@ -54,6 +54,8 @@ namespace Crown::Repair {
 
         // «Системный прокси и порт»: the local port is busy → a free one (PickFreePort).
         std::shared_ptr<RepairFix> portChanged();
+        // The same to the port after, which the run picked off the main thread (Os::PickFreePort of #90).
+        std::shared_ptr<RepairFix> portChanged(int after);
 
         // After values were put back: with wait, until the restart they owe was made and the connection is «Защищено»
         // again (at most 120 s); without wait (the stop) the restart is started and nothing is waited for. A connection

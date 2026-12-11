@@ -1,5 +1,6 @@
 #include "src/crown/ui/SimpleWindow.h"
 
+#include <QPointer>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QHBoxLayout>
@@ -9,6 +10,7 @@
 
 #include "include/global/Configs.hpp"
 #include "src/crown/autoselector/PollPacer.h"
+#include "src/crown/repair/RepairRunner.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/NativeTitleBar.h"
 #include "src/crown/ui/NavRail.h"
@@ -62,11 +64,24 @@ namespace Crown::Ui {
         m_repair = new RepairPage(m_pages);
         m_pages->addWidget(m_repair);
         connect(m_repair, &RepairPage::backRequested, this, [this] { showSection(m_section); });
-        // #94 The run of «Починка» answers the screen here. Until then the screen plays a demonstration, marked as one;
-        // CROWN_REPAIR_DEMO plays it unmarked, for screenshots.
-        RepairDemo::Attach(m_repair, !RepairDemo::Requested());
-        // «Сохранить отчёт» (#95). The run (#94) gives its results here; a demonstration has none, and the report says so.
-        RepairReportSave::Attach(m_repair, [] { return Repair::Report::Run{.demonstration = true}; });
+        // The run of «Починка» (#94) answers the screen; CROWN_REPAIR_DEMO plays the scripted demonstration instead, for
+        // screenshots. «Сохранить отчёт» (#95) takes the results of the last run; a demonstration has none, and the report
+        // says so.
+        if (RepairDemo::Requested()) {
+            RepairDemo::Attach(m_repair, false);
+            RepairReportSave::Attach(m_repair, [] { return Repair::Report::Run{.demonstration = true}; });
+        } else {
+            const QPointer<Repair::RepairRunner> runner = Repair::RepairRunner::Attach(m_repair);
+            RepairReportSave::Attach(m_repair, [runner] {
+                Repair::Report::Run run;
+                if (runner != nullptr) {
+                    run.results = runner->results();
+                    run.verdict = runner->verdict();
+                    run.endedAtMs = runner->endedAtMs();
+                }
+                return run;
+            });
+        }
         m_nav->addItem(QStringLiteral("home"), tr("Home"));
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));

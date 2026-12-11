@@ -282,11 +282,14 @@ namespace Crown::Repair {
     }
 
     std::shared_ptr<RepairFix> ClientRepairFixes::portChanged() {
+        return portChanged(PickFreePort());
+    }
+
+    std::shared_ptr<RepairFix> ClientRepairFixes::portChanged(int after) {
         const auto &settings = Configs::dataManager->settingsRepo;
         // A random port is picked again at every start: there is nothing to change.
         if (settings->random_inbound_port) return nullptr;
         const int before = settings->inbound_socks_port;
-        const int after = PickFreePort();
         if (after <= 0 || after == before) return nullptr;
         return std::make_shared<ClientSettingFix>(shared_from_this(), Fixes::PortChanged, PortKey, QString::number(before),
                                                   QString::number(after));
