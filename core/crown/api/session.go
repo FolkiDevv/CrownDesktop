@@ -52,6 +52,10 @@ var (
 	// coreDialer is the running core's default outbound, nil while none runs: the check configuration downloads the
 	// way the apps' traffic goes, since a whitelist can close GitHub.
 	coreDialer checkconfig.DialFunc
+	// coreBox is the running core's box context and coreMark its Tun's output mark under auto_redirect (0: none); nil
+	// and 0 while none runs. «Починка» asks DNS through it and gets past its Tun.
+	coreBox  context.Context
+	coreMark uint32
 
 	tracker stateTracker
 )
@@ -144,6 +148,7 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 	}
 	wiringAccess.Lock()
 	coreDialer = dial
+	coreBox, coreMark = ctx, mark
 	wiringAccess.Unlock()
 	currentWatcher().Attach(running)
 }
@@ -158,6 +163,7 @@ func StartFailed() {
 func CoreStopping() {
 	wiringAccess.Lock()
 	coreDialer = nil
+	coreBox, coreMark = nil, 0
 	wiringAccess.Unlock()
 	w := currentWatcher()
 	w.Detach()

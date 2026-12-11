@@ -2,16 +2,15 @@ package api
 
 import (
 	"context"
-	"errors"
 
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/prober"
+	"ThroneCore/crown/repair/netcheck"
 )
 
-// repairNet measures what the core's checks of «Починка» need: the network checks of core/crown/repair/netcheck
-// (FolkiDevv/CrownDesktop#87). It gives measurements, not statuses: repair_check.go makes the statuses of them. Tests
-// replace it with a fake network.
-var repairNet repairNetwork = pendingNetcheck{}
+// repairNet measures what the core's checks of «Починка» need: the network checks of core/crown/repair/netcheck. It
+// gives measurements, not statuses: repair_check.go makes the statuses of them. Tests replace it with a fake network.
+var repairNet repairNetwork = netcheckNetwork{}
 
 // repairNetwork is the side of netcheck the handlers use.
 type repairNetwork interface {
@@ -54,27 +53,75 @@ type repairDNS struct {
 	Note string
 }
 
-// errNetcheckPending answers every measurement until the network checks of #87 are in: the step is then
-// skipped/error with this note.
-var errNetcheckPending = errors.New("the network checks of «Починка» are not in this core yet (FolkiDevv/CrownDesktop#87)")
+// dnsLooks is how many looks «DNS напрямую» and «DNS через VPN» take at a quick failure (DeviceRepairChecks.kt
+// secondLook(step, tries = 2)).
+const dnsLooks = 2
 
-// pendingNetcheck stands in for netcheck until #87 is merged.
-type pendingNetcheck struct{}
-
-func (pendingNetcheck) Physical() prober.Network { return nil }
-
-func (pendingNetcheck) Internet(context.Context, checkconfig.Config) (repairInternet, error) {
-	return repairInternet{}, errNetcheckPending
+// netcheckNetwork is repairNetwork over netcheck. Its zero value is the real one: the physical network of netwatch past
+// the running core's Tun, and the running core for «DNS через VPN». Tests set networks and box.
+type netcheckNetwork struct {
+	networks netcheck.Networks
+	box      func() netcheck.Box
 }
 
-func (pendingNetcheck) Clock(context.Context, prober.Network, checkconfig.Config) (repairClock, error) {
-	return repairClock{}, errNetcheckPending
+// runningCore is the running core's box context and its Tun's mark; nil and 0 while none runs.
+func runningCore() (context.Context, uint32) {
+	wiringAccess.Lock()
+	defer wiringAccess.Unlock()
+	return coreBox, coreMark
 }
 
-func (pendingNetcheck) DirectDNS(context.Context, prober.Network, string, checkconfig.Config) (repairDNS, error) {
-	return repairDNS{}, errNetcheckPending
+func (n netcheckNetwork) physical() netcheck.Networks {
+	if n.networks != nil {
+		return n.networks
+	}
+	_, mark := runningCore()
+	return netcheck.Physical(mark)
 }
 
-func (pendingNetcheck) VPNDNS(context.Context, string, checkconfig.Config) (repairDNS, error) {
-	return repairDNS{}, errNetcheckPending
+func (n netcheckNetwork) Physical() prober.Network {
+	network, ok := n.physical()()
+	if !ok {
+		return nil
+	}
+	return network
+}
+
+func (n netcheckNetwork) Internet(ctx context.Context, cfg checkconfig.Config) (repairInternet, error) {
+	measured := netcheck.Internet(ctx, n.physical(), cfg)
+	return repairInternet{Network: measured.Network, Result: measured.Result}, nil
+}
+
+func (netcheckNetwork) Clock(ctx context.Context, network prober.Network, cfg checkconfig.Config) (repairClock, error) {
+	measured := netcheck.Clock(ctx, network, cfg)
+	return repairClock{Found: measured.Found, OffsetSeconds: measured.OffsetSeconds}, nil
+}
+
+func (netcheckNetwork) DirectDNS(ctx context.Context, network prober.Network, server string, cfg checkconfig.Config) (repairDNS, error) {
+	measured := netcheck.SecondLook(ctx, dnsLooks, netcheck.DNSResult.Failed, func(ctx context.Context) netcheck.DNSResult {
+		return netcheck.DirectDNS(ctx, network, server, cfg)
+	})
+	return dnsOf(measured), nil
+}
+
+func (n netcheckNetwork) VPNDNS(ctx context.Context, server string, cfg checkconfig.Config) (repairDNS, error) {
+	var box netcheck.Box
+	if n.box != nil {
+		box = n.box()
+	} else {
+		boxCtx, _ := runningCore()
+		box = netcheck.RunningBox(boxCtx)
+	}
+	measured := netcheck.SecondLook(ctx, dnsLooks, netcheck.DNSResult.Failed, func(ctx context.Context) netcheck.DNSResult {
+		return netcheck.VPNDNS(ctx, box, server, cfg)
+	})
+	return dnsOf(measured), nil
+}
+
+func dnsOf(measured netcheck.DNSResult) repairDNS {
+	dns := repairDNS{Unsupported: measured.Unsupported, VPNOff: measured.VPNOff, Answered: measured.Answered()}
+	if !dns.Answered && measured.Err != nil {
+		dns.Note = measured.Err.Error()
+	}
+	return dns
 }
