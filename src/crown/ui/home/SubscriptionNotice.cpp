@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QResizeEvent>
 #include <QSet>
+#include <QAbstractTextDocumentLayout>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QtMath>
@@ -162,11 +163,15 @@ namespace Crown::Ui {
             paint();
             QObject::connect(SimpleTheme::instance(), &SimpleTheme::changed, text, paint);
             QObject::connect(text, &QTextBrowser::anchorClicked, text, [](const QUrl &url) { crownNoticeOpenLink(url.toString()); });
-            const int windowHeight = inWindow->window()->height();
-            text->document()->setTextWidth(420);
-            const int needed = qCeil(text->document()->size().height()) + 2;
-            text->setMinimumHeight(qMin(needed, qMax(120, windowHeight / 2)));
-            text->setMaximumHeight(qMin(needed, qMax(160, windowHeight / 2)));
+            // As tall as its text, up to half the window: measured again whenever the text is laid out anew, by the
+            // theme's font once the dialog is shown or at a new width when the window is resized.
+            QPointer<QWidget> host(inWindow->window());
+            const auto fit = [text, host](const QSizeF &size) {
+                const int cap = qMax(160, (host != nullptr ? host->height() : 0) / 2);
+                text->setFixedHeight(qMin(qCeil(size.height()) + 2, cap));
+            };
+            QObject::connect(text->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, text, fit);
+            fit(text->document()->size());
             dialog->contentLayout()->addWidget(text);
 
             QPointer<QWidget> window(inWindow->window());

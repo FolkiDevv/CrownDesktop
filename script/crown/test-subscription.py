@@ -87,6 +87,7 @@ ANNOUNCES = {
     "Статус серверов: https://status.example.com/crown (обновляется каждые 5 минут).\n"
     "Вопросы — в боте t.me/crown_test_bot или на сайте www.example.com.\n"
     "Telegram-канал: tg://resolve?domain=crown_test_news\n"
+    "Приглашение: t.me/+AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGh\n"
     "Спасибо, что вы с нами!",
     2: "Новые серверы в Швеции и Финляндии. Подробности: https://example.com/news",
 }
