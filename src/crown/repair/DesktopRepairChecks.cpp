@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <climits>
+#include <mutex>
+#include <optional>
+#include <thread>
 
 #include <QDate>
 #include <QDateTime>
@@ -101,6 +104,15 @@ namespace Crown::Repair {
             return s ? QString::fromStdString(*s) : QString();
         }
 
+        // Two reads of the start of one connection differ by the clock's steps only.
+        constexpr qint64 kSessionSlackMs = 2000;
+
+        // When the running connection became «Защищено» (epoch ms; a reconnect keeps it); 0 without one. Main thread.
+        qint64 desktopRepairSessionStart() {
+            const qint64 since = ConnectionModel::instance()->connectedMs();
+            return since > 0 ? QDateTime::currentMSecsSinceEpoch() - since : 0;
+        }
+
         // Calls done(true) once the connection is «Защищено»; done(false) when it is off (after kStartGraceMs, or once it
         // had left Off) or after ms. Main thread.
         void desktopRepairWaitProtected(int ms, const std::function<void(bool)> &done) {
@@ -133,51 +145,100 @@ namespace Crown::Repair {
 
         // ------------------------------------------------------------------------------------------------ OS fixes
 
+        // An OS change made on a thread of its own (it may take seconds) and what it changed. A rollback that comes while
+        // the change is still being made (a stop, the fix's time limit) cannot undo it yet: it is undone by that thread as
+        // soon as it is made.
+        template <typename Made>
+        struct RepairOsChange {
+            std::mutex mutex;
+            bool inFlight = false;
+            bool undoAsked = false;
+            std::optional<Made> made;
+        };
+
         // «Служба TUN»: the installed, stopped service is started (#89 StartTunService); put back by stopping it again, only
         // when this fix changed it.
-        class RepairServiceStartFix : public RepairFix, public std::enable_shared_from_this<RepairServiceStartFix> {
+        class RepairServiceStartFix : public RepairFix {
         public:
             QString kind() const override { return QString::fromLatin1(Os::Key::ServiceStarted); }
 
             void apply(const ApplyDone &done) override {
                 desktopRepairLog(QStringLiteral("fix service_started: starting the TUN service"));
-                std::weak_ptr<RepairServiceStartFix> weak = shared_from_this();
-                std::thread([weak, done] {
+                const auto state = m_state;
+                {
+                    std::lock_guard lock(state->mutex);
+                    state->inFlight = true;
+                    state->undoAsked = false;
+                }
+                std::thread([state, done] {
                     const auto action = Os::StartTunService();
-                    Threads::Post([weak, done, action] {
-                        if (const auto self = weak.lock()) self->m_changed = action.changed;
-                        done(action.ok, action.error);
-                    });
+                    bool undo = false;
+                    {
+                        std::lock_guard lock(state->mutex);
+                        state->inFlight = false;
+                        undo = state->undoAsked && action.changed;
+                        if (action.changed && !undo) state->made = true;
+                    }
+                    if (undo) {
+                        desktopRepairLog(QStringLiteral("rollback service_started: the start ended after the rollback; stopping the TUN service again"));
+                        Os::StopTunService();
+                    }
+                    Threads::Post([done, action] { done(action.ok, action.error); });
                 }).detach();
             }
 
             bool restore(QString *error) override {
-                if (!m_changed) return true;
+                {
+                    std::lock_guard lock(m_state->mutex);
+                    if (m_state->inFlight) {
+                        m_state->undoAsked = true;
+                        return true;
+                    }
+                    if (!m_state->made) return true;
+                }
                 desktopRepairLog(QStringLiteral("rollback service_started: stopping the TUN service again"));
                 const auto action = Os::StopTunService();
                 if (!action.ok && error != nullptr) *error = action.error;
-                if (action.ok) m_changed = false;
+                if (action.ok) {
+                    std::lock_guard lock(m_state->mutex);
+                    m_state->made.reset();
+                }
                 return action.ok;
             }
 
         private:
-            bool m_changed = false;
+            std::shared_ptr<RepairOsChange<bool>> m_state = std::make_shared<RepairOsChange<bool>>();
         };
 
         // «Системный прокси и порт»: a system proxy left on a dead local port is switched off (#90 ClearStaleProxy); put back
         // only while the OS still has it as the fix left it.
-        class RepairStaleProxyFix : public RepairFix, public std::enable_shared_from_this<RepairStaleProxyFix> {
+        class RepairStaleProxyFix : public RepairFix {
         public:
             QString kind() const override { return QString::fromLatin1(Os::Key::StaleProxyCleared); }
 
             void apply(const ApplyDone &done) override {
                 desktopRepairLog(QStringLiteral("fix stale_proxy_cleared: switching the stale system proxy off"));
-                std::weak_ptr<RepairStaleProxyFix> weak = shared_from_this();
-                std::thread([weak, done] {
+                const auto state = m_state;
+                {
+                    std::lock_guard lock(state->mutex);
+                    state->inFlight = true;
+                    state->undoAsked = false;
+                }
+                std::thread([state, done] {
                     QString error;
                     const auto snapshot = Os::ClearStaleProxy(&error);
-                    Threads::Post([weak, done, snapshot, error] {
-                        if (const auto self = weak.lock()) self->m_snapshot = snapshot;
+                    bool undo = false;
+                    {
+                        std::lock_guard lock(state->mutex);
+                        state->inFlight = false;
+                        undo = state->undoAsked && !snapshot.isEmpty();
+                        if (!snapshot.isEmpty() && !undo) state->made = snapshot;
+                    }
+                    if (undo) {
+                        desktopRepairLog(QStringLiteral("rollback stale_proxy_cleared: the switch-off ended after the rollback; switching the proxy back on"));
+                        Os::RestoreProxy(snapshot);
+                    }
+                    Threads::Post([done, snapshot, error] {
                         if (snapshot.isEmpty()) {
                             done(false, error.isEmpty() ? QStringLiteral("no stale proxy was switched off") : error);
                             return;
@@ -187,22 +248,35 @@ namespace Crown::Repair {
                 }).detach();
             }
 
-            bool stillApplied() const override { return m_snapshot.isEmpty() || Os::StillCleared(m_snapshot); }
+            bool stillApplied() const override {
+                std::lock_guard lock(m_state->mutex);
+                return !m_state->made || Os::StillCleared(*m_state->made);
+            }
 
             bool restore(QString *error) override {
-                if (m_snapshot.isEmpty()) return true;
+                Os::ProxySnapshot snapshot;
+                {
+                    std::lock_guard lock(m_state->mutex);
+                    if (m_state->inFlight) {
+                        m_state->undoAsked = true;
+                        return true;
+                    }
+                    if (!m_state->made) return true;
+                    snapshot = *m_state->made;
+                }
                 desktopRepairLog(QStringLiteral("rollback stale_proxy_cleared: switching the proxy back on"));
-                const QString failed = Os::RestoreProxy(m_snapshot);
+                const QString failed = Os::RestoreProxy(snapshot);
                 if (!failed.isEmpty()) {
                     if (error != nullptr) *error = failed;
                     return false;
                 }
-                m_snapshot = {};
+                std::lock_guard lock(m_state->mutex);
+                m_state->made.reset();
                 return true;
             }
 
         private:
-            Os::ProxySnapshot m_snapshot;
+            std::shared_ptr<RepairOsChange<Os::ProxySnapshot>> m_state = std::make_shared<RepairOsChange<Os::ProxySnapshot>>();
         };
     } // namespace
 
@@ -677,7 +751,10 @@ namespace Crown::Repair {
             bool ok = false;
         };
         auto *journal = &m_journal;
-        const auto started = Threads::OnMain<Started>([journal, step, chosen] {
+        // When the connection started here became «Защищено» (epoch ms; 0 until then). Main thread only. The rollback stops
+        // only that connection: one the user stopped and started again meanwhile is theirs and stays.
+        auto session = std::make_shared<qint64>(0);
+        const auto started = Threads::OnMain<Started>([journal, step, chosen, session] {
             Started s;
             const auto target = ConnectionModel::instance()->targetProfile();
             const int selected = target != nullptr ? target->id : -1;
@@ -699,8 +776,12 @@ namespace Crown::Repair {
             v.keepIf = Steps::SitesVpn;
             // Bound to this run: a retry later could stop a VPN the user started since.
             v.retriable = false;
-            s.vpn = journal->record(step, QString(), v, [](QString *) {
+            s.vpn = journal->record(step, QString(), v, [session](QString *) {
                 auto *model = ConnectionModel::instance();
+                if (*session > 0 && qAbs(desktopRepairSessionStart() - *session) > kSessionSlackMs) {
+                    desktopRepairLog(QStringLiteral("the VPN started for the checks was stopped meanwhile; the connection now is the user's and stays"));
+                    return true;
+                }
                 if (model->phase() != ConnectionModel::Phase::Off && model->phase() != ConnectionModel::Phase::Disconnecting) {
                     desktopRepairLog(QStringLiteral("stopping the VPN started for the checks"));
                     model->disconnectNow();
@@ -717,7 +798,10 @@ namespace Crown::Repair {
             m_vpnProblem = QStringLiteral("vpn_start_failed");
             return m_vpnProblem;
         }
-        if (waitProtected(kVpnStartMs, deadline)) return std::nullopt;
+        if (waitProtected(kVpnStartMs, deadline)) {
+            Threads::OnMain([session] { *session = desktopRepairSessionStart(); });
+            return std::nullopt;
+        }
         if (m_stop->stopped()) return Skip::Stopped;
         LOG_WARN(QStringLiteral("crown repair: the VPN started for the checks did not connect"));
         m_journal.restore(started->vpn);
@@ -758,24 +842,29 @@ namespace Crown::Repair {
                         auto tryRun = std::make_shared<std::function<void()>>();
                         *tryRun = [id, done, attempts, tryRun] {
                             auto latency = std::make_shared<int>(0);
-                            const bool ran = Engine::host()->tests()->runUrlTests(
+                            // A refused session calls onFinished too, before runUrlTests returns: only a session that
+                            // started answers (the posted answer runs after ran is set).
+                            auto ran = std::make_shared<bool>(false);
+                            *ran = Engine::host()->tests()->runUrlTests(
                                 {id},
-                                [latency, done] {
-                                    Threads::Post([latency, done] {
-                                        done(*latency > 0 || *latency == Configs::kLatencyConnectOnly);
+                                [latency, done, ran] {
+                                    Threads::Post([latency, done, ran] {
+                                        if (*ran) done(*latency > 0 || *latency == Configs::kLatencyConnectOnly);
                                     });
                                 },
                                 false,
                                 [id, latency](const std::shared_ptr<Configs::Profile> &profile) {
                                     if (profile != nullptr && profile->id == id) *latency = profile->latency;
                                 });
-                            if (ran) {
-                                *tryRun = nullptr;
+                            // Not cleared here: this closure is still running. The posted task ends the cycle.
+                            const auto release = [tryRun] { Threads::Post([tryRun] { *tryRun = nullptr; }); };
+                            if (*ran) {
+                                release();
                                 return;
                             }
                             // Another test runs: a while later, as the server checks of the home screen may hold it.
                             if (++*attempts >= 30) {
-                                *tryRun = nullptr;
+                                release();
                                 done(false);
                                 return;
                             }

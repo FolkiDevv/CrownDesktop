@@ -8,6 +8,8 @@
 
 #include "include/api/RPC.h"
 #include "include/crown/api/CrownApi.h"
+#include "include/engine/EngineHost.h"
+#include "include/engine/app/ExitController.h"
 #include "include/global/Logger.hpp"
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/repair/DesktopRepairChecks.h"
@@ -131,11 +133,17 @@ namespace Crown::Repair {
         connect(page, &Ui::RepairPage::startRequested, this, &RepairRunner::start);
         connect(page, &Ui::RepairPage::stopRequested, this, &RepairRunner::stop);
         connect(this, &RepairRunner::modelChanged, page, &Ui::RepairPage::setModel);
-        // Crown quits: the run stops and leaves what it changed to the journal file (put back at the next start).
-        connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        // Crown quits: the run stops and leaves what it changed to the journal file (put back at the next start). From the
+        // start of the shutdown on, which stops saving the settings: a rollback then would put a value back in memory only
+        // and drop its record. aboutToQuit stays for a quit without that shutdown.
+        const auto quitting = [this] {
             Threads::MarkQuitting();
             if (m_stop) m_stop->stop();
-        });
+        };
+        if (auto *host = Engine::host(); host != nullptr && host->exitController() != nullptr) {
+            connect(host->exitController(), &Engine::ExitController::shutdownStarted, this, quitting);
+        }
+        connect(qApp, &QCoreApplication::aboutToQuit, this, quitting);
     }
 
     void RepairRunner::start() {
@@ -202,8 +210,11 @@ namespace Crown::Repair {
             if (plan && plan->ok) {
                 for (const auto &step : plan->reply.steps) steps << QString::fromStdString(step.step.value_or(std::string()));
             } else {
-                LOG_WARN(QStringLiteral("crown repair: no plan from the core (%1); the contract's order")
-                             .arg(plan ? plan->error : QStringLiteral("no answer")));
+                // A stop while the plan was asked for is no fault of the core.
+                if (!stop->stopped()) {
+                    LOG_WARN(QStringLiteral("crown repair: no plan from the core (%1); the contract's order")
+                                 .arg(plan ? plan->error : QStringLiteral("no answer")));
+                }
                 steps = RepairScreenModel::StepOrder();
             }
             // The keywords of the servers for whitelists, as the core has them in its check configuration.

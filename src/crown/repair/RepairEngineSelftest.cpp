@@ -566,6 +566,29 @@ int main(int argc, char **argv) {
         CHECK(!QFile::exists(file->path()));
     });
 
+    scenario("aChangeAFinishedRunCouldNotPutBackKeepsItsRecord", [&] {
+        FakeSettings settings;
+        FakeChecks checks;
+        const auto file = newFile();
+        RepairJournal journal({}, {}, {}, file);
+        checks.rules["servers"] = [&](const Done &, const QDeadlineTimer &) {
+            // The server chosen for the VPN raised for the checks; its rollback fails when «Сайты через VPN» fails.
+            RepairJournal::Options o;
+            o.keepIf = "sites_vpn";
+            o.persist = RepairJournal::Persist{"server", "1", "2"};
+            journal.record("servers", {}, o, [](QString *error) {
+                *error = QStringLiteral("cannot write");
+                return false;
+            });
+            return ok();
+        };
+        checks.rules["sites_vpn"] = [](const Done &, const QDeadlineTimer &) { return fail("vpn_sites_down"); };
+        runEngine(checks, journal);
+        CHECK(journal.unrestored().size() == 1);
+        // Still in effect: a restart before the next run puts it back from the file.
+        CHECK(file->records().size() == 1);
+    });
+
     std::printf("%s: %d scenario(s) failed\n", g_failures == 0 ? "OK" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

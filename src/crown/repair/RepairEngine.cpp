@@ -122,7 +122,7 @@ namespace Crown::Repair {
                 }
                 // A change kept only while this check passes (the VPN raised for it) goes when it does not.
                 if (!result.passed() && !m_journal.restoreKeptBy(step).isEmpty()) settle(true);
-                if (m_stop->stopped()) throw RepairEngineStopped{};
+                // The result stands even when the stop came meanwhile: the stop below undoes its fix and shows it so.
                 result.step = step;
                 result.startedAtMs = started;
                 result.elapsedMs = qMax<qint64>(0, m_now() - started);
@@ -173,8 +173,12 @@ namespace Crown::Repair {
             return state;
         }
         // The run ended: what is still in effect stays (the fixes that helped, the VPN kept by «Сайты через VPN»), so a
-        // later crash must not put it back. It stays in the journal: only a stop of this run would.
-        for (const auto &entry : m_journal.applied()) m_journal.keep(entry);
+        // later crash must not put it back. It stays in the journal: only a stop of this run would. A change a rollback
+        // could not put back keeps its record, so a restart before the retry still puts it back.
+        const auto unrestored = m_journal.unrestored();
+        for (const auto &entry : m_journal.applied()) {
+            if (!unrestored.contains(entry)) m_journal.keep(entry);
+        }
         return state;
     }
 
