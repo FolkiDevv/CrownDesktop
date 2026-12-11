@@ -341,7 +341,7 @@ namespace Crown::Ui {
                 if (guard == nullptr) return;
                 for (const QString &text : files.texts) guard->importText(text, origin);
                 if (files.problems.isEmpty()) return;
-                if (files.texts.isEmpty()) guard->showMessage(guard->tr("Could not read the file"), files.problems);
+                if (files.texts.isEmpty()) guard->showMessage(Importer::tr("Could not read the file"), files.problems);
                 else guard->notify(files.problems.first());
             });
         });
@@ -486,12 +486,12 @@ namespace Crown::Ui {
                 guard->m_subscribing = false;
                 guard->closeBusy();
                 if (loaded) {
-                    guard->notify(guard->tr("Subscription added: %n server(s)", nullptr, outcome.added + outcome.updated + outcome.kept));
+                    guard->notify(Importer::tr("Subscription added: %n server(s)", nullptr, outcome.added + outcome.updated + outcome.kept));
                 } else {
-                    QStringList paragraphs{guard->tr("The subscription did not load, so nothing was added. Check the link and the "
-                                                     "internet connection, then try again.")};
+                    QStringList paragraphs{Importer::tr("The subscription did not load, so nothing was added. Check the link and the "
+                                                        "internet connection, then try again.")};
                     if (!outcome.error.trimmed().isEmpty()) paragraphs << outcome.error.trimmed();
-                    guard->showMessage(guard->tr("Could not add the subscription"), paragraphs);
+                    guard->showMessage(Importer::tr("Could not add the subscription"), paragraphs);
                 }
                 guard->done();
             });
@@ -517,11 +517,11 @@ namespace Crown::Ui {
             if (guard == nullptr) return;
             const int added = static_cast<int>(outcome.addedIds.size());
             if (outcome.ok() && added > 0) {
-                guard->notify(guard->tr("Added %n server(s)", nullptr, added));
+                guard->notify(Importer::tr("Added %n server(s)", nullptr, added));
             } else {
-                QStringList paragraphs{guard->tr("Nothing was added.")};
+                QStringList paragraphs{Importer::tr("Nothing was added.")};
                 if (!outcome.error.trimmed().isEmpty()) paragraphs << outcome.error.trimmed();
-                guard->showMessage(guard->tr("Could not add the servers"), paragraphs);
+                guard->showMessage(Importer::tr("Could not add the servers"), paragraphs);
             }
             guard->done();
         });
