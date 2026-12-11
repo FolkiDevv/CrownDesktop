@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <thread>
+#include <utility>
 
 #include "include/api/RPC.h"
 #include "include/crown/api/CrownTelemetryApi.h"
@@ -70,6 +72,26 @@ namespace {
                 if (target != nullptr) done(read);
             }, Qt::QueuedConnection);
         }).detach();
+    }
+
+    // The settings row's reads: one at a time; asked while one runs, it runs once more after it. A late answer never
+    // overwrites a newer one, and quick page switches start no pile of threads. Main thread only.
+    struct CrownHistoryRefresh {
+        bool busy = false;
+        bool again = false;
+    };
+
+    void crownHistoryRefresh(Crown::Ui::SettingsRow *row, const std::shared_ptr<CrownHistoryRefresh> &state) {
+        if (state->busy) {
+            state->again = true;
+            return;
+        }
+        state->busy = true;
+        crownHistoryRead(row, [row, state](const CrownHistoryRead &read) {
+            state->busy = false;
+            row->setVisible(read.enabled || (read.ok && !read.history.entries.empty()));
+            if (std::exchange(state->again, false)) crownHistoryRefresh(row, state);
+        });
     }
 
     QWidget *crownHistoryEntry(const crown::TelemetryRemoteHistoryEntry &entry, QWidget *parent) {
@@ -157,11 +179,7 @@ namespace Crown::Ui {
         row->setChevron(true);
         row->hide();
         QObject::connect(row, &SettingsRow::clicked, row, [row] { Open(row); });
-        const auto refresh = [row] {
-            crownHistoryRead(row, [row](const CrownHistoryRead &read) {
-                row->setVisible(read.enabled || (read.ok && !read.history.entries.empty()));
-            });
-        };
+        const auto refresh = [row, state = std::make_shared<CrownHistoryRefresh>()] { crownHistoryRefresh(row, state); };
         refresh();
         QObject::connect(Telemetry::RemoteChanges::instance(), &Telemetry::RemoteChanges::historyChanged, row, refresh);
         // Telemetry turns on with an own subscription, which the core learns after each connection.

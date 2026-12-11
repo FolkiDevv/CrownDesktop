@@ -572,14 +572,17 @@ namespace {
             std::lock_guard lock(shared.mutex);
             shared.answered[parsed.id] = request;
         }
-        crownRemoteSendResult(generation, request);
+        // Applied either way: the notification says what changed on this computer. An undelivered result stays in answered
+        // and goes again when the core offers the change once more (its lease runs out); the log says so.
+        const bool delivered = crownRemoteSendResult(generation, request);
 
         const bool notify = crownRemoteNotifies(parsed);
-        crownRemoteOnMain([applied, parsed, skipped, status, notify] {
-            MW_show_log(QStringLiteral("[Crown] Remote change %1 n=%2: %3%4")
+        crownRemoteOnMain([applied, parsed, skipped, status, notify, delivered] {
+            MW_show_log(QStringLiteral("[Crown] Remote change %1 n=%2: %3%4%5")
                             .arg(parsed.id)
                             .arg(parsed.n)
-                            .arg(status, skipped.isEmpty() ? QString() : QStringLiteral(" skipped=") + skipped.join(QLatin1Char(','))));
+                            .arg(status, skipped.isEmpty() ? QString() : QStringLiteral(" skipped=") + skipped.join(QLatin1Char(',')),
+                                 delivered ? QString() : QStringLiteral(" (result not delivered, sent again when the core offers the change again)")));
             if (notify) emit Crown::Telemetry::RemoteChanges::instance()->notificationDue(Crown::Telemetry::RemoteChangeText::Lines(applied.rows, parsed.actions, skipped));
             emit Crown::Telemetry::RemoteChanges::instance()->historyChanged();
             return true;
