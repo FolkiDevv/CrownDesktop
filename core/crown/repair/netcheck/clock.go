@@ -86,5 +86,5 @@ func askTime(ctx context.Context, client *prober.Client, address string) (ClockR
 func isCertificateError(err error) bool {
 	var invalid x509.CertificateInvalidError
 	var unknown x509.UnknownAuthorityError
-	return errors.As(err, &invalid) && invalid.Reason == x509.Expired || errors.As(err, &unknown)
+	return (errors.As(err, &invalid) && invalid.Reason == x509.Expired) || errors.As(err, &unknown)
 }

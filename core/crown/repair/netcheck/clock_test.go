@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -159,8 +160,9 @@ func TestClockStopsAtOnceWhenCancelled(t *testing.T) {
 	}
 }
 
-// otherNameServer is an HTTPS server whose certificate, trusted by the roots it gives, names another host only.
-func otherNameServer(t *testing.T, handler http.Handler) (*httptest.Server, *x509.CertPool) {
+// certServer is an HTTPS server whose certificate, trusted by the roots it gives, is valid for 127.0.0.1 from an hour
+// ago to an hour ahead, as change makes it.
+func certServer(t *testing.T, handler http.Handler, change func(*x509.Certificate)) (*httptest.Server, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -168,15 +170,16 @@ func otherNameServer(t *testing.T, handler http.Handler) (*httptest.Server, *x50
 	}
 	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "other.test"},
+		Subject:               pkix.Name{CommonName: "time test"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(time.Hour),
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:              []string{"other.test"},
+		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
 	}
+	change(template)
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -194,12 +197,42 @@ func otherNameServer(t *testing.T, handler http.Handler) (*httptest.Server, *x50
 	return server, pool
 }
 
+func TestClockFallsBackToHTTPWhenTheCertificateIsOutOfTime(t *testing.T) {
+	// As a clock far behind or far ahead sees a valid certificate.
+	for name, change := range map[string]func(*x509.Certificate){
+		"not yet valid": func(c *x509.Certificate) {
+			c.NotBefore, c.NotAfter = time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+		},
+		"expired": func(c *x509.Certificate) {
+			c.NotBefore, c.NotAfter = time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			secure := &timeServer{}
+			plain := &timeServer{offset: -10 * time.Minute}
+			httpServer := httptest.NewServer(plain)
+			defer httpServer.Close()
+			tlsServer, pool := certServer(t, secure, change)
+			s := testSettings(nil)
+			s.rootCAs = pool
+			timeHosts(&s, map[string][2]string{"time.test": {tlsServer.URL + "/", httpServer.URL + "/"}})
+			result := clock(context.Background(), &testNetwork{}, checkconfig.Config{TimeHosts: []string{"time.test"}}, s)
+			if !result.Found || result.Source != httpServer.URL+"/" || secure.hits.Load() != 0 {
+				t.Fatalf("result %+v, want the time over HTTP", result)
+			}
+			near(t, result.OffsetSeconds, 600)
+		})
+	}
+}
+
 func TestClockDoesNotFallBackOnAnotherName(t *testing.T) {
 	plain := &timeServer{offset: -10 * time.Minute}
 	httpServer := httptest.NewServer(plain)
 	defer httpServer.Close()
 	// Another server answered for the time host: a clock far off does not make that, so its plain HTTP is not asked.
-	other, pool := otherNameServer(t, &timeServer{})
+	other, pool := certServer(t, &timeServer{}, func(c *x509.Certificate) {
+		c.IPAddresses, c.DNSNames = nil, []string{"other.test"}
+	})
 	s := testSettings(nil)
 	s.rootCAs = pool
 	timeHosts(&s, map[string][2]string{"time.test": {other.URL + "/", httpServer.URL + "/"}})
