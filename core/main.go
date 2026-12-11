@@ -16,6 +16,7 @@ import (
 	"github.com/xtls/xray-core/core"
 
 	crownapi "ThroneCore/crown/api"
+	crownupdate "ThroneCore/crown/update"
 	"ThroneCore/internal/boxmain"
 	"ThroneCore/internal/capcheck"
 	"ThroneCore/internal/elevation"
@@ -225,6 +226,9 @@ func main() {
 		case "--version":
 			printVersions()
 			os.Exit(0)
+		case "--crown-update-install":
+			// Crown on Linux and macOS: an unprivileged copy of the core puts a verified release over the installation.
+			os.Exit(crownupdate.RunInstall(os.Args[2:], os.Stderr))
 		}
 	}
 
