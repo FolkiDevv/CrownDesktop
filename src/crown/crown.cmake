@@ -300,6 +300,14 @@ set(CROWN_SOURCES_REPAIR_REPORT
         src/crown/ui/repair/RepairReportSave.cpp
 )
 
+# ---- #139 Telemetry: the server, the own servers, the restart and the «Авто» rebuild of each Start ----
+# The own servers of a config, pure, so crown_start_servers_test builds them too. Its caller,
+# connection/StartPrepare, is in the #34 section.
+set(CROWN_SOURCES_START_TELEMETRY
+        src/crown/telemetry/StartServers.h
+        src/crown/telemetry/StartServers.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -322,6 +330,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_SNAPSHOT}
         ${CROWN_SOURCES_REPAIR_REPORT}
         ${CROWN_SOURCES_REMOTE_CHANGES}
+        ${CROWN_SOURCES_START_TELEMETRY}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
@@ -345,6 +354,17 @@ if (CROWN_TESTS)
     target_link_libraries(crown_snapshot_test PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
     set_target_properties(crown_snapshot_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_snapshot_test COMMAND crown_snapshot_test)
+
+    # The own servers CrownPrepareStart names (#139): `cmake --build build --target crown_start_servers_test`.
+    qt_add_executable(crown_start_servers_test
+            src/crown/telemetry/tests/StartServersTest.cpp
+            ${CROWN_SOURCES_START_TELEMETRY}
+    )
+    target_include_directories(crown_start_servers_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_start_servers_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_start_servers_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_start_servers_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_start_servers_test COMMAND crown_start_servers_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.

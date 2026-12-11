@@ -68,8 +68,11 @@
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
 | `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |
-| `src/engine/connection/StartCoordinator.cpp` | #32: перед каждым `Start` — `Crown::Connection::PrepareStart(*result)`: `CrownPrepareStart` с тегами управляемых «Авто» из этой сборки, ядро настраивает их проверки |
+| `src/engine/connection/StartCoordinator.cpp` | #32: перед каждым `Start` — `Crown::Connection::PrepareStart(*result, ent, switching, autoRebuild)`: `CrownPrepareStart` с тегами управляемых «Авто» из этой сборки, ядро настраивает их проверки |
+| `src/engine/connection/StartCoordinator.cpp` | #139: тот же `CrownPrepareStart` несёт для событий подключения сервер подключения (`server_tag`), Свои серверы сборки (`own_servers`), перезапуск (`restart` — старт сам остановил работающий профиль) и причину пересборки «Авто» (`auto_rebuild`) |
+| `include/engine/EngineTypes.h` | #139: `StartRequest::autoRebuild` — причина пересборки автовыбора, которую несёт этот старт |
 | `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
+| `src/engine/autoselector/AutoSelectorController.cpp` | #139: старты пересборки несут причину в `StartRequest::autoRebuild`: `exhausted` (`onPoolExhausted`), `group_changed` (`onSubscriptionGroupChanged`), `finish_early` (`finishEarlySweep`) |
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 | `src/global/Logger.cpp` | #106: `Init` после чистого завершения сохраняет журнал прошлого запуска как `logs/previous.log` (вместо обрезки), чтобы «Отправить журнал в поддержку» отправил и его |
