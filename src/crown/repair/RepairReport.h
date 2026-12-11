@@ -59,9 +59,12 @@ namespace Crown::Repair::Report {
     // The configs of the Starts before the last one that were in effect within the last kLogWindowSecs before nowSecs,
     // each once, none equal to the last one.
     QStringList EarlierStartConfigs(qint64 nowSecs);
+    // Epoch seconds the log of the report starts at, at the latest: 0, or the Start after a config kMaxStartConfigs
+    // pushed out while it was still in effect within the window (its servers would be in the log unhidden).
+    qint64 LogFromSecs();
 
-    // The lines of the last kLogWindowSecs before nowSecs, oldest first, one per line.
-    QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs);
+    // The lines of the last kLogWindowSecs before nowSecs and not before fromSecs, oldest first, one per line.
+    QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs, qint64 fromSecs = 0);
 
     // The request of CrownRepairExport. Blocking (the profiles, the core's --version): not on the main thread.
     crown::RepairExportRequest BuildRequest(const Run &run, const ClientState &state);

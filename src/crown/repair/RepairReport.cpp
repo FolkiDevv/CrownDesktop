@@ -36,6 +36,9 @@ namespace {
         };
         QMutex mutex;
         QList<Entry> entries;
+        // When kMaxStartConfigs pushed out a config still in effect within the window: the log starts no earlier than
+        // the Start after it, so no server of that config is left in the log unhidden.
+        qint64 logFromSecs = 0;
     };
 
     // Leaked, as the log buffer: a late Start may note its config during the exit.
@@ -122,8 +125,19 @@ namespace Crown::Repair::Report {
         // A config is in effect until the next Start: an earlier one that ended before the window says nothing the
         // log still holds.
         while (entries.size() > 1 && entries[1].startedSecs < now - kLogWindowSecs) entries.removeFirst();
+        // The same config again (a reconnection) takes no new slot: its values are the same.
+        entries.removeIf([&config](const auto &entry) { return entry.config == config; });
         entries.append({now, config});
-        while (entries.size() > kMaxStartConfigs) entries.removeFirst();
+        while (entries.size() > kMaxStartConfigs) {
+            entries.removeFirst();
+            store.logFromSecs = std::max(store.logFromSecs, entries.constFirst().startedSecs);
+        }
+    }
+
+    qint64 LogFromSecs() {
+        auto &store = crownReportStartConfig();
+        QMutexLocker lock(&store.mutex);
+        return store.logFromSecs;
     }
 
     QString LastStartConfig() {
@@ -145,10 +159,10 @@ namespace Crown::Repair::Report {
         return earlier;
     }
 
-    QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs) {
+    QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs, qint64 fromSecs) {
         QStringList kept;
         for (const auto &line : lines) {
-            if (line.time >= nowSecs - kLogWindowSecs) kept << line.text;
+            if (line.time >= std::max(nowSecs - kLogWindowSecs, fromSecs)) kept << line.text;
         }
         return kept.isEmpty() ? QString() : kept.join(QLatin1Char('\n')) + QLatin1Char('\n');
     }
@@ -171,7 +185,7 @@ namespace Crown::Repair::Report {
         request.device = std::move(device);
 
         const qint64 now = QDateTime::currentSecsSinceEpoch();
-        request.log = crownReportStd(LogTail(Logging::BufferedTail(kCrownReportLogLines).lines, now));
+        request.log = crownReportStd(LogTail(Logging::BufferedTail(kCrownReportLogLines).lines, now, LogFromSecs()));
         request.config = crownReportStd(LastStartConfig());
         for (const auto &config : EarlierStartConfigs(now)) request.earlier_configs.push_back(crownReportStd(config));
         crownReportProfiles(request);
