@@ -39,6 +39,7 @@
 | `repair/os/` | #89, #90: проверки ОС «Починки» без UI. `OsCheck` — ключи контракта и `CheckResult`; `ServiceCheck` и `FirewallCheck` — шаги службы TUN и брандмауэра (#89). `ConflictCheck` — шаг `other_vpn` (чужой адаптер TUN/TAP/WireGuard с маршрутом по умолчанию, запущенный Throne/nekoray/второй Crown), `ProxyPortCheck` — шаг `proxy_port` (чужой процесс на нашем порту, устаревший или чужой системный прокси) и примитивы исправлений `ClearStaleProxy`/`StillCleared`/`RestoreProxy`, `PickFreePort`. Обращения к ОС — `OsPlatform.cpp` (Windows-проверки #89 и общие `RunTool`/`ParseEndpoint`) и `OsPlatform_{win,linux,macos}.cpp`. `OsProbe` — тест-драйвер для VM, собирается только с `-DCROWN_REPAIR_OS_PROBE=ON` (в релизах его нет): с переменной `CROWN_REPAIR_OS_PROBE` Crown выполняет команды проверок вместо запуска (`Crown::Ui::Install`) и выходит. |
 | `telemetry/Crash*` | #102: записи падений для телеметрии. `CrashRecord` — запись падения GUI из обработчика (Windows — фильтр `MiniDump.cpp`, POSIX — сигналы на альтернативном стеке; без Qt и без выделения памяти), `CrashFolder` — файлы `crash-<id>.json` и `core-crash-<id>.txt` в папке `crashes` (не больше 10), `Crashes` — старт, хвост паники ядра и отправка ядру после `SetDevice`. Подробнее — «Записи падений». |
 | `telemetry/*Snapshot*`, `telemetry/tests/` | #104: **Снимок настроек**. `SnapshotLabels` — метки `send`/`mask`/`skip` всех ключей Throne и `crown.json` и пометка `remote` (#105); `SettingsSnapshot` — сборка снимка без секретов; `SnapshotQueue` — когда отправлять, состояние в `crown/telemetry/snapshot.json`; `TelemetrySnapshot` — сбор входов и отправка через `CrownTelemetryRecord`. **Новый ключ настроек получает метку здесь**: ключ Throne без метки роняет `crown_snapshot_test`, ключ `crown.json` без метки только считается в `unlabeled`. Тест: `cmake -DCROWN_TESTS=ON`, `ctest`. |
+| `repair/RepairReport.*`, `ui/repair/RepairReportSave.*` | #95: отчёт «Починки» — что клиент отдаёт ядру (`BuildRequest`) и «Сохранить отчёт» (`RepairReportSave`). Подробнее — «Починка». |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -72,6 +73,7 @@
 | `src/sys/windows/MiniDump.cpp` | #102: фильтр исключений после дампа и `.txt` пишет запись `Crown::CrashRecord::WriteWindows` |
 | `src/global/Logger.cpp` | #102: на `qFatal` (Windows) — `Crown::CrashRecord::WriteFatal`: `qAbort` Qt там — fail-fast мимо фильтра; ротация `.txt` в `crashes` трогает только `Throne_*.txt` |
 | `src/engine/supervisor/CoreSupervisor.cpp` | #102: stderr ядра идёт ещё и в `Crown::Telemetry::Crashes::CoreCrashTail`; при выходе с паникой хвост сохраняется в `core-crash-<id>.txt` |
+| `src/engine/connection/StartCoordinator.cpp` | #95: после Start, принятого ядром, конфиг sing-box запоминается для отчёта «Починки» (`Crown::Repair::Report::NoteStartConfig`) |
 
 ## Переключение интерфейсов
 
@@ -245,6 +247,9 @@
 - Прогон (#94) подключается в `SimpleWindow` вместо `RepairDemo::Attach`. До него экран играет демонстрацию с пометкой «Демонстрация…». `CROWN_REPAIR_DEMO=1` — демонстрация без пометки: «Исправили сами», «Причина найдена», «Причину определить не удалось» по очереди; `CROWN_REPAIR_DEMO=fixed|cause_found|unknown` — всегда один итог.
 - Тексты всех ключей #84 — `RepairTexts`. Ключ без текста показывается нейтрально: заголовок — ключом, пропуск — «Не проверено: проверка не удалась».
 - Кнопки в настройки системы — `RepairActions`, только по нажатию. Цель, которой в системе нет (Linux без GNOME/KDE, брандмауэр без `firewall-config`/`gufw`), не показывается. «Установить службу» — `ConnectionMethod::InstallService`, тот же диалог разрешения, что и при подключении через TUN.
+- «Сохранить отчёт» (#95) — `RepairReportSave`, подключается в `SimpleWindow` вместе с источником результатов прогона (`RunSource`, главный поток). Прогон (#94) отдаёт туда `Repair::Report::Run`: результаты шагов в proto, вердикт (нет — прогон остановлен) и время конца. Пока подключена демонстрация, в отчёт идёт `Run{.demonstration = true}`: без результатов, с пометкой `repair: demonstration…` в состоянии.
+- Сбор (`Repair::Report::BuildRequest`) идёт не в UI-потоке: журнал клиента за последние 10 минут (`LogBuffer`), конфиг sing-box последнего Start (`NoteStartConfig`), `device` (ОС, версия и сборка Crown, `core --version`, тип сети, способ подключения, режим, состояние VPN), все профили (`RepairProfile`: адрес и outbound JSON — ядро берёт из них имена серверов и секреты через `redact.ServerNames`/`SecretValues`) и ссылки подписок групп. Ядро чистит и пакует архив (`CrownRepairExport`, #93).
+- Имя файла от ядра проходит `SafeFileName`: только имя без пути, без `..` и разделителей. Сохраняется в папку, выбранную в диалоге (по умолчанию «Загрузки»), затем snackbar «Показать в папке». В сеть ничего не уходит; «Отправить в поддержку» — #109.
 
 ## Управляемые профили
 

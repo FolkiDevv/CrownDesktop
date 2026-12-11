@@ -23,6 +23,7 @@
 #include "include/global/RunningProfiles.hpp"
 #include "include/global/Utils.hpp"
 #include "include/sys/KillSwitch.hpp"
+#include "src/crown/repair/RepairReport.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -328,6 +329,8 @@ namespace Engine {
                 }
                 return false;
             }
+            // Crown: the config of the last Start goes into the «Починка» report (#95).
+            Crown::Repair::Report::NoteStartConfig(QString::fromStdString(req.core_config.value_or(std::string())));
             m_stats->beginRun(result->chainGroups);
             m_autoSelector->noteBuilt(ent, result->autoSelectors);
 

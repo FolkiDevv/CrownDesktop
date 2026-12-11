@@ -20,7 +20,11 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 	if request == nil {
 		return nil, errors.New("repair export: no request")
 	}
-	if err := checkRedactionLists(request); err != nil {
+	if err := checkProfiles(request.GetProfiles()); err != nil {
+		return nil, err
+	}
+	servers, secrets := profileValues(request)
+	if err := checkRedactionLists(servers, request.GetSubscriptions(), secrets); err != nil {
 		return nil, err
 	}
 	createdAt := request.GetCreatedAtMs()
@@ -37,7 +41,7 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 	}
 	// One redactor for the whole archive: a name has one label in every file. No named servers and no other
 	// profiles' names: every server is numbered, as in the «Починка» export of Crown.
-	redactor := redact.New(request.GetServers(), request.GetSubscriptions(), request.GetSecrets(), nil, nil)
+	redactor := redact.New(servers, request.GetSubscriptions(), secrets, nil, nil)
 	archive, err := report.Archive(in, redactor)
 	if err != nil {
 		return nil, err
@@ -124,9 +128,61 @@ const (
 	maxRedactionBytes  = 1 << 20
 )
 
-func checkRedactionLists(request *RepairExportRequest) error {
+// profileValues are the request's servers and secrets followed by the server names and the secret values of its
+// profiles (RepairReportExport.redactor of FolkiDevv/Crown), each value once.
+func profileValues(request *RepairExportRequest) (servers, secrets []string) {
+	var serverSet, secretSet orderedValues
+	serverSet.add(request.GetServers()...)
+	secretSet.add(request.GetSecrets()...)
+	for _, p := range request.GetProfiles() {
+		serverSet.add(redact.ServerNames(p.GetServer(), p.GetOutbound())...)
+		secretSet.add(redact.SecretValues(p.GetOutbound())...)
+	}
+	return serverSet.list, secretSet.list
+}
+
+// orderedValues keeps each value once, in the order first added.
+type orderedValues struct {
+	list []string
+	seen map[string]bool
+}
+
+func (o *orderedValues) add(values ...string) {
+	if o.seen == nil {
+		o.seen = map[string]bool{}
+	}
+	for _, v := range values {
+		if !o.seen[v] {
+			o.seen[v] = true
+			o.list = append(o.list, v)
+		}
+	}
+}
+
+// The most profiles a request may carry and their total size: they bound the parsing before the values to hide are
+// known. A request over them is refused, never cleaned in part.
+const (
+	maxProfiles      = 20000
+	maxProfilesBytes = 32 << 20
+)
+
+func checkProfiles(profiles []*RepairProfile) error {
+	if len(profiles) > maxProfiles {
+		return fmt.Errorf("repair export: %d profiles, more than %d", len(profiles), maxProfiles)
+	}
+	total := 0
+	for _, p := range profiles {
+		total += len(p.GetServer()) + len(p.GetOutbound())
+	}
+	if total > maxProfilesBytes {
+		return fmt.Errorf("repair export: %d bytes of profiles, more than %d", total, maxProfilesBytes)
+	}
+	return nil
+}
+
+func checkRedactionLists(lists ...[]string) error {
 	count, total := 0, 0
-	for _, list := range [][]string{request.GetServers(), request.GetSubscriptions(), request.GetSecrets()} {
+	for _, list := range lists {
 		count += len(list)
 		for _, value := range list {
 			total += len(value)

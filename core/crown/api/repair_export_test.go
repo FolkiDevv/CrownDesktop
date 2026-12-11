@@ -110,3 +110,83 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 		t.Errorf("files %v", names)
 	}
 }
+
+// The profiles of the request hide what they hold, as the lists do: the server address, the TLS name and transport
+// host, the UUID, the password and the gRPC service name of each outbound, also inside a Custom profile's config.
+func TestRepairExportHidesTheProfiles(t *testing.T) {
+	const (
+		server      = "node7.example.net"
+		sni         = "front.example.com"
+		uuid        = "5783a3e7-e373-51cd-8642-c83782b807c5"
+		password    = "Hunter2Pass"
+		serviceName = "grpcSvcSecret"
+		customHost  = "198.51.100.23"
+		customPass  = "CustomPw42"
+	)
+	vless, _ := json.Marshal(map[string]any{
+		"type": "vless", "server": server, "server_port": 443, "uuid": uuid,
+		"tls":       map[string]any{"enabled": true, "server_name": sni},
+		"transport": map[string]any{"type": "grpc", "service_name": serviceName},
+	})
+	trojan, _ := json.Marshal(map[string]any{"type": "trojan", "server": server, "server_port": 8443, "password": password})
+	inner, _ := json.Marshal(map[string]any{"outbounds": []any{map[string]any{"type": "shadowsocks", "server": customHost, "password": customPass}}})
+	custom, _ := json.Marshal(map[string]any{"type": "custom", "config": string(inner)})
+	log := strings.Join([]string{
+		"INFO dial " + server + ":443 sni " + sni,
+		"DEBUG grpc /" + serviceName + "/Tun uuid " + uuid,
+		"DEBUG trojan auth " + password,
+		"INFO custom " + customHost + " " + customPass,
+	}, "\n") + "\n"
+	request := &api.RepairExportRequest{
+		Log:    log,
+		Config: string(vless),
+		Profiles: []*api.RepairProfile{
+			{Server: server, Outbound: string(vless)},
+			{Server: server, Outbound: string(trojan)},
+			{Outbound: string(custom)},
+		},
+		CreatedAtMs: 1765400100000,
+	}
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", request, &response); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(response.GetArchive()), int64(len(response.GetArchive())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ToLower(string(data))
+		for _, leaked := range []string{server, sni, uuid, password, serviceName, customHost, customPass} {
+			if strings.Contains(text, strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", f.Name, leaked, data)
+			}
+		}
+		if f.Name == "core.log" && !strings.Contains(string(data), "<server-1>:443") {
+			t.Errorf("core.log does not label the server:\n%s", data)
+		}
+	}
+}
+
+// Too many profiles are refused before any of them is parsed.
+func TestRepairExportRefusesTooManyProfiles(t *testing.T) {
+	profiles := make([]*api.RepairProfile, 20001)
+	for i := range profiles {
+		profiles[i] = &api.RepairProfile{}
+	}
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", &api.RepairExportRequest{Profiles: profiles}, &response); err == nil {
+		t.Fatal("20001 profiles were accepted")
+	}
+}
