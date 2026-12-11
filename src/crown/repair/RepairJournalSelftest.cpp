@@ -341,6 +341,14 @@ int main(int argc, char **argv) {
         CHECK(!carry.pending());
     });
 
+    scenario("aRetryWithNothingToPutBackStillAnswers", [] {
+        // The run of «Починка» starts from this answer (#94): without it the run never begins.
+        UnrestoredChanges carry;
+        int answered = 0;
+        carry.retry([&] { ++answered; });
+        CHECK(answered == 1);
+    });
+
     scenario("theServerChainSurvivesARunBoundVpnStopThatCannotBeRetried", [] {
         QString server = "A";
         bool selectionFails = true;
