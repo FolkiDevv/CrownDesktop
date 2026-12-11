@@ -16,7 +16,8 @@ const (
 )
 
 func oracle(key, value string) *regexp.Regexp {
-	pair := `(` + key + `)(\s*[:=]\s*)(` + value + `)`
+	// The separator is Java's \s, which has \v; RE2's has not.
+	pair := `(` + key + `)([ \t\n\x0B\f\r]*[:=][ \t\n\x0B\f\r]*)(` + value + `)`
 	return regexp.MustCompile(`(?i)"` + pair[:len(key)+2] + `"` + pair[len(key)+2:] + `|` + pair)
 }
 
@@ -70,6 +71,12 @@ func FuzzPairScanners(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
+		// RE2's (?i) folds "ſ" to "s" and the Kelvin sign to "k", Java's (?i) only ASCII: the oracle holds for ASCII.
+		for i := 0; i < len(s); i++ {
+			if s[i] >= 0x80 {
+				return
+			}
+		}
 		for _, o := range oracles {
 			if want, got := oracleReplace(o.oracle, s), scannerReplace(o.rule, s); want != got {
 				t.Fatalf("%s on %q:\nwant %s\n got %s", o.name, s, want, got)

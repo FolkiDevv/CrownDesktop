@@ -413,10 +413,39 @@ func (r *Redactor) isSecret(text string) bool {
 	return false
 }
 
-// maskKept masks the known secrets in the text a replacement keeps — a URL keeps its scheme, a loopback host and its
-// port, a destination its top-level domain, an IPv6 address its network prefix: none of them may be a secret. The
-// labels in it are skipped.
+// maskKept masks the known names and secrets in the text a replacement keeps — a URL keeps its scheme, a loopback host
+// and its port, a destination its top-level domain, an IPv6 address its network prefix: none of them may be a server
+// address or a secret (the span of a name or a secret inside the replaced text is dropped by resolve). The labels in it
+// are skipped. Kotlin masks only the secrets there; a known name left so is a leak.
 func (r *Redactor) maskKept(text string) string {
+	if r.names != nil {
+		f := fold(text)
+		var labels []match // rune ranges
+		if strings.Contains(text, "<") {
+			for _, m := range labelPattern.FindAllStringIndex(text, -1) {
+				labels = append(labels, match{utf8.RuneCountInString(text[:m[0]]), utf8.RuneCountInString(text[:m[1]])})
+			}
+		}
+		var b strings.Builder
+		last, any := 0, false
+		r.names.find(f, func(m match, name string) {
+			for _, l := range labels {
+				if m.start < l.end && l.start < m.end {
+					return
+				}
+			}
+			if label, ok := r.labels[name]; ok {
+				any = true
+				b.WriteString(text[last:f.offs[m.start]])
+				b.WriteString(label)
+				last = f.offs[m.end]
+			}
+		})
+		if any {
+			b.WriteString(text[last:])
+			text = b.String()
+		}
+	}
 	for _, g := range r.secrets {
 		f := fold(text)
 		labelEnds := map[int]int{} // rune start → rune end

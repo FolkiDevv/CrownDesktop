@@ -86,8 +86,12 @@ func HostOf(url string) string {
 }
 
 // idnProfile converts like java.net.IDN with ALLOW_UNASSIGNED: case and width mapped, transitional (IDNA2003 maps
-// "ß" to "ss"), no STD3 rules, so "_" stays allowed.
-var idnProfile = idna.New(idna.MapForLookup(), idna.Transitional(true), idna.StrictDomainName(false))
+// "ß" to "ss"), no STD3 rules, so "_" stays allowed, and no label checks, so "vpn-" or "ab--cd" convert too.
+// idnStrict is the non-transitional (IDNA2008) conversion: the punycode browsers and newer resolvers use for "ß".
+var (
+	idnProfile = idna.New(idna.MapForLookup(), idna.Transitional(true), idna.StrictDomainName(false), idna.ValidateLabels(false))
+	idnStrict  = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.StrictDomainName(false), idna.ValidateLabels(false))
+)
 
 // Forms returns the spellings of one name: IPv6 compressed (RFC 5952), full and zero-padded; IDN as punycode and
 // Unicode. The name itself comes first.
@@ -113,6 +117,9 @@ func Forms(name string) []string {
 		return out
 	}
 	if ascii, err := idnProfile.ToASCII(name); err == nil {
+		add(strings.ToLower(ascii))
+	}
+	if ascii, err := idnStrict.ToASCII(name); err == nil {
 		add(strings.ToLower(ascii))
 	}
 	if unicodeName, err := idnProfile.ToUnicode(name); err == nil {

@@ -349,8 +349,12 @@ func asciiLower(s string) string {
 
 // ------------------------------------------------------------------------------------------- Case-insensitive text
 
-// folded is a line as runes for the case-insensitive literal matchers: the runes, their lower case and the byte
-// offset of every rune (one more at the end).
+// foldRune is the case Java's (?iu) compares: the lower case of the upper case ("I" and "ı" are one, so are "Σ", "σ"
+// and "ς").
+func foldRune(r rune) rune { return unicode.ToLower(unicode.ToUpper(r)) }
+
+// folded is a line as runes for the case-insensitive literal matchers: the runes, their folded case (foldRune) and the
+// byte offset of every rune (one more at the end).
 type folded struct {
 	runes, lower []rune
 	offs         []int
@@ -360,7 +364,7 @@ func fold(s string) *folded {
 	f := &folded{runes: make([]rune, 0, len(s)), lower: make([]rune, 0, len(s)), offs: make([]int, 0, len(s)+1)}
 	for i, r := range s {
 		f.runes = append(f.runes, r)
-		f.lower = append(f.lower, unicode.ToLower(r))
+		f.lower = append(f.lower, foldRune(r))
 		f.offs = append(f.offs, i)
 	}
 	f.offs = append(f.offs, len(s))
@@ -386,10 +390,10 @@ func (f *folded) hasAt(p int, lit []rune) bool {
 	return true
 }
 
-func lowerRunes(s string) []rune {
+func foldRunes(s string) []rune {
 	out := []rune(s)
 	for i, r := range out {
-		out[i] = unicode.ToLower(r)
+		out[i] = foldRune(r)
 	}
 	return out
 }
@@ -417,7 +421,7 @@ func newSecretGroup(kind secretKind, values []string) *secretGroup {
 	}
 	g := &secretGroup{kind: kind, byFirst: map[rune][][]rune{}}
 	for _, v := range values {
-		lit := lowerRunes(v)
+		lit := foldRunes(v)
 		g.byFirst[lit[0]] = append(g.byFirst[lit[0]], lit)
 	}
 	return g
@@ -491,27 +495,35 @@ func (g *secretGroup) find(f *folded, skip func(p int) int, each func(m match)) 
 // names longest first. A known name sits at the start or after the last of the subdomain labels, which the greedy
 // prefix gives back one by one; at one start the longest known name wins.
 type nameSet struct {
-	known   map[string]bool
-	lengths map[int]bool // in runes
+	known   map[string]string // folded name → the name as given
+	lengths map[int]bool      // in runes
 	maxLen  int
-	colon   bool // an IPv6 address is known: a name may hold ":"
+	firsts  map[rune]bool // the folded first runes
+	// extra are the runes of the known names other than label runes and ".": ":" of IPv6 addresses, "·" or an emoji
+	// of IDN names. A name may start at one, holds it, and may end before it, like the lookahead allows.
+	extra map[rune]bool
 }
 
 func newNameSet(names []string) *nameSet {
 	if len(names) == 0 {
 		return nil
 	}
-	n := &nameSet{known: map[string]bool{}, lengths: map[int]bool{}}
+	n := &nameSet{known: map[string]string{}, lengths: map[int]bool{}, firsts: map[rune]bool{}, extra: map[rune]bool{}}
 	for _, name := range names {
-		lower := string(lowerRunes(name))
-		n.known[lower] = true
-		l := utf8.RuneCountInString(lower)
-		n.lengths[l] = true
-		if l > n.maxLen {
-			n.maxLen = l
+		runes := foldRunes(name)
+		if len(runes) == 0 {
+			continue
 		}
-		if strings.Contains(lower, ":") {
-			n.colon = true
+		if _, ok := n.known[string(runes)]; !ok {
+			n.known[string(runes)] = name
+		}
+		n.lengths[len(runes)] = true
+		n.maxLen = max(n.maxLen, len(runes))
+		n.firsts[runes[0]] = true
+		for _, r := range runes {
+			if !isLabelRune(r) && r != '.' {
+				n.extra[r] = true
+			}
 		}
 	}
 	return n
@@ -519,27 +531,35 @@ func newNameSet(names []string) *nameSet {
 
 func isLabelRune(r rune) bool { return isWord(r) || r == '-' }
 
+// find calls each with the match (rune range) and the known name it is.
 func (n *nameSet) find(f *folded, each func(m match, name string)) {
 	count := len(f.runes)
 	var dots, bounds []int
 	for p := 0; p < count; p++ {
 		r := f.runes[p]
-		if !isLabelRune(r) && !(n.colon && r == ':') {
-			continue
+		if !isLabelRune(r) {
+			// No subdomain label starts here: only a known name that starts with this rune.
+			if !n.firsts[f.lower[p]] {
+				continue
+			}
 		}
 		if prev := f.at(p - 1); p > 0 && (isLabelRune(prev) || prev == '.') {
 			continue
 		}
 		// The run a name and its subdomain labels can span, the starts of the names (after each "label.") and the
-		// ends the lookahead allows inside the run (before a "." or ":" that no label character follows, and its end).
+		// ends the lookahead allows inside the run (before a "." that no label character follows, before any other
+		// rune of a name, and its end). Once the labels end, no name reaches past the last start plus the longest name.
 		dots, bounds = dots[:0], bounds[:0]
 		dots = append(dots, p)
 		labels := true
 		e := p
 		for ; e < count; e++ {
 			c := f.runes[e]
-			if c == '.' || c == ':' && n.colon {
-				if c == ':' || !isLabelRune(f.at(e+1)) {
+			if !labels && e > dots[len(dots)-1]+n.maxLen {
+				break
+			}
+			if c == '.' || n.extra[f.lower[e]] {
+				if c != '.' || !isLabelRune(f.at(e+1)) {
 					bounds = append(bounds, e)
 				}
 				if c == '.' && labels && e > dots[len(dots)-1] {
@@ -557,12 +577,14 @@ func (n *nameSet) find(f *folded, each func(m match, name string)) {
 		found := false
 		for d := len(dots) - 1; d >= 0 && !found; d-- {
 			start := dots[d]
-			for b := len(bounds) - 1; b >= 0; b-- {
+			// The ends in (start, start+maxLen], longest first.
+			hi := sort.SearchInts(bounds, start+n.maxLen+1)
+			for b := hi - 1; b >= 0 && bounds[b] > start; b-- {
 				end := bounds[b]
-				if end <= start || end-start > n.maxLen || !n.lengths[end-start] {
+				if !n.lengths[end-start] {
 					continue
 				}
-				if name := string(f.lower[start:end]); n.known[name] {
+				if name, ok := n.known[string(f.lower[start:end])]; ok {
 					each(match{p, end}, name)
 					p, found = end-1, true
 					break

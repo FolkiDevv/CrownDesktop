@@ -3,6 +3,7 @@ package redact
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/idna"
 )
@@ -155,4 +156,55 @@ func TestLogRedactor(t *testing.T) {
 	assertEq(t, "dns: lookup <domain>.com", hide.Redact("dns: lookup www.example.com."))
 	assertEq(t, "loaded geosite.dat", hide.Redact("loaded geosite.dat"))
 	assertEq(t, "a\nb\nc\n", hide.RedactText("a\r\nb\rc\n"))
+}
+
+// Review findings: what Java's patterns find and the first port missed.
+func TestReviewLeaks(t *testing.T) {
+	// IDN labels the UTS 46 label checks reject ("vpn-", "ab--cd", "-vpn") still get their punycode and Unicode forms;
+	// "ß" gets the IDNA2008 punycode as well.
+	for _, server := range []string{"vpn-.пример.рф", "ab--cd.пример.рф", "-vpn.пример.рф", "straße.de"} {
+		r := plain([]string{server})
+		for _, form := range Forms(server) {
+			if out := r.Redact("dial " + form + ":443"); out != "dial <server-1>:443" {
+				t.Errorf("%s as %s: %s", server, form, out)
+			}
+		}
+	}
+	if forms := Forms("straße.de"); !contains(forms, "xn--strae-oqa.de") || !contains(forms, "strasse.de") {
+		t.Error(Forms("straße.de"))
+	}
+	// Java folds case as the lower case of the upper case: "ı" and "I", "ς" and "Σ".
+	assertEq(t, "pw <redacted> and <redacted> and <redacted>",
+		plain(nil, "ıstanbul99", "λόγος7").Redact("pw ISTANBUL99 and ΛΌΓΟΣ7 and λόγοσ7"))
+	// Known names with other runes than letters, digits, "_", "-" and ".".
+	assertEq(t, "visit <server-1> now", plain([]string{"xn--collegi-xma.cat"}).Redact("visit col·legi.cat now"))
+	assertEq(t, "visit <server-1> now", plain([]string{"xn--ls8h.la"}).Redact("visit 💩.la now"))
+	// A known name in the text a replacement keeps: a URL scheme, a loopback host with a zone, an IPv6 prefix.
+	r := plain([]string{"vpn.example.com", "mybox7"})
+	for in, want := range map[string]string{
+		"error vpn.example.com://x":        "error <server-1>://<host-1>",
+		"http://[::1%vpn.example.com]:80/": "http://[::1%<server-1>]:80/<redacted>",
+		"probe mybox7:2001:db9::1":         "probe <server-2>:<ip>",
+	} {
+		assertEq(t, want, r.Redact(in))
+	}
+	// LogRedactor: a line whose only server key is service_name.
+	assertEq(t, "grpc service_name: <redacted>", LogRedactor{}.Redact("grpc service_name: mysecretsvc"))
+}
+
+// A crafted line must not make the name scan quadratic: long runs of ":" with an IPv6 server known, and many
+// subdomain labels followed by dots.
+func TestCraftedLinesStayFast(t *testing.T) {
+	r := plain([]string{"2001:db8::1", "vpn.example.com", "::1"})
+	for _, line := range []string{
+		strings.Repeat(":", 1<<20),
+		strings.Repeat("ab:", 1<<18),
+		strings.Repeat("a.", 1<<18) + strings.Repeat(".", 1<<18),
+	} {
+		start := time.Now()
+		r.Redact(line)
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("%d bytes took %v", len(line), elapsed)
+		}
+	}
 }

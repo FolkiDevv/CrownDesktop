@@ -33,7 +33,7 @@ var (
 // The words that must be in a line before a rule can match there: a quick check that skips the regular expressions.
 var (
 	secretWords = []string{"pass", "secret", "token", "key", "uuid", "auth", "psk", "short_id"}
-	serverWords = []string{"server", "sni", "host", "address", "path"}
+	serverWords = []string{"server", "sni", "host", "address", "path", "service_name"}
 )
 
 // Redact cleans one line.
