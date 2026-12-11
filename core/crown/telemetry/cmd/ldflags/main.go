@@ -48,8 +48,9 @@ func main() {
 		os.Exit(1)
 	}
 	var flags []string
-	for name, value := range map[string]string{"buildURL": values.URL, "buildDomains": values.Domains, "buildKeys": values.Keys} {
-		if value != "" {
+	// In a fixed order: the same values give the same flags, and so the same build.
+	for _, flag := range [][2]string{{"buildURL", values.URL}, {"buildDomains", values.Domains}, {"buildKeys", values.Keys}} {
+		if name, value := flag[0], flag[1]; value != "" {
 			// Normalized values hold no quote or space: the flags pass through the shell as they are.
 			flags = append(flags, "-X '"+pkg+name+"="+value+"'")
 		}

@@ -173,13 +173,14 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 	t.device = device
 	t.deviceSet = true
 	transition := NoChange
+	pairsChanged := false
 	if t.config.Configured() {
 		hashes := t.config.DomainHashes
 		if anyOwn(subs, hashes) {
 			pairs := Identities(subs, hashes)
 			if !slices.Equal(pairs, t.sw.Pairs) {
 				t.sw.Pairs = pairs
-				t.bumpLocked()
+				pairsChanged = true
 			}
 			if !t.sw.Enabled {
 				t.sw.Enabled = true
@@ -190,7 +191,8 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 			t.sw.Enabled = false
 			transition = TurnedOff
 		}
-		if transition != NoChange {
+		// One new revision for the whole change.
+		if pairsChanged || transition != NoChange {
 			t.bumpLocked()
 		}
 	}
