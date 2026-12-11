@@ -15,6 +15,9 @@ const (
 	crashSourceCore   = "core_stderr"
 )
 
+// maxUptimeS keeps a garbage uptime from overflowing a time.Duration.
+const maxUptimeS = int64(time.Duration(1<<63-1) / time.Second)
+
 var errBadCrashSource = errors.New("telemetry: the crash source is neither native_record nor core_stderr")
 
 // crashTelemetry is the telemetry the crash events go to; a test gives its own.
@@ -35,7 +38,7 @@ func TelemetryReportCrash(_ context.Context, request *TelemetryReportCrashReques
 	var event crash.Crash
 	if request.Source == crashSourceCore {
 		var found bool
-		uptime := time.Duration(max(request.UptimeS, 0)) * time.Second
+		uptime := time.Duration(min(max(request.UptimeS, 0), maxUptimeS)) * time.Second
 		if event, found = crash.FromCoreStderr(request.Payload, int(request.ExitCode), uptime); !found {
 			return &TelemetryReportCrashResponse{}, nil
 		}

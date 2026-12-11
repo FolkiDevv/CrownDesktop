@@ -146,3 +146,18 @@ func TestTheEventCarriesNoUnknownField(t *testing.T) {
 		}
 	}
 }
+
+// Free text in vn or a module name, and a record with trailing brackets, are broken records.
+func TestARecordWithFreeTextIsRejected(t *testing.T) {
+	const good = `{"v":1,"id":"3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b","t":1796212790000,"vn":"1.0.0-pre.3","frames":[{"module":"Crown.exe","rel_pc":"0x1"}]}`
+	for _, record := range []string{
+		strings.Replace(good, `"1.0.0-pre.3"`, `"1.0.0 for alice"`, 1),
+		strings.Replace(good, `"Crown.exe"`, `"alice secret.dll"`, 1),
+		good + `}`,
+		good + `]`,
+	} {
+		if _, err := FromNativeRecord([]byte(record)); !errors.Is(err, ErrBadRecord) {
+			t.Fatalf("%s: %v", record, err)
+		}
+	}
+}

@@ -1,9 +1,9 @@
 package crash
 
 import (
-	"bytes"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -26,8 +26,8 @@ import (
 // found through runtime.goexit, which ends every goroutine's stack: its entry in the crashed core minus its offset in
 // this binary (selfImage). The crashed core is this core's binary: the client restarts the same file.
 
-// maxTail is how much of the end of the stderr is read.
-const maxTail = 256 << 10
+// imageAlign is the alignment of an executable's load address: 64 KiB on Windows, a page elsewhere.
+var imageAlign = map[bool]uint64{true: 64 << 10, false: 4 << 10}[runtime.GOOS == "windows"]
 
 var (
 	signalRe    = regexp.MustCompile(`^\[signal .*\bpc=0x([0-9a-fA-F]{1,16})\]?`)
@@ -47,24 +47,18 @@ type goFrame struct {
 }
 
 // FromCoreStderr is the crash event of a crashed core from the tail of its stderr: go_panic for a "panic:" line,
-// go_fatal for a "fatal error:" line, whichever comes first. A tail with neither is not a crash (false).
+// go_fatal for a "fatal error:" line. The runtime's line is the last such line before the traceback's first goroutine:
+// a log line before it that starts the same way does not count. A tail with neither is not a crash (false).
 func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, bool) {
-	if len(tail) > maxTail {
-		tail = tail[len(tail)-maxTail:]
-		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
-			tail = tail[i+1:] // the first line is cut
-		}
-	}
 	lines := strings.Split(strings.ReplaceAll(string(tail), "\r\n", "\n"), "\n")
 	start := -1
 	kind := ""
 	for i, line := range lines {
 		if strings.HasPrefix(line, "panic: ") {
 			start, kind = i, KindGoPanic
-			break
-		}
-		if strings.HasPrefix(line, "fatal error: ") {
+		} else if strings.HasPrefix(line, "fatal error: ") {
 			start, kind = i, KindGoFatal
+		} else if start >= 0 && goroutineRe.MatchString(line) {
 			break
 		}
 	}
@@ -85,7 +79,8 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 	if kind == KindGoPanic {
 		fields.Panic = PanicText(lines[start])
 	} else {
-		fields.Panic = cut(strings.TrimSpace(lines[start]), maxPanicLine)
+		// The runtime's text is fixed, but "panic while printing panic value: …" carries a value: redacted too.
+		fields.Panic = cut(Redact(strings.TrimSpace(lines[start])), maxPanicLine)
 	}
 
 	rest := lines[start+1:]
@@ -93,17 +88,16 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 	fields.BuildID = self.buildID
 	base, haveBase := baseOf(rest, self)
 	if haveBase {
-		if kind == KindGoPanic {
-			for _, line := range rest {
-				if line == "" {
-					break
+		// The [signal … pc=…] line follows a nil dereference's panic and an "unexpected signal" fatal error alike.
+		for _, line := range rest {
+			if line == "" {
+				break
+			}
+			if m := signalRe.FindStringSubmatch(line); m != nil {
+				if pc, err := strconv.ParseUint(m[1], 16, 64); err == nil && pc >= base {
+					fields.FaultRelPC = hexPC(pc - base)
 				}
-				if m := signalRe.FindStringSubmatch(line); m != nil {
-					if pc, err := strconv.ParseUint(m[1], 16, 64); err == nil && pc >= base {
-						fields.FaultRelPC = hexPC(pc - base)
-					}
-					break
-				}
+				break
 			}
 		}
 		for _, frame := range firstGoroutine(rest) {
@@ -150,7 +144,9 @@ func baseOf(lines []string, self image) (uint64, bool) {
 			if entry < self.goexitRel {
 				return 0, false
 			}
-			return entry - self.goexitRel, true
+			// An image starts on a page: another base is another binary's traceback (the core was updated since).
+			base := entry - self.goexitRel
+			return base, base%imageAlign == 0
 		}
 	}
 	return 0, false

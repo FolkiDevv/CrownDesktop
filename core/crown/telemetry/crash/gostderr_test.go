@@ -162,20 +162,38 @@ func TestAFatalErrorOfTheCoreIsAGoFatal(t *testing.T) {
 	}
 }
 
-// The log lines before the panic and the other goroutines after it change nothing; a tail longer than the limit
-// still gives the panic at its end.
+// The log lines before the panic, a log line that starts like one and a long dump of other goroutines after it
+// change nothing.
 func TestThePanicIsFoundInTheTail(t *testing.T) {
 	useImage(t, generatorImage)
-	tracebackOnly, _ := FromCoreStderr(readTestdata(t, "windows_nil.stderr"), 2, time.Second)
-	logs := []byte("2026/12/11 08:00:00 [Info] crown: started\r\nsome line mentioning a panic: inside\r\n")
-	withLogs, ok := FromCoreStderr(append(logs, readTestdata(t, "windows_nil.stderr")...), 2, time.Second)
-	if !ok || withLogs.Fields.Panic != tracebackOnly.Fields.Panic || len(withLogs.Fields.Frames) != len(tracebackOnly.Fields.Frames) {
+	traceback := readTestdata(t, "windows_nil.stderr")
+	tracebackOnly, _ := FromCoreStderr(traceback, 2, time.Second)
+	logs := []byte("2026/12/11 08:00:00 [Info] crown: started\r\nsome line mentioning a panic: inside\r\n" +
+		"fatal error: remote said no at vpn.secret.example\r\n")
+	withLogs, ok := FromCoreStderr(append(logs, traceback...), 2, time.Second)
+	if !ok || withLogs.Fields.Kind != KindGoPanic || withLogs.Fields.Panic != tracebackOnly.Fields.Panic ||
+		len(withLogs.Fields.Frames) != len(tracebackOnly.Fields.Frames) {
 		t.Fatalf("%+v", withLogs)
 	}
-	huge := append(bytes.Repeat([]byte("log line without a crash\n"), maxTail/10), readTestdata(t, "windows_nil.stderr")...)
-	cutTail, ok := FromCoreStderr(huge, 2, time.Second)
-	if !ok || cutTail.Fields.FaultRelPC != "0xa7343" {
-		t.Fatalf("%+v", cutTail)
+	// Thousands of goroutines dumped after the panicking one.
+	i := bytes.Index(traceback, []byte("\ngoroutine 1 "))
+	others := traceback[i:]
+	huge := append(append(bytes.Repeat([]byte("log line without a crash\n"), 20_000), traceback[:i]...), bytes.Repeat(others, 300)...)
+	long, ok := FromCoreStderr(huge, 2, time.Second)
+	if !ok || long.Fields.FaultRelPC != "0xa7343" || len(long.Fields.Frames) != len(tracebackOnly.Fields.Frames) {
+		t.Fatalf("%+v", long)
+	}
+}
+
+// A traceback of another binary (the core was updated before the record was reported) gives a base off the image
+// alignment: no frames.
+func TestAnotherBinarysTracebackHasNoFrames(t *testing.T) {
+	other := generatorImage
+	other.goexitRel += 0x40
+	useImage(t, other)
+	c, ok := FromCoreStderr(readTestdata(t, "windows_nil.stderr"), 2, time.Second)
+	if !ok || c.Fields.Frames != nil || c.Fields.FaultRelPC != "" || c.Fields.Kind != KindGoPanic {
+		t.Fatalf("%+v", c)
 	}
 }
 
@@ -279,7 +297,7 @@ func TestPanicText(t *testing.T) {
 		"panic: runtime error: index out of range [3] with length 2":  "runtime error: index out of range [3] with length 2",
 		"panic: runtime error: slice bounds out of range [recovered]": "runtime error: slice bounds out of range",
 		"panic: boom [recovered, repanicked]":                         "boom",
-		"panic: seq.Inc: unknown refnum: -2000000000":                 "seq.Inc: unknown refnum: -2000000000",
+		"panic: seq.Inc: unknown refnum: -2000000000":                 "<host>: unknown refnum: -2000000000",
 		"panic: open /home/alice/.config/crown/x.json: denied":        "open <path>: denied",
 		"panic: (main.T) 0xc000012345":                                "(main.T) <addr>",
 	} {
@@ -295,16 +313,24 @@ func TestPanicText(t *testing.T) {
 
 func TestRedact(t *testing.T) {
 	for text, want := range map[string]string{
-		"get https://sub.example.com/a?token=1 failed":           "get <url> failed",
-		"user alice@example.com":                                 "user <email>",
-		"id 3F2A1B4C-5D6E-4F70-8A9B-0C1D2E3F4A5B gone":           "id <uuid> gone",
-		`read C:\Users\alice\Crown\a.db: locked`:                 "read <path>: locked",
-		`share \\nas\crown\x`:                                    "share <path>",
-		"open /etc/crown/x.json, ~/x and ./y":                    "open <path>, <path> and <path>",
-		"dial 203.0.113.7:443 and [2001:db8::1]:8443":            "dial <ip> and <ip>",
-		"bad ptr 0xc000123456":                                   "bad ptr <addr>",
-		"lookup vpn.secret.example: no such host":                "lookup <host>: no such host",
-		"seq.Inc: unknown refnum: -2000000000 read/write tunnel": "seq.Inc: unknown refnum: -2000000000 read/write tunnel",
+		"get https://sub.example.com/a?token=1 failed":                                          "get <url> failed",
+		"user alice@example.com":                                                                "user <email>",
+		"id 3F2A1B4C-5D6E-4F70-8A9B-0C1D2E3F4A5B gone":                                          "id <uuid> gone",
+		`read C:\Users\alice\Crown\a.db: locked`:                                                "read <path>: locked",
+		`share \\nas\crown\x`:                                                                   "share <path>",
+		"open /etc/crown/x.json, ~/x and ./y":                                                   "open <path>, <path> and <path>",
+		"dial 203.0.113.7:443 and [2001:db8::1]:8443":                                           "dial <ip> and <ip>",
+		"bad ptr 0xc000123456":                                                                  "bad ptr <addr>",
+		"lookup vpn.secret.example: no such host":                                               "lookup <host>: no such host",
+		"unknown refnum: -2000000000 read/write tunnel":                                         "unknown refnum: -2000000000 read/write tunnel",
+		"dial tcp 203.0.113.7:443: connect: connection refused":                                 "dial tcp <ip>: connect: connection refused",
+		"read tcp 192.168.1.5:51234->203.0.113.7:443: wsarecv":                                  "read tcp <ip>-><ip>: wsarecv",
+		"lookup VPN.Example.COM: no such host":                                                  "lookup <host>: no such host",
+		"lookup Nl-Ams.MyVpn.Net and сервер.рф":                                                 "lookup <host> and <host>",
+		"bad reality key: kLm9rT2x8QvWb4ZsY1nP0aJcH6gFdE3uIoR5tXyVwBs shortId 6ba85179e30d4fc2": "bad reality key <redacted> shortId <redacted>",
+		"invalid password hunter2-SuperSecret for user john":                                    "invalid password <redacted> for user john",
+		"bad id a1b2c3d4e5f6g7h8i9 in config":                                                   "bad id <token> in config",
+		"error:/home/john/.config/crown":                                                        "error:<path>",
 	} {
 		if got := Redact(text); got != want {
 			t.Fatalf("%q: %q, want %q", text, got, want)

@@ -38,10 +38,10 @@ var (
 	uuidRe         = regexp.MustCompile(`^(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$`)
 	winExceptionRe = regexp.MustCompile(`^0x[0-9A-F]{8}$`)
 	relPCRe        = regexp.MustCompile(`^0x[0-9a-f]{1,16}$`)
+	// moduleRe and versionRe keep free text out of the event: a file name, a version such as 1.0.0-pre.3.
+	moduleRe  = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+	versionRe = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,64}$`)
 )
-
-// maxVersion is ExitCommon.core's maxLength: the desktop core ships with the client, one version for both.
-const maxVersion = 64
 
 type nativeRecord struct {
 	V            *int           `json:"v"`
@@ -71,7 +71,7 @@ func FromNativeRecord(record []byte) (Crash, error) {
 		return Crash{}, ErrBadRecord
 	}
 	if r.V == nil || *r.V != recordVersion || r.ID == nil || !uuidRe.MatchString(*r.ID) || r.T == nil || *r.T <= 0 ||
-		r.VN == nil || *r.VN == "" || len(*r.VN) > maxVersion || (r.UptimeS != nil && *r.UptimeS < 0) {
+		r.VN == nil || !versionRe.MatchString(*r.VN) || (r.UptimeS != nil && *r.UptimeS < 0) {
 		return Crash{}, ErrBadRecord
 	}
 	fields := Fields{
@@ -123,22 +123,15 @@ func FromNativeRecord(record []byte) (Crash, error) {
 // decodeObject decodes a JSON object strictly by type: a field of a wrong type or trailing data is an error.
 func decodeObject(data []byte, into any) error {
 	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 		return ErrBadRecord
 	}
-	decoder := json.NewDecoder(bytes.NewReader(trimmed))
-	if err := decoder.Decode(into); err != nil {
-		return err
-	}
-	if decoder.More() {
-		return ErrBadRecord
-	}
-	return nil
+	return json.Unmarshal(trimmed, into)
 }
 
 // moduleName: a file name without a path, as the record has it.
 func moduleName(name string) bool {
-	return name != "" && len(name) <= maxModule && !strings.ContainsAny(name, `/\:`) && name != "." && name != ".."
+	return len(name) <= maxModule && moduleRe.MatchString(name) && name != "." && name != ".."
 }
 
 // canonicalPC drops the leading zeros: "0x0004d5e6f" → "0x4d5e6f".
