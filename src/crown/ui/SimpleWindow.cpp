@@ -17,8 +17,8 @@
 #include "src/crown/ui/pages/StubPages.h"
 #include "src/crown/ui/repair/RepairDemo.h"
 #include "src/crown/ui/repair/RepairPage.h"
-#include "src/crown/ui/servers/ServersPage.h"
 #include "src/crown/ui/repair/RepairReportSave.h"
+#include "src/crown/ui/servers/ServersPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/tray/CrownTray.h"
 
