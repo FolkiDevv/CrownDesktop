@@ -261,7 +261,7 @@ func (t *Telemetry) EmitAt(eventType string, fields any, happened time.Time) {
 			return
 		}
 	}
-	if _, err := t.enqueue(eventType, raw, ProcessCore, happened); err != nil {
+	if _, err := t.enqueue("", eventType, raw, ProcessCore, happened); err != nil {
 		log.Printf("telemetry: %s not queued: %v", eventType, err)
 	}
 }
@@ -284,11 +284,11 @@ func (t *Telemetry) Record(eventType string, fieldsJSON []byte) (bool, error) {
 		t.access.Unlock()
 		return false, ErrEventTooBig
 	}
-	return t.enqueue(eventType, fieldsJSON, ProcessUI, time.Time{})
+	return t.enqueue("", eventType, fieldsJSON, ProcessUI, time.Time{})
 }
 
-// enqueue stamps the envelope and queues the event while telemetry is on.
-func (t *Telemetry) enqueue(eventType string, fields []byte, process string, happened time.Time) (bool, error) {
+// enqueue stamps the envelope and queues the event while telemetry is on; id "" is a new random id.
+func (t *Telemetry) enqueue(id, eventType string, fields []byte, process string, happened time.Time) (bool, error) {
 	if !typeRe.MatchString(eventType) {
 		return false, errBadType
 	}
@@ -306,7 +306,10 @@ func (t *Telemetry) enqueue(eventType string, fields []byte, process string, hap
 	if !t.enabledLocked() || !t.deviceSet || (!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
 		return false, nil
 	}
-	e := envelope{ID: NewID(), Type: eventType, T: now.UnixMilli(), Mono: t.mono(), Process: process, Net: net}
+	if id == "" {
+		id = NewID()
+	}
+	e := envelope{ID: id, Type: eventType, T: now.UnixMilli(), Mono: t.mono(), Process: process, Net: net}
 	result, err := t.queue.insert(e.ID, VersionCode(t.device.AppVersion), t.device.AppVersion, e.T, e.T, func(seq int64) ([]byte, error) {
 		e.Seq = seq
 		return e.body(fields)

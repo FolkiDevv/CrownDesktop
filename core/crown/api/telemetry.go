@@ -126,8 +126,3 @@ func TelemetryRemoteHistoryOf(_ context.Context, _ *TelemetryRemoteHistoryReques
 func TelemetrySendLog(_ context.Context, _ *TelemetrySendLogRequest) (*TelemetrySendLogResponse, error) {
 	return nil, TelemetryNotReady
 }
-
-// TelemetryReportCrash answers CrownTelemetryReportCrash (#99).
-func TelemetryReportCrash(_ context.Context, _ *TelemetryReportCrashRequest) (*TelemetryReportCrashResponse, error) {
-	return nil, TelemetryNotReady
-}

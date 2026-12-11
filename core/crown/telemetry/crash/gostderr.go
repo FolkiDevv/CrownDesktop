@@ -1,0 +1,224 @@
+package crash
+
+import (
+	"bytes"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The core's stderr after a Go panic or a fatal error, the core run with GOTRACEBACK=crash (TelemetryExits.nativeFields
+// and legacyCrash read the same lines from logcat):
+//
+//	panic: runtime error: invalid memory address or nil pointer dereference
+//	[signal 0xc0000005 code=0x0 addr=0x8 pc=0x7ff7c9a57343]
+//
+//	goroutine 5 gp=0x20d17e7270e0 m=0 mp=0x7ff7c9b41f60 [running]:
+//	main.(*conn).handle(0x0?)
+//		crown.example/throne/main.go:15 +0x3 fp=0x20d17e78ff90 sp=0x20d17e78ff88 pc=0x7ff7c9a57343
+//	…
+//	runtime.goexit({})
+//		runtime/asm_amd64.s:1264 +0x1 fp=0x20d17e78ffe8 sp=0x20d17e78ffe0 pc=0x7ff7c9a2e6c1
+//
+// The panicking goroutine is the first one after the panic line. The traceback has absolute pcs; the module's base is
+// found through runtime.goexit, which ends every goroutine's stack: its entry in the crashed core minus its offset in
+// this binary (selfImage). The crashed core is this core's binary: the client restarts the same file.
+
+// maxTail is how much of the end of the stderr is read.
+const maxTail = 256 << 10
+
+var (
+	signalRe    = regexp.MustCompile(`^\[signal .*\bpc=0x([0-9a-fA-F]{1,16})\]?`)
+	goroutineRe = regexp.MustCompile(`^goroutine \d+ .*\[.*\]:\s*$`)
+	// locationRe is the second line of a frame: the file and line, then with GOTRACEBACK=crash the offset in the
+	// function and the frame's pc.
+	locationRe = regexp.MustCompile(`^\t\S.*:\d+(?: \+0x([0-9a-fA-F]+))?(?: .*\bpc=0x([0-9a-fA-F]+))?\s*$`)
+	// recoveredRe is the mark of a panic that was recovered and panicked again.
+	recoveredRe = regexp.MustCompile(`\s*\[recovered[^\]]*\]\s*$`)
+)
+
+type goFrame struct {
+	function string
+	offset   uint64
+	pc       uint64
+	hasPC    bool
+}
+
+// FromCoreStderr is the crash event of a crashed core from the tail of its stderr: go_panic for a "panic:" line,
+// go_fatal for a "fatal error:" line, whichever comes first. A tail with neither is not a crash (false).
+func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, bool) {
+	if len(tail) > maxTail {
+		tail = tail[len(tail)-maxTail:]
+		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
+			tail = tail[i+1:] // the first line is cut
+		}
+	}
+	lines := strings.Split(strings.ReplaceAll(string(tail), "\r\n", "\n"), "\n")
+	start := -1
+	kind := ""
+	for i, line := range lines {
+		if strings.HasPrefix(line, "panic: ") {
+			start, kind = i, KindGoPanic
+			break
+		}
+		if strings.HasPrefix(line, "fatal error: ") {
+			start, kind = i, KindGoFatal
+			break
+		}
+	}
+	if start < 0 {
+		return Crash{}, false
+	}
+	happened := now()
+	uptimeS := int64(uptime / time.Second)
+	fields := Fields{
+		ExitProcess: ProcessCore,
+		ExitT:       happened.UnixMilli(),
+		ABI:         abi(),
+		Kind:        kind,
+	}
+	if uptimeS > 0 {
+		fields.UptimeS = uptimeS
+	}
+	if kind == KindGoPanic {
+		fields.Panic = PanicText(lines[start])
+	} else {
+		fields.Panic = cut(strings.TrimSpace(lines[start]), maxPanicLine)
+	}
+
+	rest := lines[start+1:]
+	self := selfImage()
+	fields.BuildID = self.buildID
+	base, haveBase := baseOf(rest, self)
+	if haveBase {
+		if kind == KindGoPanic {
+			for _, line := range rest {
+				if line == "" {
+					break
+				}
+				if m := signalRe.FindStringSubmatch(line); m != nil {
+					if pc, err := strconv.ParseUint(m[1], 16, 64); err == nil && pc >= base {
+						fields.FaultRelPC = hexPC(pc - base)
+					}
+					break
+				}
+			}
+		}
+		for _, frame := range firstGoroutine(rest) {
+			if len(fields.Frames) == MaxFrames {
+				break
+			}
+			if !frame.hasPC || frame.pc < base {
+				continue
+			}
+			offset := int64(frame.offset)
+			fields.Frames = append(fields.Frames, Frame{
+				Module:   self.module,
+				RelPC:    hexPC(frame.pc - base),
+				Function: cut(frame.function, maxFunction),
+				Offset:   &offset,
+			})
+		}
+	}
+	id := exitID(ProcessCore, strconv.Itoa(exitCode), strconv.FormatInt(uptimeS, 10), string(tail))
+	return Crash{ID: id, Process: ProcessCore, Happened: happened, Fields: fields}, true
+}
+
+// PanicText is the panic field of a "panic: …" line (TelemetryExits.panicText): a runtime error is fixed text and goes
+// whole; an own panic value is redacted (no addresses, hosts, UUIDs or paths) and cut to 200 characters.
+func PanicText(line string) string {
+	value := strings.TrimPrefix(strings.TrimSpace(line), "panic: ")
+	value = recoveredRe.ReplaceAllString(value, "")
+	if strings.HasPrefix(value, "runtime error: ") {
+		return cut(value, maxPanicLine)
+	}
+	return cut(Redact(value), maxPanicValue)
+}
+
+// baseOf is the crashed core's module base: the entry of runtime.goexit in the traceback minus its offset in this
+// binary. False when the traceback has no runtime.goexit with its pc (GOTRACEBACK below crash) or the binary's offset
+// is unknown.
+func baseOf(lines []string, self image) (uint64, bool) {
+	if !self.anchored {
+		return 0, false
+	}
+	for _, frame := range frames(lines, false) {
+		if frame.function == "runtime.goexit" && frame.hasPC && frame.pc >= frame.offset {
+			entry := frame.pc - frame.offset
+			if entry < self.goexitRel {
+				return 0, false
+			}
+			return entry - self.goexitRel, true
+		}
+	}
+	return 0, false
+}
+
+// firstGoroutine is the frames of the first goroutine in lines: the panicking one.
+func firstGoroutine(lines []string) []goFrame {
+	for i, line := range lines {
+		if goroutineRe.MatchString(line) {
+			return frames(lines[i+1:], true)
+		}
+	}
+	return nil
+}
+
+// frames reads "function(args)" + "\tfile:line +0xoff … pc=0x…" pairs; with one, up to the end of the goroutine.
+func frames(lines []string, one bool) []goFrame {
+	var out []goFrame
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if line == "" {
+			if one {
+				break
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "created by ") || strings.HasPrefix(line, "...") ||
+			goroutineRe.MatchString(line) || i+1 == len(lines) {
+			continue
+		}
+		m := locationRe.FindStringSubmatch(lines[i+1])
+		if m == nil {
+			continue
+		}
+		i++
+		frame := goFrame{function: functionName(line)}
+		if m[1] != "" {
+			frame.offset, _ = strconv.ParseUint(m[1], 16, 64)
+		}
+		if m[2] != "" {
+			if pc, err := strconv.ParseUint(m[2], 16, 64); err == nil {
+				frame.pc, frame.hasPC = pc, true
+			}
+		}
+		out = append(out, frame)
+	}
+	return out
+}
+
+// functionName drops the arguments: "main.(*conn).handle(0x0?)" → "main.(*conn).handle".
+func functionName(line string) string {
+	line = strings.TrimSpace(line)
+	if !strings.HasSuffix(line, ")") {
+		return line
+	}
+	depth := 0
+	for i := len(line) - 1; i >= 0; i-- {
+		switch line[i] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+			if depth == 0 {
+				return line[:i]
+			}
+		}
+	}
+	return line
+}
+
+func hexPC(pc uint64) string { return fmt.Sprintf("0x%x", pc) }
