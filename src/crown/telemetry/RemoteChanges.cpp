@@ -39,6 +39,7 @@
 #include "src/crown/repair/RepairRunner.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/telemetry/RemoteChangeText.h"
+#include "src/crown/telemetry/SubscriptionTelemetry.h"
 #include "src/crown/telemetry/TelemetryClient.h"
 #include "src/crown/telemetry/SupportLog.h"
 
@@ -364,6 +365,8 @@ namespace {
         for (const int gid : ownGroups) {
             const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
             if (group == nullptr || group->archive || group->url.isEmpty()) continue;
+            // Its subscription_update carries the trigger "remote" (#103).
+            Crown::Telemetry::MarkNextTrigger(gid, QStringLiteral("remote"));
             Subscription::updater()->RefreshGroup(gid, nullptr, Subscription::GroupUpdater::Surface::Log);
             ++started;
         }
