@@ -257,6 +257,8 @@ type Record struct {
 	// Status, Skipped are the outcome, once the change is done.
 	Status  string   `json:"status,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+	// Iat is when the operator signed the change (the desktop core hands it to the client, #100).
+	Iat int64 `json:"iat,omitempty"`
 }
 
 // RecordFor starts the record of a planned change: its kid, reasons, the settings not applied and the actions. The

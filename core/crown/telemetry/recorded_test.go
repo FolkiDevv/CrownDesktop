@@ -9,20 +9,10 @@ import (
 	"ThroneCore/crown/telemetry/crash"
 )
 
-// applyCrashDelta13 is the crash part of the delta 1.3.0 (crown-telemetry contract 1.3.0): win_exception and the Go
-// build ID in build_id.
-func applyCrashDelta13(schemas map[string]any) {
-	own := schemas["CrashEvent"].(map[string]any)["allOf"].([]any)[2].(map[string]any)["properties"].(map[string]any)
-	own["win_exception"] = map[string]any{"type": "string", "pattern": `^0x[0-9A-F]{8}$`}
-	own["build_id"] = map[string]any{"type": "string", "maxLength": 200.0,
-		"pattern": `^([0-9a-f]{16,64}|[A-Za-z0-9_=-]{1,64}(/[A-Za-z0-9_=-]{1,64}){1,3})$`}
-}
-
-// A crash of the client and one of the core (#99) go into the queue as CrashEvent of the contract with the delta, each
+// A crash of the client and one of the core (#99) go into the queue as CrashEvent of the contract 1.3.0, each
 // once however often it is reported.
 func TestRecordedCrashesAreCrashEventsQueuedOnce(t *testing.T) {
-	schemas := loadSchemas(t, true)
-	applyCrashDelta13(schemas)
+	schemas := loadSchemas(t)
 	tm, _ := testTelemetry(true)
 	reconcile(tm, own1)
 

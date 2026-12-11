@@ -7,13 +7,8 @@ import (
 	"testing"
 )
 
-// The methods whose tasks are not merged yet (#100) answer TelemetryNotReady; every method refuses a malformed
-// request.
-func TestTelemetryMethodsAnswerNotReadyUntilFilled(t *testing.T) {
-	notReady := map[string]bool{
-		"CrownTelemetryTrigger": true, "CrownTelemetryRemoteChanges": true, "CrownTelemetryRemoteChangeResult": true,
-		"CrownTelemetryRemoteHistory": true, "CrownTelemetrySendLog": true,
-	}
+// Every method is filled (#100 was the last): none answers TelemetryNotReady, and each refuses a malformed request.
+func TestTelemetryMethodsAreFilled(t *testing.T) {
 	handlers := Handlers()
 	telemetry := telemetryHandlers()
 	if len(telemetry) != 12 {
@@ -30,11 +25,8 @@ func TestTelemetryMethodsAnswerNotReadyUntilFilled(t *testing.T) {
 		if _, err := handler(context.Background(), []byte{0xff}); err == nil || errors.Is(err, TelemetryNotReady) {
 			t.Fatalf("%s took a malformed request: %v", name, err)
 		}
-		if !notReady[name] {
-			continue
-		}
 		// An empty payload is a valid request of every method.
-		if _, err := handler(context.Background(), nil); !errors.Is(err, TelemetryNotReady) {
+		if _, err := handler(context.Background(), nil); errors.Is(err, TelemetryNotReady) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -72,5 +64,53 @@ func TestTelemetryWithoutABackendIsOff(t *testing.T) {
 	status := &TelemetryStatus{}
 	if err := call(t, "CrownTelemetryStatus", &TelemetryStatusRequest{}, status); err != nil || status.Enabled || status.PendingEvents != 0 {
 		t.Fatalf("status %v, %v", status, err)
+	}
+}
+
+// Without a backend the methods of sending (#100) answer at once: no log goes, no change waits, a trigger is a no-op
+// and an unknown one an error that does not echo it.
+func TestTelemetrySendingWithoutABackend(t *testing.T) {
+	const secret = "https://secret-host.example.org/AbCd1234"
+	sent := &TelemetrySendLogResponse{}
+	if err := call(t, "CrownTelemetrySendLog", &TelemetrySendLogRequest{Reason: "button", LogText: []byte(secret)}, sent); err != nil || sent.Outcome != "unavailable" || sent.LogId != "" || sent.Number != "" {
+		t.Fatalf("send log %v, %v", sent, err)
+	}
+	if err := call(t, "CrownTelemetrySendLog", &TelemetrySendLogRequest{Reason: secret}, &TelemetrySendLogResponse{}); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("a bad reason: %v", err)
+	}
+	if err := call(t, "CrownTelemetryTrigger", &TelemetryTriggerRequest{Reason: "foreground"}, &TelemetryTriggerResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(t, "CrownTelemetryTrigger", &TelemetryTriggerRequest{Reason: "exit"}, &TelemetryTriggerResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(t, "CrownTelemetryTrigger", &TelemetryTriggerRequest{Reason: secret}, &TelemetryTriggerResponse{}); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("a bad trigger: %v", err)
+	}
+	changes := &TelemetryRemoteChanges{}
+	if err := call(t, "CrownTelemetryRemoteChanges", &TelemetryRemoteChangesRequest{KnownRevision: -1}, changes); err != nil || len(changes.Changes) != 0 || changes.LogRequested {
+		t.Fatalf("changes %v, %v", changes, err)
+	}
+	if err := call(t, "CrownTelemetryRemoteChangeResult", &TelemetryRemoteChangeResultRequest{ChangeId: "6f1e0c52-0b4e-4f6a-9d55-1d2b3c4d5e6f", Status: "applied"}, &TelemetryRemoteChangeResultResponse{}); err != nil {
+		t.Fatalf("a result of an unknown change: %v", err)
+	}
+	if err := call(t, "CrownTelemetryRemoteChangeResult", &TelemetryRemoteChangeResultRequest{ChangeId: "x", Status: secret}, &TelemetryRemoteChangeResultResponse{}); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("a bad status: %v", err)
+	}
+	history := &TelemetryRemoteHistory{}
+	if err := call(t, "CrownTelemetryRemoteHistory", &TelemetryRemoteHistoryRequest{}, history); err != nil || len(history.Entries) != 0 {
+		t.Fatalf("history %v, %v", history, err)
+	}
+}
+
+func TestForeignVPN(t *testing.T) {
+	for _, c := range []struct {
+		up       int
+		crownTun bool
+		want     bool
+	}{{0, false, false}, {1, true, false}, {1, false, true}, {2, true, true}, {0, true, false}} {
+		if got := foreignVPN(c.up, c.crownTun); got != c.want {
+			t.Errorf("foreignVPN(%d, %v) = %v", c.up, c.crownTun, got)
+		}
 	}
 }

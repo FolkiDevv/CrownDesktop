@@ -88,6 +88,16 @@ type Telemetry struct {
 	sendStatus func() SendStatus
 	// deviceSet: a SetDevice came, so the app version of the events is known.
 	deviceSet bool
+	// onQueued runs after an event went into the queue, outside the lock, with the queue's length (#100: the trigger
+	// of 500 events).
+	onQueued func(pending int)
+	// sections are the state sections of this Telemetry alone (AddSection), guarded by sectionsAccess.
+	sections map[string]Section
+}
+
+// NewAt is New with these clocks, for the tests of the sender: the core uses Std.
+func NewAt(config Config, now func() time.Time, mono func() int64, net func() NetContext) *Telemetry {
+	return newTelemetry(config, now, mono, net)
 }
 
 func newTelemetry(config Config, now func() time.Time, mono func() int64, net func() NetContext) *Telemetry {
@@ -217,6 +227,13 @@ func (t *Telemetry) Device() Device {
 	return t.device
 }
 
+// DeviceSet: a SetDevice came in this process (a restored state alone does not count).
+func (t *Telemetry) DeviceSet() bool {
+	t.access.Lock()
+	defer t.access.Unlock()
+	return t.deviceSet
+}
+
 // Pairs are the identity pairs of the own subscriptions; they stay after telemetry went off, for the farewell.
 func (t *Telemetry) Pairs() []Identity {
 	t.access.Lock()
@@ -289,21 +306,28 @@ func (t *Telemetry) Record(eventType string, fieldsJSON []byte) (bool, error) {
 
 // enqueue stamps the envelope and queues the event while telemetry is on; id "" is a new random id.
 func (t *Telemetry) enqueue(id, eventType string, fields []byte, process string, happened time.Time) (bool, error) {
+	return t.enqueueID(id, eventType, fields, process, happened, false)
+}
+
+// enqueueID queues the event with id ("" is a new random one): while telemetry is on, or with whileOff only while it is
+// off (the farewell). An id already queued is not queued again.
+func (t *Telemetry) enqueueID(id, eventType string, fields []byte, process string, happened time.Time, whileOff bool) (bool, error) {
 	if !typeRe.MatchString(eventType) {
 		return false, errBadType
 	}
 	if len(fields) > 0 && !json.Valid(fields) {
 		return false, errNotObject
 	}
-	if !t.Enabled() {
+	if t.Enabled() == whileOff {
 		return false, nil
 	}
 	net := t.net()
 	now := t.now()
 	t.access.Lock()
-	defer t.access.Unlock()
 	// Until the first SetDevice the app version is unknown: a restored switch can be on, but an event would carry vc 0.
-	if !t.enabledLocked() || !t.deviceSet || (!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
+	if !t.config.Configured() || t.enabledLocked() == whileOff || !t.deviceSet ||
+		(!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
+		t.access.Unlock()
 		return false, nil
 	}
 	if id == "" {
@@ -317,7 +341,87 @@ func (t *Telemetry) enqueue(id, eventType string, fields []byte, process string,
 	if result == tooBig || result == inserted {
 		t.bumpLocked()
 	}
+	pending, hook := len(t.queue.events), t.onQueued
+	t.access.Unlock()
+	if result == inserted && hook != nil {
+		hook(pending)
+	}
 	return result == inserted, err
+}
+
+// EmitID queues an event of the core with this id (32 lowercase hex digits or a UUID) while telemetry is on: an event
+// with a fixed id (remote_change_result) goes once however often it is emitted. Returns whether it was queued now.
+func (t *Telemetry) EmitID(id, eventType string, fields any) (bool, error) {
+	raw, err := marshalFields(fields)
+	if err != nil {
+		return false, err
+	}
+	return t.enqueueID(id, eventType, raw, ProcessCore, time.Time{}, false)
+}
+
+// EmitWhileOff queues an event of the core while telemetry is off and the build has its backend: the one event of the
+// farewell send, which goes with the stored pairs. Returns its id, "" when nothing was queued.
+func (t *Telemetry) EmitWhileOff(eventType string, fields any) (string, error) {
+	raw, err := marshalFields(fields)
+	if err != nil {
+		return "", err
+	}
+	id := NewID()
+	queued, err := t.enqueueID(id, eventType, raw, ProcessCore, time.Time{}, true)
+	if !queued {
+		id = ""
+	}
+	return id, err
+}
+
+func marshalFields(fields any) ([]byte, error) {
+	if fields == nil {
+		return nil, nil
+	}
+	return json.Marshal(fields)
+}
+
+// TrimAge drops the queued events over MaxAgeMs now, counted as age (an attempt does it before it sends).
+func (t *Telemetry) TrimAge() int {
+	t.access.Lock()
+	defer t.access.Unlock()
+	n := t.queue.trimAge(t.now().UnixMilli())
+	if n > 0 {
+		t.bumpLocked()
+	}
+	return n
+}
+
+// AddDropped adds counts back to the counters: a queue_dropped event the backend refused gives its counts back, so
+// they go out again with the next one.
+func (t *Telemetry) AddDropped(counts Dropped) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	d := &t.queue.dropped
+	d.Age, d.Overflow, d.Rejected = d.Age+max(counts.Age, 0), d.Overflow+max(counts.Overflow, 0), d.Rejected+max(counts.Rejected, 0)
+	t.bumpLocked()
+}
+
+// ClearAfterFarewell ends the farewell send: the queue (its seq stays), the counters and the pairs go. Nothing is
+// cleared, and false is returned, when telemetry came back on meanwhile.
+func (t *Telemetry) ClearAfterFarewell() bool {
+	t.access.Lock()
+	defer t.access.Unlock()
+	if t.enabledLocked() {
+		return false
+	}
+	t.queue = queue{seq: t.queue.seq}
+	t.sw.Pairs = nil
+	t.bumpLocked()
+	return true
+}
+
+// SetQueueHook sets the hook that runs after an event went into the queue, outside the state lock, with the queue's
+// length (#100: the trigger of 500 events). It must only hand the work on.
+func (t *Telemetry) SetQueueHook(onQueued func(pending int)) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	t.onQueued = onQueued
 }
 
 // Pending gives the oldest events of the oldest client version for one batch (#100).
@@ -459,7 +563,7 @@ func (t *Telemetry) ExportState(ctx context.Context, known int64, wait time.Dura
 	if err != nil {
 		return 0, nil, err
 	}
-	for name, section := range registeredSections() {
+	for name, section := range t.registeredSections() {
 		raw, err := section.Save()
 		if err != nil {
 			return 0, nil, err
@@ -505,7 +609,7 @@ func (t *Telemetry) RestoreState(data []byte) error {
 			}
 		}
 	}
-	others := registeredSections()
+	others := t.registeredSections()
 	if err == nil {
 		for name, section := range others {
 			if raw, found := parts[name]; found {

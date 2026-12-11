@@ -5,6 +5,8 @@
     {"file": "events/crash.native.json", "schema": "CrashEvent"},
     {"file": "events/crash.go_panic.json", "schema": "CrashEvent"},
     {"file": "events/crash.go_fatal.json", "schema": "CrashEvent"},
+    {"file": "events/crash.native.windows.json", "schema": "CrashEvent"},
+    {"file": "events/crash.go_panic.core.json", "schema": "CrashEvent"},
     {"file": "events/crash.anr.json", "schema": "CrashEvent"},
     {"file": "events/process_death.json", "schema": "ProcessDeathEvent"},
     {"file": "events/service_restore.json", "schema": "ServiceRestoreEvent"},
@@ -30,6 +32,7 @@
     {"file": "events/unknown_type.json", "schema": "EventCommon"},
 
     {"file": "http/events.request.json", "schema": "EventBatch", "operation": "postEvents", "status": "request"},
+    {"file": "http/events.request.windows.json", "schema": "EventBatch", "operation": "postEvents", "status": "request"},
     {"file": "http/events.200.json", "schema": "IngestResult", "operation": "postEvents", "status": "200"},
     {"file": "http/events.400.json", "schema": "Error", "operation": "postEvents", "status": "400"},
     {"file": "http/events.413.json", "schema": "Error", "operation": "postEvents", "status": "413"},

@@ -207,7 +207,9 @@ message TelemetryRemoteHistory {
 message TelemetrySendLogRequest {
   // "button", "crash", "repair" or "remote".
   string reason = 1;
-  // The log, already cleaned of secrets by the client; for "repair" the archive below holds it instead.
+  // The client's log; for "repair" the archive below holds it instead. The core cleans every text of the bundle with
+  // the report editor (#86) of the servers, ports and secrets of the configurations it started, of the profiles below
+  // and of the subscriptions and HWIDs of CrownTelemetrySetDevice; without the cleaning nothing is sent.
   bytes log_text = 2;
   // For "crash": the crash event's id.
   string crash_id = 3;
@@ -217,13 +219,20 @@ message TelemetrySendLogRequest {
   bytes repair_archive = 5;
   // How long to wait for the backend's answer, at most 100000; 0 queues the log and answers at once.
   int32 wait_ms = 6;
+  // Every profile of the client as sing-box JSON ({"outbounds": [...]}, an outbound's tag its profile's name): the log
+  // covers earlier sessions and profiles this core never started, and their servers, ports, secrets and names are
+  // cleaned too.
+  repeated string profiles = 7;
 }
 
 message TelemetrySendLogResponse {
-  // The Crown-Log-Id of the log; the support's number is derived from it.
+  // The Crown-Log-Id of the log (a UUID), "" when none was made: remote_change_result.log_id of a remote change.
   string log_id = 1;
-  // "sent", "queued", "rejected" or "unavailable".
+  // "sent", "queued" (it goes with a later attempt, at most 7 days), "rejected" or "unavailable" (no own subscription
+  // with a pair the backend takes, or the log could not be cleaned).
   string outcome = 2;
+  // For "sent": the backend's short number of the log ("K7F2"), which the user tells support.
+  string number = 3;
 }
 
 message TelemetryReportCrashRequest {

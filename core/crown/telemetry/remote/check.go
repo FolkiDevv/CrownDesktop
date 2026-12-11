@@ -155,6 +155,10 @@ type CheckState struct {
 	NowMs int64
 	// OwnServers are the names of the servers of the own subscriptions.
 	OwnServers map[string]bool
+	// AnyServerName: the checker does not know the own servers (the desktop core, #100), so a select_server name is
+	// taken by its form alone; the client that applies the change looks the name up among its own servers and answers
+	// unavailable when there is none.
+	AnyServerName bool
 }
 
 // Verdict of Check. A rejection carries what the unsigned or parsed parts could give: ID ("" when none) and N (0
@@ -220,7 +224,11 @@ func Check(signed SignedChange, state CheckState) Verdict {
 		return reject(ReasonExpired)
 	}
 	// 6. Value rules, keys first.
-	settings, actions, reason := values(payload, state.OwnServers)
+	own := state.OwnServers
+	if state.AnyServerName {
+		own = serverNamesOf(payload)
+	}
+	settings, actions, reason := values(payload, own)
 	if reason != "" {
 		return reject(reason)
 	}
@@ -459,6 +467,25 @@ func parseActions(value any, own map[string]bool) ([]Action, bool) {
 		result = append(result, action)
 	}
 	return result, true
+}
+
+// serverNamesOf are the string names of the select_server actions of payload, for CheckState.AnyServerName: every
+// other rule of the name (its length, no control characters) still applies.
+func serverNamesOf(payload *object) map[string]bool {
+	names := map[string]bool{}
+	list, _ := payload.get("actions").([]any)
+	for _, raw := range list {
+		item, _ := raw.(*object)
+		if item == nil {
+			continue
+		}
+		if server, _ := item.get("server").(*object); server != nil {
+			if name, ok := server.get("name").(string); ok {
+				names[name] = true
+			}
+		}
+	}
+	return names
 }
 
 func parseServer(value any, own map[string]bool) (*Server, bool) {

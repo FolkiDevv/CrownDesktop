@@ -1299,7 +1299,9 @@ type TelemetrySendLogRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "button", "crash", "repair" or "remote".
 	Reason string `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The log, already cleaned of secrets by the client; for "repair" the archive below holds it instead.
+	// The client's log; for "repair" the archive below holds it instead. The core cleans every text of the bundle with
+	// the report editor (#86) of the servers, ports and secrets of the configurations it started, of the profiles below
+	// and of the subscriptions and HWIDs of CrownTelemetrySetDevice; without the cleaning nothing is sent.
 	LogText []byte `protobuf:"bytes,2,opt,name=log_text,json=logText,proto3" json:"log_text,omitempty"`
 	// For "crash": the crash event's id.
 	CrashId string `protobuf:"bytes,3,opt,name=crash_id,json=crashId,proto3" json:"crash_id,omitempty"`
@@ -1308,7 +1310,11 @@ type TelemetrySendLogRequest struct {
 	// For "repair": the zip of CrownRepairExport (#93).
 	RepairArchive []byte `protobuf:"bytes,5,opt,name=repair_archive,json=repairArchive,proto3" json:"repair_archive,omitempty"`
 	// How long to wait for the backend's answer, at most 100000; 0 queues the log and answers at once.
-	WaitMs        int32 `protobuf:"varint,6,opt,name=wait_ms,json=waitMs,proto3" json:"wait_ms,omitempty"`
+	WaitMs int32 `protobuf:"varint,6,opt,name=wait_ms,json=waitMs,proto3" json:"wait_ms,omitempty"`
+	// Every profile of the client as sing-box JSON ({"outbounds": [...]}, an outbound's tag its profile's name): the log
+	// covers earlier sessions and profiles this core never started, and their servers, ports, secrets and names are
+	// cleaned too.
+	Profiles      []string `protobuf:"bytes,7,rep,name=profiles,proto3" json:"profiles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1385,12 +1391,22 @@ func (x *TelemetrySendLogRequest) GetWaitMs() int32 {
 	return 0
 }
 
+func (x *TelemetrySendLogRequest) GetProfiles() []string {
+	if x != nil {
+		return x.Profiles
+	}
+	return nil
+}
+
 type TelemetrySendLogResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The Crown-Log-Id of the log; the support's number is derived from it.
+	// The Crown-Log-Id of the log (a UUID), "" when none was made: remote_change_result.log_id of a remote change.
 	LogId string `protobuf:"bytes,1,opt,name=log_id,json=logId,proto3" json:"log_id,omitempty"`
-	// "sent", "queued", "rejected" or "unavailable".
-	Outcome       string `protobuf:"bytes,2,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	// "sent", "queued" (it goes with a later attempt, at most 7 days), "rejected" or "unavailable" (no own subscription
+	// with a pair the backend takes, or the log could not be cleaned).
+	Outcome string `protobuf:"bytes,2,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	// For "sent": the backend's short number of the log ("K7F2"), which the user tells support.
+	Number        string `protobuf:"bytes,3,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1435,6 +1451,13 @@ func (x *TelemetrySendLogResponse) GetLogId() string {
 func (x *TelemetrySendLogResponse) GetOutcome() string {
 	if x != nil {
 		return x.Outcome
+	}
+	return ""
+}
+
+func (x *TelemetrySendLogResponse) GetNumber() string {
+	if x != nil {
+		return x.Number
 	}
 	return ""
 }
@@ -1638,17 +1661,19 @@ const file_telemetry_proto_rawDesc = "" +
 	"\x06log_id\x18\b \x01(\tR\x05logId\x12\x18\n" +
 	"\areasons\x18\t \x03(\tR\areasons\"V\n" +
 	"\x16TelemetryRemoteHistory\x12<\n" +
-	"\aentries\x18\x01 \x03(\v2\".crown.TelemetryRemoteHistoryEntryR\aentries\"\xd1\x01\n" +
+	"\aentries\x18\x01 \x03(\v2\".crown.TelemetryRemoteHistoryEntryR\aentries\"\xed\x01\n" +
 	"\x17TelemetrySendLogRequest\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x19\n" +
 	"\blog_text\x18\x02 \x01(\fR\alogText\x12\x19\n" +
 	"\bcrash_id\x18\x03 \x01(\tR\acrashId\x12(\n" +
 	"\x10remote_change_id\x18\x04 \x01(\tR\x0eremoteChangeId\x12%\n" +
 	"\x0erepair_archive\x18\x05 \x01(\fR\rrepairArchive\x12\x17\n" +
-	"\await_ms\x18\x06 \x01(\x05R\x06waitMs\"K\n" +
+	"\await_ms\x18\x06 \x01(\x05R\x06waitMs\x12\x1a\n" +
+	"\bprofiles\x18\a \x03(\tR\bprofiles\"c\n" +
 	"\x18TelemetrySendLogResponse\x12\x15\n" +
 	"\x06log_id\x18\x01 \x01(\tR\x05logId\x12\x18\n" +
-	"\aoutcome\x18\x02 \x01(\tR\aoutcome\"\x87\x01\n" +
+	"\aoutcome\x18\x02 \x01(\tR\aoutcome\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\tR\x06number\"\x87\x01\n" +
 	"\x1bTelemetryReportCrashRequest\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x18\n" +
 	"\apayload\x18\x02 \x01(\fR\apayload\x12\x1b\n" +

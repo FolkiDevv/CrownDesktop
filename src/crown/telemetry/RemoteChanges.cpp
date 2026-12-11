@@ -426,6 +426,7 @@ namespace {
         request.remote_change_id = changeId.toStdString();
         // Queued at once: the core sends it with the next attempt and keeps it until it is delivered.
         request.wait_ms = 0;
+        request.profiles.push_back(Crown::Telemetry::SupportLog::Profiles());
         bool ok = false;
         QString error;
         const auto reply = Crown::API::Telemetry::SendLog(::API::defaultClient, &ok, request, &error);
@@ -437,6 +438,8 @@ namespace {
         const QString logId = QString::fromStdString(reply.log_id.value_or(std::string()));
         std::lock_guard lock(shared.mutex);
         shared.logs[changeId] = logId;
+        // A log_requested read with the change itself is out of date once this log is taken: held back like a retry.
+        shared.logTried[changeId] = std::chrono::steady_clock::now();
         return logId;
     }
 
@@ -599,6 +602,8 @@ namespace {
             const auto now = std::chrono::steady_clock::now();
             if (const auto it = shared.logTried.find(changeId); it != shared.logTried.end() && now - it->second < kCrownRemoteLogRetry) return;
             shared.logTried[changeId] = now;
+            // The core asks only while it holds no log for the change: one it took before was replaced (#100).
+            shared.logs.erase(changeId);
         }
         crownRemoteSendLog(changeId);
     }
