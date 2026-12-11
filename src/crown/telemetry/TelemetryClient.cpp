@@ -26,6 +26,7 @@
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Configs.hpp"
 #include "include/global/DeviceDetailsHelper.hpp"
+#include "src/crown/telemetry/Crashes.h"
 
 namespace {
     // CrownTelemetryExportState waits for a new revision at most this long per call (the core's cap).
@@ -282,11 +283,13 @@ namespace Crown::Telemetry {
         request.app_version = QStringLiteral(NKR_VERSION).trimmed().toStdString();
         request.os_version = crownTelemetryOsVersion().toStdString();
         request.model = model.toStdString();
-        Crown::API::Telemetry::SetDevice(::API::defaultClient, &ok, request, &error);
+        const bool enabled = Crown::API::Telemetry::SetDevice(::API::defaultClient, &ok, request, &error);
         if (!ok) {
             if (!crownTelemetryNotReady(error)) qWarning() << "telemetry: the device was not taken:" << error;
             return;
         }
+        // The crash files of #102 go to the core once it knows the device and telemetry is on.
+        Crashes::OnDeviceSet(::API::defaultClient, enabled);
 
         // A new own subscription is a cause to send now. The first device of the client's run only sets the baseline;
         // one added while a core was restarting is compared with the list of the core before.
