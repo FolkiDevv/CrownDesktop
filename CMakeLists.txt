@@ -99,6 +99,9 @@ set(PROJECT_SOURCES
         src/crown/autoselector/PollPacer.cpp
         include/crown/api/CrownApi.h
         src/crown/api/CrownApi.cpp
+        src/crown/api/CrownCall.h
+        include/crown/api/CrownTelemetryApi.h
+        src/crown/api/CrownTelemetryApi.cpp
         src/global/Configs.cpp
         src/global/Utils.cpp
         include/global/LogBuffer.hpp

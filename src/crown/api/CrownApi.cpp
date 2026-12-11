@@ -1,14 +1,13 @@
 #include "include/crown/api/CrownApi.h"
 
 #include <algorithm>
-#include <exception>
-#include <string>
-#include <vector>
 
-#include "include/api/RPC.h"
+#include "src/crown/api/CrownCall.h"
 
 namespace Crown::API {
     namespace {
+        using detail::Call;
+
         // The core caps the long poll of CrownQueryAutoState at this.
         constexpr int kMaxStateWaitMs = 20000;
         // A long poll's call waits this much longer than the core: the answer is on its way when the wait runs out.
@@ -21,37 +20,6 @@ namespace Crown::API {
         constexpr int kRepairCheckTimeoutMs = 160000;
         // CrownRepairExport: the core redacts the log and packs the archive.
         constexpr int kRepairExportTimeoutMs = 60000;
-
-        // Calls method and parses the reply into reply; timeoutMs 0 is the channel's default. spb throws on malformed
-        // input; uncaught on a worker thread that would end the process.
-        template <typename Request, typename Reply>
-        bool Call(::API::Client *client, const char *method, const Request &request, Reply &reply, QString *coreError,
-                  int timeoutMs = 0) {
-            if (client == nullptr) {
-                if (coreError) *coreError = QStringLiteral("the core is not running");
-                return false;
-            }
-            std::vector<uint8_t> response;
-            const int status =
-                client->CallCrown(QString::fromLatin1(method), spb::pb::serialize<std::string>(request), response, timeoutMs);
-            if (status != 0) {
-                if (coreError) {
-                    *coreError = response.empty()
-                        ? QStringLiteral("IPC call %1 failed (code %2)").arg(QLatin1String(method)).arg(status)
-                        : QString::fromUtf8(reinterpret_cast<const char *>(response.data()), static_cast<int>(response.size()));
-                }
-                return false;
-            }
-            try {
-                reply = spb::pb::deserialize<Reply>(response);
-                return true;
-            } catch (const std::exception &e) {
-                if (coreError) *coreError = QStringLiteral("malformed %1 reply: %2").arg(QLatin1String(method), QString::fromUtf8(e.what()));
-            } catch (...) {
-                if (coreError) *coreError = QStringLiteral("malformed %1 reply").arg(QLatin1String(method));
-            }
-            return false;
-        }
     } // namespace
 
     void PrepareStart(::API::Client *client, bool *rpcOK, const crown::PrepareStartRequest &request, QString *coreError) {
