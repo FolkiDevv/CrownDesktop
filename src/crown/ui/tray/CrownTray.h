@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QIcon>
 #include <QObject>
 #include <QString>
@@ -37,6 +39,10 @@ namespace Crown::Ui {
 
         // The window was closed to the tray: the first time ever, the OS notification «Crown работает в трее».
         void windowClosedToTray();
+
+        // An OS notification from the tray icon; a click on it runs onClick (none when empty). Not on macOS yet: the
+        // status item there shows no notifications.
+        void showNotification(const QString &title, const QString &text, const std::function<void()> &onClick = {});
 
         State state() const { return m_state; }
         // The status line: the menu's first item and the tooltip.
@@ -81,6 +87,8 @@ namespace Crown::Ui {
         QString m_toolTip;
         State m_state = State::Off;
         bool m_stateSet = false;
+        // What a click on the last notification does.
+        std::function<void()> m_onMessageClicked;
     };
 
 }

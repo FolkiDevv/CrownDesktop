@@ -13,6 +13,7 @@
 #include "src/crown/ui/repair/RepairEntry.h"  // #88
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/settings/TelemetrySettings.h"  // #106
+#include "src/crown/ui/telemetry/RemoteHistory.h"  // #105
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
@@ -126,7 +127,7 @@ namespace Crown::Ui {
         // #39 Screens of the advanced mode: Slot::AdvancedScreens.
         ClassicScreens::AddRows(this);
         // #105 «Изменения администратора»: Slot::Telemetry, first in «Телеметрия».
-        // (free)
+        addRow(Slot::Telemetry, RemoteHistory::MakeRow(this));
         // #106 «Телеметрия» (what is sent, the state of sending) and «Поддержка» (the log): Slot::Telemetry, Slot::Support.
         TelemetrySettings::AddRows(this);
     }

@@ -144,6 +144,9 @@ namespace Crown::Ui {
         connect(m_icon, &QSystemTrayIcon::activated, this, [](QSystemTrayIcon::ActivationReason reason) {
             if (reason == QSystemTrayIcon::Trigger) crownTrayOpenWindow(false);
         });
+        connect(m_icon, &QSystemTrayIcon::messageClicked, this, [this] {
+            if (m_onMessageClicked) m_onMessageClicked();
+        });
 #endif
 
         auto *model = ConnectionModel::instance();
@@ -169,11 +172,20 @@ namespace Crown::Ui {
         auto *settings = CrownSettings::instance();
         if (settings->boolValue(HintShownKey, false)) return;
         settings->setValue(HintShownKey, true);
+        showNotification(tr("Crown is running in the tray"),
+                         tr("Closing the window does not turn the VPN off. Open Crown with its tray icon; "
+                            "you can quit from its menu."));
+    }
+
+    void CrownTray::showNotification(const QString &title, const QString &text, const std::function<void()> &onClick) {
 #ifndef Q_OS_MAC
-        m_icon->showMessage(tr("Crown is running in the tray"),
-                            tr("Closing the window does not turn the VPN off. Open Crown with its tray icon; "
-                               "you can quit from its menu."),
-                            QIcon(QStringLiteral(":/Throne/Crown.png")));
+        // One notification at a time: the click belongs to the last one shown.
+        m_onMessageClicked = onClick;
+        m_icon->showMessage(title, text, QIcon(QStringLiteral(":/Throne/Crown.png")));
+#else
+        Q_UNUSED(title)
+        Q_UNUSED(text)
+        Q_UNUSED(onClick)
 #endif
     }
 

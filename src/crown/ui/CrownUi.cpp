@@ -27,8 +27,10 @@
 #include "src/crown/repair/os/OsProbe.h"
 #endif
 #include "src/crown/telemetry/TelemetrySnapshot.h"
+#include "src/crown/telemetry/RemoteChanges.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
+#include "src/crown/ui/telemetry/RemoteHistory.h"
 #include "src/crown/ui/tray/CrownTray.h"
 #include "src/crown/ui/update/UpdateUi.h"
 
@@ -95,6 +97,9 @@ namespace Crown::Ui {
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
         UpdateUi::Install();
         Telemetry::TelemetrySnapshot::Install();
+        // #105: remote changes are applied from here on; their notification goes to the tray.
+        RemoteHistory::Install();
+        Crown::Telemetry::RemoteChanges::instance()->install();
     }
 
     void ApplyTrays() {
