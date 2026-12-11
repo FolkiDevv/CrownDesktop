@@ -558,6 +558,8 @@ namespace Engine {
                 process->failed_to_start = true;
                 MW_show_log("start core error occurred: " + process->errorString() + "\n");
             }
+            // Qt reports its own kill() as Crashed too (the exit status and code are set by then); finished logs that stop.
+            if (error == QProcess::Crashed && Configs_sys::IsOwnKill(process->kill_requested, process->exitStatus(), process->exitCode())) return;
             LOG_ERROR(QString("core process error %1: %2").arg(static_cast<int>(error)).arg(process->errorString()));
             // A start failing inside Restart() on Windows reports only here: stateChanged then still sees restarting.
             if (error == QProcess::FailedToStart) postExit(process->generation.load(), true, -1, coreSupervisorOneLine(process->errorString()));

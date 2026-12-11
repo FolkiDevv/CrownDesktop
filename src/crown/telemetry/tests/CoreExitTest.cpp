@@ -24,13 +24,23 @@ namespace {
         bool finished = false;
         QProcess::ExitStatus status = QProcess::NormalExit;
         int code = 0;
+        // What errorOccurred(Crashed) saw, if it came: CoreSupervisor reads the exit there too.
+        bool crashedSignal = false;
+        QProcess::ExitStatus crashedStatus = QProcess::NormalExit;
+        int crashedCode = 0;
     };
 
     // Starts this binary as a child with mode; kills it once it runs when kill is set.
     Exit runChild(const char *mode, bool kill) {
         QProcess child;
-        child.start(QCoreApplication::applicationFilePath(), {QString::fromLatin1(mode)});
         Exit exit;
+        QObject::connect(&child, &QProcess::errorOccurred, &child, [&child, &exit](QProcess::ProcessError error) {
+            if (error != QProcess::Crashed) return;
+            exit.crashedSignal = true;
+            exit.crashedStatus = child.exitStatus();
+            exit.crashedCode = child.exitCode();
+        });
+        child.start(QCoreApplication::applicationFilePath(), {QString::fromLatin1(mode)});
         if (!child.waitForStarted(10000)) return exit;
         if (kill) child.kill();
         exit.finished = child.waitForFinished(20000);
@@ -46,6 +56,8 @@ namespace {
         check(exit.finished, "a killed child finishes");
         check(Configs_sys::IsOwnKill(true, exit.status, exit.code), "Throne's own kill() is an own kill (no crash)");
         check(!Configs_sys::IsOwnKill(false, exit.status, exit.code), "the same exit without Throne's kill is no own kill");
+        check(exit.crashedSignal && Configs_sys::IsOwnKill(true, exit.crashedStatus, exit.crashedCode),
+              "errorOccurred(Crashed) already sees the own kill's status and code");
     }
 
     void exitedByItself() {
