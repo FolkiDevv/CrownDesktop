@@ -27,8 +27,10 @@
 #include "src/crown/repair/os/OsProbe.h"
 #endif
 #include "src/crown/telemetry/TelemetrySnapshot.h"
+#include "src/crown/telemetry/RemoteChanges.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
+#include "src/crown/ui/telemetry/RemoteHistory.h"
 #include "src/crown/ui/tray/CrownTray.h"
 #include "src/crown/ui/update/UpdateUi.h"
 
@@ -95,6 +97,9 @@ namespace Crown::Ui {
         if (!Configs::dataManager->settingsRepo->flag_tray) ActivateWindow(s.simple);
         UpdateUi::Install();
         Telemetry::TelemetrySnapshot::Install();
+        // #105: remote changes are applied from here on; their notification goes to the tray.
+        RemoteHistory::Install();
+        Crown::Telemetry::RemoteChanges::instance()->install();
     }
 
     void ApplyTrays() {
@@ -205,6 +210,25 @@ namespace Crown::Ui {
 
     CrownTray *Tray() {
         return crownUiState().tray;
+    }
+
+    void ShowNotification(const QString &title, const QString &text, const std::function<void()> &onClick) {
+        auto *tray = crownUiState().tray.data();
+        if (tray != nullptr && tray->isVisible()) {
+            tray->showNotification(title, text, onClick);
+            return;
+        }
+#ifndef Q_OS_MAC
+        // The classic interface's icon (ApplyTrays hides Crown's while it is active): its QSystemTrayIcon child.
+        const auto *classic = crownClassicTray();
+        auto *icon = classic != nullptr && classic->isVisible() ? classic->findChild<QSystemTrayIcon *>() : nullptr;
+        if (icon == nullptr) return;
+        // One notification at a time: the click belongs to the last one shown.
+        static QMetaObject::Connection clicked;
+        QObject::disconnect(clicked);
+        if (onClick) clicked = QObject::connect(icon, &QSystemTrayIcon::messageClicked, icon, onClick);
+        icon->showMessage(title, text, QIcon(QStringLiteral(":/Throne/Crown.png")));
+#endif
     }
 
 }

@@ -163,6 +163,149 @@
     </message>
 </context>
 <context>
+    <name>Crown::Telemetry::RemoteChangeText</name>
+    <message>
+        <source>Settings changed by the administrator</source>
+        <translation>Настройки изменены администратором</translation>
+    </message>
+    <message>
+        <source>Administrator</source>
+        <translation>Администратор</translation>
+    </message>
+    <message>
+        <source>Applied</source>
+        <translation>Применено</translation>
+    </message>
+    <message>
+        <source>Applied in part</source>
+        <translation>Применено частично</translation>
+    </message>
+    <message>
+        <source>Rejected</source>
+        <translation>Отклонено</translation>
+    </message>
+    <message>
+        <source>Being applied</source>
+        <translation>Применяется</translation>
+    </message>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
+    </message>
+    <message>
+        <source>Remote DNS</source>
+        <translation>Удалённый DNS</translation>
+    </message>
+    <message>
+        <source>Direct DNS</source>
+        <translation>Прямой DNS</translation>
+    </message>
+    <message>
+        <source>MTU</source>
+        <translation>MTU</translation>
+    </message>
+    <message>
+        <source>IPv6 in the VPN</source>
+        <translation>IPv6 в VPN</translation>
+    </message>
+    <message>
+        <source>Split tunneling</source>
+        <translation>Раздельное туннелирование</translation>
+    </message>
+    <message>
+        <source>Subscription auto-update</source>
+        <translation>Автообновление подписок</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Smart</source>
+        <translation>Умный</translation>
+    </message>
+    <message>
+        <source>Whitelists</source>
+        <translation>Белые списки</translation>
+    </message>
+    <message>
+        <source>Selected apps only</source>
+        <translation>Только выбранные приложения</translation>
+    </message>
+    <message>
+        <source>Own rules</source>
+        <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>on</source>
+        <translation>вкл.</translation>
+    </message>
+    <message>
+        <source>off</source>
+        <translation>выкл.</translation>
+    </message>
+    <message>
+        <source>every %1 min</source>
+        <translation>каждые %1 мин</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>%1: %2 → %3</source>
+        <translation>%1: %2 → %3</translation>
+    </message>
+    <message>
+        <source>Subscription update</source>
+        <translation>Обновление подписки</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>Переподключение</translation>
+    </message>
+    <message>
+        <source>Server: automatic choice</source>
+        <translation>Сервер: автовыбор</translation>
+    </message>
+    <message>
+        <source>Server: %1</source>
+        <translation>Сервер: %1</translation>
+    </message>
+    <message>
+        <source>Repair</source>
+        <translation>Починка</translation>
+    </message>
+    <message>
+        <source>The administrator asked for the log</source>
+        <translation>Администратор запросил журнал</translation>
+    </message>
+    <message>
+        <source>VPN was off</source>
+        <translation>VPN был выключен</translation>
+    </message>
+    <message>
+        <source>VPN is off: applied at the next connection</source>
+        <translation>VPN выключен: применится при следующем подключении</translation>
+    </message>
+    <message>
+        <source>not done</source>
+        <translation>не выполнено</translation>
+    </message>
+    <message>
+        <source>The mode «Selected apps only» is not available on a computer</source>
+        <translation>Режима «Только выбранные приложения» на компьютере нет</translation>
+    </message>
+    <message>
+        <source>%1: not available on a computer</source>
+        <translation>%1: на компьютере недоступно</translation>
+    </message>
+    <message>
+        <source>%1: not applied</source>
+        <translation>%1: не применено</translation>
+    </message>
+</context>
+<context>
     <name>Crown::TrafficModes</name>
     <message>
         <source>Crown · Smart</source>
@@ -980,6 +1123,29 @@
     <message>
         <source>Try again</source>
         <translation>Повторить</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RemoteHistory</name>
+    <message>
+        <source>Administrator changes</source>
+        <translation>Изменения администратора</translation>
+    </message>
+    <message>
+        <source>No changes yet</source>
+        <translation>Изменений пока не было</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>What the administrator of your subscription changed on this computer</source>
+        <translation>Что администратор вашей подписки изменил на этом компьютере</translation>
+    </message>
+    <message>
+        <source>Could not read the history of changes</source>
+        <translation>Не удалось получить историю изменений</translation>
     </message>
 </context>
 <context>

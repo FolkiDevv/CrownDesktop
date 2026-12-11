@@ -159,6 +159,17 @@ set(CROWN_SOURCES_UPDATES
 if (WIN32)
     list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp)
 endif ()
+
+# ---- #105 Remote changes: applying them, the notification and «Изменения администратора» ----
+set(CROWN_SOURCES_REMOTE_CHANGES
+        src/crown/telemetry/RemoteChanges.h
+        src/crown/telemetry/RemoteChanges.cpp
+        src/crown/telemetry/RemoteChangeText.h
+        src/crown/telemetry/RemoteChangeText.cpp
+        src/crown/ui/telemetry/RemoteHistory.h
+        src/crown/ui/telemetry/RemoteHistory.cpp
+)
+
 # A test build reads releases from a local server named by CROWN_UPDATE_SOURCE (src/crown/update/Updater.cpp); release
 # builds never do.
 option(CROWN_UPDATE_TEST_SOURCE "Read Crown releases from CROWN_UPDATE_SOURCE, a local test server" OFF)
@@ -294,6 +305,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TELEMETRY_CRASHES}
         ${CROWN_SOURCES_SNAPSHOT}
         ${CROWN_SOURCES_REPAIR_REPORT}
+        ${CROWN_SOURCES_REMOTE_CHANGES}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
