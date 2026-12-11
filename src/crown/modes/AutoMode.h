@@ -115,7 +115,8 @@ namespace Crown {
         void flushChoice();
         void poll();
         void schedulePoll(int delayMs);
-        void applyState(bool ok, const crown::AutoState &state);
+        // connected: the poll was asked while the connection ran (Protected).
+        void applyState(bool ok, const crown::AutoState &state, bool connected);
         void onPhase();
 
         QTimer *m_pollTimer;
@@ -126,6 +127,8 @@ namespace Crown {
         bool m_checkPending = false;
         // The connection was on: its end ends the session.
         bool m_wasOn = false;
+        // The connection turned Protected and its first answer is still to come.
+        bool m_freshConnection = false;
     };
 
 }

@@ -114,7 +114,9 @@ namespace Crown {
         connect(modes, &TrafficModes::changed, this, [this] { pushInputs(false); });
         connect(model, &ConnectionModel::targetChanged, this, [this] { pushInputs(false); });
         connect(model, &ConnectionModel::phaseChanged, this, &AutoMode::onPhase);
-        // New keywords of servers for whitelists may make the chosen server one, or stop it being one.
+        // New keywords of servers for whitelists may make the chosen server one, or stop it being one. The keywords' own
+        // cache hooks the same signal on its first read: read them now, so it runs ahead of this.
+        Crown::CheckConfig::WlKeywords();
         connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
             if (key == Crown::CheckConfig::SettingsKey) pushInputs(false);
         });
@@ -278,7 +280,8 @@ namespace Crown {
     void AutoMode::onPhase() {
         const auto phase = ConnectionModel::instance()->phase();
         const bool on = phase != ConnectionModel::Phase::Off;
-        if (!on && m_wasOn) {
+        const bool wasOn = m_wasOn;
+        if (!on && wasOn) {
             // The disconnect or a failed start: Stop and a failed Start end the session in the core, but a start that
             // never reached the core (a build error, a busy engine) did not.
             crownAutoSerial()->start([] { crownAutoSendSession(false); });
@@ -286,13 +289,16 @@ namespace Crown {
         m_wasOn = on;
         if (!on) {
             m_pollTimer->stop();
-            if (m_hasState) {
-                m_hasState = false;
-                m_state = {};
-                emit stateChanged();
-            }
+            // Always at the end of a connection, also after a failed poll: the hint outside the zone ends with it.
+            const bool had = m_hasState;
+            m_hasState = false;
+            m_state = {};
+            if (had || wasOn) emit stateChanged();
             return;
         }
+        // The first answer of a running connection is news even with the revision of the reconnect's last answer: the
+        // tray decides on it whether the hint outside the zone ended.
+        if (phase == ConnectionModel::Phase::Protected) m_freshConnection = true;
         schedulePoll(0);
     }
 
@@ -305,22 +311,30 @@ namespace Crown {
     void AutoMode::poll() {
         if (m_polling) return;
         m_polling = true;
-        runOnNewThread([guard = QPointer<AutoMode>(this)] {
+        const bool connected = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
+        runOnNewThread([guard = QPointer<AutoMode>(this), connected] {
             bool ok = false;
             const auto state = Crown::API::QueryAutoState(::API::defaultClient, &ok);
-            runOnUiThread([guard, ok, state] {
-                if (guard) guard->applyState(ok, state);
+            runOnUiThread([guard, ok, state, connected] {
+                if (guard) guard->applyState(ok, state, connected);
             });
         });
     }
 
-    void AutoMode::applyState(bool ok, const crown::AutoState &state) {
+    void AutoMode::applyState(bool ok, const crown::AutoState &state, bool connected) {
         m_polling = false;
         auto *model = ConnectionModel::instance();
         const auto phase = model->phase();
         if (phase == ConnectionModel::Phase::Off) return;
+        const bool fresh = phase == ConnectionModel::Phase::Protected && m_freshConnection;
+        if (fresh && !connected) {
+            // Asked before the Start ended (the core was not attached yet): ask the running connection again.
+            schedulePoll(0);
+            return;
+        }
+        if (fresh) m_freshConnection = false;
         const bool had = m_hasState;
-        const bool changed = ok != had || (ok && state.revision.value_or(0) != m_state.revision.value_or(0));
+        const bool changed = fresh || ok != had || (ok && state.revision.value_or(0) != m_state.revision.value_or(0));
         m_hasState = ok;
         m_state = ok ? state : crown::AutoState{};
         if (changed) emit stateChanged();
