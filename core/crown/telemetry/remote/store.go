@@ -255,7 +255,7 @@ func (s *Store) History() []Row {
 // ReportRejected queues the rejected result of plan through queue when it is due, and remembers it only when queue
 // says it was queued (true): one result per change and reason (a tampered copy with bad_signature must not hide the
 // real reason of the true change later), a replay of a known id never (it was answered when it was accepted), and at
-// most RejectedPerDay new ones in 24 h. queue runs under the store's lock and must not call the store. The answer is
+// most RejectedPerDay new ones in 24 h. queue runs under the store's lock: it must not block or call the store. The answer is
 // whether the result was queued.
 func (s *Store) ReportRejected(plan Plan, now int64, queue func() bool) bool {
 	if plan.Status != StatusRejected || len(plan.Reasons) == 0 {
