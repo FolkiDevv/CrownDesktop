@@ -52,6 +52,8 @@ namespace {
     constexpr int kCrownRemoteRetryMaxMs = 60000;
     // A start or stop in flight is waited for at most this before a step runs anyway.
     constexpr auto kCrownRemoteSettleWait = 60s;
+    // How often the log the core asks for (log_requested) is collected again while it does not go.
+    constexpr auto kCrownRemoteLogRetry = 60s;
     // Tries of the state write and of the result.
     constexpr int kCrownRemoteTries = 3;
 
@@ -152,6 +154,8 @@ namespace {
         std::set<QString> inFlight;
         // The Crown-Log-Id of the log the core took for a change, by change id ("" when queued without one).
         std::map<QString, QString> logs;
+        // When the log for a change was last tried at the core's log_requested: not collected again on every poll.
+        std::map<QString, std::chrono::steady_clock::time_point> logTried;
     };
 
     CrownRemoteShared &crownRemoteShared() {
@@ -174,14 +178,22 @@ namespace {
         return crownRemoteCurrent(generation);
     }
 
-    // Runs f on the main thread and waits for its answer; nullopt when the app quits meanwhile.
+    // Runs f on the main thread and waits for its answer; nullopt when the app quits meanwhile. With a generation, f
+    // runs only if that poll is still the current one when the main thread gets to it (nullopt otherwise): a poll
+    // stopped meanwhile changes nothing, the change stays unanswered and the current poll takes it.
     template <typename F>
-    auto crownRemoteOnMain(F f) -> std::optional<decltype(f())> {
-        using Result = decltype(f());
+    auto crownRemoteOnMain(F f, std::optional<quint64> generation = std::nullopt) -> std::optional<decltype(f())> {
+        using Result = std::optional<decltype(f())>;
         if (crownRemoteShared().quitting) return std::nullopt;
         auto promise = std::make_shared<std::promise<Result>>();
         auto future = promise->get_future();
-        QMetaObject::invokeMethod(qApp, [promise, f] { promise->set_value(f()); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(qApp, [promise, f, generation] {
+            if (generation && !crownRemoteCurrent(*generation)) {
+                promise->set_value(std::nullopt);
+                return;
+            }
+            promise->set_value(f());
+        }, Qt::QueuedConnection);
         while (future.wait_for(100ms) != std::future_status::ready) {
             if (crownRemoteShared().quitting) return std::nullopt;
         }
@@ -503,7 +515,7 @@ namespace {
             if (!crownRemoteSettle(generation)) return;
             const auto result = crownRemoteOnMain([settings = parsed.settings, ownGroups, id = parsed.id] {
                 return crownRemoteApplySettings(settings, ownGroups, id);
-            });
+            }, generation);
             if (!result) return;
             applied = *result;
         }
@@ -538,7 +550,7 @@ namespace {
                         return {r, restarted};
                     }
                     return {kCrownRemoteUnavailable, false};
-                });
+                }, generation);
                 if (!done) return;
                 result = done->first;
                 reloaded = reloaded || done->second;
@@ -574,9 +586,17 @@ namespace {
         });
     }
 
-    // The core asks for the log of a change (log_requested) it still waits for: sent until the core takes it.
+    // The core asks for the log of a change (log_requested) it still waits for: sent until the core takes it, tried at
+    // most once a minute (an empty log or a core that keeps refusing it is not collected on every poll).
     void crownRemoteLogRequest(const QString &changeId) {
         if (changeId.isEmpty()) return;
+        auto &shared = crownRemoteShared();
+        {
+            std::lock_guard lock(shared.mutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (const auto it = shared.logTried.find(changeId); it != shared.logTried.end() && now - it->second < kCrownRemoteLogRetry) return;
+            shared.logTried[changeId] = now;
+        }
         crownRemoteSendLog(changeId);
     }
 
