@@ -401,6 +401,20 @@ message RepairExportRequest {
   repeated string secrets = 8;
   // When the run ended, epoch ms; names the archive.
   int64 created_at_ms = 9;
+  // Every profile of the user: the core takes their server names (redact.ServerNames) and secret values
+  // (redact.SecretValues: passwords, UUIDs, keys, service_name…) and hides them with servers and secrets, as
+  // RepairReportExport.redactor of FolkiDevv/Crown does.
+  repeated RepairProfile profiles = 10;
+  // The configs of the earlier Starts whose time is within the log: their servers and credentials are hidden too (a
+  // profile deleted since may still be named in the log). Not put in the archive.
+  repeated string earlier_configs = 11;
+}
+
+message RepairProfile {
+  // The profile's server address as the client keeps it.
+  string server = 1;
+  // The profile's outbound as the client stores it (JSON).
+  string outbound = 2;
 }
 
 message RepairDevice {

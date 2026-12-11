@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"ThroneCore/crown/api"
 )
@@ -108,5 +110,205 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "report.txt,report.json,core.log,config.json" {
 		t.Errorf("files %v", names)
+	}
+}
+
+// The profiles of the request hide what they hold, as the lists do: the server address, the TLS name and transport
+// host, the UUID, the password and the gRPC service name of each outbound, also inside a Custom profile's config.
+func TestRepairExportHidesTheProfiles(t *testing.T) {
+	const (
+		server      = "node7.example.net"
+		sni         = "front.example.com"
+		uuid        = "5783a3e7-e373-51cd-8642-c83782b807c5"
+		password    = "Hunter2Pass"
+		serviceName = "grpcSvcSecret"
+		customHost  = "198.51.100.23"
+		customPass  = "CustomPw42"
+	)
+	vless, _ := json.Marshal(map[string]any{
+		"type": "vless", "server": server, "server_port": 443, "uuid": uuid,
+		"tls":       map[string]any{"enabled": true, "server_name": sni},
+		"transport": map[string]any{"type": "grpc", "service_name": serviceName},
+	})
+	trojan, _ := json.Marshal(map[string]any{"type": "trojan", "server": server, "server_port": 8443, "password": password})
+	inner, _ := json.Marshal(map[string]any{"outbounds": []any{map[string]any{"type": "shadowsocks", "server": customHost, "password": customPass}}})
+	custom, _ := json.Marshal(map[string]any{"type": "custom", "config": string(inner)})
+	log := strings.Join([]string{
+		"INFO dial " + server + ":443 sni " + sni,
+		"DEBUG grpc /" + serviceName + "/Tun uuid " + uuid,
+		"DEBUG trojan auth " + password,
+		"INFO custom " + customHost + " " + customPass,
+	}, "\n") + "\n"
+	request := &api.RepairExportRequest{
+		Log:    log,
+		Config: string(vless),
+		Profiles: []*api.RepairProfile{
+			{Server: server, Outbound: string(vless)},
+			{Server: server, Outbound: string(trojan)},
+			{Outbound: string(custom)},
+		},
+		CreatedAtMs: 1765400100000,
+	}
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", request, &response); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(response.GetArchive()), int64(len(response.GetArchive())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ToLower(string(data))
+		for _, leaked := range []string{server, sni, uuid, password, serviceName, customHost, customPass} {
+			if strings.Contains(text, strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", f.Name, leaked, data)
+			}
+		}
+		if f.Name == "core.log" && !strings.Contains(string(data), "<server-1>:443") {
+			t.Errorf("core.log does not label the server:\n%s", data)
+		}
+	}
+}
+
+// Too many profiles are refused before any of them is parsed.
+func TestRepairExportRefusesTooManyProfiles(t *testing.T) {
+	profiles := make([]*api.RepairProfile, 20001)
+	for i := range profiles {
+		profiles[i] = &api.RepairProfile{}
+	}
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", &api.RepairExportRequest{Profiles: profiles}, &response); err == nil {
+		t.Fatal("20001 profiles were accepted")
+	}
+}
+
+// A profile deleted or changed after the last Start is no longer among the profiles, but the config of that Start
+// still names its server and holds its credentials: they are hidden as well, in the config and in the log.
+func TestRepairExportHidesTheStartConfig(t *testing.T) {
+	const (
+		server   = "gone-node.example.net"
+		uuid     = "9c0c8a52-2f6d-4f3e-b0a1-7d2c4e6f8a90"
+		password = "OldTrojanPw77"
+		dnsHost  = "dns.example.org"
+	)
+	config, _ := json.Marshal(map[string]any{
+		"dns": map[string]any{"servers": []any{map[string]any{"tag": "remote", "address": "https://" + dnsHost + "/dns-query"}}},
+		"outbounds": []any{
+			map[string]any{"type": "vless", "tag": "proxy", "server": server, "server_port": 443, "uuid": uuid},
+			map[string]any{"type": "trojan", "tag": "backup", "server": server, "server_port": 8443, "password": password},
+			map[string]any{"type": "direct", "tag": "direct"},
+		},
+	})
+	request := &api.RepairExportRequest{
+		Log:         "ERROR dial tcp " + server + ":443: i/o timeout uuid " + uuid + " " + password + "\n",
+		Config:      string(config),
+		CreatedAtMs: 1765400100000,
+	}
+	files := exportFiles(t, request)
+	for name, data := range files {
+		for _, leaked := range []string{server, uuid, password} {
+			if strings.Contains(strings.ToLower(data), strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", name, leaked, data)
+			}
+		}
+	}
+}
+
+// A subscription of thousands of servers, each with its own credentials, still gets its report, in a few seconds.
+func TestRepairExportManyProfiles(t *testing.T) {
+	const count = 6000
+	profiles := make([]*api.RepairProfile, count)
+	var log strings.Builder
+	for i := range profiles {
+		server := fmt.Sprintf("node%d.provider%d.example.net", i, i%13)
+		outbound, _ := json.Marshal(map[string]any{
+			"type": "vless", "server": server, "server_port": 443, "uuid": fmt.Sprintf("%08x-1111-4222-8333-%012x", i, i),
+			"tls": map[string]any{"server_name": fmt.Sprintf("sni%d.example.com", i), "reality": map[string]any{"public_key": fmt.Sprintf("PubKey%dAbCdEfGh", i), "short_id": fmt.Sprintf("%08x", i+7)}},
+		})
+		profiles[i] = &api.RepairProfile{Server: server, Outbound: string(outbound)}
+		if i%100 == 0 {
+			fmt.Fprintf(&log, "INFO outbound/vless[proxy]: outbound connection to %s:443\n", server)
+		}
+	}
+	started := time.Now()
+	files := exportFiles(t, &api.RepairExportRequest{Log: log.String(), Profiles: profiles, CreatedAtMs: 1765400100000})
+	t.Logf("%d profiles exported in %v", count, time.Since(started))
+	if strings.Contains(files["core.log"], "provider") {
+		t.Errorf("core.log keeps a server:\n%.400s", files["core.log"])
+	}
+}
+
+// exportFiles calls CrownRepairExport through the core's socket and returns the archive's files by name.
+func exportFiles(t *testing.T, request *api.RepairExportRequest) map[string]string {
+	t.Helper()
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", request, &response); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(response.GetArchive()), int64(len(response.GetArchive())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Name] = string(data)
+	}
+	return files
+}
+
+// The DNS server an outbound resolves its server with (domain_resolver, "dns-direct") is no server: its tag stays.
+// A server of an earlier Start within the log is hidden though it is in no profile and not in the last config.
+func TestRepairExportConfigNames(t *testing.T) {
+	const (
+		earlierServer = "earlier-node.example.net"
+		earlierPw     = "EarlierPw2024"
+		current       = "current-node.example.net"
+	)
+	config, _ := json.Marshal(map[string]any{
+		"dns": map[string]any{"servers": []any{map[string]any{"tag": "dns-direct", "type": "udp", "server": "77.88.8.8"}}},
+		"outbounds": []any{
+			map[string]any{"type": "hysteria2", "tag": "proxy", "server": current, "server_port": 443, "password": "CurrentPw1",
+				"domain_resolver": map[string]any{"server": "dns-direct", "strategy": "ipv4_only"}},
+		},
+	})
+	earlier, _ := json.Marshal(map[string]any{
+		"outbounds": []any{map[string]any{"type": "trojan", "tag": "proxy", "server": earlierServer, "server_port": 443, "password": earlierPw}},
+	})
+	files := exportFiles(t, &api.RepairExportRequest{
+		Log:            "INFO dns: exchange via [dns-direct]\nERROR dial tcp " + earlierServer + ":443: i/o timeout " + earlierPw + "\n",
+		Config:         string(config),
+		EarlierConfigs: []string{string(earlier)},
+		CreatedAtMs:    1765400100000,
+	})
+	for name, data := range files {
+		for _, leaked := range []string{earlierServer, earlierPw, current} {
+			if strings.Contains(strings.ToLower(data), strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", name, leaked, data)
+			}
+		}
+	}
+	if !strings.Contains(files["config.json"], `"dns-direct"`) || !strings.Contains(files["core.log"], "[dns-direct]") {
+		t.Errorf("the DNS tag was taken for a server:\nconfig.json:\n%s\ncore.log:\n%s", files["config.json"], files["core.log"])
 	}
 }

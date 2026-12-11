@@ -992,10 +992,6 @@
 <context>
     <name>Crown::Ui::RepairDemo</name>
     <message>
-        <source>This is a demonstration: the report is not saved</source>
-        <translation>Это демонстрация: отчёт не сохраняется</translation>
-    </message>
-    <message>
         <source>Demonstration: the real checks come in the next version of Crown.</source>
         <translation>Демонстрация: настоящие проверки появятся в следующей версии Crown.</translation>
     </message>
@@ -1060,6 +1056,33 @@
     <message>
         <source>Preparing the report…</source>
         <translation>Готовим отчёт…</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RepairReportSave</name>
+    <message>
+        <source>Could not prepare the report</source>
+        <translation>Не удалось подготовить отчёт</translation>
+    </message>
+    <message>
+        <source>Save report</source>
+        <translation>Сохранить отчёт</translation>
+    </message>
+    <message>
+        <source>ZIP archive (*.zip)</source>
+        <translation>Архив ZIP (*.zip)</translation>
+    </message>
+    <message>
+        <source>Report saved</source>
+        <translation>Отчёт сохранён</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Показать в папке</translation>
+    </message>
+    <message>
+        <source>Could not save the report: %1</source>
+        <translation>Не удалось сохранить отчёт: %1</translation>
     </message>
 </context>
 <context>

@@ -20,7 +20,7 @@ namespace Crown::Ui {
 
     public:
         static bool Requested();
-        // Answers the page's start, stop and export. marked: the page says it shows a demonstration.
+        // Answers the page's start and stop (RepairReportSave answers the export). marked: the page says it shows a demonstration.
         static RepairDemo *Attach(RepairPage *page, bool marked);
 
     private:

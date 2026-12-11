@@ -266,6 +266,14 @@ set(CROWN_SOURCES_SNAPSHOT
         src/crown/telemetry/TelemetrySnapshot.cpp
 )
 
+# ---- #95 «Починка»: the report saved by the client ----
+set(CROWN_SOURCES_REPAIR_REPORT
+        src/crown/repair/RepairReport.h
+        src/crown/repair/RepairReport.cpp
+        src/crown/ui/repair/RepairReportSave.h
+        src/crown/ui/repair/RepairReportSave.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -285,6 +293,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_OS_CONFLICT}
         ${CROWN_SOURCES_TELEMETRY_CRASHES}
         ${CROWN_SOURCES_SNAPSHOT}
+        ${CROWN_SOURCES_REPAIR_REPORT}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 

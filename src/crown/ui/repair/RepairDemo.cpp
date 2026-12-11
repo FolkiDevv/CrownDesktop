@@ -3,7 +3,6 @@
 #include <QTimer>
 
 #include "src/crown/ui/repair/RepairPage.h"
-#include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
 
@@ -52,9 +51,6 @@ namespace Crown::Ui {
         connect(m_timer, &QTimer::timeout, this, &RepairDemo::advance);
         connect(page, &RepairPage::startRequested, this, &RepairDemo::start);
         connect(page, &RepairPage::stopRequested, this, &RepairDemo::stop);
-        connect(page, &RepairPage::exportRequested, this, [this] {
-            Snackbar::Show(m_page, tr("This is a demonstration: the report is not saved"));
-        });
         page->setDemonstration(true);
         if (marked) page->setNote(tr("Demonstration: the real checks come in the next version of Crown."));
         // A pinned outcome: "fixed", "cause_found", "unknown".

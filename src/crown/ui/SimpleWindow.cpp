@@ -17,6 +17,7 @@
 #include "src/crown/ui/pages/StubPages.h"
 #include "src/crown/ui/repair/RepairDemo.h"
 #include "src/crown/ui/repair/RepairPage.h"
+#include "src/crown/ui/repair/RepairReportSave.h"
 #include "src/crown/ui/servers/ServersPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -64,6 +65,8 @@ namespace Crown::Ui {
         // #94 The run of «Починка» answers the screen here. Until then the screen plays a demonstration, marked as one;
         // CROWN_REPAIR_DEMO plays it unmarked, for screenshots.
         RepairDemo::Attach(m_repair, !RepairDemo::Requested());
+        // «Сохранить отчёт» (#95). The run (#94) gives its results here; a demonstration has none, and the report says so.
+        RepairReportSave::Attach(m_repair, [] { return Repair::Report::Run{.demonstration = true}; });
         m_nav->addItem(QStringLiteral("home"), tr("Home"));
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
