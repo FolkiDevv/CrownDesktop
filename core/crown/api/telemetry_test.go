@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// The methods whose tasks are not merged yet (#99, #100) answer TelemetryNotReady; every method refuses a malformed
+// The methods whose tasks are not merged yet (#100) answer TelemetryNotReady; every method refuses a malformed
 // request.
 func TestTelemetryMethodsAnswerNotReadyUntilFilled(t *testing.T) {
 	notReady := map[string]bool{
 		"CrownTelemetryTrigger": true, "CrownTelemetryRemoteChanges": true, "CrownTelemetryRemoteChangeResult": true,
-		"CrownTelemetryRemoteHistory": true, "CrownTelemetrySendLog": true, "CrownTelemetryReportCrash": true,
+		"CrownTelemetryRemoteHistory": true, "CrownTelemetrySendLog": true,
 	}
 	handlers := Handlers()
 	telemetry := telemetryHandlers()
