@@ -38,9 +38,9 @@ var (
 	// recoveredRe is the mark of a panic that was recovered and panicked again.
 	recoveredRe = regexp.MustCompile(`\s*\[recovered[^\]]*\]\s*$`)
 	// symbolRe is a Go function's name as the traceback prints it.
-	symbolRe = regexp.MustCompile(`^[\p{L}\p{N}_.*()\[\]{},/:-]+$`)
+	symbolRe = regexp.MustCompile(`^[\p{L}\p{N}_.*()\[\]{},/:%-]+$`)
 	// conversionRe is the runtime's text of a failed type assertion, with Go type names only.
-	conversionRe = regexp.MustCompile(`^interface conversion: (?:interface \{\}|[\w.*\[\]/]+) is (?:not [\w.*\[\]/]+: missing method \w+|(?:interface \{\}|[\w.*\[\]/]+)(?:, not (?:interface \{\}|[\w.*\[\]/]+))?)$`)
+	conversionRe = regexp.MustCompile(`^interface conversion: (?:[\w.*\[\]/%]|interface \{\}|func\([\w.*\[\]/, ]*\))+ is (?:not (?:[\w.*\[\]/%]|interface \{\}|func\([\w.*\[\]/, ]*\))+: missing method \w+|(?:[\w.*\[\]/%]|interface \{\}|func\([\w.*\[\]/, ]*\))+(?:, not (?:[\w.*\[\]/%]|interface \{\}|func\([\w.*\[\]/, ]*\))+)?)(?: \(types from different (?:packages|scopes)\))?$`)
 )
 
 type goFrame struct {

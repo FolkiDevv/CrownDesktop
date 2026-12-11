@@ -34,7 +34,7 @@ var redactions = []redaction{
 	{re: regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`), with: "<uuid>"},
 	// The value after a key that names a secret, in any spelling of sing-box and Xray: "password hunter2",
 	// "pbk=…", "short_id: …", "pre_shared_key …", "apiKey=…", "auth_str …", JSON's "password":"…" with a quoted value.
-	{re: regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])([\w-]*(?:password|passwd|pass|secret|token|key|psk|pbk|sid|short_?id|uuid|auth(?:_str)?))["']?[\s=:]+(?:"[^"]*"|'[^']*'|[^\s,;)\]}"']+)`), with: "$1$2 <redacted>"},
+	{re: regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])([\w-]*(?:password|passwd|pass|secret|token|key|psk|pbk|sid|short_?id|uuid|auth(?:_str)?))["']?[\s=:]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')?[^\s,;)\]}]*`), with: "$1$2 <redacted>"},
 	// A word of three parts and more joined by slashes, or of two with a file's extension: a relative path.
 	{re: regexp.MustCompile(`[^\s/:"',]+/[^\s/:"',]+/[^\s:"',]*`), with: "<path>"},
 	{re: regexp.MustCompile(`[^\s/:"',]+/[^\s/:"',]*\.[A-Za-z0-9]{1,8}\b`), with: "<path>"},

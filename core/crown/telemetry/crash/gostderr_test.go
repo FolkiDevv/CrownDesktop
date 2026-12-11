@@ -294,15 +294,16 @@ func must(c Crash, ok bool) Crash {
 
 func TestPanicText(t *testing.T) {
 	for line, want := range map[string]string{
-		"panic: runtime error: index out of range [3] with length 2":               "runtime error: index out of range [3] with length 2",
-		"panic: runtime error: slice bounds out of range [recovered]":              "runtime error: slice bounds out of range",
-		"panic: boom [recovered, repanicked]":                                      "boom",
-		"panic: seq.Inc: unknown refnum: -2000000000":                              "<host>: unknown refnum: -2000000000",
-		"panic: open /home/alice/.config/crown/x.json: denied":                     "open <path>: denied",
-		"panic: interface conversion: interface {} is *tls.Conn, not *net.TCPConn": "interface conversion: interface {} is *tls.Conn, not *net.TCPConn",
-		"panic: interface conversion: main.T is not main.I: missing method M":      "interface conversion: main.T is not main.I: missing method M",
-		"panic: interface conversion: token at vpn.example.com":                    "interface conversion: token <redacted> <host>",
-		"panic: (main.T) 0xc000012345":                                             "(main.T) <addr>",
+		"panic: runtime error: index out of range [3] with length 2":                       "runtime error: index out of range [3] with length 2",
+		"panic: runtime error: slice bounds out of range [recovered]":                      "runtime error: slice bounds out of range",
+		"panic: boom [recovered, repanicked]":                                              "boom",
+		"panic: seq.Inc: unknown refnum: -2000000000":                                      "<host>: unknown refnum: -2000000000",
+		"panic: open /home/alice/.config/crown/x.json: denied":                             "open <path>: denied",
+		"panic: interface conversion: interface {} is *tls.Conn, not *net.TCPConn":         "interface conversion: interface {} is *tls.Conn, not *net.TCPConn",
+		"panic: interface conversion: main.T is not main.I: missing method M":              "interface conversion: main.T is not main.I: missing method M",
+		"panic: interface conversion: interface {} is func(), not map[string]interface {}": "interface conversion: interface {} is func(), not map[string]interface {}",
+		"panic: interface conversion: token at vpn.example.com":                            "interface conversion: token <redacted> <host>",
+		"panic: (main.T) 0xc000012345":                                                     "(main.T) <addr>",
 	} {
 		if got := PanicText(line); got != want {
 			t.Fatalf("%q: %q, want %q", line, got, want)
@@ -346,6 +347,11 @@ func TestRedact(t *testing.T) {
 		`bad outbound {"password":"hunter2","short_id":"ab12"}`:                                 `bad outbound {"password <redacted>,"short_id <redacted>}`,
 		`"private_key": "hunter2" and password="hunter two"`:                                    `"private_key <redacted> and password <redacted>`,
 		"open bob/secret.txt failed":                                                            "open <path> failed",
+		`password="hunter2`:                                                                     "password <redacted>",
+		`password: "pa\"ss2word"`:                                                               "password <redacted>",
+		"password=x'hunter2":                                                                    "password <redacted>",
+		"invalid password it'sMine now":                                                         "invalid password <redacted> now",
+		`{"password": "a\"b c"}`:                                                                `{"password <redacted>}`,
 	} {
 		if got := Redact(text); got != want {
 			t.Fatalf("%q: %q, want %q", text, got, want)
@@ -376,7 +382,8 @@ func TestOnlyAGoSymbolIsAFunction(t *testing.T) {
 	for name, ok := range map[string]bool{
 		"main.(*conn).handle": true, "github.com/sagernet/sing-box/route.(*Router).Start.func1": true,
 		"type:.eq.main.T": true, "main.F[...]": true,
-		"https://u:p@host/x": false, "bob@example.com": false, "a=b": false, "log: x": false,
+		"gopkg.in/yaml%2ev2.(*parser).parse": true,
+		"https://u:p@host/x":                 false, "bob@example.com": false, "a=b": false, "log: x": false,
 	} {
 		if symbolRe.MatchString(name) != ok {
 			t.Fatal(name)
