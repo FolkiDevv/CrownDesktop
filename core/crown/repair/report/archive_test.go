@@ -63,21 +63,35 @@ func TestArchiveHasTheFourFilesInOrder(t *testing.T) {
 	}
 }
 
-// Every file goes through the redactor.
-type upper struct{}
+// Every file goes through the redactor; the JSON files string by string, so an escaped value is found too.
+type replacer struct{ from, to string }
 
-func (upper) RedactText(text string) string { return "R:" + text }
+func (r replacer) RedactText(text string) string { return strings.ReplaceAll(text, r.from, r.to) }
 
 func TestArchiveRedactsEveryFile(t *testing.T) {
-	archive, err := Archive(Input{Log: "x", Config: "{}"}, upper{})
+	const secret = `p"ss\w&rd/1`
+	config, _ := json.Marshal(map[string]string{"password": secret}) // escapes ", \ and & (\u0026)
+	archive, err := Archive(Input{
+		Device: Device{App: secret, State: map[string]string{"note": secret}}, Log: "auth " + secret, Config: string(config),
+	}, replacer{secret, "<redacted>"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, files := unzip(t, archive)
 	for _, name := range Entries {
-		if !strings.HasPrefix(files[name], "R:") {
-			t.Errorf("%s not redacted", name)
+		if !strings.Contains(files[name], "<redacted>") || strings.Contains(files[name], "w&rd") {
+			t.Errorf("%s not cleaned:\n%s", name, files[name])
 		}
+		if strings.HasSuffix(name, ".json") && !json.Valid([]byte(files[name])) {
+			t.Errorf("%s is not JSON:\n%s", name, files[name])
+		}
+	}
+}
+
+func TestRedactJSONKeepsTheRest(t *testing.T) {
+	in := `{"a\"b": ["x", 1, true, null, "keep \u00e9"], "c": "x"}`
+	if got, want := RedactJSON(in, replacer{"x", "<y>"}), `{"a\"b": ["<y>", 1, true, null, "keep \u00e9"], "c": "<y>"}`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

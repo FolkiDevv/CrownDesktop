@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"ThroneCore/crown/repair"
@@ -17,6 +18,9 @@ func init() { repairExport = exportRepair }
 func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExportResponse, error) {
 	if request == nil {
 		return nil, errors.New("repair export: no request")
+	}
+	if err := checkRedactionLists(request); err != nil {
+		return nil, err
 	}
 	createdAt := request.GetCreatedAtMs()
 	if createdAt <= 0 {
@@ -76,7 +80,8 @@ func resultsFromProto(results []*RepairStepResult) repair.Results {
 
 // verdictFromProto is nil for a run stopped before the end.
 func verdictFromProto(v *RepairVerdict) *repair.Outcome {
-	if v == nil {
+	// A client that always fills the message sends an empty one for a stopped run.
+	if v.GetKind() == "" {
 		return nil
 	}
 	outcome := &repair.Outcome{
@@ -107,4 +112,27 @@ func typed[K ~string](keys []string) []K {
 		out[i] = K(k)
 	}
 	return out
+}
+
+// The most values a request may list, and the longest value: the cleaning walks each value's prefix at every
+// position of up to 10 MB of text. A request over them is refused, never cleaned in part.
+const (
+	maxRedactionValues = 20000
+	maxRedactionValue  = 4096
+)
+
+func checkRedactionLists(request *RepairExportRequest) error {
+	count := 0
+	for _, list := range [][]string{request.GetServers(), request.GetSubscriptions(), request.GetSecrets()} {
+		count += len(list)
+		for _, value := range list {
+			if len(value) > maxRedactionValue {
+				return fmt.Errorf("repair export: a value to hide is %d bytes, more than %d", len(value), maxRedactionValue)
+			}
+		}
+	}
+	if count > maxRedactionValues {
+		return fmt.Errorf("repair export: %d values to hide, more than %d", count, maxRedactionValues)
+	}
+	return nil
 }

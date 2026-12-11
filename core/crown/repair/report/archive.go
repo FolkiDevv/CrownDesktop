@@ -71,7 +71,13 @@ func Archive(in Input, redactor Redactor) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := w.Write([]byte(redactor.RedactText(files[name]))); err != nil {
+		text := files[name]
+		if json.Valid([]byte(text)) {
+			text = RedactJSON(text, redactor)
+		} else {
+			text = redactor.RedactText(text)
+		}
+		if _, err := w.Write([]byte(text)); err != nil {
 			return nil, err
 		}
 	}
@@ -114,5 +120,41 @@ func configJSON(config string) string {
 		return config
 	}
 	b.WriteByte('\n')
+	return b.String()
+}
+
+// RedactJSON cleans a JSON text string by string: each string literal (keys too) is decoded, cleaned and written
+// back, so a value that JSON escapes ("\"", "\\", "\/", "\u0026"…) is found all the same. Everything between the
+// strings stays as it is.
+func RedactJSON(text string, redactor Redactor) string {
+	var b strings.Builder
+	start := 0 // text[start:i] is not copied yet
+	for i := 0; i < len(text); i++ {
+		if text[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(text) && text[end] != '"' {
+			if text[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(text) {
+			break
+		}
+		literal := text[i : end+1]
+		var value string
+		if err := json.Unmarshal([]byte(literal), &value); err == nil {
+			if cleaned := redactor.RedactText(value); cleaned != value {
+				encoded, _ := marshal(cleaned)
+				b.WriteString(text[start:i])
+				b.Write(encoded)
+				start = end + 1
+			}
+		}
+		i = end
+	}
+	b.WriteString(text[start:])
 	return b.String()
 }

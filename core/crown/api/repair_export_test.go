@@ -17,17 +17,23 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 	const (
 		server       = "vpn-node.example.net"
 		serverIP     = "203.0.113.77"
-		subscription = "https://sub.example.org/api/v1/client/subscribe?token=Abc123SecretToken"
+		subscription = "https://sub.example.org/api/v1/client/subscribe?token=Abc123SecretToken&fmt=sing-box"
 		secret       = "0f8e1c2d-uuid-secret-4b5a"
+		quoted       = `p"ss\\w&rd-77`
+		hostPort     = "edge.example.com:8443"
+		bareSub      = "sub2.example.io/s/TOKEN42xyz"
 	)
 	log := strings.Join([]string{
 		"INFO outbound/vless[proxy]: connection to " + server + ":443",
 		"DEBUG dial " + serverIP + ":8443",
 		"INFO update subscription " + subscription,
 		"WARN auth " + secret + " " + strings.ToUpper(server),
+		"DEBUG password " + quoted,
+		"INFO dial edge.example.com port 8443",
+		"DEBUG lookup sub2.example.io",
 	}, "\n") + "\n"
 	config, _ := json.Marshal(map[string]any{
-		"outbounds": []any{map[string]any{"type": "vless", "server": server, "server_port": 443, "uuid": secret}},
+		"outbounds": []any{map[string]any{"type": "vless", "server": server, "server_port": 443, "uuid": secret, "password": quoted}},
 		"note":      subscription,
 		"other":     serverIP,
 	})
@@ -35,7 +41,7 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 		Results: []*api.RepairStepResult{
 			{Step: "internet", Status: "ok", Values: map[string]int64{"reached": 3, "asked": 3}, StartedAtMs: 1765400000000, ElapsedMs: 800},
 			{Step: "servers", Status: "warn", Findings: []string{"current_server_down"}, Servers: &api.RepairServers{Total: 2, Answering: 1, ChosenId: 7, Delays: map[int64]int32{7: 120, 8: -1}}},
-			{Step: "sites_vpn", Status: "fail", Findings: []string{"vpn_sites_down"}, Note: "dial tcp " + serverIP + ":443: i/o timeout"},
+			{Step: "sites_vpn", Status: "fail", Findings: []string{"vpn_sites_down"}, Note: "dial tcp " + serverIP + ":443: i/o timeout, password " + quoted},
 			{Step: "dns_direct", Status: "fixed", Fix: "direct_dns_whitelisted", FixChange: &api.RepairFixChange{Setting: "direct DNS", Before: server, After: "77.88.8.8"}},
 		},
 		Verdict: &api.RepairVerdict{Kind: "cause_found", Cause: "current_server_down", Fixes: []*api.RepairVerdictFix{{Step: "dns_direct", Fix: "direct_dns_whitelisted"}}},
@@ -45,9 +51,9 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 		},
 		Log:           log,
 		Config:        string(config),
-		Servers:       []string{server, serverIP},
-		Subscriptions: []string{subscription},
-		Secrets:       []string{secret},
+		Servers:       []string{server, serverIP, hostPort},
+		Subscriptions: []string{subscription, bareSub},
+		Secrets:       []string{secret, quoted},
 		CreatedAtMs:   1765400100000,
 	}
 	c := serve(t)
@@ -75,7 +81,7 @@ func TestRepairExportThroughTheSocket(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := strings.ToLower(string(data))
-		for _, leaked := range []string{server, serverIP, subscription, "sub.example.org", "abc123secrettoken", secret} {
+		for _, leaked := range []string{server, serverIP, subscription, "sub.example.org", "abc123secrettoken", secret, "rd-77", "edge.example.com", "sub2.example.io", "token42xyz"} {
 			for _, form := range []string{leaked, strings.ReplaceAll(leaked, "/", `\/`)} {
 				if strings.Contains(text, strings.ToLower(form)) {
 					t.Errorf("%s keeps %q:\n%s", f.Name, form, data)

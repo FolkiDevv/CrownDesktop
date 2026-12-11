@@ -2,9 +2,8 @@ package api
 
 import (
 	"fmt"
+	"net"
 	"net/url"
-	"regexp"
-	"slices"
 	"strings"
 
 	"ThroneCore/crown/repair/report"
@@ -14,69 +13,111 @@ import (
 //
 // TODO(#86): a stand-in until the report redactor (core/crown/redact) lands; then this becomes redact.New(servers,
 // subscriptions, secrets, nil, nil). It hides only the given values, without the redactor's patterns (URLs, IPs…):
-// each one, in any case and with JSON's escaped "\/", becomes <server-N>, <subscription-N> (its host
-// <subscription-N-host>) or <redacted>.
+// each one, in any ASCII case, becomes <server-N> (a host:port server's host too), <subscription-N> (its host
+// <subscription-N-host>) or <redacted>. JSON files are cleaned string by string (report.RedactJSON), so the values'
+// JSON escapes do not hide them.
 func newReportRedactor(servers, subscriptions, secrets []string) report.Redactor {
-	labels := map[string]string{}
-	add := func(value, label string) {
-		value = strings.TrimSpace(value)
-		// A value this short would eat the text around it.
-		if len(value) < 3 {
-			return
-		}
-		for _, form := range []string{value, strings.ReplaceAll(value, "/", `\/`)} {
-			if _, taken := labels[strings.ToLower(form)]; !taken {
-				labels[strings.ToLower(form)] = label
-			}
-		}
-	}
+	r := &literalRedactor{root: &trieNode{}}
 	for i, subscription := range subscriptions {
-		add(subscription, fmt.Sprintf("<subscription-%d>", i+1))
-		if u, err := url.Parse(strings.TrimSpace(subscription)); err == nil && u.Hostname() != "" {
-			add(u.Hostname(), fmt.Sprintf("<subscription-%d-host>", i+1))
-		}
+		r.add(subscription, fmt.Sprintf("<subscription-%d>", i+1))
+		r.add(hostOf(subscription), fmt.Sprintf("<subscription-%d-host>", i+1))
 	}
 	for i, server := range servers {
-		add(server, fmt.Sprintf("<server-%d>", i+1))
+		label := fmt.Sprintf("<server-%d>", i+1)
+		r.add(server, label)
+		if host, _, err := net.SplitHostPort(strings.TrimSpace(server)); err == nil {
+			r.add(host, label)
+		}
 	}
 	for _, secret := range secrets {
-		add(secret, "<redacted>")
+		r.add(secret, "<redacted>")
 	}
-	if len(labels) == 0 {
-		return literalRedactor{}
-	}
-	values := make([]string, 0, len(labels))
-	for value := range labels {
-		values = append(values, value)
-	}
-	// The longest first: a subscription URL before its host, a host before a part of it.
-	slices.SortFunc(values, func(a, b string) int {
-		if len(a) != len(b) {
-			return len(b) - len(a)
-		}
-		return strings.Compare(a, b)
-	})
-	quoted := make([]string, len(values))
-	for i, value := range values {
-		quoted[i] = regexp.QuoteMeta(value)
-	}
-	return literalRedactor{pattern: regexp.MustCompile("(?i)" + strings.Join(quoted, "|")), labels: labels}
+	return r
 }
 
+// hostOf is the host of a subscription link, with or without its scheme; "" when it has none.
+func hostOf(link string) string {
+	link = strings.TrimSpace(link)
+	if !strings.Contains(link, "://") {
+		link = "https://" + link
+	}
+	if u, err := url.Parse(link); err == nil {
+		return u.Hostname()
+	}
+	return ""
+}
+
+// literalRedactor replaces the longest listed value at each position of the text, in any ASCII case, in one pass
+// over a trie of the values: the time grows with the text, not with the number of values.
 type literalRedactor struct {
-	pattern *regexp.Regexp
-	labels  map[string]string
+	root *trieNode
 }
 
-func (r literalRedactor) RedactText(text string) string {
-	if r.pattern == nil {
+type trieNode struct {
+	next  map[byte]*trieNode
+	label string
+}
+
+func (r *literalRedactor) add(value, label string) {
+	value = strings.TrimSpace(value)
+	// A value this short would eat the text around it.
+	if len(value) < 3 {
+		return
+	}
+	node := r.root
+	for i := 0; i < len(value); i++ {
+		c := lower(value[i])
+		if node.next == nil {
+			node.next = map[byte]*trieNode{}
+		}
+		child, ok := node.next[c]
+		if !ok {
+			child = &trieNode{}
+			node.next[c] = child
+		}
+		node = child
+	}
+	// The first label given to a value stays: a subscription before a server with the same text.
+	if node.label == "" {
+		node.label = label
+	}
+}
+
+func (r *literalRedactor) RedactText(text string) string {
+	if r.root.next == nil {
 		return text
 	}
-	return r.pattern.ReplaceAllStringFunc(text, func(match string) string {
-		if label, ok := r.labels[strings.ToLower(match)]; ok {
-			return label
+	var b strings.Builder
+	start := 0 // text[start:i] is not copied yet
+	for i := 0; i < len(text); {
+		node, end, label := r.root, 0, ""
+		for j := i; j < len(text); j++ {
+			node = node.next[lower(text[j])]
+			if node == nil {
+				break
+			}
+			if node.label != "" {
+				end, label = j+1, node.label
+			}
 		}
-		// Unicode case folding matched a form ToLower does not give back: hidden all the same.
-		return "<redacted>"
-	})
+		if label == "" {
+			i++
+			continue
+		}
+		b.WriteString(text[start:i])
+		b.WriteString(label)
+		i, start = end, end
+	}
+	if start == 0 {
+		return text
+	}
+	b.WriteString(text[start:])
+	return b.String()
+}
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }
