@@ -480,7 +480,9 @@ func TestAStoppedSessionTravelsInTheSection(t *testing.T) {
 	if raw, err := next.save(); raw != nil || err != nil {
 		t.Fatal(string(raw), err)
 	}
-	for _, bad := range []string{`{"pending_end":{"connected_t":0,"stopped_t":5,"restarts":0}}`, `{"x":1}`, `[]`, `{"latency":[{}]}`} {
+	for _, bad := range []string{`{"pending_end":{"connected_t":0,"stopped_t":5,"restarts":0}}`,
+		`{"pending_end":{"connected_t":1,"stopped_t":5,"restarts":9223372036854775807}}`,
+		`{"x":1}`, `[]`, `{"latency":[{}]}`} {
 		if err := next.load(json.RawMessage(bad)); err == nil {
 			t.Fatalf("took %s", bad)
 		}

@@ -500,6 +500,9 @@ type storedSection struct {
 	Pending *storedPending `json:"pending_end,omitempty"`
 }
 
+// maxRestarts bounds the restarts a stored session brings back, far over any real one.
+const maxRestarts = 1 << 20
+
 type storedPending struct {
 	ConnectedT int64 `json:"connected_t"`
 	StoppedT   int64 `json:"stopped_t"`
@@ -522,7 +525,7 @@ func (t *Tracker) save() (json.RawMessage, error) {
 }
 
 // load takes the section of a stored blob, nil to start empty. A stopped session in it ends as the user's after
-// RestartGrace, unless a Start of a restart comes first.
+// RestartGrace, unless a Start of a restart within the grace of its Stop comes first.
 func (t *Tracker) load(raw json.RawMessage) error {
 	var section storedSection
 	if len(raw) > 0 {
@@ -534,7 +537,7 @@ func (t *Tracker) load(raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if p := section.Pending; p != nil && (p.ConnectedT <= 0 || p.StoppedT < p.ConnectedT || p.Restarts < 0) {
+	if p := section.Pending; p != nil && (p.ConnectedT <= 0 || p.StoppedT < p.ConnectedT || p.Restarts < 0 || p.Restarts > maxRestarts) {
 		return errBadLatency
 	}
 	t.access.Lock()

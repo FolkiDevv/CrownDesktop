@@ -297,7 +297,7 @@ func TestAStoppedSessionEndsInTheNextCore(t *testing.T) {
 	}
 
 	// The next core process, started after the grace.
-	grace := 300 * time.Millisecond
+	grace := time.Second
 	telemetry.ResetForTest("https://t.example.org", "example.org")
 	connection.Std().ResetForTest(grace)
 	time.Sleep(2 * grace)
