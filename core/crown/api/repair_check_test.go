@@ -457,21 +457,23 @@ func TestRepairStepTimesOut(t *testing.T) {
 	// context; the second does not and is left behind until release.
 	var looks atomic.Int32
 	release := make(chan struct{})
-	returned := make(chan struct{}, 2)
+	entered, returned := make(chan struct{}, 2), make(chan struct{}, 2)
 	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
 		defer func() { returned <- struct{}{} }()
-		if looks.Add(1) == 1 {
+		look := looks.Add(1)
+		entered <- struct{}{}
+		if look == 1 {
 			<-ctx.Done()
 			return repairClock{}, nil
 		}
 		<-release
 		return repairClock{Found: true}, nil
 	}
-	// Registered after useChecks, so it runs before useChecks puts the real checks back: both checks left behind
-	// must have ended by then.
+	// Registered after useChecks, so it runs before useChecks puts the real checks back: every check left behind must
+	// have ended by then.
 	t.Cleanup(func() {
 		close(release)
-		for range 2 {
+		for range looks.Load() {
 			select {
 			case <-returned:
 			case <-time.After(5 * time.Second):
@@ -480,8 +482,19 @@ func TestRepairStepTimesOut(t *testing.T) {
 			}
 		}
 	})
+	// Each check waits for the one before to reach the fake, so the first look is the first check's.
+	reached := func() {
+		t.Helper()
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the clock was not measured")
+		}
+	}
 	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
+	reached()
 	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
+	reached()
 }
 
 func TestRepairTimeouts(t *testing.T) {
