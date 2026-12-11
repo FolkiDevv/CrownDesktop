@@ -18,6 +18,7 @@
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
+#include "src/crown/servers/Countries.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -123,6 +124,8 @@ namespace Crown::Ui {
     }
 
     void LoadTranslator(const QString &locale) {
+        // The country names follow the language of Crown's own texts.
+        Crown::Servers::Countries::SetLanguage(locale);
         auto &s = crownUiState();
         if (s.translator != nullptr) {
             QCoreApplication::removeTranslator(s.translator);

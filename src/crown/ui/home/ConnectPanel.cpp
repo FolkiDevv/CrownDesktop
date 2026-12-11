@@ -12,6 +12,7 @@
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/servers/ServerChoice.h"
 #include "src/crown/ui/NavRail.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
@@ -273,7 +274,7 @@ namespace Crown::Ui {
             case ConnectionModel::Phase::Connecting: {
                 title = tr("Connecting…");
                 const auto target = model->targetProfile();
-                subtitle = target != nullptr ? tr("Server: %1").arg(target->name) : QString();
+                subtitle = target != nullptr ? tr("Server: %1").arg(Servers::ServerChoice::instance()->displayName(target)) : QString();
                 action = tr("Cancel");
                 look = ConnectButton::Look::Busy;
                 navTone = NavRail::StatusTone::Warning;

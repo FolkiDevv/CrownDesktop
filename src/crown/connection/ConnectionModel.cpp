@@ -13,6 +13,8 @@
 #include "include/engine/services/StatsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/engine/tests/TestRunner.h"
+#include "src/crown/managed/ManagedProfiles.h"
+#include "src/crown/servers/ServerChoice.h"
 
 namespace Crown {
 
@@ -95,14 +97,22 @@ namespace Crown {
         if (m_startingId >= 0 && (m_phase == Phase::Connecting || m_phase == Phase::Reconnecting)) {
             if (auto profile = profiles->GetProfile(m_startingId); profile != nullptr) return profile;
         }
+        // Crown's own selectors alone are no servers to connect to.
+        if (!m_hasServers) return nullptr;
+        // selectServer() while off («Починка» switches the server and puts it back): until a start, before the choice.
         if (m_selectedId >= 0) {
             if (auto profile = profiles->GetProfile(m_selectedId); profile != nullptr) return profile;
+        }
+        // The choice of «Серверы» (#40): «Авто», a country's selector or a server.
+        if (const int chosen = Servers::ServerChoice::instance()->storedTarget(); chosen >= 0) {
+            if (auto profile = profiles->GetProfile(chosen); profile != nullptr) return profile;
         }
         if (const int last = connection->resolveLastProfile(); last >= 0) {
             if (auto profile = profiles->GetProfile(last); profile != nullptr) return profile;
         }
+        const int service = Managed::ServiceGroupId();
         for (const int id : profiles->GetAllProfileIds()) {
-            if (auto profile = profiles->GetProfile(id); profile != nullptr) return profile;
+            if (auto profile = profiles->GetProfile(id); profile != nullptr && profile->gid != service) return profile;
         }
         return nullptr;
     }
@@ -113,8 +123,21 @@ namespace Crown {
     }
 
     void ConnectionModel::connectNow() {
-        const auto target = targetProfile();
-        if (target == nullptr) return;
+        // A server selectServer() set while off goes first; then the choice of «Серверы», its managed selector made or put
+        // back first; without one, what targetProfile() names.
+        auto *choice = Servers::ServerChoice::instance();
+        int targetId = -1;
+        // A Crown selector goes through prepareTarget(), which puts it back if it was edited in the classic interface.
+        if (m_selectedId >= 0 && !choice->isManagedSelector(m_selectedId) &&
+            Configs::dataManager->profilesRepo->GetProfile(m_selectedId) != nullptr) {
+            targetId = m_selectedId;
+        }
+        if (targetId < 0) targetId = choice->prepareTarget();
+        if (targetId < 0) {
+            const auto target = targetProfile();
+            if (target == nullptr) return;
+            targetId = target->id;
+        }
         m_lost = false;
         m_startError.clear();
         m_failures = 0;
@@ -122,7 +145,7 @@ namespace Crown {
         m_userStopping = false;
         m_reconnecting = false;
         emit problemChanged();
-        start(target->id);
+        start(targetId);
     }
 
     void ConnectionModel::start(int profileId) {
@@ -325,7 +348,17 @@ namespace Crown {
     }
 
     void ConnectionModel::refreshServers() {
-        const bool has = !Configs::dataManager->profilesRepo->GetAllProfileIds().isEmpty();
+        // Any profile outside Crown's service group (Crown::Managed): the managed selectors are not the user's servers.
+        const auto &profiles = Configs::dataManager->profilesRepo;
+        const int service = Managed::ServiceGroupId();
+        bool has = false;
+        for (const int id : profiles->GetAllProfileIds()) {
+            const auto profile = profiles->GetProfile(id);
+            if (profile != nullptr && profile->gid != service) {
+                has = true;
+                break;
+            }
+        }
         m_hasServers = has;
         emit targetChanged();
     }

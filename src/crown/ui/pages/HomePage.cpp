@@ -100,7 +100,7 @@ namespace Crown::Ui {
         // #44 Subscription messages above the cards, under the problem banner.
         // (free)
         // #40 Server card.
-        setSlot(Slot::ServerCard, new ServerCard(this)); // #36 stand-in: the name and the ping
+        setSlot(Slot::ServerCard, new ServerCard(this));
         // #41 Traffic mode card.
         setSlot(Slot::ModeCard, new ModeCard(this));
         // #37 «Добро пожаловать» without servers; the task also decides when to call showWelcome().

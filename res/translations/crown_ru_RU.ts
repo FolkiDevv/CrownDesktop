@@ -72,6 +72,13 @@
     </message>
 </context>
 <context>
+    <name>Crown::Managed</name>
+    <message>
+        <source>Crown · service</source>
+        <translation>Crown · служебная</translation>
+    </message>
+</context>
+<context>
     <name>Crown::ManagedRoutes</name>
     <message>
         <source>Close the routing settings of the classic interface first.</source>
@@ -111,6 +118,48 @@
     <message>
         <source>Windows did not let this account change the TUN service. Ask an administrator of this computer to enable the «%1» task in Task Scheduler.</source>
         <translation>Windows не разрешает этой учётной записи менять службу TUN. Попросите администратора этого компьютера включить задачу «%1» в Планировщике заданий.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Servers</name>
+    <message>
+        <source>Unnamed server</source>
+        <translation>Сервер без имени</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Servers::ServerChoice</name>
+    <message>
+        <source>There are no servers yet.</source>
+        <translation>Серверов пока нет.</translation>
+    </message>
+    <message>
+        <source>Crown · Auto</source>
+        <translation>Crown · Авто</translation>
+    </message>
+    <message>
+        <source>Crown could not set up «Auto»: %1</source>
+        <translation>Не удалось настроить «Авто»: %1</translation>
+    </message>
+    <message>
+        <source>This country has no server Crown can choose from.</source>
+        <translation>В этой стране не осталось серверов, из которых можно выбрать.</translation>
+    </message>
+    <message>
+        <source>Crown · %1</source>
+        <translation>Crown · %1</translation>
+    </message>
+    <message>
+        <source>Crown could not set up the country: %1</source>
+        <translation>Не удалось настроить страну: %1</translation>
+    </message>
+    <message>
+        <source>The server was deleted.</source>
+        <translation>Сервер удалён.</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
     </message>
 </context>
 <context>
@@ -1498,16 +1547,295 @@
         <source>Ping not measured yet</source>
         <translation>Задержка ещё не измерена</translation>
     </message>
+    <message>
+        <source>Auto · checking the servers</source>
+        <translation>Авто · проверяем серверы</translation>
+    </message>
+    <message>
+        <source>Picking the fastest one</source>
+        <translation>Выбираем самый быстрый</translation>
+    </message>
+    <message>
+        <source>Auto · %1</source>
+        <translation>Авто · %1</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>The best working server</source>
+        <translation>Лучший рабочий сервер</translation>
+    </message>
+    <message numerus="yes">
+        <source>Auto · best of %n</source>
+        <translation>
+            <numerusform>Авто · лучший из %n</numerusform>
+            <numerusform>Авто · лучший из %n</numerusform>
+            <numerusform>Авто · лучший из %n</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>We pick the fastest one when connecting</source>
+        <translation>Выберем самый быстрый при подключении</translation>
+    </message>
+    <message>
+        <source>Best server of the country · %1 ms</source>
+        <translation>Лучший сервер страны · %1 мс</translation>
+    </message>
+    <message>
+        <source>Best server of the country</source>
+        <translation>Лучший сервер страны</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ServerRow</name>
+    <message>
+        <source>Chosen</source>
+        <translation>Выбрано</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 мс</translation>
+    </message>
+    <message>
+        <source>No answer</source>
+        <translation>Нет ответа</translation>
+    </message>
+    <message>
+        <source>Connects</source>
+        <translation>Подключается</translation>
+    </message>
 </context>
 <context>
     <name>Crown::Ui::ServersPage</name>
+    <message>
+        <source>Updated just now</source>
+        <translation>Обновлено только что</translation>
+    </message>
+    <message numerus="yes">
+        <source>Updated %n min ago</source>
+        <translation>
+            <numerusform>Обновлено %n мин назад</numerusform>
+            <numerusform>Обновлено %n мин назад</numerusform>
+            <numerusform>Обновлено %n мин назад</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Updated %n h ago</source>
+        <translation>
+            <numerusform>Обновлено %n ч назад</numerusform>
+            <numerusform>Обновлено %n ч назад</numerusform>
+            <numerusform>Обновлено %n ч назад</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>Обновлено %1</translation>
+    </message>
     <message>
         <source>Servers</source>
         <translation>Серверы</translation>
     </message>
     <message>
-        <source>Your servers and subscriptions will appear here.</source>
-        <translation>Здесь появятся ваши серверы и подписки.</translation>
+        <source>Checking the ping…</source>
+        <translation>Проверяем пинг…</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>No servers yet.</source>
+        <translation>Серверов пока нет.</translation>
+    </message>
+    <message>
+        <source>Add a server</source>
+        <translation>Добавить сервер</translation>
+    </message>
+    <message>
+        <source>Subscription</source>
+        <translation>Подписка</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n server(s)</source>
+        <translation>
+            <numerusform>%n сервер</numerusform>
+            <numerusform>%n сервера</numerusform>
+            <numerusform>%n серверов</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>in %n country(ies)</source>
+        <translation>
+            <numerusform>в %n стране</numerusform>
+            <numerusform>в %n странах</numerusform>
+            <numerusform>в %n странах</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n for whitelists</source>
+        <translation>
+            <numerusform>%n для белых списков</numerusform>
+            <numerusform>%n для белых списков</numerusform>
+            <numerusform>%n для белых списков</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Other</source>
+        <translation>Другие</translation>
+    </message>
+    <message>
+        <source>Hide the servers: %1</source>
+        <translation>Скрыть серверы: %1</translation>
+    </message>
+    <message>
+        <source>Show the servers: %1</source>
+        <translation>Показать серверы: %1</translation>
+    </message>
+    <message>
+        <source>My servers</source>
+        <translation>Мои серверы</translation>
+    </message>
+    <message>
+        <source>Added by a link</source>
+        <translation>Добавлены по ссылке</translation>
+    </message>
+    <message>
+        <source>Server actions: %1</source>
+        <translation>Действия с сервером: %1</translation>
+    </message>
+    <message>
+        <source>For whitelists</source>
+        <translation>Для белых списков</translation>
+    </message>
+    <message>
+        <source>They work when the network lets only whitelisted sites through, for example mobile internet through a modem or a phone. «Auto» turns them on by itself.</source>
+        <translation>Работают, когда сеть пропускает только сайты из белых списков, например мобильный интернет через модем или телефон. «Авто» включает их само.</translation>
+    </message>
+    <message>
+        <source>Best server of the country</source>
+        <translation>Лучший сервер страны</translation>
+    </message>
+    <message>
+        <source>The best working server is chosen by itself</source>
+        <translation>Лучший рабочий сервер выбирается сам</translation>
+    </message>
+    <message>
+        <source>Now: %1</source>
+        <translation>Сейчас: %1</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Подключиться</translation>
+    </message>
+    <message>
+        <source>Check the ping</source>
+        <translation>Проверить пинг</translation>
+    </message>
+    <message>
+        <source>Another check is running. Try again in a moment.</source>
+        <translation>Уже идёт другая проверка. Попробуйте чуть позже.</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>Share</source>
+        <translation>Поделиться</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Edit the parameters</source>
+        <translation>Изменить параметры</translation>
+    </message>
+    <message>
+        <source>Rename the server</source>
+        <translation>Переименовать сервер</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Could not rename the server: %1</source>
+        <translation>Не удалось переименовать сервер: %1</translation>
+    </message>
+    <message>
+        <source>This server has no link to share.</source>
+        <translation>У этого сервера нет ссылки, которой можно поделиться.</translation>
+    </message>
+    <message>
+        <source>The link is copied</source>
+        <translation>Ссылка скопирована</translation>
+    </message>
+    <message>
+        <source>Could not delete the server: %1</source>
+        <translation>Не удалось удалить сервер: %1</translation>
+    </message>
+    <message>
+        <source>«%1» is deleted</source>
+        <translation>«%1» удалён</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Вернуть</translation>
+    </message>
+    <message>
+        <source>Could not bring the server back: %1</source>
+        <translation>Не удалось вернуть сервер: %1</translation>
+    </message>
+    <message>
+        <source>Delete the subscription</source>
+        <translation>Удалить подписку</translation>
+    </message>
+    <message>
+        <source>The subscription is updated</source>
+        <translation>Подписка обновлена</translation>
+    </message>
+    <message>
+        <source>Could not update the subscription: %1</source>
+        <translation>Не удалось обновить подписку: %1</translation>
+    </message>
+    <message>
+        <source>Rename the subscription</source>
+        <translation>Переименовать подписку</translation>
+    </message>
+    <message>
+        <source>Could not rename the subscription: %1</source>
+        <translation>Не удалось переименовать подписку: %1</translation>
+    </message>
+    <message>
+        <source>Delete the subscription?</source>
+        <translation>Удалить подписку?</translation>
+    </message>
+    <message>
+        <source>«%1» and its servers will be deleted from Crown.</source>
+        <translation>«%1» и её серверы будут удалены из Crown.</translation>
+    </message>
+    <message>
+        <source>Disconnect first: a server of this subscription is connected.</source>
+        <translation>Сначала отключитесь: подключён сервер этой подписки.</translation>
+    </message>
+    <message>
+        <source>Could not delete the subscription: %1</source>
+        <translation>Не удалось удалить подписку: %1</translation>
+    </message>
+    <message>
+        <source>The subscription is deleted</source>
+        <translation>Подписка удалена</translation>
     </message>
 </context>
 <context>
@@ -1602,6 +1930,17 @@
     <message>
         <source>Settings</source>
         <translation>Настройки</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::SubscriptionCard</name>
+    <message>
+        <source>Update the subscription</source>
+        <translation>Обновить подписку</translation>
+    </message>
+    <message>
+        <source>Manage the subscription</source>
+        <translation>Управление подпиской</translation>
     </message>
 </context>
 <context>
