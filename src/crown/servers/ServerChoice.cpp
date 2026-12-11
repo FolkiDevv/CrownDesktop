@@ -126,6 +126,13 @@ namespace {
                                             Crown::TrafficModes::WhitelistRouteId()) == Crown::TrafficModes::Mode::Whitelist;
     }
 
+    // For the warm cutoff (#34) and the core's tuning (StartPrepare): which profile is a managed «Авто». A selector that
+    // could not be saved names the stored one while it is still Crown's, else none: never a deleted profile.
+    void crownRememberAuto(const char *settingsKey, const QString &managedKey, int id) {
+        if (id < 0) id = Crown::Managed::StoredId(managedKey);
+        Crown::CrownSettings::instance()->setValue(QString::fromLatin1(settingsKey), id >= 0 ? QJsonValue(id) : QJsonValue());
+    }
+
 }
 
 namespace Crown::Servers {
@@ -220,13 +227,13 @@ namespace Crown::Servers {
         CrownSettings::instance()->setValue(SettingsKey, choice.encode());
     }
 
-    int ServerChoice::ensureAutoSelector(const QString &key, const QString &name, const QList<int> &gids, const QString &firstTier,
-                                         QString *error, bool *changed) {
-        const QList<Configs::autoSelector::Tier> tiers = {{-1, firstTier}};
+    int ServerChoice::ensureAutoSelector(bool whitelist, const QList<int> &gids, QString *error, bool *changed) {
+        const QString key = whitelist ? kCrownAutoWhitelistKey : kCrownAutoKey;
+        const QList<Configs::autoSelector::Tier> tiers = {{-1, whitelist ? CheckConfig::WhitelistTierPattern() : CheckConfig::OrdinaryTierPattern()}};
         Managed::ProfileSpec spec;
         spec.key = key;
         spec.type = kCrownSelectorType;
-        spec.name = name;
+        spec.name = whitelist ? tr("Crown · Auto · whitelists") : tr("Crown · Auto");
         spec.apply = [key, gids, tiers](Configs::Profile &profile) {
             bool edited = crownApplySelector(profile, gids, {}, QStringLiteral("priority"), tiers);
             // Passive checks move on once (Crown's ManagedAuto.update): switched off afterwards in the classic interface,
@@ -239,6 +246,7 @@ namespace Crown::Servers {
         };
         const int id = Managed::Ensure(spec, error, changed);
         if (id >= 0 && crownAutoNeedsTuning(key, id)) crownAutoTuned(key, id);
+        crownRememberAuto(whitelist ? AutoSelector::kManagedAutoWhitelistKey : AutoSelector::kManagedAutoKey, key, id);
         return id;
     }
 
@@ -246,32 +254,23 @@ namespace Crown::Servers {
         AutoPair pair;
         // «Авто»'s groups for both (#40): a server for whitelists runs in «Авто» as its last tier, in «Авто · белые
         // списки» as its first.
-        // For the warm cutoff (#34) and the core's tuning (StartPrepare): which profiles are the managed «Авто», on every
-        // way out. A selector that could not be saved names the stored one while it is still Crown's, else none: never a
-        // deleted profile.
-        const auto remember = [](const char *settingsKey, const QString &managedKey, int id) {
-            if (id < 0) id = Managed::StoredId(managedKey);
-            CrownSettings::instance()->setValue(QString::fromLatin1(settingsKey), id >= 0 ? QJsonValue(id) : QJsonValue());
-        };
+        // Both settings keys are written on every way out (crownRememberAuto, in ensureAutoSelector too).
         const auto gids = crownAutoGroups(snapshot);
         if (gids.isEmpty()) {
-            remember(AutoSelector::kManagedAutoKey, kCrownAutoKey, -1);
-            remember(AutoSelector::kManagedAutoWhitelistKey, kCrownAutoWhitelistKey, -1);
+            crownRememberAuto(AutoSelector::kManagedAutoKey, kCrownAutoKey, -1);
+            crownRememberAuto(AutoSelector::kManagedAutoWhitelistKey, kCrownAutoWhitelistKey, -1);
             if (error != nullptr) *error = tr("There are no servers yet.");
             return pair;
         }
         QString why;
-        pair.autoId = ensureAutoSelector(kCrownAutoKey, tr("Crown · Auto"), gids, CheckConfig::OrdinaryTierPattern(), &why, &pair.autoChanged);
-        remember(AutoSelector::kManagedAutoKey, kCrownAutoKey, pair.autoId);
+        pair.autoId = ensureAutoSelector(false, gids, &why, &pair.autoChanged);
         if (pair.autoId < 0) {
-            remember(AutoSelector::kManagedAutoWhitelistKey, kCrownAutoWhitelistKey, -1);
+            crownRememberAuto(AutoSelector::kManagedAutoWhitelistKey, kCrownAutoWhitelistKey, -1);
             if (error != nullptr) *error = tr("Crown could not set up «Auto»: %1").arg(why);
             return pair;
         }
-        pair.whitelistId = ensureAutoSelector(kCrownAutoWhitelistKey, tr("Crown · Auto · whitelists"), gids,
-                                              CheckConfig::WhitelistTierPattern(), &why, &pair.whitelistChanged);
+        pair.whitelistId = ensureAutoSelector(true, gids, &why, &pair.whitelistChanged);
         if (pair.whitelistId < 0) qWarning() << "crown servers: cannot set up «Авто · белые списки», «Авто» runs instead:" << why;
-        remember(AutoSelector::kManagedAutoWhitelistKey, kCrownAutoWhitelistKey, pair.whitelistId);
         return pair;
     }
 
@@ -313,19 +312,23 @@ namespace Crown::Servers {
         });
     }
 
-    int ServerChoice::autoTargetForMode(bool whitelistMode) {
+    int ServerChoice::autoTargetForMode(bool whitelistMode, int runningId) {
         if (current().kind != Choice::Kind::Auto) return -1;
-        // The stored selectors as they are: a running connection's sweeps may read them (scheduleEnsure). Only a
-        // missing one is made here, as prepareTarget would make it.
-        int autoId = autoProfileId();
-        int whitelistId = autoWhitelistProfileId();
-        if (autoId < 0 || whitelistId < 0) {
-            const auto pair = ensureAutoPair(ServerCatalog::Load(), nullptr);
-            autoId = pair.autoId;
-            whitelistId = pair.whitelistId;
+        // Only the selector the mode switches to is made or refreshed: the switch starts it with a reconnection that
+        // skips prepareTarget, and a refresh held while the engine was busy (scheduleEnsure) would otherwise wait for
+        // the next disconnection. The running one is never touched: its sweeps read it on worker threads.
+        int target = Managed::StoredId(whitelistMode ? kCrownAutoWhitelistKey : kCrownAutoKey);
+        if (target != runningId) {
+            const auto gids = crownAutoGroups(ServerCatalog::Load());
+            if (!gids.isEmpty()) {
+                QString why;
+                target = ensureAutoSelector(whitelistMode, gids, &why, nullptr);
+                if (target < 0) qWarning() << "crown servers: cannot set up the «Авто» of the mode:" << why;
+            }
         }
-        if (autoId < 0) return -1;
-        return whitelistMode && whitelistId >= 0 ? whitelistId : autoId;
+        if (target >= 0) return target;
+        // «Белые списки» without its selector runs «Авто» as it is (ensureAuto).
+        return whitelistMode ? Managed::StoredId(kCrownAutoKey) : -1;
     }
 
     int ServerChoice::ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {

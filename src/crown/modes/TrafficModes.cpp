@@ -289,7 +289,7 @@ namespace Crown {
         // списки», «Авто» in the others. It is swapped with the routing, in the same reconnection.
         const auto targetNow = model->targetProfile();
         auto *servers = Servers::ServerChoice::instance();
-        const int autoTarget = targetNow != nullptr && servers->isAutoSelector(targetNow->id) ? servers->autoTargetForMode(mode == Mode::Whitelist) : -1;
+        const int autoTarget = targetNow != nullptr && servers->isAutoSelector(targetNow->id) ? servers->autoTargetForMode(mode == Mode::Whitelist, targetNow->id) : -1;
         const bool swapSelector = autoTarget >= 0 && autoTarget != targetNow->id;
 
         CrownSettings::instance()->setValue(ModeKey, mode == Mode::Smart ? kCrownModeSmart : kCrownModeWhitelist);

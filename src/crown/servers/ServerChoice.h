@@ -73,9 +73,9 @@ namespace Crown::Servers {
         // The same without making or changing anything: -1 when the selector does not exist yet.
         int storedTarget() const;
 
-        // The managed «Авто» to run in a mode: the stored one, made first only when missing; -1 when the choice is not
-        // «Авто» or nothing can run. whitelistMode: the mode «Белые списки».
-        int autoTargetForMode(bool whitelistMode);
+        // The managed «Авто» to run in a mode: made or refreshed unless it is runningId, which is never touched; -1 when
+        // the choice is not «Авто» or nothing can run. whitelistMode: the mode «Белые списки».
+        int autoTargetForMode(bool whitelistMode, int runningId);
 
         // Makes or puts back the two managed «Авто» when there are servers; scheduleEnsure() does it once on the next
         // turn of the event loop, however often it is asked before.
@@ -134,8 +134,8 @@ namespace Crown::Servers {
         // Both managed «Авто»; autoId -1 with error when there are no servers or «Авто» cannot be saved. A failed
         // «Авто · белые списки» leaves whitelistId -1, and «Авто» stands in for it.
         AutoPair ensureAutoPair(const ServerCatalog::Snapshot &snapshot, QString *error);
-        int ensureAutoSelector(const QString &key, const QString &name, const QList<int> &gids, const QString &firstTier,
-                               QString *error, bool *changed);
+        // One managed «Авто»: «Авто · белые списки» when whitelist, with its name and first tier.
+        int ensureAutoSelector(bool whitelist, const QList<int> &gids, QString *error, bool *changed);
         // changed: the selector's stored definition is new (Managed::Ensure).
         int ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
         int ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
