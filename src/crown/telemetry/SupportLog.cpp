@@ -124,9 +124,12 @@ namespace Crown::Telemetry {
         const QPointer<SupportLog> self(this);
         runOnNewThread([self] {
             const Result result = SendBlocking(QStringLiteral("button"));
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [self, result] {
-                if (self) self->finish(result);
-            }, Qt::QueuedConnection);
+            // The app may have quit during the wait (up to 100 s): nobody to tell then.
+            if (auto *app = QCoreApplication::instance()) {
+                QMetaObject::invokeMethod(app, [self, result] {
+                    if (self) self->finish(result);
+                }, Qt::QueuedConnection);
+            }
         });
         return true;
     }

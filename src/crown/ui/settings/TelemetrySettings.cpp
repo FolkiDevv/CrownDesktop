@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QLabel>
@@ -30,6 +31,10 @@ namespace Crown::Ui {
 namespace {
 
     using Crown::Telemetry::SupportLog;
+
+    // How long the core must keep answering "telemetry is off", with no gap in the answers longer than twice the poll,
+    // before the last number is forgotten.
+    constexpr qint64 kCrownTelemetryForgetAfterMs = 30000;
 
     // «10:42» today, «9 дек., 10:42» on another day.
     QString crownTelemetryTime(qint64 ms) {
@@ -147,9 +152,11 @@ namespace {
             runOnNewThread([self] {
                 bool ok = false;
                 const auto status = Crown::API::Telemetry::Status(::API::defaultClient, &ok);
-                QMetaObject::invokeMethod(QCoreApplication::instance(), [self, ok, status] {
-                    if (self) self->apply(ok, status);
-                }, Qt::QueuedConnection);
+                if (auto *app = QCoreApplication::instance()) {
+                    QMetaObject::invokeMethod(app, [self, ok, status] {
+                        if (self) self->apply(ok, status);
+                    }, Qt::QueuedConnection);
+                }
             });
         }
 
@@ -162,8 +169,17 @@ namespace {
             const bool shown = m_enabled || farewell;
             // Telemetry came back (an own subscription again): a send may work now.
             if (m_enabled && !wasEnabled) m_unavailable = false;
-            // The core says telemetry ended (no own subscription, no farewell): the number was for that provider.
-            if (ok && !shown) SupportLog::ForgetLastNumber();
+            // The core says telemetry ended (no own subscription, no farewell): the number was for that provider. Only
+            // once it has said so for a while without a break: a core just restarted answers "off" until the client
+            // gives it the device.
+            const bool gap = !m_lastAnswer.isValid() || m_lastAnswer.elapsed() > 2 * Crown::Ui::TelemetrySettings::StatusIntervalMs;
+            m_lastAnswer.start();
+            if (!ok || shown) {
+                m_offSince.invalidate();
+            } else {
+                if (gap || !m_offSince.isValid()) m_offSince.start();
+                if (m_offSince.elapsed() >= kCrownTelemetryForgetAfterMs) SupportLog::ForgetLastNumber();
+            }
             m_explain->setVisible(shown);
 
             const qint64 delivered = status.last_delivery_t.value_or(0);
@@ -305,6 +321,9 @@ namespace {
         bool m_enabled = false;
         // The core answered «unavailable» to a send: no cleaning or no own subscription. Until the next start.
         bool m_unavailable = false;
+        // Since when the core keeps answering "telemetry is off"; when the last answer came.
+        QElapsedTimer m_offSince;
+        QElapsedTimer m_lastAnswer;
     };
 
 } // namespace
