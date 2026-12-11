@@ -1,5 +1,9 @@
 #include "src/crown/ui/CrownUi.h"
 
+#ifdef CROWN_REPAIR_OS_PROBE
+#include <cstdlib>
+#endif
+
 #include <QAction>
 #include <QCoreApplication>
 #include <QDialog>
@@ -19,6 +23,9 @@
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/servers/Countries.h"
+#ifdef CROWN_REPAIR_OS_PROBE
+#include "src/crown/repair/os/OsProbe.h"
+#endif
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/tray/CrownTray.h"
@@ -62,6 +69,11 @@ namespace {
 namespace Crown::Ui {
 
     void Install(MainWindow *classic) {
+#ifdef CROWN_REPAIR_OS_PROBE
+        // The VM test driver of the OS checks of «Починка» (#90), only in a test build: runs instead of the app, before
+        // the engine starts.
+        if (Crown::Repair::Os::RunProbeFromEnvironment()) std::_Exit(0);
+#endif
         // Before Engine::host()->init and so before the first Start: what an interrupted «Починка» left goes back (#91).
         Crown::Repair::ClientRepairFixes::RecoverAtStart();
         Crown::Repair::ClientRepairFixes::DebugApplyFromEnvironment();
