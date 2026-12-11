@@ -25,6 +25,13 @@
     </message>
 </context>
 <context>
+    <name>Crown::Connection</name>
+    <message>
+        <source>[Crown] The core did not take the start settings (%1); the managed «Auto» runs with the settings of the classic interface.</source>
+        <translation>[Crown] Ядро не приняло настройки запуска (%1): управляемый «Авто» работает с настройками классического интерфейса.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::ConnectionModel</name>
     <message>
         <source>%1 MB/s</source>
@@ -136,6 +143,10 @@
     <message>
         <source>Crown · Auto</source>
         <translation>Crown · Авто</translation>
+    </message>
+    <message>
+        <source>Crown · Auto · whitelists</source>
+        <translation>Crown · Авто · белые списки</translation>
     </message>
     <message>
         <source>Crown could not set up «Auto»: %1</source>

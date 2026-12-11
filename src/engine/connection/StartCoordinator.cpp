@@ -24,6 +24,7 @@
 #include "include/global/Utils.hpp"
 #include "include/sys/KillSwitch.hpp"
 #include "src/crown/repair/RepairReport.h"
+#include "src/crown/connection/StartPrepare.h"  // Crown hook: CrownPrepareStart before every Start
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -278,6 +279,8 @@ namespace Engine {
                 req.extra_process_conf = result->extraCoreData->config.toStdString();
                 req.extra_no_out = result->extraCoreData->noLog;
             }
+            // Crown hook (#32): what the core does on top of this config at this Start (CrownPrepareStart).
+            Crown::Connection::PrepareStart(*result);
             bool rpcOK;
             const QString error = API::defaultClient->Start(&rpcOK, req);
             // Queued ahead of every dialog below, so none of them can be shown over the prompt.

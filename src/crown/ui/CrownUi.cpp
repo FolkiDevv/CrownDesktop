@@ -20,12 +20,14 @@
 #include "include/ui/mainwindow.h"
 #include "include/ui/profile/dialog_vpn_auth.h"
 #include "include/ui/widget/TrayIcon.hpp"
+#include "src/crown/CheckConfig.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/servers/Countries.h"
 #ifdef CROWN_REPAIR_OS_PROBE
 #include "src/crown/repair/os/OsProbe.h"
 #endif
+#include "src/crown/servers/ServerChoice.h"
 #include "src/crown/telemetry/TelemetrySnapshot.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
@@ -79,6 +81,9 @@ namespace Crown::Ui {
         Crown::Repair::ClientRepairFixes::RecoverAtStart();
         Crown::Repair::ClientRepairFixes::DebugApplyFromEnvironment();
         Crown::AutoSelector::InstallManaged();
+        // #32: the «Конфигурация проверок» follows the core, and the managed «Авто» are ensured once the engine runs.
+        Crown::CheckConfig::InstallSync();
+        Crown::Servers::ServerChoice::instance()->scheduleEnsure();
         auto &s = crownUiState();
         s.classic = classic;
         s.classicActive = false;

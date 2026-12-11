@@ -26,12 +26,21 @@ namespace Crown::Servers::WhitelistKeywords {
         return Compile(keywords).match(name).hasMatch();
     }
 
-    const QStringList &Keywords() {
+    QStringList Keywords() {
         return CheckConfig::WlKeywords();
     }
 
     bool IsWhitelistServer(const QString &name) {
-        static const QRegularExpression pattern = Compile(Keywords());
+        // Compiled again only when the keywords change (a new configuration from the core). Main thread, as the catalog.
+        static QStringList compiledFor;
+        static QRegularExpression pattern;
+        static bool compiled = false;
+        const auto keywords = Keywords();
+        if (!compiled || keywords != compiledFor) {
+            compiledFor = keywords;
+            pattern = Compile(keywords);
+            compiled = true;
+        }
         return pattern.match(name).hasMatch();
     }
 

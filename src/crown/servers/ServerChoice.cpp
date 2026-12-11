@@ -3,21 +3,28 @@
 #include <algorithm>
 #include <utility>
 
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTimer>
 #include <QtDebug>
 
 #include "include/configs/outbounds/autoselector.h"
 #include "include/database/DatabaseManager.h"
 #include "include/database/GroupsRepo.h"
 #include "include/database/ProfilesRepo.h"
+#include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineHost.h"
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/stats/autoselector/AutoSelectorMonitor.hpp"
+#include "include/engine/EngineEvents.h"
+#include "src/crown/CheckConfig.h"
 #include "src/crown/CrownSettings.h"
+#include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/managed/ManagedProfiles.h"
+#include "src/crown/modes/TrafficModes.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerRounds.h"
@@ -26,8 +33,32 @@
 namespace {
 
     const QString kCrownAutoKey = QStringLiteral("servers.auto");
+    const QString kCrownAutoWhitelistKey = QStringLiteral("servers.auto_whitelist");
     const QString kCrownCountryKey = QStringLiteral("servers.country");
     const QString kCrownSelectorType = QStringLiteral("autoselector");
+
+    // CrownSettings: per managed «Авто» key, the profile id whose check settings were last moved and to which version
+    // ({"servers.auto": {"id": 12, "version": 1}}). Crown for Android's ManagedAuto.TUNING_VERSION and "_tuning" keys.
+    const QString kCrownAutoTuningKey = QStringLiteral("managed_auto_tuning");
+    // Raised when the check settings a managed «Авто» is moved to change; each selector is moved once per version, so a
+    // value the user sets in the classic interface afterwards stays.
+    constexpr int kCrownAutoTuningVersion = 1;
+
+    // Whether the managed «Авто» under key still needs its check settings moved: a new profile (no id yet), or one made
+    // before this version (by #40, or by an older build) or put back under another id.
+    bool crownAutoNeedsTuning(const QString &key, int profileId) {
+        if (profileId < 0) return true;
+        const auto tuned = Crown::CrownSettings::instance()->value(kCrownAutoTuningKey).toObject().value(key).toObject();
+        return tuned.value(QStringLiteral("id")).toInt(-1) != profileId ||
+               tuned.value(QStringLiteral("version")).toInt(0) < kCrownAutoTuningVersion;
+    }
+
+    void crownAutoTuned(const QString &key, int profileId) {
+        auto *settings = Crown::CrownSettings::instance();
+        auto all = settings->value(kCrownAutoTuningKey).toObject();
+        all.insert(key, QJsonObject{{QStringLiteral("id"), profileId}, {QStringLiteral("version"), kCrownAutoTuningVersion}});
+        settings->setValue(kCrownAutoTuningKey, all);
+    }
 
     bool crownSameTiers(const QList<Configs::autoSelector::Tier> &a, const QList<Configs::autoSelector::Tier> &b) {
         if (a.size() != b.size()) return false;
@@ -37,8 +68,9 @@ namespace {
         return true;
     }
 
-    // Sets what a managed selector owns; the rest (intervals, tolerance, passive checks…) stays as the classic editor left
-    // it until the tuning of stage 2 (#28) owns it too.
+    // Sets what a managed selector owns; the rest (intervals, tolerance…) stays as the classic editor left it. The core
+    // tunes the check of the managed «Авто» at each Start (core/crown/autotune, CrownPrepareStart.managed_selector_tags);
+    // their passive checks move once (crownAutoNeedsTuning).
     bool crownApplySelector(Configs::Profile &profile, const QList<int> &gids, const QString &nameFilter, const QString &strategy,
                             const QList<Configs::autoSelector::Tier> &tiers) {
         auto *selector = profile.AutoSelector();
@@ -84,6 +116,14 @@ namespace {
             if (filled.contains(group.id)) (group.subscription ? subscriptions : own) << group.id;
         }
         return subscriptions.isEmpty() ? own : subscriptions;
+    }
+
+    // The mode «Белые списки» is in effect: its routing profile is the global one. The managed selectors sit in the
+    // service group, which has no routing profile of its own, so this is TrafficModes::current() for them; read without
+    // TrafficModes::instance(), whose constructor asks ConnectionModel::targetProfile() and so this.
+    bool crownWhitelistMode() {
+        return Crown::TrafficModes::Resolve(Configs::dataManager->settingsRepo->current_route_id, Crown::TrafficModes::SmartRouteId(),
+                                            Crown::TrafficModes::WhitelistRouteId()) == Crown::TrafficModes::Mode::Whitelist;
     }
 
 }
@@ -139,6 +179,15 @@ namespace Crown::Servers {
             m_lastPick = -2;
             emit runningPickChanged();
         });
+        // The managed «Авто» follow the subscriptions and the «Конфигурация проверок» (#32): a new subscription or a
+        // deleted group changes their groups, a new configuration their tiers. A running core keeps the old definition
+        // until its next start: Crown never restarts it for this.
+        auto *events = Engine::EngineEvents::instance();
+        connect(events, &Engine::EngineEvents::subscriptionFinished, this, [this] { scheduleEnsure(); });
+        connect(events, &Engine::EngineEvents::groupsChanged, this, [this] { scheduleEnsure(); });
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == CheckConfig::SettingsKey) scheduleEnsure();
+        });
     }
 
     Choice ServerChoice::current() const {
@@ -160,24 +209,84 @@ namespace Crown::Servers {
         CrownSettings::instance()->setValue(SettingsKey, choice.encode());
     }
 
-    int ServerChoice::ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {
+    int ServerChoice::ensureAutoSelector(const QString &key, const QString &name, const QList<int> &gids, const QString &firstTier,
+                                         QString *error, bool *changed) {
+        const QList<Configs::autoSelector::Tier> tiers = {{-1, firstTier}};
+        Managed::ProfileSpec spec;
+        spec.key = key;
+        spec.type = kCrownSelectorType;
+        spec.name = name;
+        spec.apply = [key, gids, tiers](Configs::Profile &profile) {
+            bool edited = crownApplySelector(profile, gids, {}, QStringLiteral("priority"), tiers);
+            // Passive checks move on once (Crown's ManagedAuto.update): switched off afterwards in the classic interface,
+            // they stay off.
+            if (auto *selector = profile.AutoSelector(); selector != nullptr && !selector->passive && crownAutoNeedsTuning(key, profile.id)) {
+                selector->passive = true;
+                edited = true;
+            }
+            return edited;
+        };
+        const int id = Managed::Ensure(spec, error, changed);
+        if (id >= 0 && crownAutoNeedsTuning(key, id)) crownAutoTuned(key, id);
+        return id;
+    }
+
+    ServerChoice::AutoPair ServerChoice::ensureAutoPair(const ServerCatalog::Snapshot &snapshot, QString *error) {
+        AutoPair pair;
+        // «Авто»'s groups for both (#40): a server for whitelists runs in «Авто» as its last tier, in «Авто · белые
+        // списки» as its first.
         const auto gids = crownAutoGroups(snapshot);
         if (gids.isEmpty()) {
             if (error != nullptr) *error = tr("There are no servers yet.");
-            return -1;
+            return pair;
         }
-        const QList<Configs::autoSelector::Tier> tiers = {{-1, WhitelistKeywords::NotRegex(WhitelistKeywords::Keywords())}};
-        Managed::ProfileSpec spec;
-        spec.key = kCrownAutoKey;
-        spec.type = kCrownSelectorType;
-        spec.name = tr("Crown · Auto");
-        spec.apply = [gids, tiers](Configs::Profile &profile) {
-            return crownApplySelector(profile, gids, {}, QStringLiteral("priority"), tiers);
-        };
         QString why;
-        const int id = Managed::Ensure(spec, &why, changed);
-        if (id < 0 && error != nullptr) *error = tr("Crown could not set up «Auto»: %1").arg(why);
-        return id;
+        pair.autoId = ensureAutoSelector(kCrownAutoKey, tr("Crown · Auto"), gids, CheckConfig::OrdinaryTierPattern(), &why, &pair.autoChanged);
+        if (pair.autoId < 0) {
+            if (error != nullptr) *error = tr("Crown could not set up «Auto»: %1").arg(why);
+            return pair;
+        }
+        pair.whitelistId = ensureAutoSelector(kCrownAutoWhitelistKey, tr("Crown · Auto · whitelists"), gids,
+                                              CheckConfig::WhitelistTierPattern(), &why, &pair.whitelistChanged);
+        if (pair.whitelistId < 0) qWarning() << "crown servers: cannot set up «Авто · белые списки», «Авто» runs instead:" << why;
+        // For the warm cutoff (#34) and the core's tuning (StartPrepare): which profiles are the managed «Авто».
+        auto *settings = CrownSettings::instance();
+        settings->setValue(QString::fromLatin1(AutoSelector::kManagedAutoKey), pair.autoId);
+        if (pair.whitelistId >= 0) settings->setValue(QString::fromLatin1(AutoSelector::kManagedAutoWhitelistKey), pair.whitelistId);
+        return pair;
+    }
+
+    int ServerChoice::ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {
+        const auto pair = ensureAutoPair(snapshot, error);
+        if (pair.autoId < 0) return -1;
+        // «Авто · белые списки» in the mode «Белые списки», «Авто» in the others (Crown's TrafficModePlan.server).
+        const bool whitelist = crownWhitelistMode() && pair.whitelistId >= 0;
+        if (changed != nullptr) *changed = whitelist ? pair.whitelistChanged : pair.autoChanged;
+        return whitelist ? pair.whitelistId : pair.autoId;
+    }
+
+    void ServerChoice::ensureManaged() {
+        const auto snapshot = ServerCatalog::Load();
+        // Without a server the selectors would stand for nothing: they come with the first one, as on Android.
+        if (crownAutoGroups(snapshot).isEmpty()) return;
+        QString error;
+        if (ensureAutoPair(snapshot, &error).autoId < 0) qWarning() << "crown servers:" << error;
+    }
+
+    void ServerChoice::scheduleEnsure() {
+        if (m_ensureQueued) return;
+        m_ensureQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            m_ensureQueued = false;
+            ensureManaged();
+        });
+    }
+
+    int ServerChoice::autoTargetForMode(bool whitelistMode) {
+        if (current().kind != Choice::Kind::Auto) return -1;
+        const auto pair = ensureAutoPair(ServerCatalog::Load(), nullptr);
+        if (pair.autoId < 0) return -1;
+        return whitelistMode && pair.whitelistId >= 0 ? pair.whitelistId : pair.autoId;
     }
 
     int ServerChoice::ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed) {
@@ -294,7 +403,10 @@ namespace Crown::Servers {
         switch (choice.kind) {
             case Choice::Kind::Server: return choice.serverId;
             case Choice::Kind::Country: return Managed::StoredId(kCrownCountryKey);
-            case Choice::Kind::Auto: return Managed::StoredId(kCrownAutoKey);
+            case Choice::Kind::Auto: {
+                const int whitelist = autoWhitelistProfileId();
+                return crownWhitelistMode() && whitelist >= 0 ? whitelist : autoProfileId();
+            }
         }
         return -1;
     }
@@ -303,17 +415,25 @@ namespace Crown::Servers {
         return Managed::StoredId(kCrownAutoKey);
     }
 
+    int ServerChoice::autoWhitelistProfileId() const {
+        return Managed::StoredId(kCrownAutoWhitelistKey);
+    }
+
+    bool ServerChoice::isAutoSelector(int profileId) const {
+        return profileId >= 0 && (profileId == autoProfileId() || profileId == autoWhitelistProfileId());
+    }
+
     int ServerChoice::countryProfileId() const {
         return Managed::StoredId(kCrownCountryKey);
     }
 
     bool ServerChoice::isManagedSelector(int profileId) const {
-        return profileId >= 0 && (profileId == autoProfileId() || profileId == countryProfileId());
+        return profileId >= 0 && (isAutoSelector(profileId) || profileId == countryProfileId());
     }
 
     QString ServerChoice::displayName(const std::shared_ptr<Configs::Profile> &profile) const {
         if (profile == nullptr) return {};
-        if (profile->id == autoProfileId()) return tr("Auto");
+        if (isAutoSelector(profile->id)) return tr("Auto");
         if (profile->id == countryProfileId()) {
             const auto choice = current();
             if (choice.kind == Choice::Kind::Country) return Countries::Name(choice.code);

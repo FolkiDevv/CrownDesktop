@@ -8,7 +8,7 @@
 |---|---|
 | `crown.cmake` | Исходники Crown по секциям задач этапа 1, ресурсы, перевод. Подключается одной строкой из `CMakeLists.txt`. |
 | `CrownSettings.*` | Собственные настройки Crown: `crown.json` в каталоге данных. Ключи Throne сюда не попадают. |
-| `CheckConfig.*` | `wlKeywords` и `whitelistDns` из `res/crown/config.json` (копия **Конфигурации проверок** Crown для Android до этапа 2). |
+| `CheckConfig.*` | **Конфигурация проверок** клиента. Ключевые слова и шаблоны уровней берутся из ядра (`CrownGetCheckConfig`, #32), последний ответ хранится в `crown.json` под ключом `check_config`. До первого ответа — из `res/crown/config.json`. `whitelistDns` — только из `res/crown/config.json`. |
 | `ui/CrownUi.*` | Точки подключения к Throne и переключение интерфейсов. |
 | `ui/SimpleWindow.*` | Окно: навигация слева, страница справа. Наблюдается `Crown::AutoSelector::Pacer()`: пока окно на экране, автовыбор опрашивается раз в 2 с. |
 | `ui/NavRail.*` | Боковая навигация «Добавить / Главная / Серверы / Настройки», на узком окне — колонка иконок. |
@@ -65,6 +65,7 @@
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
 | `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |
+| `src/engine/connection/StartCoordinator.cpp` | #32: перед каждым `Start` — `Crown::Connection::PrepareStart(*result)`: `CrownPrepareStart` с тегами управляемых «Авто» из этой сборки, ядро настраивает их проверки |
 | `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
@@ -253,12 +254,12 @@
 
 ## Управляемые профили
 
-`managed/ManagedProfiles.h`, пространство имён `Crown::Managed`. Профили Throne, которые Crown создаёт сам (автовыборы «Серверов», дальше «Авто · белые списки» #32), лежат в служебной группе «Crown · служебная» (`ServiceGroupId()`, `IsServiceGroup(gid)`). Пользователь видит их в классическом интерфейсе и может менять или удалять.
+`managed/ManagedProfiles.h`, пространство имён `Crown::Managed`. Профили Throne, которые Crown создаёт сам (автовыборы «Серверов», в том числе «Авто · белые списки» #32), лежат в служебной группе «Crown · служебная» (`ServiceGroupId()`, `IsServiceGroup(gid)`). Пользователь видит их в классическом интерфейсе и может менять или удалять.
 
 - `Ensure(ProfileSpec{key, type, name, apply}, &error)` возвращает id профиля по ключу: создаёт его, если его нет, если он удалён, перемещён из служебной группы или сменил тип; у живого профиля заново применяет `name` и `apply(profile)`, и сохраняет только если что-то изменилось. Главный поток.
 - `StoredId(key)` — id без проверки и создания, `IsManaged(id)` — профиль ли это Crown.
 - Ключи `CrownSettings`: `managed_profiles` (ключ → id и тип), `managed_group` (id служебной группы).
-- Ключ задачи выбирайте с префиксом задачи: `servers.auto`, `servers.country`. Маршрутные профили режимов трафика — свой механизм #41, `ManagedRoutes` (см. «Режимы трафика»).
+- Ключ задачи выбирайте с префиксом задачи: `servers.auto`, `servers.auto_whitelist`, `servers.country`. Маршрутные профили режимов трафика — свой механизм #41, `ManagedRoutes` (см. «Режимы трафика»).
 
 ## Выбор сервера
 
@@ -266,7 +267,13 @@
 
 - `current()` — `Choice`: `Auto`, `Country(gid, code)` или `Server(id)`. Хранится в `CrownSettings` под ключом `server_choice` (`auto` / `country:<gid>:<CC>` / `server:<id>`).
 - `choose(choice, &error)` готовит управляемый профиль и запоминает выбор. Если VPN включён и работает другой профиль — переподключает через `ConnectionModel::reconnect`. Сигнал `changed`.
-- «Авто» — автовыбор «Crown · Авто» по группам подписок (без подписок — по своим), стратегия «priority», серверы для БС — последним уровнем. Страна — один автовыбор «Crown · <Страна>» с точным фильтром имён этой страны, стратегия «latency».
+- «Авто» — два автовыбора по группам подписок (без подписок — по своим), стратегия «priority», пассивные проверки включаются один раз (`managed_auto_tuning`): выключенные потом в классическом интерфейсе остаются выключенными.
+  - «Crown · Авто» (`servers.auto`): первый уровень — обычные серверы (`CheckConfig::OrdinaryTierPattern()`), серверы для БС идут после.
+  - «Crown · Авто · белые списки» (`servers.auto_whitelist`, #32): первый уровень — серверы для БС (`CheckConfig::WhitelistTierPattern()`).
+  - Выбор «Авто» запускает второй в режиме «Белые списки», первый — в остальных. Смена режима «Умный» ↔ «Белые списки» меняет и автовыбор за одно переподключение (`TrafficModes::select` → `autoTargetForMode`).
+  - Оба создаются или возвращаются при запуске, после обновления подписок или смены групп и при новой **Конфигурации проверок** (`ensureManaged`). Их id пишутся в ключи `managed_auto_selector` и `managed_auto_whitelist_selector`.
+  - Перед каждым `Start` клиент передаёт их теги в `CrownPrepareStart.managed_selector_tags` (`connection/StartPrepare`). Ядро ставит им `timeout` 3,5 с, `watch_interval` 5 с, `connectivity_url` из `config.json` и отрезает тёплые проверки другой сети (core/crown/autotune).
+- Страна — один автовыбор «Crown · <Страна>» с точным фильтром имён этой страны, стратегия «latency».
 - `prepareTarget()` перед подключением: id, который запустить; выбор, которого больше нет, откатывается на «Авто». `ConnectionModel::connectNow()` вызывает его сам.
 - `displayName(profile)` — имя для простого интерфейса («Авто», страна, имя сервера без флага). `runningPick()` — сервер, на котором сейчас стоит управляемый автовыбор, сигнал `runningPickChanged`.
 - `options()` — список для трея (#45): «Авто», страны, «Мои серверы», «Для белых списков» с пингом и отметкой выбранного.

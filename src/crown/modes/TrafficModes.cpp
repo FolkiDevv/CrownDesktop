@@ -25,6 +25,7 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/ManagedRoutes.h"
 #include "src/crown/modes/SmartRoute.h"
+#include "src/crown/servers/ServerChoice.h"
 
 namespace {
 
@@ -284,6 +285,13 @@ namespace Crown {
             MW_show_log(QStringLiteral("[Crown] The group \"%1\" follows the traffic mode instead of its own routing profile").arg(group->name));
         }
 
+        // The choice «Авто» runs another managed selector in the new mode (#32): «Авто · белые списки» in «Белые
+        // списки», «Авто» in the others. It is swapped with the routing, in the same reconnection.
+        const auto targetNow = model->targetProfile();
+        auto *servers = Servers::ServerChoice::instance();
+        const int autoTarget = targetNow != nullptr && servers->isAutoSelector(targetNow->id) ? servers->autoTargetForMode(mode == Mode::Whitelist) : -1;
+        const bool swapSelector = autoTarget >= 0 && autoTarget != targetNow->id;
+
         CrownSettings::instance()->setValue(ModeKey, mode == Mode::Smart ? kCrownModeSmart : kCrownModeWhitelist);
 
         // A new routing profile means a new core config, so a running VPN reconnects («Переподключение…»). Switching
@@ -292,6 +300,17 @@ namespace Crown {
         const bool live = model->phase() == ConnectionModel::Phase::Protected;
         bool restarted = false;
         bool switched = false;
+        if (swapSelector) {
+            // chooseRoute would restart the old selector: the routing is saved as it saves it, and the new selector
+            // starts with it (selectServer reconnects while on and is the next target while off).
+            if (auto &settings = Configs::dataManager->settingsRepo; settings->current_route_id != ensured.id) {
+                settings->current_route_id = ensured.id;
+                settings->Save();
+            }
+            model->selectServer(autoTarget);
+            refresh();
+            return true;
+        }
         if (Configs::dataManager->settingsRepo->current_route_id != ensured.id) {
             const int routeId = ensured.id;
             restarted = model->reconnectThrough([routeId](quint64 serial) {
