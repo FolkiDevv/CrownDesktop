@@ -26,6 +26,9 @@ namespace {
     constexpr int kCrownReportProfileBatch = 500;
     // How long `core --version` may take.
     constexpr int kCrownReportCoreVersionMs = 3000;
+    // How long after the next Start a stopped config may still be named in the log: its teardown lines come with that
+    // Start, stamped when the client reads them (LogBuffer, whole seconds).
+    constexpr qint64 kCrownReportStopLogSecs = 5;
 
     // The configs of the Starts, oldest first: the last one, and the earlier ones that were in effect within the log
     // window (until the next Start).
@@ -124,13 +127,13 @@ namespace Crown::Repair::Report {
         auto &entries = store.entries;
         // A config is in effect until the next Start: an earlier one that ended before the window says nothing the
         // log still holds.
-        while (entries.size() > 1 && entries[1].startedSecs < now - kLogWindowSecs) entries.removeFirst();
+        while (entries.size() > 1 && entries[1].startedSecs + kCrownReportStopLogSecs < now - kLogWindowSecs) entries.removeFirst();
         // The same config again (a reconnection) takes no new slot: its values are the same.
         entries.removeIf([&config](const auto &entry) { return entry.config == config; });
         entries.append({now, config});
         while (entries.size() > kMaxStartConfigs) {
             entries.removeFirst();
-            store.logFromSecs = std::max(store.logFromSecs, entries.constFirst().startedSecs);
+            store.logFromSecs = std::max(store.logFromSecs, entries.constFirst().startedSecs + kCrownReportStopLogSecs + 1);
         }
     }
 
@@ -153,7 +156,7 @@ namespace Crown::Repair::Report {
         QStringList earlier;
         for (qsizetype i = 0; i + 1 < entries.size(); i++) {
             // In effect until entries[i + 1] started; the same config as the last one adds nothing.
-            if (entries[i + 1].startedSecs < nowSecs - kLogWindowSecs || entries[i].config == entries.constLast().config) continue;
+            if (entries[i + 1].startedSecs + kCrownReportStopLogSecs < nowSecs - kLogWindowSecs || entries[i].config == entries.constLast().config) continue;
             if (!earlier.contains(entries[i].config)) earlier << entries[i].config;
         }
         return earlier;
