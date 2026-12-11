@@ -36,6 +36,25 @@ namespace {
     namespace Notices = Crown::Subscriptions::Notices;
     namespace Words = Crown::Subscriptions::NoticeWords;
 
+    // The announcement asks for the height of its text, up to half the window, yet gives way to the dialog's buttons when
+    // the window is shorter: then it scrolls.
+    class CrownAnnounceBrowser : public QTextBrowser {
+    public:
+        using QTextBrowser::QTextBrowser;
+
+        void setWanted(int height) {
+            if (height == m_wanted) return;
+            m_wanted = height;
+            updateGeometry();
+        }
+
+        QSize sizeHint() const override { return {QTextBrowser::sizeHint().width(), m_wanted}; }
+        QSize minimumSizeHint() const override { return {QTextBrowser::minimumSizeHint().width(), qMin(m_wanted, 60)}; }
+
+    private:
+        int m_wanted = 120;
+    };
+
     // A link of the announcement opens only when it is a page Crown opens (ProviderLinks::Safe), whatever the text said.
     void crownNoticeOpenLink(const QString &href) {
         const QString link = Crown::Subscriptions::ProviderLinks::Safe(href, true);
@@ -149,7 +168,8 @@ namespace Crown::Ui {
             dialog->setTitle(Words::AnnounceTitle(facts.name));
             // Read-only, it wraps a long link or key anywhere (a label would widen the dialog), copies the text as the
             // provider wrote it, and scrolls a long announcement inside the dialog. Its links never navigate it.
-            auto *text = new QTextBrowser(dialog);
+            auto *text = new CrownAnnounceBrowser(dialog);
+            text->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             text->setProperty("crownText", QStringLiteral("dialogBody"));
             text->setFrameShape(QFrame::NoFrame);
             text->setOpenLinks(false);
@@ -168,7 +188,7 @@ namespace Crown::Ui {
             QPointer<QWidget> host(inWindow->window());
             const auto fit = [text, host](const QSizeF &size) {
                 const int cap = qMax(160, (host != nullptr ? host->height() : 0) / 2);
-                text->setFixedHeight(qMin(qCeil(size.height()) + 2, cap));
+                text->setWanted(qMin(qCeil(size.height()) + 2, cap));
             };
             QObject::connect(text->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, text, fit);
             fit(text->document()->size());
