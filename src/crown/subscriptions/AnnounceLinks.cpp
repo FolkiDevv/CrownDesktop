@@ -11,8 +11,28 @@ namespace {
         return pattern;
     }
 
+    // A zero-width space every so many characters of a run without spaces: a long link or key wraps in the label
+    // instead of making it wider than its window. Never inside a surrogate pair or before a combining mark.
+    QString crownAnnounceBreakable(QStringView text) {
+        constexpr int kRun = 32;
+        QString out;
+        out.reserve(text.size() + text.size() / kRun);
+        int run = 0;
+        for (const QChar c : text) {
+            if (c.isSpace()) {
+                run = 0;
+            } else if (run >= kRun && !c.isLowSurrogate() && !c.isMark()) {
+                out += QChar(0x200B);
+                run = 0;
+            }
+            if (!c.isSpace()) ++run;
+            out += c;
+        }
+        return out;
+    }
+
     QString crownAnnounceEscaped(QStringView text) {
-        QString out = text.toString().toHtmlEscaped();
+        QString out = crownAnnounceBreakable(text).toHtmlEscaped();
         out.remove(QLatin1Char('\r'));
         out.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
         return out;
@@ -35,6 +55,11 @@ namespace Crown::Subscriptions::AnnounceLinks {
             return c.category() == QChar::Other_Control;
         });
         return out.trimmed();
+    }
+
+    QString OneLine(const QString &text, qsizetype maxChars) {
+        const QString line = Clean(text).section(QLatin1Char('\n'), 0, 0).simplified();
+        return line.size() > maxChars ? line.left(maxChars - 1) + QChar(0x2026) : line;
     }
 
     QString TrimLink(const QString &found) {

@@ -95,10 +95,13 @@ namespace Crown::Subscriptions {
         const int service = Managed::ServiceGroupId();
         QList<Notices::Notice> all;
         QList<int> subscriptions;
+        QSet<int> existing;
         for (const int gid : groupsRepo->GetGroupsTabOrder()) {
             if (gid == service) continue;
             const auto group = groupsRepo->GetGroup(gid);
-            if (group == nullptr || group->archive || group->url.trimmed().isEmpty()) continue;
+            if (group == nullptr) continue;
+            existing.insert(gid);
+            if (group->archive || group->url.trimmed().isEmpty()) continue;
             subscriptions << gid;
             all << Notices::Of(crownNoticeFacts(*group), now);
         }
@@ -113,8 +116,13 @@ namespace Crown::Subscriptions {
         for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
             bool ok = false;
             const int gid = it.key().toInt(&ok);
-            if (!ok || !subscriptions.contains(gid)) continue;
+            if (!ok || !existing.contains(gid)) continue;
             QJsonObject entry = it.value().toObject();
+            if (!subscriptions.contains(gid)) {
+                // An archived subscription keeps its choices for when it comes back.
+                kept.insert(it.key(), entry);
+                continue;
+            }
             const bool amber = std::any_of(all.cbegin(), all.cend(), [gid](const Notices::Notice &notice) {
                 return notice.groupId() == gid && notice.level == Notices::Level::Warning;
             });

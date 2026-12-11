@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QSet>
 #include <QTextDocument>
 #include <QTextLayout>
 #include <QTimer>
@@ -49,6 +50,10 @@ namespace Crown::Ui {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         m_label = MakeText({}, TextRole::Body, this);
+        // clamp() breaks the lines itself, anywhere in a long link or key: the label never asks the page to be wider.
+        m_label->setWordWrap(false);
+        m_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         layout->addWidget(m_label);
     }
 
@@ -66,6 +71,7 @@ namespace Crown::Ui {
     void ClampedText::clamp() {
         const int width = this->width();
         QString shown = m_full;
+        bool cut = false;
         if (width > 0 && m_maxLines > 0 && !m_full.isEmpty()) {
             QString text = m_full;
             text.replace(QLatin1Char('\n'), QChar::LineSeparator);
@@ -74,31 +80,34 @@ namespace Crown::Ui {
             option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
             layout.setTextOption(option);
             layout.beginLayout();
-            int lines = 0;
+            QStringList lines;
             qsizetype lastStart = -1;
             bool over = false;
             for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
                 line.setLineWidth(width);
-                if (++lines == m_maxLines) lastStart = line.textStart();
-                if (lines > m_maxLines) {
+                if (lines.size() == m_maxLines) {
                     over = true;
                     break;
                 }
+                lastStart = line.textStart();
+                QString part = text.mid(line.textStart(), line.textLength());
+                while (!part.isEmpty() && (part.back() == QChar::LineSeparator || part.back().isSpace())) part.chop(1);
+                lines << part;
             }
             layout.endLayout();
             if (over && lastStart >= 0) {
-                QString head = text.left(lastStart);
-                head.replace(QChar::LineSeparator, QLatin1Char('\n'));
+                cut = true;
                 QString rest = text.mid(lastStart);
                 rest.replace(QChar::LineSeparator, QLatin1Char(' '));
                 // Wider than the line so the ellipsis always shows: the rest goes on past it.
                 const QFontMetrics metrics(m_label->font());
-                shown = head + metrics.elidedText(rest + QStringLiteral(" …"), Qt::ElideRight, width);
+                lines.last() = metrics.elidedText(rest + QStringLiteral(" …"), Qt::ElideRight, width);
             }
+            shown = lines.join(QLatin1Char('\n'));
         }
         if (m_label->text() != shown) m_label->setText(shown);
         // Plain text: a tooltip would read the provider's markup as rich text.
-        m_label->setToolTip(shown == m_full ? QString() : Qt::convertFromPlainText(m_full, Qt::WhiteSpaceNormal));
+        m_label->setToolTip(cut ? Qt::convertFromPlainText(m_full, Qt::WhiteSpaceNormal) : QString());
     }
 
     NoticeQuote::NoticeQuote(QWidget *parent) : Pressable(parent) {
@@ -156,6 +165,7 @@ namespace Crown::Ui {
             scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
             auto *holder = new QWidget(scroll);
             holder->setAutoFillBackground(false);
+            text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
             auto *holderLayout = new QVBoxLayout(holder);
             holderLayout->setContentsMargins(0, 0, 4, 0);
             holderLayout->addWidget(text);
@@ -187,13 +197,20 @@ namespace Crown::Ui {
     }
 
     void RecheckSubscription(QWidget *inWindow, int groupId) {
+        // One check at a time per subscription: more clicks would each end in their own snackbar.
+        static QSet<int> running;
+        if (running.contains(groupId)) return;
+        running.insert(groupId);
         QPointer<QWidget> window(inWindow->window());
-        const auto refusal = Engine::GroupService::Update(groupId, [window](const Subscription::UpdateOutcome &outcome) {
+        const auto refusal = Engine::GroupService::Update(groupId, [window, groupId](const Subscription::UpdateOutcome &outcome) {
+            running.remove(groupId);
             if (window == nullptr) return;
             if (outcome.ok()) Snackbar::Show(window, QCoreApplication::translate("Crown::Ui::SubscriptionNotice", "The subscription is updated"));
-            else Snackbar::Show(window, QCoreApplication::translate("Crown::Ui::SubscriptionNotice", "Could not update the subscription: %1").arg(outcome.error));
+            // The error may quote the provider's announcement: one cleaned line of it.
+            else Snackbar::Show(window, QCoreApplication::translate("Crown::Ui::SubscriptionNotice", "Could not update the subscription: %1").arg(Subscriptions::AnnounceLinks::OneLine(outcome.error)));
         });
         if (refusal.has_value()) {
+            running.remove(groupId);
             Snackbar::Show(inWindow, QCoreApplication::translate("Crown::Ui::SubscriptionNotice", "Could not update the subscription: %1").arg(refusal->message));
         }
     }
@@ -290,6 +307,10 @@ namespace Crown::Ui {
         m_quote->setClickable(!texts.quote.isEmpty() && texts.quote == m_notice.facts.announce);
         m_close->setVisible(news);
 
+        // The focus stays on the card's buttons rather than jump with its ring to the server card below.
+        QWidget *focused = window()->focusWidget();
+        const bool hadFocus = focused != nullptr && m_buttons.contains(focused);
+        if (hadFocus) focused->clearFocus();
         for (auto *button : std::as_const(m_buttons)) {
             // Deleted later: a click on it may be what started this.
             button->hide();
@@ -314,6 +335,7 @@ namespace Crown::Ui {
             addAction(Words::CheckAgain(), [this, gid] { RecheckSubscription(this, gid); });
             if (!texts.providerLabel.isEmpty()) addAction(texts.providerLabel, openProvider);
         }
+        if (hadFocus && !m_buttons.isEmpty()) m_buttons.first()->setFocus(Qt::OtherFocusReason);
         QStringList description{texts.body};
         if (!texts.quote.isEmpty()) description << texts.quote;
         setAccessibleName(texts.title);

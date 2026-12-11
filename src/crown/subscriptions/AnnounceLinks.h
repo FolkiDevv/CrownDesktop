@@ -21,6 +21,9 @@ namespace Crown::Subscriptions::AnnounceLinks {
     // overrides and isolates, and control characters other than line breaks and tabs. Ends trimmed.
     QString Clean(const QString &text);
 
+    // One cleaned line of text for a short notice of Crown's own, such as an update error that quotes the provider.
+    QString OneLine(const QString &text, qsizetype maxChars = 200);
+
     // The links of text in order.
     QList<Link> Find(const QString &text);
 

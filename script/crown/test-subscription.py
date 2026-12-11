@@ -29,7 +29,7 @@ added as a subscription of its own:
   placeholders  only placeholders: 0.0.0.0:1 and 127.0.0.1:1 named «⛔ Подписка истекла», «Продлите в боте»;
   announce      the servers and a long announcement with links (http(s), t.me/, www., tg://);
   refused       no server, only an announcement.
-Only normal and announce send an announcement. GET /announce/<n> switches its text (1 or 2) to test that ✕ lasts only
+Only normal, announce and refused (its own text) send an announcement. GET /announce/<n> switches its text (1 or 2) to test that ✕ lasts only
 until the text changes.
 """
 

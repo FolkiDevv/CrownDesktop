@@ -33,6 +33,7 @@
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/servers/WarmPings.h"
+#include "src/crown/subscriptions/AnnounceLinks.h"
 #include "src/crown/subscriptions/NoticeBoard.h"
 #include "src/crown/subscriptions/NoticeTexts.h"
 #include "src/crown/subscriptions/ProviderLinks.h"
@@ -473,7 +474,12 @@ namespace Crown::Ui {
     }
 
     void ServersPage::buildWhitelist(QWidget *host, QVBoxLayout *layout) {
-        const auto &whitelist = m_snapshot.sections.whitelist;
+        // A red subscription's servers cannot work (#44): its card says why, and they are not offered here.
+        auto whitelist = m_snapshot.sections.whitelist;
+        whitelist.removeIf([](const auto &server) {
+            const auto notice = Subscriptions::NoticeBoard::instance()->mainOf(server.groupId);
+            return notice.has_value() && notice->level == Subscriptions::Notices::Level::Blocked;
+        });
         if (whitelist.isEmpty()) return;
         layout->addWidget(new ServerSectionHeader(tr("For whitelists"), {}, host));
         auto *hint = MakeText(tr("They work when the network lets only whitelisted sites through, for example mobile internet "
@@ -785,7 +791,8 @@ namespace Crown::Ui {
             self->m_updating.remove(groupId);
             if (auto *button = self->m_refreshButtons.value(groupId)) button->setEnabled(true);
             if (outcome.ok()) Snackbar::Show(self, tr("The subscription is updated"));
-            else Snackbar::Show(self, tr("Could not update the subscription: %1").arg(outcome.error));
+            // The error may quote the provider's announcement (#44): one cleaned line of it.
+            else Snackbar::Show(self, tr("Could not update the subscription: %1").arg(Subscriptions::AnnounceLinks::OneLine(outcome.error)));
         });
         if (refusal.has_value()) {
             m_updating.remove(groupId);
