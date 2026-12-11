@@ -29,11 +29,11 @@ namespace Crown::Telemetry {
 
         // Writes the telemetry state blob to disk now (#103's client): called on the worker thread right before a
         // change is applied. False when it could not; the change is then still applied after a few tries, so a disk that
-        // stays read-only does not block the operator for good. Unset (before #103): nothing to write to.
+        // stays read-only does not block the operator for good. install() sets TelemetryClient::SaveNow (#103).
         static void SetStateSaver(std::function<bool()> saver);
 
-        // Main thread, from Crown::Ui::Install: starts the poll and restarts it at every core connection. Once #103's
-        // client tells when its RestoreState answered, start() follows that instead.
+        // Main thread, from Crown::Ui::Install: the state saver, then the poll. A core connection stops the poll of
+        // the old core; TelemetryClient::restored() (its RestoreState answered) starts the poll of the new one.
         void install();
 
     public slots:

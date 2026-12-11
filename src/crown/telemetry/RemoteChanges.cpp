@@ -39,6 +39,7 @@
 #include "src/crown/repair/RepairRunner.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/telemetry/RemoteChangeText.h"
+#include "src/crown/telemetry/TelemetryClient.h"
 #include "src/crown/telemetry/SupportLog.h"
 
 namespace {
@@ -668,10 +669,15 @@ namespace Crown::Telemetry {
     }
 
     void RemoteChanges::install() {
-        // Each core process: a new poll. #103's client replaces this with its restored() signal (after RestoreState).
-        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::rpcConnected, this, &RemoteChanges::start);
+        auto *client = TelemetryClient::instance();
+        SetStateSaver([client] { return client->SaveNow(); });
+        // Each core process: the poll of the old one stops at once, and the new one starts only after the core got
+        // its stored state (restored()). A change claimed before RestoreState would be lost with the state it
+        // replaces, and SaveNow writes nothing for a core that was not restored.
+        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::rpcConnected, this, &RemoteChanges::stop);
+        connect(client, &TelemetryClient::restored, this, &RemoteChanges::start);
         connect(qApp, &QCoreApplication::aboutToQuit, this, [] { crownRemoteShared().quitting = true; });
-        QTimer::singleShot(0, this, &RemoteChanges::start);
+        if (client->isRestored()) QTimer::singleShot(0, this, &RemoteChanges::start);
     }
 
     void RemoteChanges::start() {
