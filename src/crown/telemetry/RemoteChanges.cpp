@@ -486,6 +486,12 @@ namespace {
         if (!groups->urls.isEmpty()) {
             bool ok = false;
             const auto own = Crown::API::Telemetry::IsOwn(::API::defaultClient, &ok, groups->urls);
+            // Nothing applied yet: unanswered, the change comes again with the next poll, rather than its actions
+            // answered unavailable for a passing error.
+            if (!ok) {
+                qWarning() << "crown remote changes: own subscriptions unknown, later:" << parsed.id;
+                return;
+            }
             for (qsizetype i = 0; i < groups->ids.size(); ++i) {
                 if (own.value(i)) ownGroups << groups->ids.at(i);
             }
