@@ -309,6 +309,15 @@ void SnapshotTest::aCustomDnsGivesOnlySchemeAndHost() {
     QCOMPARE(canonical(setting(built, "direct_dns")),
              QStringLiteral(R"([{"host":"198.51.100.53","scheme":"tls"},{"host":"2001:db8::53","scheme":"udp"}])"));
     QVERIFY(absent(built, {"8443", "dns-query", "x=1", "5353", ":853"}));
+    // A private DNS service names the account in the host: only the service goes.
+    Configs::SettingsValues account;
+    account.remote_dns = "tls://abc123.dns.nextdns.io";
+    account.direct_dns = "dns.nextdns.io, https://Acc0unt7.d.adguard-dns.com/dns-query";
+    const auto hidden = build(input(account));
+    QCOMPARE(canonical(setting(hidden, "remote_dns")), QStringLiteral(R"({"host":"dns.nextdns.io","scheme":"tls"})"));
+    QCOMPARE(canonical(setting(hidden, "direct_dns")),
+             QStringLiteral(R"([{"host":"dns.nextdns.io"},{"host":"d.adguard-dns.com","scheme":"https"}])"));
+    QVERIFY(absent(hidden, {"abc123", "Acc0unt7"}));
 }
 
 void SnapshotTest::aDefaultOrBuiltInAddressGoesAsItIs() {

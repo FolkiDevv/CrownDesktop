@@ -365,6 +365,12 @@ namespace Crown::Telemetry::SettingsSnapshot {
         if (host.endsWith(u'.')) host.chop(1);
         // A zone id ('%') fails both.
         const bool plain = host.contains(u':') ? snapIsIpv6(host) : dnsName.match(host).hasMatch();
+        // Private DNS services name the account in the host (<id>.dns.nextdns.io): only the service goes.
+        static const QStringList accountSuffixes = {QStringLiteral("dns.nextdns.io"), QStringLiteral("d.adguard-dns.com"),
+                                                    QStringLiteral("dns.controld.com")};
+        for (const auto &suffix : accountSuffixes) {
+            if (host.endsWith(u'.' + suffix)) host = suffix;
+        }
         if (!plain) return std::nullopt;
         return std::make_pair(scheme, host);
     }

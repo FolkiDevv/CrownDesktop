@@ -247,7 +247,10 @@ namespace Crown::Telemetry {
                 *note = QStringLiteral("over the size limit");
                 return SnapshotQueue::Outcome::Failed;
             }
+            // The last state this process wrote, for when the file could not be written: one check runs at a time.
+            static std::optional<SnapshotQueue::State> written;
             auto stored = SnapshotQueue::Load(statePath);
+            if (written && (!stored || stored->at < written->at)) stored = written;
             const auto outcome = SnapshotQueue::Offer(&stored, built->hash, QDateTime::currentMSecsSinceEpoch(), [&]() -> std::optional<bool> {
                 bool recorded = false;
                 const bool queued = Crown::API::Telemetry::Record(client, &recorded, kSnapshotType, built->Fields(), &error);
@@ -255,7 +258,9 @@ namespace Crown::Telemetry {
                 return queued;
             });
             if (outcome == SnapshotQueue::Outcome::Queued || outcome == SnapshotQueue::Outcome::Off) {
-                if (!SnapshotQueue::Save(statePath, stored)) *note = QStringLiteral("cannot write ") + statePath;
+                written = stored;
+                // Never the path: it holds the user's name.
+                if (!SnapshotQueue::Save(statePath, stored)) *note = QStringLiteral("cannot write the state file");
             }
             if (outcome == SnapshotQueue::Outcome::Failed) *note = error;
             if (note->isEmpty()) *note = built->hash.left(12);

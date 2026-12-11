@@ -152,7 +152,8 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"remote_api_admin_lan", snapSend()},
             {"remote_api_port", snapSend()},
             {"remote_api_key", snapMask(SnapshotMask::Secret)},
-            {"remote_api_allow", snapMask(SnapshotMask::List)},
+            // CIDRs on one line, separated by commas or spaces: a line count would say nothing.
+            {"remote_api_allow", snapMask(SnapshotMask::Text)},
             // WebDAV and this device. The WebDAV host is the user's own account (often named after them): only whether
             // it is set.
             {"webdav_server", snapMask(SnapshotMask::Text)},
