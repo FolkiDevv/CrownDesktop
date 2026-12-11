@@ -8,6 +8,7 @@ import (
 
 	"ThroneCore/crown/autotune"
 	"ThroneCore/crown/overlay"
+	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -20,6 +21,8 @@ type Start struct {
 	managedTags []string
 	// The managed selectors whose state the «Авто» watcher reads for its hints.
 	autoTag, autoWhitelistTag string
+	// What telemetry's connection events know of this Start (#101).
+	telemetry connection.Plan
 
 	// Set by Adjust.
 	mode string
@@ -38,6 +41,7 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 		managedTags:      slices.Clone(request.GetManagedSelectorTags()),
 		autoTag:          request.GetAutoSelectorTag(),
 		autoWhitelistTag: request.GetAutoWhitelistSelectorTag(),
+		telemetry:        telemetryPlan(request),
 	}
 	if request.GetOverlay() {
 		tags := request.GetOverlayTags()
@@ -65,13 +69,44 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 	return &PrepareStartResponse{}, nil
 }
 
+// telemetryPlan is what the connection events take of request; a bad value of it only goes unused, it never fails the
+// Start.
+func telemetryPlan(request *PrepareStartRequest) connection.Plan {
+	plan := connection.Plan{
+		ServerTag: request.GetServerTag(),
+		Restart:   request.GetRestart(),
+		Rebuild:   request.GetAutoRebuild(),
+	}
+	plan.Auto = plan.ServerTag != "" &&
+		(plan.ServerTag == request.GetAutoSelectorTag() || plan.ServerTag == request.GetAutoWhitelistSelectorTag())
+	if !connection.RebuildTriggers[plan.Rebuild] {
+		plan.Rebuild = ""
+	}
+	for _, server := range request.GetOwnServers() {
+		if server.GetTag() == "" {
+			continue
+		}
+		if plan.Own == nil {
+			plan.Own = map[string]string{}
+		}
+		plan.Own[server.GetTag()] = connection.OwnServer(server.GetName()).Name
+	}
+	return plan
+}
+
 // TakeStart returns what the last CrownPrepareStart asked and forgets it: it holds for one Start, the one calling
-// TakeStart, whether that Start succeeds or not. Nil when nothing was prepared.
+// TakeStart, whether that Start succeeds or not. Nil when nothing was prepared. The Start begins here for telemetry's
+// connect_attempt.
 func TakeStart() *Start {
 	preparedAccess.Lock()
-	defer preparedAccess.Unlock()
 	start := prepared
 	prepared = nil
+	preparedAccess.Unlock()
+	var plan connection.Plan
+	if start != nil {
+		plan = start.telemetry
+	}
+	connection.Std().Starting(plan)
 	return start
 }
 

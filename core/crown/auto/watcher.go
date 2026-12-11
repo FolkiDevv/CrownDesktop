@@ -44,6 +44,9 @@ type Options struct {
 	Config func() checkconfig.Config
 	// Logf defaults to log.Printf.
 	Logf func(format string, args ...any)
+	// OnRegimeChange, when set, hears every check whose verdict changed the one followed so far (from "none" before
+	// any), outside the watcher's lock: telemetry's regime_change (core/crown/telemetry/connection).
+	OnRegimeChange func(from, to string)
 }
 
 // Watcher is the «Авто» watcher of one core process; see the package doc. Its methods are safe for concurrent use.
@@ -52,6 +55,8 @@ type Watcher struct {
 	probe   ProbeFunc
 	config  func() checkconfig.Config
 	logf    func(format string, args ...any)
+	// onRegime is Options.OnRegimeChange.
+	onRegime func(from, to string)
 	// epoch is the zero of the monotonic ms the regime package counts in.
 	epoch time.Time
 
@@ -130,7 +135,9 @@ type checkRun struct {
 
 // New makes a Watcher; it watches nothing until StartSession.
 func New(o Options) *Watcher {
-	w := &Watcher{network: o.Network, probe: o.Probe, config: o.Config, logf: o.Logf, epoch: time.Now()}
+	w := &Watcher{
+		network: o.Network, probe: o.Probe, config: o.Config, logf: o.Logf, epoch: time.Now(), onRegime: o.OnRegimeChange,
+	}
 	if w.network == nil {
 		w.network = systemNetwork{}
 	}
