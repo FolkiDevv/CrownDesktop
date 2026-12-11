@@ -7,9 +7,10 @@
 #include <QPainter>
 #include <QPointer>
 #include <QResizeEvent>
-#include <QScrollArea>
 #include <QSet>
+#include <QTextBrowser>
 #include <QTextDocument>
+#include <QtMath>
 #include <QTextLayout>
 #include <QTimer>
 #include <QUrl>
@@ -145,36 +146,28 @@ namespace Crown::Ui {
             const auto &facts = notice.facts;
             auto *dialog = new InWindowDialog(inWindow);
             dialog->setTitle(Words::AnnounceTitle(facts.name));
-            auto *text = new QLabel(dialog);
+            // Read-only, it wraps a long link or key anywhere (a label would widen the dialog), copies the text as the
+            // provider wrote it, and scrolls a long announcement inside the dialog. Its links never navigate it.
+            auto *text = new QTextBrowser(dialog);
             text->setProperty("crownText", QStringLiteral("dialogBody"));
-            text->setWordWrap(true);
-            text->setTextFormat(Qt::RichText);
+            text->setFrameShape(QFrame::NoFrame);
+            text->setOpenLinks(false);
             text->setOpenExternalLinks(false);
-            text->setTextInteractionFlags(Qt::TextBrowserInteraction);
+            text->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            text->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            text->viewport()->setAutoFillBackground(false);
+            text->document()->setDocumentMargin(0);
             const QString message = notice.message;
-            const auto paint = [text, message] { text->setText(Subscriptions::AnnounceLinks::Html(message, Colors().primary.name())); };
+            const auto paint = [text, message] { text->setHtml(Subscriptions::AnnounceLinks::Html(message, Colors().primary.name())); };
             paint();
             QObject::connect(SimpleTheme::instance(), &SimpleTheme::changed, text, paint);
-            QObject::connect(text, &QLabel::linkActivated, text, &crownNoticeOpenLink);
-            // A long announcement scrolls inside the dialog; the window stays in view.
-            auto *scroll = new QScrollArea(dialog);
-            scroll->setFrameShape(QFrame::NoFrame);
-            scroll->setWidgetResizable(true);
-            scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-            scroll->viewport()->setAutoFillBackground(false);
-            scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
-            auto *holder = new QWidget(scroll);
-            holder->setAutoFillBackground(false);
-            text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-            auto *holderLayout = new QVBoxLayout(holder);
-            holderLayout->setContentsMargins(0, 0, 4, 0);
-            holderLayout->addWidget(text);
-            holderLayout->addStretch(1);
-            scroll->setWidget(holder);
+            QObject::connect(text, &QTextBrowser::anchorClicked, text, [](const QUrl &url) { crownNoticeOpenLink(url.toString()); });
             const int windowHeight = inWindow->window()->height();
-            scroll->setMinimumHeight(qMin(text->heightForWidth(420), qMax(120, windowHeight / 2)));
-            scroll->setMaximumHeight(qMax(160, windowHeight / 2));
-            dialog->contentLayout()->addWidget(scroll);
+            text->document()->setTextWidth(420);
+            const int needed = qCeil(text->document()->size().height()) + 2;
+            text->setMinimumHeight(qMin(needed, qMax(120, windowHeight / 2)));
+            text->setMaximumHeight(qMin(needed, qMax(160, windowHeight / 2)));
+            dialog->contentLayout()->addWidget(text);
 
             QPointer<QWidget> window(inWindow->window());
             const int gid = facts.groupId;
@@ -310,6 +303,8 @@ namespace Crown::Ui {
         // The focus stays on the card's buttons rather than jump with its ring to the server card below.
         QWidget *focused = window()->focusWidget();
         const bool hadFocus = focused != nullptr && m_buttons.contains(focused);
+        // From the keyboard, the next button shows its ring as the pressed one did.
+        const bool keyboard = hadFocus && static_cast<BannerAction *>(focused)->isKeyboardFocused();
         if (hadFocus) focused->clearFocus();
         for (auto *button : std::as_const(m_buttons)) {
             // Deleted later: a click on it may be what started this.
@@ -335,7 +330,7 @@ namespace Crown::Ui {
             addAction(Words::CheckAgain(), [this, gid] { RecheckSubscription(this, gid); });
             if (!texts.providerLabel.isEmpty()) addAction(texts.providerLabel, openProvider);
         }
-        if (hadFocus && !m_buttons.isEmpty()) m_buttons.first()->setFocus(Qt::OtherFocusReason);
+        if (hadFocus && !m_buttons.isEmpty()) m_buttons.first()->setFocus(keyboard ? Qt::TabFocusReason : Qt::OtherFocusReason);
         QStringList description{texts.body};
         if (!texts.quote.isEmpty()) description << texts.quote;
         setAccessibleName(texts.title);

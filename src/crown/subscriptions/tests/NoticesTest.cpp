@@ -295,11 +295,6 @@ private slots:
         QVERIFY(html.contains(QStringLiteral("<br>")));
         // The quote ends the link: nothing gets out of the attribute.
         QVERIFY(html.contains(QStringLiteral("<a href=\"https://my.example/?a=1&amp;b=\" style=\"color:#123456\">https://my.example/?a=1&amp;b=</a>&quot;2&quot;")));
-        // A long run wraps: a zero-width space in what shows, the address as it was.
-        const QString key(40, QLatin1Char('k'));
-        const QString wrapped = AnnounceLinks::Html(QStringLiteral("https://my.example/") + key, QStringLiteral("#123456"));
-        QVERIFY(wrapped.contains(QStringLiteral("href=\"https://my.example/") + key + QLatin1Char('"')));
-        QVERIFY(wrapped.contains(QChar(0x200B)));
         // A colour that is no colour is dropped.
         QVERIFY(!AnnounceLinks::Html(QStringLiteral("www.a.example"), QStringLiteral("red\" onclick=\"x")).contains(QStringLiteral("onclick")));
     }
@@ -311,6 +306,8 @@ private slots:
         // An update error quoting the provider: its first line, cleaned and cut.
         QCOMPARE(AnnounceLinks::OneLine(QStringLiteral("Announcement from X: \u202Eабв\nвторая"), 200), QStringLiteral("Announcement from X: абв"));
         QCOMPARE(AnnounceLinks::OneLine(QString(500, QLatin1Char('a')), 10), QString(9, QLatin1Char('a')) + QChar(0x2026));
+        // Never half an emoji before the ellipsis.
+        QCOMPARE(AnnounceLinks::OneLine(QString(8, QLatin1Char('a')) + QStringLiteral("😀😀"), 10), QString(8, QLatin1Char('a')) + QChar(0x2026));
     }
 };
 

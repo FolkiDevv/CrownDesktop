@@ -18,6 +18,8 @@ namespace Crown::Ui {
         QSize minimumSizeHint() const override { return sizeHint(); }
 
         void setText(const QString &text);
+        // Whether the keyboard brought the focus, so the next button of a changed message can show the ring too.
+        using Pressable::isKeyboardFocused;
 
     protected:
         void paintEvent(QPaintEvent *event) override;
