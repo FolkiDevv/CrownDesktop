@@ -20,6 +20,7 @@
 #include "include/global/Utils.hpp"
 #include "include/crown/api/CrownApi.h"
 #include "src/crown/CheckConfig.h"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/autoselector/PollPacer.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/TrafficModes.h"
@@ -113,6 +114,10 @@ namespace Crown {
         connect(modes, &TrafficModes::changed, this, [this] { pushInputs(false); });
         connect(model, &ConnectionModel::targetChanged, this, [this] { pushInputs(false); });
         connect(model, &ConnectionModel::phaseChanged, this, &AutoMode::onPhase);
+        // New keywords of servers for whitelists may make the chosen server one, or stop it being one.
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == Crown::CheckConfig::SettingsKey) pushInputs(false);
+        });
         pushInputs(false);
         onPhase();
     }
@@ -165,6 +170,14 @@ namespace Crown {
                 case Kind::RawRule:
                 case Kind::AdBlock:
                     return i;
+                case Kind::L3Bridge:
+                    // The L3 bridge's direct twin of the profile rule after it (generate_route withL3BridgeTwins): the
+                    // overlay goes ahead of the pair.
+                    if (i + 1 < origins.size() && (origins[i + 1].kind == Kind::ProfileRule || origins[i + 1].kind == Kind::RawRule ||
+                                                   origins[i + 1].kind == Kind::AdBlock)) {
+                        return i;
+                    }
+                    break;
                 case Kind::XrayBridge:
                 case Kind::ExtraCore:
                 case Kind::SystemDns:

@@ -87,6 +87,8 @@ namespace Crown {
         ZoneWarning zoneWarning() const;
         // The network the warning is about (a new one is a new warning), 0 for none.
         quint64 zoneNetwork() const;
+        // The core answered the last poll of this connection.
+        bool hasState() const { return m_hasState; }
 
         // Main thread: the user chose a traffic mode or a server. The core gets the new inputs now, and a check when the
         // choice is «Авто» (chooseAuto) or a configuration for whitelists. Calls on one turn of the event loop are one.

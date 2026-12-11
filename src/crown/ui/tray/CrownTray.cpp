@@ -74,10 +74,11 @@ namespace {
 #endif
     }
 
-    void crownTrayOpenWindow(bool addSection) {
+    void crownTrayOpenWindow(bool addSection, bool home = false) {
         auto *window = Crown::Ui::Window();
         if (window == nullptr) return;
         if (addSection) window->showSection(Crown::Ui::SimpleWindow::Section::Add);
+        else if (home) window->showSection(Crown::Ui::SimpleWindow::Section::Home);
         ActivateWindow(window);
     }
 
@@ -287,6 +288,9 @@ namespace Crown::Ui {
         m_zoneTitle->setVisible(zone);
         m_zoneAuto->setVisible(zone);
         m_zoneSmart->setVisible(zone);
+        // As the card's buttons: a mode is chosen only while connected, not during a reconnect.
+        m_zoneAuto->setEnabled(phase == ConnectionModel::Phase::Protected);
+        m_zoneSmart->setEnabled(phase == ConnectionModel::Phase::Protected);
         refreshSubmenuItems();
     }
 
@@ -334,6 +338,9 @@ namespace Crown::Ui {
         auto *autoMode = AutoMode::instance();
         const auto warning = autoMode->zoneWarning();
         if (warning == AutoMode::ZoneWarning::None) {
+            // A reconnect or an unanswered poll says nothing: the same warning after it is not a new one.
+            const auto phase = ConnectionModel::instance()->phase();
+            if (phase != ConnectionModel::Phase::Off && (phase != ConnectionModel::Phase::Protected || !autoMode->hasState())) return;
             // Taken away with the change of settings, of the network, whitelists found or the disconnect.
             m_zoneRepeat->stop();
             m_zoneShown = {};
@@ -349,14 +356,12 @@ namespace Crown::Ui {
 
     void CrownTray::notifyZoneWarning() {
         const auto warning = AutoMode::instance()->zoneWarning();
-        if (warning == AutoMode::ZoneWarning::None) {
-            m_zoneRepeat->stop();
-            return;
-        }
+        // Not now (a reconnect): the next repeat tells it, onZoneWarning stops the repeats when it ends.
+        if (warning == AutoMode::ZoneWarning::None) return;
         const QString text = warning == AutoMode::ZoneWarning::Mode
                                  ? tr("This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Auto» or «Smart».")
                                  : tr("This network opens any sites, and a server for whitelists is chosen. Click to turn on «Auto» or «Smart».");
-        showNotification(tr("You are outside the whitelist zone"), text, [] { crownTrayOpenWindow(false); });
+        showNotification(tr("You are outside the whitelist zone"), text, [] { crownTrayOpenWindow(false, true); });
     }
 
     void CrownTray::leaveWhitelists(bool autoMode) {
