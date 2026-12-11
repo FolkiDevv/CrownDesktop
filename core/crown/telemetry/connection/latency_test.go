@@ -153,7 +153,6 @@ func TestTheOpenWindowsTravelInTheSection(t *testing.T) {
 	}
 	for _, bad := range []storedBucket{
 		{Window: t0 + 1, Server: "A", Source: SourceManual, OK: []int{1}},
-		{Window: t0, Server: "", Source: SourceManual, OK: []int{1}},
 		{Window: t0, Server: "A", Source: "repair", OK: []int{1}},
 		{Window: t0, Server: "A", Source: SourceManual, OK: []int{-5}},
 		{Window: t0, Server: "A", Source: SourceManual, Errors: map[string]int{"dial tcp 203.0.113.77": 1}},
@@ -163,5 +162,21 @@ func TestTheOpenWindowsTravelInTheSection(t *testing.T) {
 		if _, err := loadLatency([]storedBucket{bad}); err == nil {
 			t.Fatalf("took %+v", bad)
 		}
+	}
+	// An own server may have no name; the contract allows it.
+	if _, err := loadLatency([]storedBucket{{Window: t0, Server: "", Source: SourceManual, OK: []int{1}}}); err != nil {
+		t.Fatal(err)
+	}
+	// Counts never grow past a few windows' worth of rows, however many windows the state names.
+	var many []storedBucket
+	for i := range int64(4) {
+		many = append(many, storedBucket{Window: t0 + i*WindowMs, Server: "A", Source: SourceManual,
+			Errors: map[string]int{"timeout": MaxRowsPerWindow}})
+	}
+	if _, err := loadLatency(many); err == nil {
+		t.Fatal("took more rows than a state holds")
+	}
+	if _, err := loadLatency(many[:3]); err != nil {
+		t.Fatal(err)
 	}
 }

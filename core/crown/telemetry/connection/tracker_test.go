@@ -126,8 +126,8 @@ func TestAConnectedStartIsReportedAtItsFirstGoodCheck(t *testing.T) {
 	tr.Connected(nil)
 	assertTypes(t, r)
 	r.advance(1500 * time.Millisecond)
-	tr.CheckOK()
-	tr.CheckOK()
+	tr.Tested("proxy", 50, "")
+	tr.Tested("proxy", 50, "")
 	assertTypes(t, r, ConnectAttemptType)
 	assertJSON(t, `{"outcome":"connected","connect_ms":840,"first_ok_ms":1500,"mode":"manual","server":{"name":"Own A"},"restore":false}`,
 		r.all()[0].Fields)
@@ -143,7 +143,7 @@ func TestWithoutACheckTheAttemptLeavesAfterTheWindowWithNullFirstOK(t *testing.T
 		t.Fatal(events)
 	}
 	// A check after the window changes nothing.
-	tr.CheckOK()
+	tr.Tested("proxy", 50, "")
 	assertTypes(t, r, ConnectAttemptType)
 }
 
@@ -201,6 +201,37 @@ func TestARestartKeepsTheSession(t *testing.T) {
 	assertJSON(t, `{"duration_s":180,"reason":"start_failed","restarts":2}`, events[2].Fields)
 }
 
+// The core of a restart has a selector of its own: its first reading is no switch from the old core's member, and
+// its counters are no probes against the old core's.
+func TestARestartedAutoStartsItsReadingsOver(t *testing.T) {
+	tr, r := testTracker(t)
+	auto := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
+	tr.Starting(auto)
+	tr.Connected(nil)
+	ctx := context.Background()
+	tr.sample(ctx, tr.session, status("m-a", "initial", member("m-a", "ok", 10, 120), member("m-b", "ok", 10, 90)))
+	tr.Stopped()
+	restart := auto
+	restart.Restart = true
+	tr.Starting(restart)
+	tr.Connected(nil)
+	// Before the new core's first reading the member it runs is unknown.
+	tr.Tested("Авто", 50, "")
+	b := member("m-b", "ok", 12, 90)
+	b.LastOK = tr.now()
+	tr.sample(ctx, tr.session, status("m-b", "initial", member("m-a", "ok", 2, 120), b))
+	if tr.latency.Len() != 0 {
+		t.Fatal(tr.latency.rows)
+	}
+	b.Probes++
+	b.LastOK = b.LastOK.Add(time.Second)
+	tr.sample(ctx, tr.session, status("m-b", "initial", member("m-a", "ok", 2, 120), b))
+	assertTypes(t, r, ConnectAttemptType)
+	if tr.latency.Len() != 1 || tr.latency.rows[0].Server != "Own B" {
+		t.Fatal(tr.latency.rows)
+	}
+}
+
 func TestAStartThatIsNoRestartEndsTheStoppedSessionAtOnce(t *testing.T) {
 	tr, r := testTracker(t)
 	tr.Starting(manualOwn)
@@ -225,7 +256,7 @@ func TestARefusedStartIsNoAttempt(t *testing.T) {
 	tr.Starting(manualOwn)
 	tr.Connected(nil)
 	tr.Starting(Plan{ServerTag: "other", Rebuild: RebuildPin})
-	tr.CheckOK()
+	tr.Tested("proxy", 50, "")
 	assertTypes(t, r, ConnectAttemptType)
 	if r.all()[0].Fields["server"].(map[string]any)["name"] != "Own A" {
 		t.Fatal(r.all())
@@ -289,6 +320,13 @@ func TestAutoSwitchesAndTheProbesOfOwnMembers(t *testing.T) {
 	assertNoForeign(t, r.all())
 }
 
+// closeAll turns every window into events, the running one too.
+func closeAll(tr *Tracker) int {
+	tr.access.Lock()
+	defer tr.access.Unlock()
+	return tr.latency.Close(1<<63-1, func(fields Fields) { tr.emit(ServerLatencyType, fields) })
+}
+
 func jsonInt(n int64) string {
 	raw, _ := json.Marshal(n)
 	return string(raw)
@@ -310,7 +348,7 @@ func TestTestsOfTheRunningConnection(t *testing.T) {
 	if first := r.all()[0].Fields["first_ok_ms"]; first != float64(2000) {
 		t.Fatal(r.all()[0])
 	}
-	if n := tr.CloseLatency(true); n != 1 {
+	if n := closeAll(tr); n != 1 {
 		t.Fatal(n)
 	}
 	assertJSON(t, `{"server":{"name":"Own A"},"window_start":`+jsonInt(t0)+`,"sources":{"current_connection":{"ok":1,"failed":1,"p50_ms":230,"p90_ms":230,"min_ms":230,"max_ms":230,"errors":{"timeout":1}}}}`,
@@ -346,7 +384,7 @@ func TestAForeignServerNeverLeaks(t *testing.T) {
 	tr.Tested("Авто", 50, "")
 	tr.Tested("Авто", -1, foreignError)
 	tr.RegimeChanged("normal", "whitelist")
-	tr.CloseLatency(true)
+	closeAll(tr)
 	tr.Stopped()
 	waitEvents(t, r, 8)
 	assertNoForeign(t, r.all())
@@ -358,6 +396,26 @@ func TestAForeignServerNeverLeaks(t *testing.T) {
 	if !strings.Contains(strings.Join(r.types(), ","), AutoSwitchType) {
 		t.Fatal(r.types())
 	}
+}
+
+// A stored session whose grace ran out while no core was up ends at once in the next core, never waits it again.
+func TestARestoredSessionWaitsOnlyWhatIsLeftOfItsGrace(t *testing.T) {
+	tr, _ := testTracker(t)
+	tr.Starting(manualOwn)
+	tr.Connected(nil)
+	tr.Stopped()
+	raw, err := tr.save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, nr := testTracker(t)
+	next.grace = time.Hour
+	nr.advance(2 * time.Hour)
+	if err := next.load(raw); err != nil {
+		t.Fatal(err)
+	}
+	events := waitEvents(t, nr, 1)
+	assertJSON(t, `{"duration_s":0,"reason":"user","restarts":0}`, events[0].Fields)
 }
 
 // A build without the backend has every hook return at once: no session, no event, no measurement.
@@ -408,7 +466,7 @@ func TestAStoppedSessionTravelsInTheSection(t *testing.T) {
 	}
 	events := waitEvents(t, nr, 1)
 	assertJSON(t, `{"duration_s":42,"reason":"user","restarts":0}`, events[0].Fields)
-	if next.latency.Len() != 1 || next.CloseLatency(true) != 1 {
+	if next.latency.Len() != 1 || closeAll(next) != 1 {
 		t.Fatal(next.latency.rows)
 	}
 	// Nothing left: the section is empty.

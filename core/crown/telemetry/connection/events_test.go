@@ -217,6 +217,7 @@ func TestStartErrorKinds(t *testing.T) {
 		"open geoip.db: no such file":                                        ErrorGeoOther,
 		"download geosite: timeout":                                          ErrorGeoDownload,
 		"initialize outbound[3]: parse vless uuid":                           ErrorInvalidServer,
+		"initialize outbound[2]: lookup geosite.example.net: no such host":   ErrorInvalidServer,
 		"start inbound/mixed[mixed-in]: listen tcp 127.0.0.1:2080: bind":     ErrorCore,
 	} {
 		if got := StartErrorKind(errors.New(text)); got != want {

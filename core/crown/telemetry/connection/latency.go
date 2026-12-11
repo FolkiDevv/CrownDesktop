@@ -26,6 +26,9 @@ const (
 	MaxRowsPerWindow = 20_000
 	// maxMs bounds one stored delay: a probe never waits this long.
 	maxMs = 10 * 60 * 1000
+	// maxStoredRows bounds the measurements a stored state brings back: the windows not closed are the running one and
+	// the odd one a clock set back left open, never more. Checked before a row is made of the counts.
+	maxStoredRows = 3 * MaxRowsPerWindow
 )
 
 // Where a delay of an own server was measured (server_latency.sources). Never «Починка», never the regime checks.
@@ -290,8 +293,9 @@ func (s *LatencyStore) save() []storedBucket {
 func loadLatency(buckets []storedBucket) (LatencyStore, error) {
 	var s LatencyStore
 	perWindow := map[int64]int{}
+	total := 0
 	for _, b := range buckets {
-		if b.Window < 0 || b.Window%WindowMs != 0 || b.Server == "" || len(b.Server) > 4*MaxName ||
+		if b.Window < 0 || b.Window%WindowMs != 0 || len(b.Server) > 4*MaxName ||
 			!latencySources[b.Source] || (len(b.OK) == 0 && len(b.Errors) == 0) {
 			return LatencyStore{}, errBadLatency
 		}
@@ -302,9 +306,10 @@ func loadLatency(buckets []storedBucket) (LatencyStore, error) {
 			}
 			count += n
 		}
-		if perWindow[b.Window] += count; perWindow[b.Window] > MaxRowsPerWindow {
+		if perWindow[b.Window] += count; perWindow[b.Window] > MaxRowsPerWindow || total+count > maxStoredRows {
 			return LatencyStore{}, errBadLatency
 		}
+		total += count
 		var rows []LatencyRow
 		for _, ms := range b.OK {
 			if ms < 0 || ms > maxMs {

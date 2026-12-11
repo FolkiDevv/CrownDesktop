@@ -105,6 +105,9 @@ func StartErrorKind(err error) string {
 		return false
 	}
 	switch {
+	// sing-box wraps a server's error first, and its text may name a host such as geosite.example.net.
+	case has("initialize outbound[", "initialize endpoint["):
+		return ErrorInvalidServer
 	// sysdns of core/internal/rpc: "set up the system DNS", "set the system DNS".
 	case has("system dns"):
 		return ErrorLocalDNS
@@ -115,7 +118,7 @@ func StartErrorKind(err error) string {
 			return ErrorGeoDownload
 		}
 		return ErrorGeoOther
-	// sing-box: "initialize outbound[2]", "parse outbound", an endpoint (WireGuard, Tailscale) of the profile.
+	// sing-box: "parse outbound", an endpoint (WireGuard, Tailscale) of the profile.
 	case has("outbound", "endpoint"):
 		return ErrorInvalidServer
 	default:

@@ -146,6 +146,8 @@ func (t *Tracker) Starting(plan Plan) {
 				s.state, s.plan = restarting, plan
 				s.restarts++
 				t.rebuildLocked(plan.Rebuild, s.poll)
+				// The new core's selector starts over: its first reading is no switch and its counters no probes.
+				s.poll = nil
 				t.changedLocked(true)
 				return
 			}
@@ -212,19 +214,6 @@ func (t *Tracker) Connected(selector Selector) {
 	t.closeDueLocked(now)
 }
 
-// CheckOK: a check of the running connection succeeded.
-func (t *Tracker) CheckOK() {
-	if !t.configured() {
-		return
-	}
-	t.access.Lock()
-	defer t.access.Unlock()
-	if s := t.session; s != nil && s.state == running && !s.reported {
-		now := t.now()
-		t.reportLocked(s, &now)
-	}
-}
-
 // Stopped: Stop takes the core down. The session waits RestartGrace for a Start of a restart, then ends as the
 // user's; the client keeps the state meanwhile, so an exit within it ends the session in the next process.
 func (t *Tracker) Stopped() {
@@ -271,7 +260,10 @@ func (t *Tracker) Tested(tag string, ms int, errText string) {
 	}
 	member := tag
 	if s.plan.Auto && tag == s.plan.ServerTag {
-		// A test of the running «Авто» measures the member it runs now.
+		// A test of the running «Авто» measures the member it runs now, unknown until the first reading of its core.
+		if s.poll == nil {
+			return
+		}
 		member = s.member
 	}
 	name, own := s.plan.Own[member]
@@ -343,7 +335,9 @@ func (t *Tracker) endLocked(s *session, reason string, at time.Time) {
 
 func (t *Tracker) armEndLocked(s *session) {
 	stopTimer(s.end)
-	s.end = time.AfterFunc(t.grace, func() {
+	// A session restored from the state waits only what is left of its grace.
+	left := min(max(s.stoppedAt.Add(t.grace).Sub(t.now()), 0), t.grace)
+	s.end = time.AfterFunc(left, func() {
 		t.access.Lock()
 		defer t.access.Unlock()
 		if t.session == s && s.state == stopped {
@@ -481,25 +475,6 @@ func (t *Tracker) closeDueLocked(now time.Time) {
 	if t.latency.Close(WindowStart(now.UnixMilli()), func(fields Fields) { t.emit(ServerLatencyType, fields) }) > 0 {
 		t.changedLocked(true)
 	}
-}
-
-// CloseLatency turns every window into events, the running one too when current (Crown's debug probe), else only
-// those that are over. Returns the events made.
-func (t *Tracker) CloseLatency(current bool) int {
-	if !t.configured() {
-		return 0
-	}
-	t.access.Lock()
-	defer t.access.Unlock()
-	before := WindowStart(t.now().UnixMilli())
-	if current {
-		before = 1<<63 - 1
-	}
-	n := t.latency.Close(before, func(fields Fields) { t.emit(ServerLatencyType, fields) })
-	if n > 0 {
-		t.changedLocked(true)
-	}
-	return n
 }
 
 // changedLocked asks the client to store the state again; a new measurement alone at most every changedEvery.
