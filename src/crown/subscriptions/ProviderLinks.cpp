@@ -1,6 +1,7 @@
 #include "src/crown/subscriptions/ProviderLinks.h"
 
 #include <QRegularExpression>
+#include <QUrl>
 
 namespace Crown::Subscriptions::ProviderLinks {
 
@@ -48,7 +49,14 @@ namespace Crown::Subscriptions::ProviderLinks {
         }
         const QString name = match.captured(1).toLower();
         if (name == QLatin1String("http") || name == QLatin1String("https")) {
-            return crownProviderHasHost(QStringView(text).mid(name.size() + 1)) ? text : QString();
+            // No backslash: QUrl reads `https://a.example\@b.example/` as user info `a.example\` on host b.example.
+            if (text.contains(u'\\') || !crownProviderHasHost(QStringView(text).mid(name.size() + 1))) return {};
+            // And the URL as QUrl reads it (TolerantMode, as ProviderPages::Open opens it): valid, a host, no user info.
+            const QUrl url(text);
+            if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()) return {};
+            const QString urlScheme = url.scheme().toLower();
+            if (urlScheme != QLatin1String("http") && urlScheme != QLatin1String("https")) return {};
+            return text;
         }
         // Telegram as tg://<command>…, never a bare scheme.
         if (name == QLatin1String("tg")) return allowTg && text.size() > 5 && QStringView(text).mid(2, 3) == u"://" ? text : QString();
