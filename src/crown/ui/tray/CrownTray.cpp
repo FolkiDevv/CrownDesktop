@@ -54,12 +54,22 @@ namespace {
         return QString(text).replace(QLatin1Char('&'), QStringLiteral("&&"));
     }
 
-    // A menu item with a value on its right (the shortcut column): «Сервер    Авто», «Германия    42 мс». The name is
-    // cleaned, so no tab of its own moves part of it into that column.
+    // An item that opens a submenu, with the current choice: «Сервер · Авто». Qt draws no shortcut column for such an item.
+    QString crownTraySubmenuItem(const QString &name, const QString &value) {
+        return crownTrayEscape(crownTrayServerName(name)) + QStringLiteral(" · ") + crownTrayEscape(crownTrayServerName(value));
+    }
+
+    // A submenu row with a value on its right (the shortcut column): «Германия    42 мс». The name is cleaned, so no tab
+    // of its own moves part of it into that column. The native macOS menu reads the text after a tab as a key sequence,
+    // so there the value follows « · ».
     QString crownTrayItem(const QString &name, const QString &value) {
         QString text = crownTrayEscape(crownTrayServerName(name));
-        if (!value.isEmpty()) text += QLatin1Char('\t') + crownTrayEscape(crownTrayServerName(value));
-        return text;
+        if (value.isEmpty()) return text;
+#ifdef Q_OS_MACOS
+        return text + QStringLiteral(" · ") + crownTrayEscape(crownTrayServerName(value));
+#else
+        return text + QLatin1Char('\t') + crownTrayEscape(crownTrayServerName(value));
+#endif
     }
 
     void crownTrayOpenWindow(bool addSection) {
@@ -256,10 +266,10 @@ namespace Crown::Ui {
             }
         }
         auto *serverItem = m_serverMenu->menuAction();
-        serverItem->setText(crownTrayItem(tr("Server"), chosen));
+        serverItem->setText(crownTraySubmenuItem(tr("Server"), chosen));
         serverItem->setEnabled(servers);
 
-        m_modeMenu->menuAction()->setText(crownTrayItem(tr("Traffic mode"), TrafficModes::title(TrafficModes::instance()->current())));
+        m_modeMenu->menuAction()->setText(crownTraySubmenuItem(tr("Traffic mode"), TrafficModes::title(TrafficModes::instance()->current())));
     }
 
     void CrownTray::fillServerMenu() {
