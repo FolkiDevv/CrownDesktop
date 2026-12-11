@@ -39,8 +39,8 @@ namespace {
         };
         QMutex mutex;
         QList<Entry> entries;
-        // When kMaxStartConfigs pushed out a config still in effect within the window: the log starts no earlier than
-        // the Start after it, so no server of that config is left in the log unhidden.
+        // When kMaxStartConfigs pushed out a config still in effect within the window: the log starts only after the Start
+        // after it and kCrownReportStopLogSecs more, so no server of that config is left in the log unhidden.
         qint64 logFromSecs = 0;
     };
 
