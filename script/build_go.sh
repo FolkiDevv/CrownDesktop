@@ -113,6 +113,10 @@ if $IS_LEGACY; then
   legacy_modfile
   BUILD_FLAGS=(-modfile="$LEGACY_WORK/go.mod")
 fi
+# Crown: the telemetry build values (core/crown/telemetry) from CROWN_TELEMETRY_URL, CROWN_TELEMETRY_DOMAINS and
+# CROWN_TELEMETRY_KEYS, checked and normalized on the build machine; a bad one fails the build, and without
+# CROWN_TELEMETRY_URL the core has no telemetry. The values are never printed.
+TELEMETRY_LDFLAGS=$(GOOS= GOARCH= GOARM= CGO_ENABLED=0 go run ./crown/telemetry/cmd/ldflags)
 # tlsdemote256ecc=0: Go 1.27.5 moved the default TLS key share from X25519 to P-384; keep the ClientHello unchanged
-$GOCMD build -v "${BUILD_FLAGS[@]}" -o $DEST -trimpath -ldflags "-w -s -X 'github.com/sagernet/sing-box/constant.Version=${VERSION_SINGBOX}' -X 'runtime.godebugDefault=multipathtcp=0,tlsdemote256ecc=0' -checklinkname=0" -tags "$TAGS"
+$GOCMD build -v "${BUILD_FLAGS[@]}" -o $DEST -trimpath -ldflags "-w -s -X 'github.com/sagernet/sing-box/constant.Version=${VERSION_SINGBOX}' -X 'runtime.godebugDefault=multipathtcp=0,tlsdemote256ecc=0' -checklinkname=0 ${TELEMETRY_LDFLAGS}" -tags "$TAGS"
 popd

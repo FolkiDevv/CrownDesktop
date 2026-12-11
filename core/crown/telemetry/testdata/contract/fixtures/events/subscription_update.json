@@ -1,0 +1,20 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a16",
+  "seq": 116,
+  "type": "subscription_update",
+  "t": 1796212800000,
+  "mono": 90076000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "trigger": "auto",
+  "outcome": "ok",
+  "duration_ms": 1300,
+  "received": 12,
+  "admitted": 10,
+  "parse_groups": [
+    {"severity": "warning", "field": "flow", "count": 1},
+    {"severity": "error", "field": "security", "count": 2}
+  ]
+}

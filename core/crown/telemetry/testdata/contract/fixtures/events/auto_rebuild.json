@@ -1,0 +1,15 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a12",
+  "seq": 112,
+  "type": "auto_rebuild",
+  "t": 1796212800000,
+  "mono": 90072000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "ethernet"},
+  "trigger": "exhausted",
+  "members_probed": 8,
+  "alive": 5,
+  "qualified": 3,
+  "has_network": true
+}

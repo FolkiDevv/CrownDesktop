@@ -1,0 +1,15 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a21",
+  "seq": 121,
+  "type": "connect_attempt",
+  "t": 1796212800000,
+  "mono": 90081000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "outcome": "failed",
+  "error_kind": "local_dns",
+  "mode": "manual",
+  "server": {"name": "Test Server A"},
+  "restore": false
+}

@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "identities": [
+    {"sub": "adc48d9943d56f81f11a11c7a753726b97d9847472c4a5af2a00c348887d11eb", "hwid": "TESTHWID00000001"}
+  ],
+  "vc": 10000003,
+  "vn": "1.0.0-pre.3",
+  "core": "1.0.0-pre.3",
+  "model": "Example Laptop 1",
+  "abi": "amd64",
+  "sent_t": 1796212860000,
+  "sent_mono": 90060000,
+  "platform": "windows",
+  "os_version": "10.0.26200",
+  "events": [
+    {
+      "id": "0f1c2a3e0b4d4e5f8a9b0c1d2e3f4a01",
+      "seq": 1,
+      "type": "connect_attempt",
+      "t": 1796212800000,
+      "mono": 90000000,
+      "boot": -1,
+      "process": "core",
+      "net": {"type": "ethernet"},
+      "outcome": "connected",
+      "connect_ms": 840,
+      "first_ok_ms": 1200,
+      "mode": "auto",
+      "server": {"name": "Test Server A"}
+    },
+    {
+      "id": "0f1c2a3e0b4d4e5f8a9b0c1d2e3f4a02",
+      "seq": 2,
+      "type": "subscription_update",
+      "t": 1796212830000,
+      "mono": 90030000,
+      "boot": -1,
+      "process": "ui",
+      "net": {"type": "wifi"},
+      "sub": "adc48d9943d56f81f11a11c7a753726b97d9847472c4a5af2a00c348887d11eb",
+      "trigger": "auto",
+      "outcome": "ok",
+      "duration_ms": 1300,
+      "received": 12,
+      "admitted": 10
+    }
+  ]
+}

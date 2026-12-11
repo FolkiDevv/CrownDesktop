@@ -1,0 +1,26 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a15",
+  "seq": 115,
+  "type": "repair_run",
+  "t": 1796212800000,
+  "mono": 90075000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "wifi"},
+  "trigger": "user",
+  "verdict": "fixed",
+  "steps": [
+    {"step": "INTERNET", "status": "ok", "elapsed_ms": 640, "values": {"reached": 3, "asked": 3}},
+    {"step": "CLOCK", "status": "ok", "elapsed_ms": 120, "values": {"clock_offset_s": 2}},
+    {"step": "DNS_DIRECT", "status": "warn", "findings": ["dns_no_answer"], "fix": "direct_dns_whitelisted",
+     "fix_change": {"setting": "direct DNS", "before": {"scheme": "tls", "host": "dns.example.com"}, "after": {"host": "192.0.2.53"}},
+     "elapsed_ms": 900},
+    {"step": "SUBSCRIPTION", "status": "ok", "subscription": "own", "values": {"days_left": 12}},
+    {"step": "SERVERS", "status": "ok", "fix": "switched_server",
+     "fix_change": {"setting": "server", "before": {"name": "Test Server B"}, "after": {"name": "Test Server A"}},
+     "counts": {"total": 9, "answering": 7, "whitelist_total": 2, "whitelist_answering": 2, "current_answers": 1, "chosen": 1},
+     "own_servers": [{"name": "Test Server A", "ok": true, "ms": 110}, {"name": "Test Server B", "ok": false}]},
+    {"step": "DNS_VPN", "status": "skipped", "skip_reason": "error", "error_class": "java.io.IOException"}
+  ],
+  "fixes": ["direct_dns_whitelisted", "switched_server"]
+}

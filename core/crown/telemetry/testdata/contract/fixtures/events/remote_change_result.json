@@ -1,0 +1,17 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a18",
+  "seq": 118,
+  "type": "remote_change_result",
+  "t": 1796212800000,
+  "mono": 90078000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "change_id": "9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d",
+  "n": 7,
+  "kid": "k1",
+  "status": "partially_skipped",
+  "reasons": [],
+  "skipped": ["org.example.missing", "reconnect:service_off"],
+  "log_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+}

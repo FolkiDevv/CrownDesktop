@@ -12,6 +12,20 @@ on:
           1.0.0. Empty for pull request builds: the app carries no version and the installer says 0.0.0-dev.
         type: string
         default: ""
+      telemetry-url:
+        description: >-
+          The telemetry build values (core/crown/telemetry, checked by script/build_go.sh): the backend's address,
+          the SHA-256 hashes of the own subscription hosts (never the hosts: the logs show these values; go run
+          ./crown/telemetry/cmd/ldflags -hash host) and the public keys of remote changes. Empty builds the core
+          without telemetry, as every pull request build does.
+        type: string
+        default: ""
+      telemetry-domains:
+        type: string
+        default: ""
+      telemetry-keys:
+        type: string
+        default: ""
 permissions:
   contents: read
 env:
@@ -41,6 +55,10 @@ env:
   # The version of the app and of the installer (inputs.version).
   INPUT_VERSION: ${{ inputs.version }}
   PACK_VERSION: ${{ inputs.version || '0.0.0-dev' }}
+  # The telemetry build values for script/build_go.sh (inputs.telemetry-*).
+  CROWN_TELEMETRY_URL: ${{ inputs.telemetry-url }}
+  CROWN_TELEMETRY_DOMAINS: ${{ inputs.telemetry-domains }}
+  CROWN_TELEMETRY_KEYS: ${{ inputs.telemetry-keys }}
 jobs:
   core-checks:
     name: "Core: go vet, go test"
@@ -102,12 +120,16 @@ jobs:
     steps:
       - name: Checking out sources
         uses: actions/checkout@v7.0.1
+      # The built core depends on the telemetry build values too: its cache key carries their hash, not the values.
+      - name: Hashing the telemetry build values
+        id: telemetry
+        run: echo "hash=$(printf '%s\n%s\n%s' "$CROWN_TELEMETRY_URL" "$CROWN_TELEMETRY_DOMAINS" "$CROWN_TELEMETRY_KEYS" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restoring the built core
         id: cache
         uses: actions/cache@v6.1.0
         with:
           path: artifacts.tgz
-          key: Core-${{ matrix.target }}-${{ hashFiles('script/build_go.sh', 'core/**', 'core-patches/**') }}-${{ env.GO_VERSION }}-${{ env.PROTOC_VERSION }}-${{ env.CRONET_GO_REF }}
+          key: Core-${{ matrix.target }}-${{ hashFiles('script/build_go.sh', 'core/**', 'core-patches/**') }}-${{ env.GO_VERSION }}-${{ env.PROTOC_VERSION }}-${{ env.CRONET_GO_REF }}-${{ steps.telemetry.outputs.hash }}
       - name: Installing the core toolchain
         if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/core-toolchain
@@ -358,12 +380,15 @@ jobs:
     steps:
       - name: Checking out sources
         uses: actions/checkout@v7.0.1
+      - name: Hashing the telemetry build values
+        id: telemetry
+        run: echo "hash=$(printf '%s\n%s\n%s' "$CROWN_TELEMETRY_URL" "$CROWN_TELEMETRY_DOMAINS" "$CROWN_TELEMETRY_KEYS" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restoring the built core
         id: cache-core
         uses: actions/cache@v6.1.0
         with:
           path: artifacts.tgz
-          key: Core-darwin-arm64-${{ hashFiles('script/build_go.sh', 'core/**', 'core-patches/**') }}-${{ env.GO_VERSION }}-${{ env.PROTOC_VERSION }}
+          key: Core-darwin-arm64-${{ hashFiles('script/build_go.sh', 'core/**', 'core-patches/**') }}-${{ env.GO_VERSION }}-${{ env.PROTOC_VERSION }}-${{ steps.telemetry.outputs.hash }}
       - name: Installing the core toolchain
         if: steps.cache-core.outputs.cache-hit != 'true'
         uses: ./.github/actions/core-toolchain
