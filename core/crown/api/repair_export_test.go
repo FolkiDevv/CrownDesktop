@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"ThroneCore/crown/api"
 )
@@ -189,4 +191,88 @@ func TestRepairExportRefusesTooManyProfiles(t *testing.T) {
 	if err := c.call(t, "CrownRepairExport", &api.RepairExportRequest{Profiles: profiles}, &response); err == nil {
 		t.Fatal("20001 profiles were accepted")
 	}
+}
+
+// A profile deleted or changed after the last Start is no longer among the profiles, but the config of that Start
+// still names its server and holds its credentials: they are hidden as well, in the config and in the log.
+func TestRepairExportHidesTheStartConfig(t *testing.T) {
+	const (
+		server   = "gone-node.example.net"
+		uuid     = "9c0c8a52-2f6d-4f3e-b0a1-7d2c4e6f8a90"
+		password = "OldTrojanPw77"
+		dnsHost  = "dns.example.org"
+	)
+	config, _ := json.Marshal(map[string]any{
+		"dns": map[string]any{"servers": []any{map[string]any{"tag": "remote", "address": "https://" + dnsHost + "/dns-query"}}},
+		"outbounds": []any{
+			map[string]any{"type": "vless", "tag": "proxy", "server": server, "server_port": 443, "uuid": uuid},
+			map[string]any{"type": "trojan", "tag": "backup", "server": server, "server_port": 8443, "password": password},
+			map[string]any{"type": "direct", "tag": "direct"},
+		},
+	})
+	request := &api.RepairExportRequest{
+		Log:         "ERROR dial tcp " + server + ":443: i/o timeout uuid " + uuid + " " + password + "\n",
+		Config:      string(config),
+		CreatedAtMs: 1765400100000,
+	}
+	files := exportFiles(t, request)
+	for name, data := range files {
+		for _, leaked := range []string{server, uuid, password} {
+			if strings.Contains(strings.ToLower(data), strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", name, leaked, data)
+			}
+		}
+	}
+}
+
+// A subscription of thousands of servers, each with its own credentials, still gets its report, in a few seconds.
+func TestRepairExportManyProfiles(t *testing.T) {
+	const count = 6000
+	profiles := make([]*api.RepairProfile, count)
+	var log strings.Builder
+	for i := range profiles {
+		server := fmt.Sprintf("node%d.provider%d.example.net", i, i%13)
+		outbound, _ := json.Marshal(map[string]any{
+			"type": "vless", "server": server, "server_port": 443, "uuid": fmt.Sprintf("%08x-1111-4222-8333-%012x", i, i),
+			"tls": map[string]any{"server_name": fmt.Sprintf("sni%d.example.com", i), "reality": map[string]any{"public_key": fmt.Sprintf("PubKey%dAbCdEfGh", i), "short_id": fmt.Sprintf("%08x", i+7)}},
+		})
+		profiles[i] = &api.RepairProfile{Server: server, Outbound: string(outbound)}
+		if i%100 == 0 {
+			fmt.Fprintf(&log, "INFO outbound/vless[proxy]: outbound connection to %s:443\n", server)
+		}
+	}
+	started := time.Now()
+	files := exportFiles(t, &api.RepairExportRequest{Log: log.String(), Profiles: profiles, CreatedAtMs: 1765400100000})
+	t.Logf("%d profiles exported in %v", count, time.Since(started))
+	if strings.Contains(files["core.log"], "provider") {
+		t.Errorf("core.log keeps a server:\n%.400s", files["core.log"])
+	}
+}
+
+// exportFiles calls CrownRepairExport through the core's socket and returns the archive's files by name.
+func exportFiles(t *testing.T, request *api.RepairExportRequest) map[string]string {
+	t.Helper()
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", request, &response); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(response.GetArchive()), int64(len(response.GetArchive())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Name] = string(data)
+	}
+	return files
 }

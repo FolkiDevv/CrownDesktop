@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -20,13 +21,13 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 	if request == nil {
 		return nil, errors.New("repair export: no request")
 	}
+	if err := checkRedactionLists(request.GetServers(), request.GetSubscriptions(), request.GetSecrets()); err != nil {
+		return nil, err
+	}
 	if err := checkProfiles(request.GetProfiles()); err != nil {
 		return nil, err
 	}
 	servers, secrets := profileValues(request)
-	if err := checkRedactionLists(servers, request.GetSubscriptions(), secrets); err != nil {
-		return nil, err
-	}
 	createdAt := request.GetCreatedAtMs()
 	if createdAt <= 0 {
 		createdAt = time.Now().UnixMilli()
@@ -129,7 +130,9 @@ const (
 )
 
 // profileValues are the request's servers and secrets followed by the server names and the secret values of its
-// profiles (RepairReportExport.redactor of FolkiDevv/Crown), each value once.
+// profiles (RepairReportExport.redactor of FolkiDevv/Crown) and of the config's outbounds, each value once. The config
+// is the one of the last Start: a profile deleted or changed since then is no longer among the profiles, yet its
+// server and credentials are still in the config and in the log.
 func profileValues(request *RepairExportRequest) (servers, secrets []string) {
 	var serverSet, secretSet orderedValues
 	serverSet.add(request.GetServers()...)
@@ -137,6 +140,13 @@ func profileValues(request *RepairExportRequest) (servers, secrets []string) {
 	for _, p := range request.GetProfiles() {
 		serverSet.add(redact.ServerNames(p.GetServer(), p.GetOutbound())...)
 		secretSet.add(redact.SecretValues(p.GetOutbound())...)
+	}
+	if config := request.GetConfig(); config != "" && len(config) <= report.MaxConfig {
+		// As a Custom profile's full config: its outbounds and endpoints are walked, its DNS, route and inbounds are not.
+		if wrapped, err := json.Marshal(map[string]string{"config": config}); err == nil {
+			serverSet.add(redact.ServerNames("", string(wrapped))...)
+			secretSet.add(redact.SecretValues(string(wrapped))...)
+		}
 	}
 	return serverSet.list, secretSet.list
 }
@@ -159,8 +169,9 @@ func (o *orderedValues) add(values ...string) {
 	}
 }
 
-// The most profiles a request may carry and their total size: they bound the parsing before the values to hide are
-// known. A request over them is refused, never cleaned in part.
+// The most profiles a request may carry and their total size: they bound the parsing and the values taken from them,
+// which the limits of the explicit lists (maxRedactionValues) do not count: a subscription of thousands of servers
+// still gets its report. A request over them is refused, never cleaned in part.
 const (
 	maxProfiles      = 20000
 	maxProfilesBytes = 32 << 20

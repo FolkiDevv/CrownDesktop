@@ -1,5 +1,6 @@
 #include "src/crown/ui/repair/RepairReportSave.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -98,7 +99,9 @@ namespace Crown::Ui {
         m_page->setExportBusy(true);
         const auto run = m_source ? m_source() : Repair::Report::Run{};
         const auto state = crownReportClientState();
-        runOnNewThread([this, run, state] {
+        // The answer goes to the application object and finds this one through a QPointer, on the main thread: the window
+        // may be gone by then (Crown quitting during the up to 60 s export).
+        runOnNewThread([self = QPointer<RepairReportSave>(this), run, state] {
             const auto request = Repair::Report::BuildRequest(run, state);
             bool rpcOK = false;
             QString error;
@@ -109,7 +112,9 @@ namespace Crown::Ui {
             }
             if (rpcOK && archive.isEmpty()) error = QStringLiteral("the core answered with no archive");
             const QString fileName = QString::fromStdString(reply.file_name.value_or(std::string()));
-            QMetaObject::invokeMethod(this, [this, archive, fileName, error] { built(archive, fileName, error); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self, archive, fileName, error] {
+                if (self != nullptr) self->built(archive, fileName, error);
+            }, Qt::QueuedConnection);
         });
     }
 
@@ -132,13 +137,19 @@ namespace Crown::Ui {
         dialog.setFileMode(QFileDialog::AnyFile);
         dialog.setDefaultSuffix(QStringLiteral("zip"));
         dialog.selectFile(Repair::Report::SafeFileName(fileName));
-        if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty() || m_page == nullptr) return finish();
+        // The dialog runs its own event loop: the window may close under it.
+        const QPointer<RepairReportSave> alive(this);
+        const int answer = dialog.exec();
+        if (alive == nullptr) return;
+        if (answer != QDialog::Accepted || dialog.selectedFiles().isEmpty() || m_page == nullptr) return finish();
         const QString path = dialog.selectedFiles().constFirst();
-        runOnNewThread([this, archive, path] {
+        runOnNewThread([self = QPointer<RepairReportSave>(this), archive, path] {
             QString writeError;
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly) || file.write(archive) != archive.size() || !file.commit()) writeError = file.errorString();
-            QMetaObject::invokeMethod(this, [this, path, writeError] { written(path, writeError); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self, path, writeError] {
+                if (self != nullptr) self->written(path, writeError);
+            }, Qt::QueuedConnection);
         });
     }
 
