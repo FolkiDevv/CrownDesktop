@@ -8,6 +8,7 @@ import (
 
 	"ThroneCore/crown/api"
 	"ThroneCore/crown/telemetry"
+	"ThroneCore/crown/telemetry/logs"
 )
 
 // CrownRepairRecordRun (#109): a run's results through the core's socket leave one repair_run in the queue, with the
@@ -143,5 +144,35 @@ func TestRepairRunRefusesBadRequests(t *testing.T) {
 	}
 	if len(queued(t)) != 0 {
 		t.Fatal(queued(t))
+	}
+}
+
+// «Отправить в поддержку» (#109) sends the archive of CrownRepairExport as it is: the core's bundle of a «Починка»
+// archive (#100) takes it.
+func TestTheRepairExportArchiveBecomesABundle(t *testing.T) {
+	request := &api.RepairExportRequest{
+		Results:     []*api.RepairStepResult{{Step: "internet", Status: "ok", ElapsedMs: 800}},
+		Verdict:     &api.RepairVerdict{Kind: "nothing_found", NothingFound: true},
+		Device:      &api.RepairDevice{Os: "windows", App: "1.0.0"},
+		Log:         "INFO crown repair: started (user)\n",
+		Config:      `{"outbounds":[]}`,
+		CreatedAtMs: 1765400100000,
+	}
+	c := serve(t)
+	var response api.RepairExportResponse
+	if err := c.call(t, "CrownRepairExport", request, &response); err != nil {
+		t.Fatal(err)
+	}
+	meta := logs.Meta{
+		ID: "6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5", Identities: []logs.Identity{{Sub: strings.Repeat("a", 64), HWID: "TESTHWID00000001"}},
+		VC: 1234, VN: "1.2.3", Core: "abcdef12", Process: telemetry.ProcessUI,
+	}
+	same := func(text []byte) ([]byte, error) { return text, nil }
+	bundle, err := logs.FromRepairArchive(response.GetArchive(), meta, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle) == 0 || len(bundle) > logs.MaxBytes {
+		t.Fatalf("bundle of %d bytes", len(bundle))
 	}
 }
