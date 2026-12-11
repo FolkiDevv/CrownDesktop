@@ -6,6 +6,7 @@
 #include <QMutex>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSemaphore>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -155,11 +156,19 @@ namespace Crown {
     }
 
     void AutoMode::StartSession(const char *when) {
-        crownAutoSendMode(CurrentInputs());
-        bool ok = false;
-        QString error;
-        Crown::API::SetSession(::API::defaultClient, &ok, true, &error);
-        if (!ok) crownAutoLog(QStringLiteral("The core did not start the «Auto» session %1 (%2)").arg(QLatin1String(when), error));
+        // In the queue of the other calls, and waited for: a SetSession(false) of the previous connection or an older mode
+        // still queued must not reach the core after this start's.
+        QSemaphore sent;
+        const QString moment = QLatin1String(when);
+        crownAutoSerial()->start([&sent, moment] {
+            crownAutoSendMode(CurrentInputs());
+            bool ok = false;
+            QString error;
+            Crown::API::SetSession(::API::defaultClient, &ok, true, &error);
+            if (!ok) crownAutoLog(QStringLiteral("The core did not start the «Auto» session %1 (%2)").arg(moment, error));
+            sent.release();
+        });
+        sent.acquire();
     }
 
     int AutoMode::OverlayRouteIndex(const QList<Configs::RouteRuleOrigin> &origins, int routeRules) {

@@ -54,7 +54,8 @@ namespace Crown {
         // filter of the servers for whitelists (CheckConfig::WhitelistTierPattern, from CrownGetCheckConfig).
         static bool PlainWhitelistServer(const std::shared_ptr<Configs::Profile> &profile);
 
-        // Any thread, blocking (a worker of the start): CrownSetSession(true). A core that does not answer only logs.
+        // A worker of the start, blocking (never the main thread): the traffic mode and CrownSetSession(true), in the queue of
+        // the other calls to the watcher. A core that does not answer only logs.
         static void StartSession(const char *when);
         // Any thread, blocking: the inputs and the overlay for this Start, for StartPrepare. Sends the session and the
         // traffic mode again; fills the overlay fields of request when result was built with the managed «Умный».
