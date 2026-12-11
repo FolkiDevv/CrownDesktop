@@ -14,6 +14,7 @@
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
 #include "src/crown/autoselector/WarmCutoff.h"
+#include "src/crown/modes/AutoMode.h"
 #include "src/crown/telemetry/StartServers.h"
 
 namespace Crown::Connection {
@@ -91,7 +92,11 @@ namespace Crown::Connection {
         }
     } // namespace
 
-    void PrepareStart(const Configs::BuildConfigResult &result, const std::shared_ptr<Configs::Profile> &ent, bool restart,
+    void BeginStart() {
+        AutoMode::StartSession("with the connection");
+    }
+
+    void PrepareStart(Configs::BuildConfigResult &result, const std::shared_ptr<Configs::Profile> &ent, bool restart,
                       const QString &autoRebuild) {
         crown::PrepareStartRequest request;
         QStringList tuned;
@@ -106,15 +111,32 @@ namespace Crown::Connection {
             tuned << build.groupTag;
         }
         crownStartTelemetry(request, result, ent, restart, autoRebuild);
+        const bool overlay = AutoMode::PrepareStart(request, result);
         bool rpcOK = false;
         QString error;
         Crown::API::PrepareStart(::API::defaultClient, &rpcOK, request, &error);
+        if (!rpcOK && overlay) {
+            // The tuning without the overlay rather than nothing: «Авто» then runs as «Умный» in this connection.
+            MW_show_log(QStringLiteral("[Crown] The core did not take the whitelist rules (%1); «Auto» runs as «Smart» until the next connection").arg(error));
+            request.overlay.reset();
+            request.overlay_route_index.reset();
+            request.overlay_dns_index.reset();
+            request.overlay_remote_dns_disable_ipv6.reset();
+            request.overlay_tags.reset();
+            Crown::API::PrepareStart(::API::defaultClient, &rpcOK, request, &error);
+        }
         if (!rpcOK) {
             MW_show_log(QCoreApplication::translate("Crown::Connection",
                                                     "[Crown] The core did not take the start settings (%1); the managed «Auto» "
                                                     "runs with the settings of the classic interface.")
                             .arg(error));
             return;
+        }
+        if (request.overlay.value_or(false)) {
+            AutoMode::NoteOverlay(result, request.overlay_route_index.value_or(-1));
+            MW_show_log(QStringLiteral("[Crown] The config carries the whitelist rules of «Auto» (route rule %1, DNS rule %2)")
+                            .arg(request.overlay_route_index.value_or(-1))
+                            .arg(request.overlay_dns_index.value_or(-1)));
         }
         if (!tuned.isEmpty()) MW_show_log(QStringLiteral("[Crown] The core tunes the managed «Auto» selector(s): %1").arg(tuned.join(QStringLiteral(", "))));
     }

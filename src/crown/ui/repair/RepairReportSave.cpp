@@ -61,6 +61,7 @@ namespace {
     QString crownReportMode(Crown::TrafficModes::Mode mode) {
         using Mode = Crown::TrafficModes::Mode;
         switch (mode) {
+            case Mode::Auto: return QStringLiteral("auto");
             case Mode::Smart: return QStringLiteral("smart");
             case Mode::Whitelist: return QStringLiteral("whitelist");
             case Mode::Custom: return QStringLiteral("custom");

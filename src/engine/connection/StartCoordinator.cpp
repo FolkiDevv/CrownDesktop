@@ -24,7 +24,7 @@
 #include "include/global/Utils.hpp"
 #include "include/sys/KillSwitch.hpp"
 #include "src/crown/repair/RepairReport.h"
-#include "src/crown/connection/StartPrepare.h"  // Crown hook: CrownPrepareStart before every Start
+#include "src/crown/connection/StartPrepare.h"  // Crown hook: the «Авто» session and CrownPrepareStart before every Start
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -213,6 +213,8 @@ namespace Engine {
         syncState();
         emit busyChanged();
         runOnNewThread([=, this] {
+            // Crown hook (#33): the «Авто» session starts with the start, so its network check runs while the config builds.
+            Crown::Connection::BeginStart();
             const auto result = Configs::BuildSingBoxConfig(ent);
             QMetaObject::invokeMethod(this, [=, this] { startBuilt(resolved, ent, intent, hintEpoch, result); }, Qt::QueuedConnection);
         });
@@ -280,8 +282,9 @@ namespace Engine {
                 req.extra_process_conf = result->extraCoreData->config.toStdString();
                 req.extra_no_out = result->extraCoreData->noLog;
             }
-            // Crown hook (#32, #139): what the core does on top of this config at this Start (CrownPrepareStart); a switch
-            // is a restart of the connection for its telemetry.
+            // Crown hook (#32, #33, #139): what the core does on top of this config at this Start (CrownPrepareStart): the
+            // tuning of the managed «Авто», the whitelist overlay of «Авто» (it names the overlay in routeRuleOrigins); a
+            // switch is a restart of the connection for its telemetry.
             Crown::Connection::PrepareStart(*result, ent, switching, resolved.autoRebuild);
             bool rpcOK;
             const QString error = API::defaultClient->Start(&rpcOK, req);

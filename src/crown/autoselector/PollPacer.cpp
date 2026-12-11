@@ -66,6 +66,12 @@ namespace Crown::AutoSelector {
         if (window != nullptr) new WindowWatch(window);
     }
 
+    bool PollPacer::OnScreen()
+    {
+        QMutexLocker lock(&mutex);
+        return !onScreen.isEmpty();
+    }
+
     void PollPacer::SetOnScreen(const void *window, bool shown)
     {
         QMutexLocker lock(&mutex);

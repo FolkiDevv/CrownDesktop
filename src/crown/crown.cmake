@@ -131,6 +131,14 @@ set(CROWN_SOURCES_MODES
         src/crown/ui/modes/TrafficModeDialog.cpp
 )
 
+# ---- #33 «Авто» through the core: the session, the overlay, the state, the hint outside the whitelist zone ----
+set(CROWN_SOURCES_AUTO_MODE
+        src/crown/modes/AutoMode.h
+        src/crown/modes/AutoMode.cpp
+        src/crown/ui/home/WhitelistZoneCard.h
+        src/crown/ui/home/WhitelistZoneCard.cpp
+)
+
 # ---- #42, #45 Tray ----
 set(CROWN_SOURCES_TRAY
         src/crown/ui/tray/CrownTray.h
@@ -338,6 +346,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_ADVANCED}
         ${CROWN_SOURCES_SERVERS}
         ${CROWN_SOURCES_MODES}
+        ${CROWN_SOURCES_AUTO_MODE}
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
         ${CROWN_SOURCES_AUTOSELECTOR}

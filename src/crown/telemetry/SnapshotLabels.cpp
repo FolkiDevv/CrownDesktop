@@ -295,7 +295,7 @@ namespace Crown::Telemetry::SnapshotLabels {
 
     const QHash<QString, SnapshotRule> &Crown() {
         static const QHash<QString, SnapshotRule> rules = {
-            // TrafficModes::ModeKey: "smart", "whitelist" or "custom"; absent until the first start chose one.
+            // TrafficModes::ModeKey: "auto", "smart", "whitelist" or "custom"; absent until the first start chose one.
             {"traffic_mode", snapSend()},
             // TrafficModes, autoselector/WarmCutoff.h: ids of the managed routing profiles and «Авто» selectors.
             {"managed_route_smart", snapSkip(kSnapId)},

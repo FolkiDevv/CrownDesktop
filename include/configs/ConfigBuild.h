@@ -71,6 +71,9 @@ namespace Configs
         QString xrayDnsStrategy;
         // One per route.rules entry; empty for a custom full config.
         QList<RouteRuleOrigin> routeRuleOrigins;
+        // Crown (#33): the position in dns.rules of the routing profile's own DNS rules, after the generator's; -1 for a
+        // custom DNS object or a custom full config. The whitelist overlay of «Авто» goes there.
+        int profileDnsRuleIndex = -1;
     };
 
     // RPC deadlines cover the slowest possible tag; the core applies this floor per finalmask route.
