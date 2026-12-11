@@ -866,6 +866,609 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::RepairActions</name>
+    <message>
+        <source>Open date and time settings</source>
+        <translation>Открыть настройки даты и времени</translation>
+    </message>
+    <message>
+        <source>Open network settings</source>
+        <translation>Открыть параметры сети</translation>
+    </message>
+    <message>
+        <source>Open VPN settings</source>
+        <translation>Открыть параметры VPN</translation>
+    </message>
+    <message>
+        <source>Open proxy settings</source>
+        <translation>Открыть параметры прокси</translation>
+    </message>
+    <message>
+        <source>Install the service</source>
+        <translation>Установить службу</translation>
+    </message>
+    <message>
+        <source>Open the firewall</source>
+        <translation>Открыть брандмауэр</translation>
+    </message>
+    <message>
+        <source>Open «Servers»</source>
+        <translation>Открыть «Серверы»</translation>
+    </message>
+    <message>
+        <source>Could not open the system settings</source>
+        <translation>Не удалось открыть настройки системы</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RepairDemo</name>
+    <message>
+        <source>This is a demonstration: the report is not saved</source>
+        <translation>Это демонстрация: отчёт не сохраняется</translation>
+    </message>
+    <message>
+        <source>Demonstration: the real checks come in the next version of Crown.</source>
+        <translation>Демонстрация: настоящие проверки появятся в следующей версии Crown.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RepairEntry</name>
+    <message>
+        <source>Something does not work?</source>
+        <translation>Что-то не работает?</translation>
+    </message>
+    <message>
+        <source>«Repair» finds the cause and fixes what it can</source>
+        <translation>«Починка» найдёт причину и исправит, что сможет</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RepairPage</name>
+    <message>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>Repair</source>
+        <translation>Починка</translation>
+    </message>
+    <message>
+        <source>The check is stopped</source>
+        <translation>Проверка остановлена</translation>
+    </message>
+    <message>
+        <source>Save report</source>
+        <translation>Сохранить отчёт</translation>
+    </message>
+    <message>
+        <source>Stopping: putting back the settings «Repair» changed…</source>
+        <translation>Останавливаем: возвращаем настройки, изменённые «Починкой»…</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>Останавливаем…</translation>
+    </message>
+    <message>
+        <source>Checking everything VPN depends on…</source>
+        <translation>Проверяем всё, от чего зависит работа VPN…</translation>
+    </message>
+    <message>
+        <source>Undoing fixes…</source>
+        <translation>Отменяем исправления…</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Остановить</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>Проверить снова</translation>
+    </message>
+    <message>
+        <source>Start the check</source>
+        <translation>Начать проверку</translation>
+    </message>
+    <message>
+        <source>Preparing the report…</source>
+        <translation>Готовим отчёт…</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RepairTexts</name>
+    <message>
+        <source>Internet without VPN</source>
+        <translation>Интернет без VPN</translation>
+    </message>
+    <message>
+        <source>Whitelists in the network</source>
+        <translation>Белые списки в сети</translation>
+    </message>
+    <message>
+        <source>Time on the computer</source>
+        <translation>Время на компьютере</translation>
+    </message>
+    <message>
+        <source>Other VPNs and proxy clients</source>
+        <translation>Другие VPN и прокси-клиенты</translation>
+    </message>
+    <message>
+        <source>TUN service</source>
+        <translation>Служба TUN</translation>
+    </message>
+    <message>
+        <source>System proxy and port</source>
+        <translation>Системный прокси и порт</translation>
+    </message>
+    <message>
+        <source>Firewall</source>
+        <translation>Брандмауэр</translation>
+    </message>
+    <message>
+        <source>Direct DNS</source>
+        <translation>DNS напрямую</translation>
+    </message>
+    <message>
+        <source>Subscription</source>
+        <translation>Подписка</translation>
+    </message>
+    <message>
+        <source>Server availability</source>
+        <translation>Доступность серверов</translation>
+    </message>
+    <message>
+        <source>DNS through VPN</source>
+        <translation>DNS через VPN</translation>
+    </message>
+    <message>
+        <source>Sites through VPN</source>
+        <translation>Сайты через VPN</translation>
+    </message>
+    <message>
+        <source>Russian sites directly</source>
+        <translation>Российские сайты напрямую</translation>
+    </message>
+    <message>
+        <source>Not checked: no internet</source>
+        <translation>Не проверено: нет интернета</translation>
+    </message>
+    <message>
+        <source>Not checked: no working server</source>
+        <translation>Не проверено: нет рабочего сервера</translation>
+    </message>
+    <message>
+        <source>Not checked: another VPN is active</source>
+        <translation>Не проверено: мешает другой VPN</translation>
+    </message>
+    <message>
+        <source>Not checked: VPN is off. Turn it on and run «Repair» again</source>
+        <translation>Не проверено: VPN выключен. Включите его и запустите «Починку» снова</translation>
+    </message>
+    <message>
+        <source>Not checked: VPN did not turn on</source>
+        <translation>Не проверено: VPN не включился</translation>
+    </message>
+    <message>
+        <source>Not checked: no subscription added</source>
+        <translation>Не проверено: подписка не добавлена</translation>
+    </message>
+    <message>
+        <source>Not checked: the check does not support this kind of DNS server</source>
+        <translation>Не проверено: такой тип DNS-сервера проверка не поддерживает</translation>
+    </message>
+    <message>
+        <source>Not checked: could not get the exact time</source>
+        <translation>Не проверено: не удалось узнать точное время</translation>
+    </message>
+    <message>
+        <source>Not checked: another check is running</source>
+        <translation>Не проверено: идёт другая проверка</translation>
+    </message>
+    <message>
+        <source>Not checked: the check took too long</source>
+        <translation>Не проверено: проверка заняла слишком много времени</translation>
+    </message>
+    <message>
+        <source>Not checked: stopped</source>
+        <translation>Не проверено: остановлено</translation>
+    </message>
+    <message>
+        <source>Not checked: not needed for the chosen connection method</source>
+        <translation>Не проверено: не нужно для выбранного способа подключения</translation>
+    </message>
+    <message>
+        <source>Not checked: not available on this system</source>
+        <translation>Не проверено: недоступно в этой системе</translation>
+    </message>
+    <message>
+        <source>Not checked: the Crown TUN service is not running</source>
+        <translation>Не проверено: служба Crown для TUN не работает</translation>
+    </message>
+    <message>
+        <source>Not checked: another program took Crown&apos;s port</source>
+        <translation>Не проверено: порт Crown занят другой программой</translation>
+    </message>
+    <message>
+        <source>Not checked: the check failed</source>
+        <translation>Не проверено: проверка не удалась</translation>
+    </message>
+    <message>
+        <source>No network: the cable is unplugged, Wi‑Fi is off or not connected</source>
+        <translation>Нет сети: кабель не подключён, Wi‑Fi выключен или не подключён</translation>
+    </message>
+    <message>
+        <source>There is a network, but no site answers</source>
+        <translation>Сеть есть, но ни один сайт не отвечает</translation>
+    </message>
+    <message>
+        <source>Only allowed sites open in this network (whitelists)</source>
+        <translation>В этой сети открываются только разрешённые сайты (белые списки)</translation>
+    </message>
+    <message>
+        <source>No whitelists: the network lets any site through</source>
+        <translation>Белых списков нет: сеть пропускает любые сайты</translation>
+    </message>
+    <message>
+        <source>The clock is off by more than a minute. With the wrong time VPN may not connect</source>
+        <translation>Часы ошибаются больше чем на минуту. С неверным временем VPN может не подключаться</translation>
+    </message>
+    <message>
+        <source>Another program&apos;s VPN adapter is active: it may take the traffic past Crown</source>
+        <translation>Активен VPN-адаптер другой программы: он может уводить трафик мимо Crown</translation>
+    </message>
+    <message>
+        <source>Another VPN program is running (Throne or a second Crown)</source>
+        <translation>Запущена другая программа для VPN (Throne или второй Crown)</translation>
+    </message>
+    <message>
+        <source>Another program set the system proxy: browsers go through it, not through Crown</source>
+        <translation>Системный прокси задала другая программа: браузеры идут через неё, а не через Crown</translation>
+    </message>
+    <message>
+        <source>The system proxy points to a program that is no longer running: sites do not open</source>
+        <translation>Системный прокси указывает на программу, которая уже не работает: сайты не открываются</translation>
+    </message>
+    <message>
+        <source>The Crown TUN service is not installed</source>
+        <translation>Служба Crown для TUN не установлена</translation>
+    </message>
+    <message>
+        <source>The Crown TUN service is stopped</source>
+        <translation>Служба Crown для TUN остановлена</translation>
+    </message>
+    <message>
+        <source>Another program took Crown&apos;s local port</source>
+        <translation>Локальный порт Crown занят другой программой</translation>
+    </message>
+    <message>
+        <source>A firewall rule blocks Crown</source>
+        <translation>Правило брандмауэра блокирует Crown</translation>
+    </message>
+    <message>
+        <source>The DNS server for server addresses does not answer</source>
+        <translation>DNS-сервер для адресов серверов не отвечает</translation>
+    </message>
+    <message>
+        <source>The subscription has expired</source>
+        <translation>Срок подписки истёк</translation>
+    </message>
+    <message>
+        <source>The subscription traffic is used up</source>
+        <translation>Трафик подписки закончился</translation>
+    </message>
+    <message>
+        <source>The subscription has no servers</source>
+        <translation>В подписке нет серверов</translation>
+    </message>
+    <message>
+        <source>The subscription ends soon</source>
+        <translation>Подписка скоро закончится</translation>
+    </message>
+    <message>
+        <source>The subscription traffic is almost used up</source>
+        <translation>Трафик подписки почти закончился</translation>
+    </message>
+    <message>
+        <source>No servers added</source>
+        <translation>Серверы не добавлены</translation>
+    </message>
+    <message>
+        <source>No server answers</source>
+        <translation>Ни один сервер не отвечает</translation>
+    </message>
+    <message>
+        <source>The current server does not answer</source>
+        <translation>Текущий сервер не отвечает</translation>
+    </message>
+    <message>
+        <source>DNS through VPN does not answer</source>
+        <translation>DNS через VPN не отвечает</translation>
+    </message>
+    <message>
+        <source>Sites do not open through VPN</source>
+        <translation>Сайты не открываются через VPN</translation>
+    </message>
+    <message>
+        <source>Russian sites do not open directly</source>
+        <translation>Российские сайты не открываются напрямую</translation>
+    </message>
+    <message>
+        <source>Fixed: switched to a server that answers</source>
+        <translation>Исправлено: переключились на отвечающий сервер</translation>
+    </message>
+    <message>
+        <source>Fixed: direct DNS replaced with a DNS from the whitelist</source>
+        <translation>Исправлено: DNS напрямую заменён на DNS из белого списка</translation>
+    </message>
+    <message>
+        <source>Fixed: DNS through VPN replaced with another one</source>
+        <translation>Исправлено: DNS через VPN заменён на другой</translation>
+    </message>
+    <message>
+        <source>Fixed: the subscription is updated</source>
+        <translation>Исправлено: подписка обновлена</translation>
+    </message>
+    <message>
+        <source>Fixed: VPN MTU lowered to 1280</source>
+        <translation>Исправлено: MTU VPN снижен до 1280</translation>
+    </message>
+    <message>
+        <source>Fixed: the Crown TUN service is started</source>
+        <translation>Исправлено: служба Crown для TUN запущена</translation>
+    </message>
+    <message>
+        <source>Fixed: the stale system proxy is turned off</source>
+        <translation>Исправлено: устаревший системный прокси отключён</translation>
+    </message>
+    <message>
+        <source>Fixed: Crown&apos;s port changed to a free one</source>
+        <translation>Исправлено: порт Crown сменён на свободный</translation>
+    </message>
+    <message>
+        <source>Fixed</source>
+        <translation>Исправлено</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n day(s)</source>
+        <translation>
+            <numerusform>%n день</numerusform>
+            <numerusform>%n дня</numerusform>
+            <numerusform>%n дней</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n hour(s)</source>
+        <translation>
+            <numerusform>%n час</numerusform>
+            <numerusform>%n часа</numerusform>
+            <numerusform>%n часов</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n minute(s)</source>
+        <translation>
+            <numerusform>%n минуту</numerusform>
+            <numerusform>%n минуты</numerusform>
+            <numerusform>%n минут</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Internet works: %1 of %2 test addresses answered</source>
+        <translation>Интернет работает: ответили %1 из %2 проверочных адресов</translation>
+    </message>
+    <message>
+        <source>The clock is %1 fast. With the wrong time VPN may not connect</source>
+        <translation>Часы спешат на %1. С неверным временем VPN может не подключаться</translation>
+    </message>
+    <message>
+        <source>The clock is %1 slow. With the wrong time VPN may not connect</source>
+        <translation>Часы отстают на %1. С неверным временем VPN может не подключаться</translation>
+    </message>
+    <message>
+        <source>The time is right</source>
+        <translation>Время верное</translation>
+    </message>
+    <message>
+        <source>Other VPNs and proxy clients do not get in the way</source>
+        <translation>Другие VPN и прокси-клиенты не мешают</translation>
+    </message>
+    <message>
+        <source>The Crown TUN service is running</source>
+        <translation>Служба Crown для TUN работает</translation>
+    </message>
+    <message>
+        <source>The system proxy and Crown&apos;s port are fine</source>
+        <translation>Системный прокси и порт Crown в порядке</translation>
+    </message>
+    <message>
+        <source>The firewall does not block Crown</source>
+        <translation>Брандмауэр не блокирует Crown</translation>
+    </message>
+    <message>
+        <source>The DNS server answers</source>
+        <translation>DNS-сервер отвечает</translation>
+    </message>
+    <message>
+        <source>The subscription ends today</source>
+        <translation>Подписка заканчивается сегодня</translation>
+    </message>
+    <message numerus="yes">
+        <source>The subscription ends in %n day(s)</source>
+        <translation>
+            <numerusform>Подписка закончится через %n день</numerusform>
+            <numerusform>Подписка закончится через %n дня</numerusform>
+            <numerusform>Подписка закончится через %n дней</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The subscription is active</source>
+        <translation>Подписка действует</translation>
+    </message>
+    <message numerus="yes">
+        <source>None of %n server(s) answers</source>
+        <translation>
+            <numerusform>Ни один из %n сервера не отвечает</numerusform>
+            <numerusform>Ни один из %n серверов не отвечает</numerusform>
+            <numerusform>Ни один из %n серверов не отвечает</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The current server does not answer; servers answering: %1 of %2</source>
+        <translation>Текущий сервер не отвечает; серверы отвечают: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Servers answering: %1 of %2, the current one too</source>
+        <translation>Серверы отвечают: %1 из %2, текущий тоже</translation>
+    </message>
+    <message>
+        <source>Servers for whitelists answering: %1 of %2</source>
+        <translation>Серверы для белых списков отвечают: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Site addresses resolve through VPN</source>
+        <translation>Адреса сайтов определяются через VPN</translation>
+    </message>
+    <message>
+        <source>Sites open through VPN (%1 ms)</source>
+        <translation>Сайты открываются через VPN (%1 мс)</translation>
+    </message>
+    <message>
+        <source>Russian sites open directly: %1 of %2</source>
+        <translation>Российские сайты открываются напрямую: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Problem found</source>
+        <translation>Найдена проблема</translation>
+    </message>
+    <message>
+        <source>No problem found</source>
+        <translation>Проблем не найдено</translation>
+    </message>
+    <message>
+        <source>Fix undone: the check was stopped</source>
+        <translation>Исправление отменено: проверка остановлена</translation>
+    </message>
+    <message>
+        <source>Fixed it ourselves</source>
+        <translation>Исправили сами</translation>
+    </message>
+    <message>
+        <source>Cause found</source>
+        <translation>Причина найдена</translation>
+    </message>
+    <message>
+        <source>Could not find the cause</source>
+        <translation>Причину определить не удалось</translation>
+    </message>
+    <message>
+        <source>The time on the computer is wrong</source>
+        <translation>На компьютере неверное время</translation>
+    </message>
+    <message>
+        <source>The problem is not VPN: the computer has no internet</source>
+        <translation>Проблема не в VPN: на компьютере нет интернета</translation>
+    </message>
+    <message>
+        <source>Another VPN or VPN program gets in the way</source>
+        <translation>Мешает другой VPN или другая программа для VPN</translation>
+    </message>
+    <message>
+        <source>The Crown TUN service does not work</source>
+        <translation>Служба Crown для TUN не работает</translation>
+    </message>
+    <message>
+        <source>Another program took Crown&apos;s port</source>
+        <translation>Порт Crown занят другой программой</translation>
+    </message>
+    <message>
+        <source>The firewall blocks Crown</source>
+        <translation>Брандмауэр блокирует Crown</translation>
+    </message>
+    <message>
+        <source>The subscription has ended</source>
+        <translation>Подписка закончилась</translation>
+    </message>
+    <message>
+        <source>The network has whitelists, and the subscription has no servers for them</source>
+        <translation>В сети белые списки, а в подписке нет серверов для них</translation>
+    </message>
+    <message>
+        <source>Servers for whitelists do not answer now</source>
+        <translation>Серверы для белых списков сейчас не отвечают</translation>
+    </message>
+    <message>
+        <source>The cause is in the report</source>
+        <translation>Причина — в отчёте</translation>
+    </message>
+    <message>
+        <source>Turn on setting the date and time automatically in the system settings.</source>
+        <translation>Включите автоматическую установку даты и времени в настройках системы.</translation>
+    </message>
+    <message>
+        <source>Check the cable or Wi‑Fi and that the computer is connected to a network.</source>
+        <translation>Проверьте кабель или Wi‑Fi и подключение компьютера к сети.</translation>
+    </message>
+    <message>
+        <source>Turn off the other VPN or close the other VPN program (Throne, a second Crown), then connect again.</source>
+        <translation>Отключите другой VPN или закройте другую программу для VPN (Throne, второй Crown) и подключитесь снова.</translation>
+    </message>
+    <message>
+        <source>Install the service again, or connect through the system proxy («Settings › Connection method»).</source>
+        <translation>Установите службу заново или подключайтесь через системный прокси («Настройки › Способ подключения»).</translation>
+    </message>
+    <message>
+        <source>Close the program that took the port (the report names it), then connect again.</source>
+        <translation>Закройте программу, которая заняла порт (она названа в отчёте), и подключитесь снова.</translation>
+    </message>
+    <message>
+        <source>Allow Crown in the firewall settings or remove the rule that blocks it.</source>
+        <translation>Разрешите Crown в настройках брандмауэра или удалите правило, которое его блокирует.</translation>
+    </message>
+    <message>
+        <source>Renew the subscription with the VPN service and update it in «Servers».</source>
+        <translation>Продлите подписку у VPN-сервиса и обновите её в разделе «Серверы».</translation>
+    </message>
+    <message>
+        <source>Update the subscription in «Servers». If it stays empty, contact the VPN service.</source>
+        <translation>Обновите подписку в разделе «Серверы». Если она осталась пустой, обратитесь в VPN-сервис.</translation>
+    </message>
+    <message>
+        <source>Add the subscription link or the servers the VPN service gave you.</source>
+        <translation>Добавьте ссылку на подписку или серверы, которые дал VPN-сервис.</translation>
+    </message>
+    <message>
+        <source>Ask the VPN service for a server that works with whitelists, or connect to another network.</source>
+        <translation>Попросите у VPN-сервиса сервер, который работает при белых списках, или подключитесь к другой сети.</translation>
+    </message>
+    <message>
+        <source>Probably the VPN service has a problem. Try later or connect to another network.</source>
+        <translation>Вероятно, проблема на стороне VPN-сервиса. Попробуйте позже или подключитесь к другой сети.</translation>
+    </message>
+    <message>
+        <source>Probably the VPN service has a problem or the servers are blocked in this network. Update the subscription or try another network.</source>
+        <translation>Вероятно, проблема на стороне VPN-сервиса или серверы заблокированы в этой сети. Обновите подписку или попробуйте другую сеть.</translation>
+    </message>
+    <message>
+        <source>Other servers work: choose one of them or «Auto» in «Servers».</source>
+        <translation>Другие серверы работают: выберите один из них или «Авто» в разделе «Серверы».</translation>
+    </message>
+    <message>
+        <source>Save the report and send it to your VPN service&apos;s support.</source>
+        <translation>Сохраните отчёт и отправьте его в поддержку VPN-сервиса.</translation>
+    </message>
+    <message>
+        <source>Some checks failed, but no known cause explains it. If the problem comes back, save the report and send it to your VPN service&apos;s support.</source>
+        <translation>Часть проверок не прошла, но ни одна известная причина этого не объясняет. Если проблема повторяется, сохраните отчёт и отправьте его в поддержку VPN-сервиса.</translation>
+    </message>
+    <message>
+        <source>The checks that ran found no problem; some checks did not run (the reason is next to them). If the problem comes back, save the report and send it to your VPN service&apos;s support.</source>
+        <translation>Выполненные проверки проблем не нашли, часть проверок не выполнена (причина указана рядом с ними). Если проблема повторяется, сохраните отчёт и отправьте его в поддержку VPN-сервиса.</translation>
+    </message>
+    <message>
+        <source>All checks passed. If the problem comes back, save the report and send it to your VPN service&apos;s support.</source>
+        <translation>Все проверки прошли успешно. Если проблема повторяется, сохраните отчёт и отправьте его в поддержку VPN-сервиса.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ServerCard</name>
     <message>
         <source>Server</source>

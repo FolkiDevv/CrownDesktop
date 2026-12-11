@@ -47,6 +47,13 @@ namespace Crown::Ui {
         update();
     }
 
+    void TextButton::setButtonStyle(Style style) {
+        if (style == m_style) return;
+        m_style = style;
+        updateGeometry();
+        update();
+    }
+
     void TextButton::setOnInverse(bool onInverse) {
         m_onInverse = onInverse;
         update();

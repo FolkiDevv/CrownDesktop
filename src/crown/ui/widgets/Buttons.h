@@ -16,6 +16,8 @@ namespace Crown::Ui {
         void setText(const QString &text);
         QString text() const { return m_text; }
         void setIconName(const QString &icon);
+        // One button that turns from «Остановить» (tonal) into «Проверить снова» (filled) keeps the keyboard focus.
+        void setButtonStyle(Style style);
         // Text buttons on the inverse surface (the snackbar's action).
         void setOnInverse(bool onInverse);
 

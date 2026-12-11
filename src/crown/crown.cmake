@@ -161,6 +161,22 @@ set(CROWN_SOURCES_REPAIR_JOURNAL
 # for the live check of the journal; release builds never do.
 option(CROWN_REPAIR_TEST_HOOK "Apply the fix named by CROWN_REPAIR_DEBUG_APPLY at the start (test builds only)" OFF)
 
+# ---- #88 Repair: the screen, the verdict and the entry points ----
+set(CROWN_SOURCES_REPAIR_SCREEN
+        src/crown/repair/RepairScreenModel.h
+        src/crown/repair/RepairScreenModel.cpp
+        src/crown/ui/repair/RepairActions.h
+        src/crown/ui/repair/RepairActions.cpp
+        src/crown/ui/repair/RepairDemo.h
+        src/crown/ui/repair/RepairDemo.cpp
+        src/crown/ui/repair/RepairEntry.h
+        src/crown/ui/repair/RepairEntry.cpp
+        src/crown/ui/repair/RepairPage.h
+        src/crown/ui/repair/RepairPage.cpp
+        src/crown/ui/repair/RepairTexts.h
+        src/crown/ui/repair/RepairTexts.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -175,6 +191,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_UPDATES}
         ${CROWN_SOURCES_REPAIR_OS_SERVICE}
         ${CROWN_SOURCES_REPAIR_JOURNAL}
+        ${CROWN_SOURCES_REPAIR_SCREEN}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 

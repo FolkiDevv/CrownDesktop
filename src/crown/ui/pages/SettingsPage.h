@@ -18,6 +18,7 @@ namespace Crown::Ui {
 
     public:
         enum class Slot {
+            Repair,            // #88, on top above the sections: «Что-то не работает?»
             TrafficMode,       // #41, first in «Подключение»
             ConnectionMethod,  // #38, «Подключение» after the traffic mode: the method and the switches
             Transfer,          // #38, «Общие» after the theme: «Перенос на другой компьютер»
@@ -41,6 +42,7 @@ namespace Crown::Ui {
         void askClassic();
         void applyAdvancedMode(bool advanced);
 
+        QWidget *m_repairSlot;
         SettingsSection *m_connection;
         SettingsSection *m_general;
         SettingsSection *m_updates;

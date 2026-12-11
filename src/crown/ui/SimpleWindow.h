@@ -11,6 +11,7 @@ namespace Crown::Ui {
     class HomePage;
     class NavRail;
     class ServersPage;
+    class RepairPage;
     class SettingsPage;
 
     // The window of the simple interface (ADR 0004): the system frame, the side navigation on the left, the page on the
@@ -30,6 +31,11 @@ namespace Crown::Ui {
         ServersPage *serversPage() const { return m_servers; }
         AddPage *addPage() const { return m_add; }
         SettingsPage *settingsPage() const { return m_settings; }
+        RepairPage *repairPage() const { return m_repair; }
+
+        // «Починка» (#88) over the current section: from «Что-то не работает?» in «Настройки» and «Починить» in the home
+        // problem banner. The navigation keeps that section; «Назад» or a section of the navigation leaves it.
+        void showRepair();
         NavRail *navRail() const { return m_nav; }
 
         // The "show-main-window" hotkey: hides the window if the user was just in it, otherwise brings it up.
@@ -50,6 +56,7 @@ namespace Crown::Ui {
         ServersPage *m_servers;
         AddPage *m_add;
         SettingsPage *m_settings;
+        RepairPage *m_repair;
         Section m_section = Section::Home;
         QElapsedTimer m_sinceDeactivated;
         bool m_compact = false;
