@@ -246,8 +246,7 @@ func (s *signer) check(settings, actions json.RawMessage) Verdict {
 }
 
 type valuesFile struct {
-	OwnServers []string                     `json:"own_servers"`
-	Cases      map[string][]json.RawMessage `json:"-"`
+	OwnServers []string `json:"own_servers"`
 	Change     []struct {
 		Name     string          `json:"name"`
 		Settings json.RawMessage `json:"settings"`

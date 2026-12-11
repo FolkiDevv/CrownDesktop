@@ -176,15 +176,17 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 // n/known id → exp → values). The first failure gives the reason.
 func Check(signed SignedChange, state CheckState) Verdict {
 	// 1. Signature over the decoded bytes, before anything is parsed.
+	// The kid of the wrapper is not signed: only the characters of the contract's pattern leave the package.
+	kid := sanitizeKid(signed.Kid)
 	data := VerifiedPayload(signed, state.Keys)
 	if data == nil {
 		id, n := Peek(signed.Payload)
-		return Verdict{Reason: ReasonBadSignature, Kid: signed.Kid, ID: id, N: n}
+		return Verdict{Reason: ReasonBadSignature, Kid: kid, ID: id, N: n}
 	}
 	// 2. Parse those same bytes.
 	payload, ok := parseObject(data)
 	if !ok {
-		return Verdict{Reason: ReasonInvalidValue, Kid: signed.Kid}
+		return Verdict{Reason: ReasonInvalidValue, Kid: kid}
 	}
 	id, idString := payload.get("id").(string)
 	idOk := idString && uuidPattern.MatchString(id)
@@ -195,7 +197,7 @@ func Check(signed SignedChange, state CheckState) Verdict {
 	exp, expOk := integer(payload.get("exp"))
 	_, authorOk := payload.get("author_tag").(string)
 	if !idOk || !nOk || n < 1 || !subOk || !hwidOk || !iatOk || !expOk || !authorOk {
-		v := Verdict{Reason: ReasonInvalidValue, Kid: signed.Kid}
+		v := Verdict{Reason: ReasonInvalidValue, Kid: kid}
 		if idOk {
 			v.ID = id
 		}
@@ -204,13 +206,13 @@ func Check(signed SignedChange, state CheckState) Verdict {
 		}
 		return v
 	}
-	reject := func(reason string) Verdict { return Verdict{Reason: reason, Kid: signed.Kid, ID: id, N: n} }
+	reject := func(reason string) Verdict { return Verdict{Reason: reason, Kid: kid, ID: id, N: n} }
 	// 3. Bound to one of the device's current own pairs.
 	if !slices.Contains(state.Pairs, Pair{Sub: sub, HWID: hwid}) {
 		return reject(ReasonIdentityMismatch)
 	}
-	// 4. Above last_n of the HWID (across all its pairs) and not accepted before.
-	if (state.LastN != nil && n <= state.LastN(hwid)) || (state.Known != nil && state.Known(id)) {
+	// 4. Above last_n of the HWID (across all its pairs) and not accepted before. Without the state to tell, a replay.
+	if state.LastN == nil || state.Known == nil || n <= state.LastN(hwid) || state.Known(id) {
 		return reject(ReasonReplay)
 	}
 	// 5. exp + 24 h ≥ now.
@@ -223,8 +225,8 @@ func Check(signed SignedChange, state CheckState) Verdict {
 		return reject(reason)
 	}
 	return Verdict{
-		Change: &Change{ID: id, N: n, Sub: sub, HWID: hwid, Iat: iat, Exp: exp, Kid: signed.Kid, Settings: settings, Actions: actions},
-		Kid:    signed.Kid,
+		Change: &Change{ID: id, N: n, Sub: sub, HWID: hwid, Iat: iat, Exp: exp, Kid: kid, Settings: settings, Actions: actions},
+		Kid:    kid,
 		ID:     id,
 		N:      n,
 	}
@@ -234,6 +236,9 @@ func Check(signed SignedChange, state CheckState) Verdict {
 // the unverified bytes only when the id has the strict UUID form and n is an integer ≥ 1; never used for anything
 // else.
 func Peek(payload string) (string, int64) {
+	if len(payload) > MaxWrapperField {
+		return "", 0
+	}
 	data, ok := decodeStandard(payload)
 	if !ok {
 		return "", 0

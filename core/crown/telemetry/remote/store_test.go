@@ -79,7 +79,7 @@ func TestLastNIsPerHwidAlsoAfterTheStateMovesToAnotherDevice(t *testing.T) {
 		t.Fatal("claim")
 	}
 	b := NewStore()
-	if err := b.Load(a.Save()); err != nil {
+	if err := b.Load(save(t, a)); err != nil {
 		t.Fatal(err)
 	}
 	if b.LastN("HWID-A") != 40 || b.LastN("HWID-B") != 0 {
@@ -269,11 +269,11 @@ func TestStateSurvivesSaveLoadAndAReplayIsStillRejected(t *testing.T) {
 	// A rejection reported before the restart stays reported.
 	bad := SignedChange{Kid: "t1", Payload: "e30=", Sig: "x"}
 	rejected := PlanFor(bad, check(state, bad))
-	if !state.ReportRejected(rejected, sg.client.NowMs) {
+	if !state.ReportRejected(rejected, sg.client.NowMs, queued) {
 		t.Fatal("first rejection not reported")
 	}
 
-	blob := state.Save()
+	blob := save(t, state)
 	restored := NewStore()
 	if err := restored.Load(blob); err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestStateSurvivesSaveLoadAndAReplayIsStillRejected(t *testing.T) {
 	if !reflect.DeepEqual(restored.History(), state.History()) || !reflect.DeepEqual(restored.LastNRows(), state.LastNRows()) {
 		t.Fatal("state differs after Load")
 	}
-	if string(restored.Save()) != string(blob) {
+	if string(save(t, restored)) != string(blob) {
 		t.Fatal("Save after Load differs")
 	}
 	// The same change again: a replay (by n and by id).
@@ -289,10 +289,10 @@ func TestStateSurvivesSaveLoadAndAReplayIsStillRejected(t *testing.T) {
 		t.Fatalf("after restore: %q", v.Reason)
 	}
 	// A replay of a known id is never reported.
-	if restored.ReportRejected(PlanFor(signed, check(restored, signed)), sg.client.NowMs) {
+	if restored.ReportRejected(PlanFor(signed, check(restored, signed)), sg.client.NowMs, queued) {
 		t.Fatal("replay of a known id reported")
 	}
-	if restored.ReportRejected(rejected, sg.client.NowMs+1000) {
+	if restored.ReportRejected(rejected, sg.client.NowMs+1000, queued) {
 		t.Fatal("rejection reported twice")
 	}
 	// A new change after it is accepted.
@@ -304,7 +304,7 @@ func TestStateSurvivesSaveLoadAndAReplayIsStillRejected(t *testing.T) {
 func TestABrokenStateIsRefusedAndTheStateStays(t *testing.T) {
 	s := NewStore()
 	s.Claim(change(1, 5, "HWID-A"), 1000, 1000, record)
-	before := s.Save()
+	before := save(t, s)
 	for _, blob := range []string{
 		"",
 		"{",
@@ -319,11 +319,11 @@ func TestABrokenStateIsRefusedAndTheStateStays(t *testing.T) {
 			t.Errorf("%q accepted", blob)
 		}
 	}
-	if string(s.Save()) != string(before) {
+	if string(save(t, s)) != string(before) {
 		t.Fatal("state changed by a refused blob")
 	}
 	empty := NewStore()
-	if err := empty.Load(NewStore().Save()); err != nil || len(empty.History()) != 0 {
+	if err := empty.Load(save(t, NewStore())); err != nil || len(empty.History()) != 0 {
 		t.Fatal("empty state", err)
 	}
 }
@@ -335,30 +335,127 @@ func TestAtMostTwentyNewRejectionsADay(t *testing.T) {
 		return Plan{ChangeID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i), Status: StatusRejected, Reasons: []string{reason}}
 	}
 	for i := 0; i < RejectedPerDay; i++ {
-		if !s.ReportRejected(rejected(i, ReasonBadSignature), now+int64(i)) {
+		if !s.ReportRejected(rejected(i, ReasonBadSignature), now+int64(i), queued) {
 			t.Fatalf("rejection %d not reported", i)
 		}
 	}
-	if s.ReportRejected(rejected(99, ReasonExpired), now+100) {
+	if s.ReportRejected(rejected(99, ReasonExpired), now+100, queued) {
 		t.Fatal("21st rejection reported")
 	}
 	// One per change and reason: the same change with another reason is a new one.
-	if s.ReportRejected(rejected(0, ReasonBadSignature), now+dayMs+1) {
+	if s.ReportRejected(rejected(0, ReasonBadSignature), now+dayMs+1, queued) {
 		t.Fatal("same change and reason reported twice")
 	}
-	if !s.ReportRejected(rejected(0, ReasonExpired), now+dayMs+1) {
+	if !s.ReportRejected(rejected(0, ReasonExpired), now+dayMs+1, queued) {
 		t.Fatal("another reason of the same change not reported the next day")
 	}
 	// Stepping the clock back earns no new slots: the keys up to a day ahead still count.
 	back := NewStore()
 	for i := 0; i < RejectedPerDay; i++ {
-		back.ReportRejected(rejected(i, ReasonBadSignature), now)
+		back.ReportRejected(rejected(i, ReasonBadSignature), now, queued)
 	}
-	if back.ReportRejected(rejected(50, ReasonBadSignature), now-dayMs/2) {
+	if back.ReportRejected(rejected(50, ReasonBadSignature), now-dayMs/2, queued) {
 		t.Fatal("a clock stepped back earned a slot")
 	}
 	// Not a rejection, nothing to report.
-	if s.ReportRejected(Plan{ChangeID: "x", Status: StatusApplied}, now) {
+	if s.ReportRejected(Plan{ChangeID: "x", Status: StatusApplied}, now, queued) {
 		t.Fatal("an applied plan reported as rejected")
+	}
+}
+
+func queued() bool { return true }
+
+func save(t *testing.T, s *Store) []byte {
+	t.Helper()
+	data, err := s.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// A result that could not be queued is not remembered and uses no slot: the next serve of the change reports it.
+func TestARejectionNotQueuedIsReportedLater(t *testing.T) {
+	s := NewStore()
+	p := Plan{ChangeID: "00000000-0000-4000-8000-000000000001", Status: StatusRejected, Reasons: []string{ReasonExpired}}
+	for i := 0; i < RejectedPerDay+5; i++ {
+		if s.ReportRejected(p, 1000, func() bool { return false }) {
+			t.Fatal("reported though not queued")
+		}
+	}
+	calls := 0
+	if !s.ReportRejected(p, 2000, func() bool { calls++; return true }) || calls != 1 {
+		t.Fatal("not reported once queued")
+	}
+	if s.ReportRejected(p, 3000, func() bool { calls++; return true }) || calls != 1 {
+		t.Fatal("queued twice")
+	}
+}
+
+// The rows the store gives are copies: changing one changes nothing stored until Update, and a Save running at the
+// same time reads only the store's own maps.
+func TestRowsAreCopies(t *testing.T) {
+	s := NewStore()
+	c := change(1, 5, "HWID-A")
+	rec := RecordFor(Plan{Kid: "t1", Change: c})
+	if ok, _ := s.Claim(c, 1000, 500, func() (Record, error) { return rec, nil }); !ok {
+		t.Fatal("claim")
+	}
+	rec.Results["reconnect"] = ResultDone
+	row := s.TakeOver(c.ID, 2000, 500)
+	row.Record.Results["send_log"] = ResultDone
+	row.Record.Unapplied = append(row.Record.Unapplied, "x")
+	s.History()[0].Record.Results["run_repair"] = ResultDone
+	if got := s.Row(c.ID).Record; len(got.Results) != 0 || len(got.Unapplied) != 0 {
+		t.Fatalf("stored record changed: %+v", got)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			s.Save()
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		row.Record.Results[fmt.Sprint(i)] = ResultDone
+	}
+	<-done
+	s.Update(c.ID, row.Record, StatePending, 0)
+	if len(s.Row(c.ID).Record.Results) != 201 {
+		t.Fatal("Update not stored")
+	}
+}
+
+// A record value that is not JSON makes Save fail instead of giving bytes Load refuses.
+func TestSaveFailsOnARecordThatIsNotJSON(t *testing.T) {
+	s := NewStore()
+	c := change(1, 5, "HWID-A")
+	s.Claim(c, 1000, 500, func() (Record, error) {
+		return Record{Settings: []RecordSetting{{Key: "mtu", Before: json.RawMessage("{bad")}}}, nil
+	})
+	if data, err := s.Save(); err == nil {
+		t.Fatalf("saved %s", data)
+	}
+}
+
+// A resumed change gives the same result as the first run: kid, reasons and the settings not applied are in the
+// record.
+func TestAResumedChangeKeepsWhatItsResultNeeds(t *testing.T) {
+	p := plan(t, `{"traffic_mode":"apps","mtu":1400}`, `[{"action":"reconnect"}]`)
+	s := NewStore()
+	if ok, _ := s.Claim(p.Change, 1000, 500, func() (Record, error) { return RecordFor(p), nil }); !ok {
+		t.Fatal("claim")
+	}
+	row := s.TakeOver(p.ChangeID, 2000, 500)
+	r := row.Record
+	if r.Kid != "t1" || !reflect.DeepEqual(r.Reasons, []string{ReasonNotRemote}) || !reflect.DeepEqual(r.Unapplied, []string{"traffic_mode:not_remote"}) {
+		t.Fatalf("record %+v", r)
+	}
+	if left := RemainingOf(r); !reflect.DeepEqual(left.Actions, []string{ActionReconnect}) {
+		t.Fatalf("remaining %+v", left)
+	}
+	status, skipped := Outcome(r.Unapplied, map[string]string{ActionReconnect: ResultDone})
+	if status != StatusPartiallySkipped || !reflect.DeepEqual(skipped, []string{"traffic_mode:not_remote"}) {
+		t.Fatalf("outcome %s %v", status, skipped)
 	}
 }

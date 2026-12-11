@@ -137,3 +137,45 @@ func TestKeysOfTheWrongSizeNeverVerify(t *testing.T) {
 		t.Fatal("a second key of the same kid used")
 	}
 }
+
+// A wrapper field past the bound is refused before anything is decoded.
+func TestAHugeWrapperIsRefusedUndecoded(t *testing.T) {
+	s := newSigner(t)
+	huge := strings.Repeat("A", MaxWrapperField+4)
+	v := Check(SignedChange{Kid: "t1", Payload: huge, Sig: "x"}, checkState(t, s.client))
+	if v.Reason != ReasonBadSignature || v.ID != "" {
+		t.Fatalf("huge payload: %+v", v)
+	}
+	if id, n := Peek(huge); id != "" || n != 0 {
+		t.Fatal("huge payload peeked")
+	}
+	signed := s.sign(s.payload(json.RawMessage(`{"mtu":1400}`), nil))
+	signed.Sig = strings.Repeat("A", MaxWrapperField+1)
+	if v := Check(signed, checkState(t, s.client)); v.Reason != ReasonBadSignature {
+		t.Fatalf("huge sig: %+v", v)
+	}
+}
+
+// The kid of a rejection leaves the package with only the contract's characters.
+func TestTheVerdictKidIsSanitized(t *testing.T) {
+	v := Check(SignedChange{Kid: "t1\nfake log line", Payload: "e30=", Sig: "x"}, CheckState{})
+	if v.Kid != "t1fakelogline" {
+		t.Fatalf("kid %q", v.Kid)
+	}
+}
+
+// Without last_n and the history the check cannot tell a replay: it says replay.
+func TestACheckWithoutTheStoreIsAReplay(t *testing.T) {
+	s := newSigner(t)
+	signed := s.sign(s.payload(json.RawMessage(`{"mtu":1400}`), nil))
+	state := checkState(t, s.client)
+	state.LastN = nil
+	if v := Check(signed, state); v.Reason != ReasonReplay {
+		t.Fatalf("no LastN: %q", v.Reason)
+	}
+	state = checkState(t, s.client)
+	state.Known = nil
+	if v := Check(signed, state); v.Reason != ReasonReplay {
+		t.Fatalf("no Known: %q", v.Reason)
+	}
+}

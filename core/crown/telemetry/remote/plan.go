@@ -239,17 +239,62 @@ func ActionsOf(data json.RawMessage) []Action {
 	return actions
 }
 
-// Record is the history record the applier keeps with a claimed change: the settings with their values before and
-// after, the actions, the result of each action that ended, and whether the settings are in effect. A change resumed
-// after its process died runs only what Remaining gives.
+// Record is the history record the applier keeps with a claimed change: what the result needs (kid, reasons, the
+// settings not applied), the settings with their values before and after, the actions, the result of each action that
+// ended, and the steps done (the settings in effect, the notification shown). A change resumed after its process died
+// runs only what Remaining gives and builds the same result from the record (Outcome of Unapplied and Results).
 type Record struct {
-	Settings []RecordSetting   `json:"settings"`
-	Actions  json.RawMessage   `json:"actions,omitempty"`
-	Results  map[string]string `json:"results"`
-	Effects  bool              `json:"effects,omitempty"`
+	Kid       string            `json:"kid,omitempty"`
+	Reasons   []string          `json:"reasons,omitempty"`
+	Unapplied []string          `json:"unapplied,omitempty"`
+	Settings  []RecordSetting   `json:"settings"`
+	Actions   json.RawMessage   `json:"actions,omitempty"`
+	Results   map[string]string `json:"results"`
+	Effects   bool              `json:"effects,omitempty"`
+	Reloaded  bool              `json:"reloaded,omitempty"`
+	Notified  bool              `json:"notified,omitempty"`
+	LogID     string            `json:"log_id,omitempty"`
 	// Status, Skipped are the outcome, once the change is done.
 	Status  string   `json:"status,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+}
+
+// RecordFor starts the record of a planned change: its kid, reasons, the settings not applied and the actions. The
+// applier adds the settings with their values before and after.
+func RecordFor(plan Plan) Record {
+	r := Record{
+		Kid:       plan.Kid,
+		Reasons:   slices.Clone(plan.Reasons),
+		Unapplied: slices.Clone(plan.Skipped),
+		Settings:  []RecordSetting{},
+		Results:   map[string]string{},
+	}
+	if plan.Change != nil {
+		r.Actions = ActionsJSON(plan.Change.Actions)
+	}
+	return r
+}
+
+// clone is a deep copy: the store never shares a record's maps or slices with its callers.
+func (r Record) clone() Record {
+	c := r
+	c.Reasons = slices.Clone(r.Reasons)
+	c.Unapplied = slices.Clone(r.Unapplied)
+	c.Skipped = slices.Clone(r.Skipped)
+	c.Actions = slices.Clone(r.Actions)
+	if r.Settings != nil {
+		c.Settings = make([]RecordSetting, len(r.Settings))
+		for i, s := range r.Settings {
+			c.Settings[i] = RecordSetting{Key: s.Key, Before: slices.Clone(s.Before), After: slices.Clone(s.After)}
+		}
+	}
+	if r.Results != nil {
+		c.Results = make(map[string]string, len(r.Results))
+		for k, v := range r.Results {
+			c.Results[k] = v
+		}
+	}
+	return c
 }
 
 // RecordSetting is one setting of the history: its key and the values before and after.

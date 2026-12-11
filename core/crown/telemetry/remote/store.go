@@ -46,6 +46,13 @@ type Row struct {
 	Record     Record `json:"record"`
 }
 
+// copy is a deep copy of the row.
+func (r *Row) copy() Row {
+	c := *r
+	c.Record = r.Record.clone()
+	return c
+}
+
 // Pending is true while the change is not done.
 func (r Row) Pending() bool { return r.State == StatePending }
 
@@ -136,7 +143,7 @@ func (s *Store) Claim(change *Change, now, leaseMs int64, write func() (Record, 
 	}
 	s.history[change.ID] = &Row{
 		ID: change.ID, N: change.N, HWID: change.HWID, ReceivedAt: now, State: StatePending, LeaseUntil: now + leaseMs,
-		Record: record,
+		Record: record.clone(),
 	}
 	s.lastN[change.HWID] = LastN{HWID: change.HWID, LastN: change.N, Sub: change.Sub, At: now}
 	s.prune(now)
@@ -185,7 +192,7 @@ func (s *Store) Update(id string, record Record, state string, leaseUntil int64)
 	if !ok {
 		return false
 	}
-	r.Record, r.State, r.LeaseUntil = record, state, leaseUntil
+	r.Record, r.State, r.LeaseUntil = record.clone(), state, leaseUntil
 	return true
 }
 
@@ -199,7 +206,7 @@ func (s *Store) TakeOver(id string, now, leaseMs int64) *Row {
 		return nil
 	}
 	r.LeaseUntil = now + leaseMs
-	c := *r
+	c := r.copy()
 	return &c
 }
 
@@ -229,7 +236,7 @@ func (s *Store) Row(id string) *Row {
 	if !ok {
 		return nil
 	}
-	c := *r
+	c := r.copy()
 	return &c
 }
 
@@ -240,16 +247,17 @@ func (s *Store) History() []Row {
 	rows := s.ordered()
 	out := make([]Row, len(rows))
 	for i, r := range rows {
-		out[i] = *r
+		out[i] = r.copy()
 	}
 	return out
 }
 
-// ReportRejected says whether the rejected result of plan is to be queued now, and remembers it when it is: one
-// result per change and reason (a tampered copy with bad_signature must not hide the real reason of the true change
-// later), a replay of a known id never (it was answered when it was accepted), and at most RejectedPerDay new ones in
-// 24 h.
-func (s *Store) ReportRejected(plan Plan, now int64) bool {
+// ReportRejected queues the rejected result of plan through queue when it is due, and remembers it only when queue
+// says it was queued (true): one result per change and reason (a tampered copy with bad_signature must not hide the
+// real reason of the true change later), a replay of a known id never (it was answered when it was accepted), and at
+// most RejectedPerDay new ones in 24 h. queue runs under the store's lock and must not call the store. The answer is
+// whether the result was queued.
+func (s *Store) ReportRejected(plan Plan, now int64, queue func() bool) bool {
 	if plan.Status != StatusRejected || len(plan.Reasons) == 0 {
 		return false
 	}
@@ -273,7 +281,7 @@ func (s *Store) ReportRejected(plan Plan, now int64) bool {
 			today++
 		}
 	}
-	if today >= RejectedPerDay {
+	if today >= RejectedPerDay || !queue() {
 		return false
 	}
 	s.rejected[key] = now
@@ -288,8 +296,9 @@ type savedState struct {
 	Rejected map[string]int64 `json:"rejected"`
 }
 
-// Save gives the state as bytes for the GUI to keep.
-func (s *Store) Save() []byte {
+// Save gives the state as bytes for the GUI to keep. An error (a record with a value that is not JSON) leaves the
+// kept bytes as they were.
+func (s *Store) Save() ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := savedState{Version: stateVersion, LastN: []LastN{}, History: []Row{}, Rejected: map[string]int64{}}
@@ -298,13 +307,12 @@ func (s *Store) Save() []byte {
 	}
 	sort.Slice(state.LastN, func(i, j int) bool { return state.LastN[i].HWID < state.LastN[j].HWID })
 	for _, r := range s.ordered() {
-		state.History = append(state.History, *r)
+		state.History = append(state.History, r.copy())
 	}
 	for k, v := range s.rejected {
 		state.Rejected[k] = v
 	}
-	data, _ := json.Marshal(state)
-	return data
+	return json.Marshal(state)
 }
 
 var errState = errors.New("remote: bad state")

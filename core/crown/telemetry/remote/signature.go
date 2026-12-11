@@ -26,6 +26,10 @@ const (
 	KeyBytes = ed25519.PublicKeySize
 
 	signedPrefix = "crown-remote-change/v1\n"
+
+	// MaxWrapperField bounds payload and sig before anything is decoded: a change within the value rules is far below
+	// it (500 packages of 256 characters are 128 KiB of JSON, 171 KiB in base64).
+	MaxWrapperField = 256 << 10
 )
 
 // VerifiedPayload gives the payload bytes of change when its kid is a key of keys, its payload is standard base64
@@ -39,7 +43,7 @@ func VerifiedPayload(change SignedChange, keys []Key) []byte {
 			break
 		}
 	}
-	if key == nil || len(key.Public) != KeyBytes {
+	if key == nil || len(key.Public) != KeyBytes || len(change.Payload) > MaxWrapperField || len(change.Sig) > MaxWrapperField {
 		return nil
 	}
 	payload, ok := decodeStandard(change.Payload)

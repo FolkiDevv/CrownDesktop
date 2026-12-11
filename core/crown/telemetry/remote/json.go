@@ -11,7 +11,10 @@ import (
 )
 
 // The parsed payload keeps what the strict check needs and encoding/json's maps lose: a key that is present with
-// null, the text of a number (1 and 1.0 are different), and a duplicate key (refused, as org.json does on the phone).
+// null, the text of a number (1 and 1.0 are different), and a duplicate key. The parse is strict RFC 8259 JSON on
+// purpose: Android's org.json on the phone is lenient (the last of duplicate keys wins; comments, single quotes, -0
+// as 0); the JVM tests of Crown refuse duplicates as here. The backend writes compact standard JSON and signs it, so
+// a change the phone takes and the desktop refuses (invalid_value) needs a backend that breaks its own format.
 
 // object is a JSON object; keys keeps the order of the payload.
 type object struct {
