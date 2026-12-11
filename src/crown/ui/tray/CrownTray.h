@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 
+#include "src/crown/modes/TrafficModes.h"
+
 class QAction;
 class QMenu;
 #ifdef Q_OS_MAC
@@ -12,12 +14,16 @@ class TrayIcon;
 class QSystemTrayIcon;
 #endif
 
+namespace Crown::Servers {
+    struct Choice;
+}
+
 namespace Crown::Ui {
 
     // Crown's tray icon of the simple interface (ADR 0004, #42): the main way to control Crown. The icon and its
     // tooltip follow ConnectionModel; the left click opens the window, the right click the menu: status, the connect
-    // action, «Открыть Crown», «Выход». Throne's tray icon is hidden while this one is shown, and the other way round
-    // (CrownUi's ApplyTrays). The «Сервер» and «Режим трафика» submenus and «Добавить из буфера обмена» are #45.
+    // action, the «Сервер ›» and «Режим трафика ›» submenus and «Добавить из буфера обмена» (#45), «Открыть Crown»,
+    // «Выход». Throne's tray icon is hidden while this one is shown, and the other way round (CrownUi's ApplyTrays).
     class CrownTray : public QObject {
         Q_OBJECT
 
@@ -46,7 +52,19 @@ namespace Crown::Ui {
 
     private:
         void refresh();
+        // The current server choice and traffic mode beside the submenu items.
+        void refreshSubmenuItems();
+        // The submenus are built as they open, from the choices and pings known then; they run no checks.
+        void fillServerMenu();
+        void fillModeMenu();
         void onConnectAction();
+        void chooseServer(const Servers::Choice &choice);
+        void chooseMode(TrafficModes::Mode mode);
+        void pasteClipboard();
+        // A choice the tray could not apply: the window opens with the reason in a snackbar.
+        static void showError(const QString &text);
+        // The server part of «Защищено · …»: «Авто · Германия» while «Авто» runs, otherwise the choice's name.
+        static QString serverText();
         static QIcon iconFor(State state);
 
 #ifdef Q_OS_MAC
@@ -58,6 +76,8 @@ namespace Crown::Ui {
         QMenu *m_menu;
         QAction *m_status;
         QAction *m_connect;
+        QMenu *m_serverMenu;
+        QMenu *m_modeMenu;
         QString m_toolTip;
         State m_state = State::Off;
         bool m_stateSet = false;

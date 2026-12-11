@@ -1,5 +1,7 @@
 #include "src/crown/ui/tray/CrownTray.h"
 
+#include <optional>
+
 #include <QAction>
 #include <QFont>
 #include <QMenu>
@@ -10,13 +12,21 @@
 #include <QSystemTrayIcon>
 #endif
 
+#include "include/database/DatabaseManager.h"
+#include "include/database/ProfilesRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/servers/Countries.h"
+#include "src/crown/servers/CountryFromName.h"
+#include "src/crown/servers/ServerChoice.h"
+#include "src/crown/servers/ServerRounds.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/import/Importer.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
 
@@ -39,11 +49,33 @@ namespace {
         return name;
     }
 
+    // '&' doubled, so a name shows it rather than taking it as a mnemonic.
+    QString crownTrayEscape(const QString &text) {
+        return QString(text).replace(QLatin1Char('&'), QStringLiteral("&&"));
+    }
+
+    // A menu item with a value on its right (the shortcut column): «Сервер    Авто», «Германия    42 мс». The name is
+    // cleaned, so no tab of its own moves part of it into that column.
+    QString crownTrayItem(const QString &name, const QString &value) {
+        QString text = crownTrayEscape(crownTrayServerName(name));
+        if (!value.isEmpty()) text += QLatin1Char('\t') + crownTrayEscape(crownTrayServerName(value));
+        return text;
+    }
+
     void crownTrayOpenWindow(bool addSection) {
         auto *window = Crown::Ui::Window();
         if (window == nullptr) return;
         if (addSection) window->showSection(Crown::Ui::SimpleWindow::Section::Add);
         ActivateWindow(window);
+    }
+
+    // Where a running «Авто» is now: the country of its server, or the server's name; empty while unknown.
+    QString crownTrayAutoPick() {
+        auto *choice = Crown::Servers::ServerChoice::instance();
+        const auto pick = choice->runningPick();
+        if (pick == nullptr || pick->outbound == nullptr) return {};
+        const auto country = Crown::Servers::CountryFromName::Resolve(pick->outbound->name, pick->test_country);
+        return country.isEmpty() ? choice->displayName(pick) : Crown::Servers::Countries::Name(country);
     }
 
 }
@@ -61,7 +93,9 @@ namespace Crown::Ui {
 #endif
           m_menu(new QMenu),
           m_status(new QAction(m_menu)),
-          m_connect(new QAction(m_menu)) {
+          m_connect(new QAction(m_menu)),
+          m_serverMenu(new QMenu(m_menu)),
+          m_modeMenu(new QMenu(m_menu)) {
         // No parent widget: a tray menu must not be a child of a hidden window. It lives as long as the app, like Throne's
         // trayMenu (mainwindow_menus.cpp): deleting a QMenu after QApplication is gone is unsafe.
 
@@ -73,11 +107,23 @@ namespace Crown::Ui {
         connect(m_connect, &QAction::triggered, this, &CrownTray::onConnectAction);
         m_menu->addAction(m_connect);
         m_menu->addSeparator();
-        // The «Сервер» and «Режим трафика» submenus and «Добавить из буфера обмена» (#45) go here.
+        m_menu->addMenu(m_serverMenu);
+        m_menu->addMenu(m_modeMenu);
+        m_menu->addSeparator();
+        m_menu->addAction(tr("Add from the clipboard"), this, &CrownTray::pasteClipboard);
         m_menu->addAction(tr("Open Crown"), this, [] { crownTrayOpenWindow(false); });
         m_menu->addSeparator();
         m_menu->addAction(tr("Exit"), this, [] { QuitApp(); });
         m_icon->setContextMenu(m_menu);
+
+        // The submenus show what is known when they open: the latest pings, the routing the classic interface may have
+        // switched meanwhile (it does not report that).
+        connect(m_menu, &QMenu::aboutToShow, this, [this] {
+            TrafficModes::instance()->refresh();
+            refreshSubmenuItems();
+        });
+        connect(m_serverMenu, &QMenu::aboutToShow, this, &CrownTray::fillServerMenu);
+        connect(m_modeMenu, &QMenu::aboutToShow, this, &CrownTray::fillModeMenu);
 
 #ifdef Q_OS_MAC
         connect(m_icon, &TrayIcon::dockIconClicked, this, &CrownTray::dockIconClicked);
@@ -94,6 +140,10 @@ namespace Crown::Ui {
         connect(model, &ConnectionModel::phaseChanged, this, &CrownTray::refresh);
         connect(model, &ConnectionModel::problemChanged, this, &CrownTray::refresh);
         connect(model, &ConnectionModel::targetChanged, this, &CrownTray::refresh);
+        auto *servers = Servers::ServerChoice::instance();
+        connect(servers, &Servers::ServerChoice::changed, this, &CrownTray::refresh);
+        connect(servers, &Servers::ServerChoice::runningPickChanged, this, &CrownTray::refresh);
+        connect(TrafficModes::instance(), &TrafficModes::changed, this, &CrownTray::refresh);
         refresh();
     }
 
@@ -123,14 +173,25 @@ namespace Crown::Ui {
             case ConnectionModel::Phase::Off: return tr("VPN is off");
             case ConnectionModel::Phase::Connecting: return tr("Connecting…");
             case ConnectionModel::Phase::Protected: {
-                const auto target = model->targetProfile();
-                const QString name = target != nullptr ? crownTrayServerName(target->name) : QString();
+                const QString name = crownTrayServerName(serverText());
                 return name.isEmpty() ? tr("Protected") : tr("Protected · %1").arg(name);
             }
             case ConnectionModel::Phase::Reconnecting: return tr("Reconnecting…");
             case ConnectionModel::Phase::Disconnecting: return tr("Disconnecting…");
         }
         return {};
+    }
+
+    QString CrownTray::serverText() {
+        const auto target = ConnectionModel::instance()->targetProfile();
+        if (target == nullptr) return {};
+        auto *choice = Servers::ServerChoice::instance();
+        // The managed «Авто» is named by the server it runs now, as the home card does.
+        if (target->id == choice->autoProfileId()) {
+            const QString pick = crownTrayAutoPick();
+            if (!pick.isEmpty()) return tr("Auto · %1").arg(pick);
+        }
+        return choice->displayName(target);
     }
 
     void CrownTray::refresh() {
@@ -158,8 +219,7 @@ namespace Crown::Ui {
         }
 
         const QString status = statusText();
-        // '&' doubled, so a name shows it rather than taking it as a mnemonic.
-        m_status->setText(QString(status).replace(QLatin1Char('&'), QStringLiteral("&&")));
+        m_status->setText(crownTrayEscape(status));
         // Linux's tray backend sends every call on, unchanged text too (as TrayIcon::setToolTip notes).
         if (status != m_toolTip) {
             m_toolTip = status;
@@ -176,6 +236,117 @@ namespace Crown::Ui {
             case ConnectionModel::Phase::Disconnecting: m_connect->setText(tr("Disconnect")); break;
         }
         m_connect->setEnabled(phase != ConnectionModel::Phase::Disconnecting);
+        refreshSubmenuItems();
+    }
+
+    void CrownTray::refreshSubmenuItems() {
+        // «Сервер» names the choice of «Серверы» itself, not what runs: «Авто», a country, a server. Without servers there
+        // is nothing to choose: «—», disabled.
+        const bool servers = ConnectionModel::instance()->hasServers();
+        QString chosen = QStringLiteral("—");
+        if (servers) {
+            auto *choice = Servers::ServerChoice::instance();
+            const auto current = choice->current();
+            switch (current.kind) {
+                case Servers::Choice::Kind::Auto: chosen = tr("Auto"); break;
+                case Servers::Choice::Kind::Country: chosen = Servers::Countries::Name(current.code); break;
+                case Servers::Choice::Kind::Server:
+                    chosen = choice->displayName(Configs::dataManager->profilesRepo->GetProfile(current.serverId));
+                    break;
+            }
+        }
+        auto *serverItem = m_serverMenu->menuAction();
+        serverItem->setText(crownTrayItem(tr("Server"), chosen));
+        serverItem->setEnabled(servers);
+
+        m_modeMenu->menuAction()->setText(crownTrayItem(tr("Traffic mode"), TrafficModes::title(TrafficModes::instance()->current())));
+    }
+
+    void CrownTray::fillServerMenu() {
+        m_serverMenu->clear();
+        const auto pingText = [](const std::optional<int> &latency) -> QString {
+            if (!latency.has_value()) return {};
+            if (*latency > 0) return tr("%1 ms").arg(*latency);
+            if (*latency == Servers::LatencyFreshness::kConnectOnly) return tr("Connects");
+            if (Configs::Profile::IsUnavailable(*latency)) return tr("No answer");
+            return {};
+        };
+        const auto header = [this](const QString &text) {
+            auto *action = m_serverMenu->addAction(text);
+            action->setEnabled(false);
+        };
+
+        const auto options = Servers::ServerChoice::instance()->options();
+        auto previous = Servers::ServerChoice::Option::Section::Auto;
+        for (const auto &option : options) {
+            using Section = Servers::ServerChoice::Option::Section;
+            QString value;
+            switch (option.section) {
+                case Section::Auto:
+                    // Connected through «Авто»: where it went.
+                    if (option.selected && ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected) {
+                        value = crownTrayAutoPick();
+                    }
+                    break;
+                case Section::Country:
+                case Section::Mine:
+                case Section::Whitelist: value = pingText(option.latency); break;
+            }
+            if (option.section != previous) {
+                if (previous == Section::Auto) m_serverMenu->addSeparator();
+                if (option.section == Section::Mine) header(tr("My servers"));
+                if (option.section == Section::Whitelist) header(tr("For whitelists"));
+                previous = option.section;
+            }
+            // Two subscriptions may both have a country: the subscription tells them apart.
+            const QString title = option.section == Section::Country && !option.subtitle.isEmpty()
+                                      ? QStringLiteral("%1 · %2").arg(option.title, option.subtitle)
+                                      : option.title;
+            auto *action = m_serverMenu->addAction(crownTrayItem(title, value));
+            action->setCheckable(true);
+            action->setChecked(option.selected);
+            const auto choice = option.choice;
+            connect(action, &QAction::triggered, this, [this, choice] { chooseServer(choice); });
+        }
+    }
+
+    void CrownTray::fillModeMenu() {
+        m_modeMenu->clear();
+        auto *modes = TrafficModes::instance();
+        const auto current = modes->current();
+        for (const auto &option : modes->options()) {
+            auto *action = m_modeMenu->addAction(crownTrayEscape(option.title));
+            action->setCheckable(true);
+            action->setChecked(option.mode == current);
+            const auto mode = option.mode;
+            connect(action, &QAction::triggered, this, [this, mode] { chooseMode(mode); });
+        }
+    }
+
+    void CrownTray::chooseServer(const Servers::Choice &choice) {
+        // As in «Серверы»: with the VPN on, a new choice reconnects; off, the next connection uses it.
+        QString error;
+        if (!Servers::ServerChoice::instance()->choose(choice, &error)) showError(error);
+    }
+
+    void CrownTray::chooseMode(TrafficModes::Mode mode) {
+        QString error;
+        if (!TrafficModes::instance()->select(mode, &error)) showError(error);
+    }
+
+    void CrownTray::pasteClipboard() {
+        auto *window = Window();
+        if (window == nullptr) return;
+        ActivateWindow(window);
+        // The click came from outside the window: what the clipboard holds is confirmed in it before anything is added.
+        Importer::Of(window)->pasteClipboardConfirmed();
+    }
+
+    void CrownTray::showError(const QString &text) {
+        auto *window = Window();
+        if (window == nullptr || text.isEmpty()) return;
+        ActivateWindow(window);
+        Snackbar::Show(window, text);
     }
 
     void CrownTray::onConnectAction() {
