@@ -239,13 +239,15 @@ func TestTheFreeFieldsOfMetaAreMadeSafe(t *testing.T) {
 	m.RemoteChangeID = "not-a-uuid"
 	m.CrashID = strings.Repeat("c", 65)
 	m.Exception = "a\nb" + strings.Repeat("e", 300)
+	m.VN = "1.2.3\x00" // a NUL makes the backend refuse the bundle
 	bundle, err := Build(m, nil, nil, nil, same)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got Meta
 	json.Unmarshal(entryMap(t, bundle)[MetaName], &got)
-	if got.RemoteChangeID != "" || got.CrashID != "" || len(got.Exception) != 256 || strings.ContainsRune(got.Exception, '\n') {
+	if got.RemoteChangeID != "" || got.CrashID != "" || len(got.Exception) != 256 || strings.ContainsRune(got.Exception, '\n') ||
+		got.VN != "1.2.3" {
 		t.Fatalf("%+v", got)
 	}
 	m.RemoteChangeID = "11111111-2222-4333-8444-555555555555"
@@ -418,7 +420,7 @@ func TestARepairArchiveBecomesABundle(t *testing.T) {
 		entry{"core.log", []byte("core line\n")},
 		entry{"config.json", []byte(`{"outbounds":[]}`)},
 	)
-	bundle, err := FromRepairArchive(archive, testMeta(ReasonButton, ""))
+	bundle, err := FromRepairArchive(archive, testMeta(ReasonButton, ""), same)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,12 +439,41 @@ func TestARepairArchiveBecomesABundle(t *testing.T) {
 	}
 }
 
+func TestARepairArchiveIsCleanedToo(t *testing.T) {
+	const secret = "203.0.113.7:443"
+	archive := repairArchive(t,
+		entry{"report.json", []byte(`{"server":"` + secret + `"}`)},
+		entry{"core.log", []byte("dial " + secret + "\n")},
+		entry{"config.json", []byte(`{"server":"` + secret + `"}`)},
+	)
+	m := testMeta(ReasonRepair, "")
+	if _, err := FromRepairArchive(archive, m, nil); !errors.Is(err, ErrNoRedact) {
+		t.Fatal(err)
+	}
+	broken := func([]byte) ([]byte, error) { return nil, errors.New("pattern rejected") }
+	if _, err := FromRepairArchive(archive, m, broken); !errors.Is(err, ErrNoRedact) {
+		t.Fatal(err)
+	}
+	redact := func(text []byte) ([]byte, error) {
+		return bytes.ReplaceAll(text, []byte(secret), []byte("<server>")), nil
+	}
+	bundle, err := FromRepairArchive(archive, m, redact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range entryMap(t, bundle) {
+		if bytes.Contains(data, []byte(secret)) {
+			t.Fatalf("%s holds the secret", name)
+		}
+	}
+}
+
 func TestTheCoreLogOfARepairArchiveIsCutToFit(t *testing.T) {
 	archive := repairArchive(t,
 		entry{"report.json", []byte(`{}`)},
 		entry{"core.log", noisyLog(40_000)},
 	)
-	bundle, err := FromRepairArchive(archive, testMeta(ReasonRepair, ""))
+	bundle, err := FromRepairArchive(archive, testMeta(ReasonRepair, ""), same)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,18 +497,18 @@ func TestABadRepairArchiveIsRefused(t *testing.T) {
 		"twice":          repairArchive(t, entry{"report.json", nil}, entry{"report.json", nil}),
 		"too many files": repairArchive(t, append([]entry{{"report.json", nil}}, make([]entry, 16)...)...),
 	} {
-		if _, err := FromRepairArchive(archive, m); !errors.Is(err, ErrArchive) {
+		if _, err := FromRepairArchive(archive, m, same); !errors.Is(err, ErrArchive) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A config that cannot fit even without the log: no bundle.
 	huge := repairArchive(t, entry{"report.json", nil}, entry{"config.json", noisyLog(40_000)})
-	if _, err := FromRepairArchive(huge, m); !errors.Is(err, ErrTooLarge) {
+	if _, err := FromRepairArchive(huge, m, same); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
 	// Over 32 MiB unpacked (a zip bomb): refused before it is read whole.
 	bomb := repairArchive(t, entry{"report.json", nil}, entry{"core.log", make([]byte, maxUnpacked+1)})
-	if _, err := FromRepairArchive(bomb, m); !errors.Is(err, ErrArchive) {
+	if _, err := FromRepairArchive(bomb, m, same); !errors.Is(err, ErrArchive) {
 		t.Fatal(err)
 	}
 }

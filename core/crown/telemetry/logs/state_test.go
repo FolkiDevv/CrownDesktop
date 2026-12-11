@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -71,6 +72,19 @@ func TestAPutBundleIsAZipWithMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Put(make([]byte, MaxBytes+1), at(1)); !errors.Is(err, ErrTooLarge) {
+		t.Fatal(err)
+	}
+	// A zip with a valid meta.json but another file: not the bundle's shape.
+	var other bytes.Buffer
+	w := zip.NewWriter(&other)
+	for _, name := range []string{MetaName, "payload.bin"} {
+		fw, _ := w.Create(name)
+		if name == MetaName {
+			fw.Write(entryMap(t, bundleOf(t, idA))[MetaName])
+		}
+	}
+	w.Close()
+	if _, err := s.Put(other.Bytes(), at(1)); !errors.Is(err, ErrMeta) {
 		t.Fatal(err)
 	}
 	if s.Pending() != nil {
@@ -227,7 +241,9 @@ func TestTheAnswersOfLogs(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var s State
 			bundle := bundleOf(t, idA)
-			s.Put(bundle, at(1000))
+			if _, err := s.Put(bundle, at(1000)); err != nil {
+				t.Fatal(err)
+			}
 			var calls []call
 			step := s.Send(context.Background(), poster(&calls, c.answer), now)
 			if len(calls) != 1 || !bytes.Equal(calls[0].body, bundle) {
@@ -323,12 +339,15 @@ func TestABrokenSectionIsRefused(t *testing.T) {
 	var s State
 	put(t, &s, idA, 1000)
 	for name, data := range map[string]string{
-		"not json":      `{`,
-		"other version": `{"v":2}`,
-		"no version":    `{}`,
-		"bad id":        `{"v":1,"pending":{"id":"x","zip":"UEs=","t":1}}`,
-		"not a zip":     `{"v":1,"pending":{"id":"` + idB + `","zip":"aGVsbG8=","t":1}}`,
-		"empty last":    `{"v":1,"last":{"t":1}}`,
+		"not json":        `{`,
+		"other version":   `{"v":2}`,
+		"no version":      `{}`,
+		"bad id":          `{"v":1,"pending":{"id":"x","zip":"UEs=","t":1}}`,
+		"not a zip":       `{"v":1,"pending":{"id":"` + idB + `","zip":"aGVsbG8=","t":1}}`,
+		"empty last":      `{"v":1,"last":{"t":1}}`,
+		"injected number": `{"v":1,"last":{"id":"` + idA + `","t":1,"log_id":"Call +7 999 support"}}`,
+		"other code":      `{"v":1,"last":{"id":"` + idA + `","t":1,"code":507}}`,
+		"last of no id":   `{"v":1,"last":{"id":"x","t":1,"log_id":"K7F2"}}`,
 	} {
 		if err := s.Load([]byte(data)); !errors.Is(err, ErrState) {
 			t.Errorf("%s: %v", name, err)

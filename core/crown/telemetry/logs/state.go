@@ -58,11 +58,22 @@ type State struct {
 
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
-// metaOf reads `meta.json` of a bundle zip: the id and the pairs its headers must carry.
+// metaOf reads `meta.json` of a bundle zip: the id and the pairs its headers must carry. A zip that is not of the
+// bundle's shape (other names, duplicates, other methods, encryption, zip64) is refused.
 func metaOf(bundle []byte) (Meta, error) {
 	reader, err := zip.NewReader(bytes.NewReader(bundle), int64(len(bundle)))
 	if err != nil {
 		return Meta{}, fmt.Errorf("%w: %w", ErrMeta, err)
+	}
+	seen := map[string]bool{}
+	for _, f := range reader.File {
+		if !isName(f.Name) || seen[f.Name] {
+			return Meta{}, fmt.Errorf("%w: file %q", ErrMeta, f.Name)
+		}
+		seen[f.Name] = true
+		if err := plainEntry(f); err != nil {
+			return Meta{}, fmt.Errorf("%w: %w", ErrMeta, err)
+		}
 	}
 	for _, f := range reader.File {
 		if f.Name != MetaName {
@@ -98,7 +109,7 @@ func (s *State) Put(bundle []byte, now time.Time) (replaced *Pending, err error)
 		return nil, err
 	}
 	pending := &Pending{
-		ID: meta.ID, Zip: bundle, T: ms(now), Reason: meta.Reason, Identities: meta.Identities,
+		ID: meta.ID, Zip: bytes.Clone(bundle), T: ms(now), Reason: meta.Reason, Identities: meta.Identities,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -319,6 +330,7 @@ func (s *State) Send(ctx context.Context, post PostFunc, now func() time.Time) S
 	if p == nil {
 		return Step{}
 	}
+	// Put and Load already refuse an oversized zip and bad pairs: these stay as a guard, as in sendPending of Kotlin.
 	drop := ""
 	switch {
 	case p.Expired(now()):
@@ -359,6 +371,18 @@ func (s *State) Send(ctx context.Context, post PostFunc, now func() time.Time) S
 	return Step{Waiting: true, Note: fmt.Sprintf("log kept: %d %s", reaction.Code, reaction.Error)}
 }
 
+// validLast reports whether l is an answer Send stores: a printable number, or one of the refusing codes.
+func validLast(l *Last) bool {
+	if l.LogID != "" {
+		return l.Code == 0 && (l.LogID == "?" || l.LogID == printable(l.LogID, 64))
+	}
+	switch l.Code {
+	case 400, 403, 413, 429:
+		return true
+	}
+	return false
+}
+
 // saved is the section as the GUI saves it.
 type saved struct {
 	V       int      `json:"v"`
@@ -397,7 +421,8 @@ func (s *State) Load(data []byte) error {
 		// The headers go with the pairs of the file itself, whatever the section says.
 		p.Identities, p.Reason = meta.Identities, meta.Reason
 	}
-	if l := in.Last; l != nil && l.ID == "" {
+	// The number is shown to the user: only what Send itself would have stored.
+	if l := in.Last; l != nil && (!uuidForm.MatchString(l.ID) || !validLast(l)) {
 		return fmt.Errorf("%w: last answer", ErrState)
 	}
 	s.mu.Lock()

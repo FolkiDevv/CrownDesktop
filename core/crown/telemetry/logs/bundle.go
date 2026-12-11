@@ -84,7 +84,6 @@ var (
 	subForm  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	hwidForm = regexp.MustCompile(`^[a-zA-Z0-9=-]{10,64}$`)
 	uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	nameForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
 // Sendable reports whether the backend accepts the pair (its `Identity` patterns); any other could not go in the
@@ -135,8 +134,8 @@ type Meta struct {
 var ErrMeta = errors.New("logs: bad meta")
 
 // normalized is m checked and with its free fields made safe, as TelemetryLogs.build does: a remote change id that is
-// not a UUID and a crash id the backend refuses are left out, the exception is cut to 256 runes without control
-// characters.
+// not a UUID and a crash id the backend refuses are left out, the exception is cut to 256 runes; control characters
+// (a NUL makes the backend refuse the bundle) are taken out of the free strings.
 func (m Meta) normalized() (Meta, error) {
 	switch {
 	case !uuidForm.MatchString(m.ID):
@@ -153,17 +152,23 @@ func (m Meta) normalized() (Meta, error) {
 	if len(m.CrashID) > 64 || strings.IndexFunc(m.CrashID, unicode.IsControl) >= 0 {
 		m.CrashID = ""
 	}
-	exception := []rune(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, m.Exception))
+	m.VN, m.Core, m.Process = noControl(m.VN), noControl(m.Core), noControl(m.Process)
+	exception := []rune(noControl(m.Exception))
 	if len(exception) > 256 {
 		exception = exception[:256]
 	}
 	m.Exception = string(exception)
 	return m, nil
+}
+
+// noControl is text without its control characters.
+func noControl(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
 }
 
 // JSON is `meta.json` of m as it goes in the zip.
@@ -291,8 +296,8 @@ var ErrNoRedact = errors.New("logs: no cleaning, no bundle")
 // «Починка». The log is cut to its newest [RawLogMax] bytes, then every text goes through redact; then the log loses
 // lines from its start until the zip is at most [MaxBytes]. No bundle ([ErrNoRedact]) without redact or when it fails
 // on any text, none ([ErrTooLarge]) when it does not fit even without the log, none ([ErrMeta]) for a meta the backend
-// would refuse. `meta.json` is not cleaned: it is made by the core and holds only the pairs and the ids the headers
-// carry.
+// would refuse. `meta.json` is not cleaned: the core makes it from its own pairs, ids, version and the crash's class
+// name; the caller must not put free text (a crash message) in its fields.
 func Build(meta Meta, log, report, config []byte, redact Redact) ([]byte, error) {
 	if redact == nil {
 		return nil, ErrNoRedact
@@ -343,15 +348,19 @@ const (
 var ErrArchive = errors.New("logs: bad repair archive")
 
 // FromRepairArchive is the bundle of a «Починка» archive (CrownRepairExport, #93: `report.json`, `report.txt`,
-// `core.log`, `config.json`, already cleaned by the report editor #86). `core.log` becomes `log.txt`, cut from its
-// start so the whole zip is at most [MaxBytes]; `report.json` and `config.json` stay whole; `report.txt` (the same
-// report for a reader) is left out, as the contract's bundle has no such file; `meta.json` is meta with the reason
-// `repair`. An archive with a file of another name, a directory, a duplicate, an encrypted or zip64 entry, more than 16
-// files or more than 32 MiB unpacked is refused ([ErrArchive]).
-func FromRepairArchive(archive []byte, meta Meta) ([]byte, error) {
+// `core.log`, `config.json`). The archive comes back from the client, and its export cleaning (#86) keeps what the
+// user may see but support may not (ports, profile names), so its files go through redact as in [Build]: `core.log`
+// becomes `log.txt`, cut from its start so the whole zip is at most [MaxBytes]; `report.json` and `config.json` stay
+// whole; `report.txt` (the same report for a reader) is left out, as the contract's bundle has no such file;
+// `meta.json` is meta with the reason `repair`. An archive with a file of another name, a directory, a duplicate, an
+// encrypted or zip64 entry, more than 16 files or more than 32 MiB unpacked is refused ([ErrArchive]); without redact
+// or when it fails there is no bundle ([ErrNoRedact]).
+func FromRepairArchive(archive []byte, meta Meta, redact Redact) ([]byte, error) {
+	if redact == nil {
+		return nil, ErrNoRedact
+	}
 	meta.Reason = ReasonRepair
-	meta, err := meta.normalized()
-	if err != nil {
+	if _, err := meta.normalized(); err != nil {
 		return nil, err
 	}
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
@@ -369,17 +378,11 @@ func FromRepairArchive(archive []byte, meta Meta) ([]byte, error) {
 		default:
 			return nil, fmt.Errorf("%w: file %q", ErrArchive, f.Name)
 		}
-		if !nameForm.MatchString(f.Name) {
-			return nil, fmt.Errorf("%w: name %q", ErrArchive, f.Name)
-		}
 		if _, dup := files[f.Name]; dup {
 			return nil, fmt.Errorf("%w: %s twice", ErrArchive, f.Name)
 		}
-		if f.Method != zip.Store && f.Method != zip.Deflate {
-			return nil, fmt.Errorf("%w: method %d of %s", ErrArchive, f.Method, f.Name)
-		}
-		if f.Flags&0x41 != 0 || f.UncompressedSize64 >= 0xffffffff || f.CompressedSize64 >= 0xffffffff {
-			return nil, fmt.Errorf("%w: encrypted or zip64 %s", ErrArchive, f.Name)
+		if err := plainEntry(f); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrArchive, err)
 		}
 		if int64(f.UncompressedSize64) > budget {
 			return nil, fmt.Errorf("%w: over %d bytes unpacked", ErrArchive, maxUnpacked)
@@ -395,11 +398,18 @@ func FromRepairArchive(archive []byte, meta Meta) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: no %s", ErrArchive, repairReportJSON)
 	}
-	extra := []file{{ReportName, report}}
-	if config, ok := files[repairConfig]; ok {
-		extra = append(extra, file{ConfigName, config})
+	return Build(meta, files[repairCoreLog], report, files[repairConfig], redact)
+}
+
+// plainEntry checks an entry against the backend's rules: stored or deflate, not encrypted, no zip64 sizes.
+func plainEntry(f *zip.File) error {
+	if f.Method != zip.Store && f.Method != zip.Deflate {
+		return fmt.Errorf("method %d of %s", f.Method, f.Name)
 	}
-	return assemble(meta, files[repairCoreLog], extra, MaxBytes)
+	if f.Flags&0x41 != 0 || f.UncompressedSize64 >= 0xffffffff || f.CompressedSize64 >= 0xffffffff {
+		return fmt.Errorf("encrypted or zip64 %s", f.Name)
+	}
+	return nil
 }
 
 // readAtMost reads f whole, refusing more than budget bytes whatever its header says.
