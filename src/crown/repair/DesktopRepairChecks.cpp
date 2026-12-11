@@ -110,8 +110,11 @@ namespace Crown::Repair {
         // When the running connection became «Защищено» (ms of the monotonic clock connectedMs counts on; a reconnect keeps
         // it); 0 without one. Main thread.
         qint64 desktopRepairSessionStart() {
-            const qint64 since = ConnectionModel::instance()->connectedMs();
-            if (since <= 0) return 0;
+            using Phase = ConnectionModel::Phase;
+            auto *model = ConnectionModel::instance();
+            // By the phase: connectedMs is still 0 in the first millisecond of a connection.
+            if (model->phase() != Phase::Protected && model->phase() != Phase::Reconnecting) return 0;
+            const qint64 since = model->connectedMs();
             QElapsedTimer now;
             now.start();
             return now.msecsSinceReference() - since;
