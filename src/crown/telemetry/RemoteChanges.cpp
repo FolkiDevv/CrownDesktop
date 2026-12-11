@@ -673,8 +673,14 @@ namespace Crown::Telemetry {
         SetStateSaver([client] { return client->SaveNow(); });
         // Each core process: the poll of the old one stops at once, and the new one starts only after the core got
         // its stored state (restored()). A change claimed before RestoreState would be lost with the state it
-        // replaces, and SaveNow writes nothing for a core that was not restored.
-        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::rpcConnected, this, &RemoteChanges::stop);
+        // replaces, and SaveNow writes nothing for a core that was not restored. The poll stops already when the old
+        // core goes away: the client reconnects to the new one before rpcConnected, and a retry of the old poll in
+        // between would reach the new core before RestoreState.
+        auto *supervisor = Engine::host()->supervisor();
+        connect(supervisor, &Engine::CoreSupervisor::stateChanged, this, [this](Engine::CoreState state) {
+            if (state != Engine::CoreState::Connected) stop();
+        });
+        connect(supervisor, &Engine::CoreSupervisor::rpcConnected, this, &RemoteChanges::stop);
         connect(client, &TelemetryClient::restored, this, &RemoteChanges::start);
         connect(qApp, &QCoreApplication::aboutToQuit, this, [] { crownRemoteShared().quitting = true; });
         if (client->isRestored()) QTimer::singleShot(0, this, &RemoteChanges::start);
