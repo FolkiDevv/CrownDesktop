@@ -294,12 +294,13 @@ func must(c Crash, ok bool) Crash {
 
 func TestPanicText(t *testing.T) {
 	for line, want := range map[string]string{
-		"panic: runtime error: index out of range [3] with length 2":  "runtime error: index out of range [3] with length 2",
-		"panic: runtime error: slice bounds out of range [recovered]": "runtime error: slice bounds out of range",
-		"panic: boom [recovered, repanicked]":                         "boom",
-		"panic: seq.Inc: unknown refnum: -2000000000":                 "<host>: unknown refnum: -2000000000",
-		"panic: open /home/alice/.config/crown/x.json: denied":        "open <path>: denied",
-		"panic: (main.T) 0xc000012345":                                "(main.T) <addr>",
+		"panic: runtime error: index out of range [3] with length 2":               "runtime error: index out of range [3] with length 2",
+		"panic: runtime error: slice bounds out of range [recovered]":              "runtime error: slice bounds out of range",
+		"panic: boom [recovered, repanicked]":                                      "boom",
+		"panic: seq.Inc: unknown refnum: -2000000000":                              "<host>: unknown refnum: -2000000000",
+		"panic: open /home/alice/.config/crown/x.json: denied":                     "open <path>: denied",
+		"panic: interface conversion: interface {} is *tls.Conn, not *net.TCPConn": "interface conversion: interface {} is *tls.Conn, not *net.TCPConn",
+		"panic: (main.T) 0xc000012345":                                             "(main.T) <addr>",
 	} {
 		if got := PanicText(line); got != want {
 			t.Fatalf("%q: %q, want %q", line, got, want)
@@ -331,9 +332,37 @@ func TestRedact(t *testing.T) {
 		"invalid password hunter2-SuperSecret for user john":                                    "invalid password <redacted> for user john",
 		"bad id a1b2c3d4e5f6g7h8i9 in config":                                                   "bad id <token> in config",
 		"error:/home/john/.config/crown":                                                        "error:<path>",
+		"upstream:2001:db8::1 unreachable":                                                      "upstream:<ip> unreachable",
+		"ip:fe80::1":                                                                            "ip:<ip>",
+		"outbound vless_example.com":                                                            "outbound <host>",
+		"via _sip._tcp.example.com":                                                             "via <host>",
+		"short_id: a1b2c3d4":                                                                    "short_id <redacted>",
+		"invalid pre_shared_key: abcdefgh":                                                      "invalid pre_shared_key <redacted>",
+		"hysteria auth_str mypassword":                                                          "hysteria auth_str <redacted>",
+		"bad apiKey=abc":                                                                        "bad apiKey <redacted>",
+		"file Users/ivan/x.conf":                                                                "file <path>",
 	} {
 		if got := Redact(text); got != want {
 			t.Fatalf("%q: %q, want %q", text, got, want)
 		}
 	}
+}
+
+// A line another thread wrote between a function and its location is not sent as the function.
+func TestAnInterleavedLineIsNoFunction(t *testing.T) {
+	useImage(t, generatorImage)
+	tail := strings.Replace(string(readTestdata(t, "windows_nil.stderr")), "main.serve(0x20d17e78ffd0?)", "log: user alice connected", 1)
+	c, ok := FromCoreStderr([]byte(tail), 2, time.Second)
+	if !ok {
+		t.Fatal("not a crash")
+	}
+	for _, f := range c.Fields.Frames {
+		if strings.Contains(f.Function, "alice") {
+			t.Fatalf("%+v", c.Fields.Frames)
+		}
+	}
+	if f := c.Fields.Frames[3]; f.RelPC != "0xa7373" || f.Function != "" || f.Offset != nil {
+		t.Fatalf("%+v", f)
+	}
+	checkContract(t, c.Fields)
 }

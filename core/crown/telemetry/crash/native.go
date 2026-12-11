@@ -105,14 +105,19 @@ func FromNativeRecord(record []byte) (Crash, error) {
 			return Crash{}, ErrBadRecord
 		}
 		for _, f := range *r.Frames {
-			if f.Module == nil || f.RelPC == nil || !moduleName(*f.Module) {
+			if f.Module == nil || f.RelPC == nil {
 				return Crash{}, ErrBadRecord
+			}
+			// A module name with a path or free text is hidden, the frame kept (Kotlin's "?" for none).
+			module := *f.Module
+			if !moduleName(module) {
+				module = "?"
 			}
 			pc := strings.ToLower(*f.RelPC)
 			if !relPCRe.MatchString(pc) {
 				return Crash{}, ErrBadRecord
 			}
-			fields.Frames = append(fields.Frames, Frame{Module: *f.Module, RelPC: canonicalPC(pc)})
+			fields.Frames = append(fields.Frames, Frame{Module: module, RelPC: canonicalPC(pc)})
 		}
 	}
 	happened := time.UnixMilli(*r.T)

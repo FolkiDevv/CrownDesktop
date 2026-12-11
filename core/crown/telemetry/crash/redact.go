@@ -32,8 +32,11 @@ var redactions = []redaction{
 	{re: regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S+`), with: "<url>"},
 	{re: regexp.MustCompile(`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}`), with: "<email>"},
 	{re: regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`), with: "<uuid>"},
-	// The value after a key that names a secret: "password hunter2", "pbk=…", "shortId: …".
-	{re: regexp.MustCompile(`(?i)\b(password|passwd|pass|secret|token|key|psk|pbk|sid|shortid|uuid|auth)\b[\s=:]+[^\s,;)\]}]+`), with: "$1 <redacted>"},
+	// The value after a key that names a secret, in any spelling of sing-box and Xray: "password hunter2",
+	// "pbk=…", "short_id: …", "pre_shared_key …", "apiKey=…", "auth_str …".
+	{re: regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])([\w-]*(?:password|passwd|pass|secret|token|key|psk|pbk|sid|short_?id|uuid|auth(?:_str)?))[\s=:]+[^\s,;)\]}]+`), with: "$1$2 <redacted>"},
+	// A word of three parts and more joined by slashes: a relative path.
+	{re: regexp.MustCompile(`[^\s/:"',]+/[^\s/:"',]+/[^\s:"',]*`), with: "<path>"},
 	// Windows paths (C:\…, C:/…, \\server\…), then POSIX ones (/…, ~/…, ./…, ../…) at the start of a word; any word with
 	// a backslash.
 	{re: regexp.MustCompile(`(?i)\b[a-z]:[\\/][^\s:"',]*`), with: "<path>"},
@@ -41,11 +44,11 @@ var redactions = []redaction{
 	{re: regexp.MustCompile(`(^|[\s"'=:(\[,])(?:~|\.{1,2})?/[^\s:"')\],]*`), with: "$1<path>"},
 	{re: regexp.MustCompile(`\S*\\\S*`), with: "<path>"},
 	{re: regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b`), with: "<ip>"},
-	// IPv6: two groups and more, not inside a word or right after a dot or a colon; with a zone and a port.
-	{re: regexp.MustCompile(`(^|[^\w.:<>])\[?(?i:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%\w+)?\]?(?::\d{1,5})?`), with: "$1<ip>"},
+	// IPv6: two groups and more, not inside a word or right after a dot or a placeholder; with a zone and a port.
+	{re: regexp.MustCompile(`(^|[^\w.<>])\[?(?i:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%\w+)?\]?(?::\d{1,5})?`), with: "$1<ip>"},
 	{re: regexp.MustCompile(`(?i)\b0x[0-9a-f]+\b`), with: "<addr>"},
 	// Host names in any case and script, with a port (\b is ASCII only: the edges are spelled out).
-	{re: regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_.-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|\p{L}{2,24})(?::\d{1,5})?`), with: "$1<host>"},
+	{re: regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}.-])(?:[\p{L}\p{N}_](?:[\p{L}\p{N}_-]{0,61}[\p{L}\p{N}_])?\.)+(?:xn--[a-z0-9-]+|\p{L}{2,24})(?::\d{1,5})?`), with: "$1<host>"},
 	// Keys, ids and passwords without a shape of their own: a token of 12 and more letters, digits and base64 marks
 	// with both letters and digits.
 	{re: regexp.MustCompile(`[A-Za-z0-9+/=_-]{12,}`), fn: func(token string) string {

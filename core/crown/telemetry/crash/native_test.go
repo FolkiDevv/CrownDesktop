@@ -107,9 +107,6 @@ func TestABrokenOrTooBigRecordIsRejected(t *testing.T) {
 		strings.Replace(good, `"vn"`, `"signal":"SIGSEGV","vn"`, 1),
 		strings.Replace(good, `"vn"`, `"abort":"qFatal: secret","vn"`, 1),
 		frames(MaxFrames+1, `{"module":"Crown.exe","rel_pc":"0x1"}`),
-		frames(1, `{"module":"C:\\Program Files\\Crown\\Crown.exe","rel_pc":"0x1"}`),
-		frames(1, `{"module":"/usr/lib/libc.so.6","rel_pc":"0x1"}`),
-		frames(1, `{"module":"","rel_pc":"0x1"}`),
 		frames(1, `{"module":"Crown.exe","rel_pc":"4d5e6f"}`),
 		frames(1, `{"module":"Crown.exe","rel_pc":"0x"}`),
 		frames(1, `{"module":"Crown.exe"}`),
@@ -147,17 +144,31 @@ func TestTheEventCarriesNoUnknownField(t *testing.T) {
 	}
 }
 
-// Free text in vn or a module name, and a record with trailing brackets, are broken records.
+// Free text in vn and a record with trailing brackets are broken records; a module name with a path or free text
+// becomes "?" and the frame stays.
 func TestARecordWithFreeTextIsRejected(t *testing.T) {
 	const good = `{"v":1,"id":"3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b","t":1796212790000,"vn":"1.0.0-pre.3","frames":[{"module":"Crown.exe","rel_pc":"0x1"}]}`
 	for _, record := range []string{
 		strings.Replace(good, `"1.0.0-pre.3"`, `"1.0.0 for alice"`, 1),
-		strings.Replace(good, `"Crown.exe"`, `"alice secret.dll"`, 1),
 		good + `}`,
 		good + `]`,
 	} {
 		if _, err := FromNativeRecord([]byte(record)); !errors.Is(err, ErrBadRecord) {
 			t.Fatalf("%s: %v", record, err)
+		}
+	}
+}
+
+func TestAModuleNameWithAPathOrFreeTextIsHidden(t *testing.T) {
+	for _, module := range []string{`C:\\Program Files\\Crown\\Crown.exe`, `/usr/lib/libc.so.6`, ``, `Foo Hook (x64).dll`, `alice secret.dll`} {
+		record := `{"v":1,"id":"3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b","t":1796212790000,"vn":"1.0.0-pre.3",
+			"frames":[{"module":"` + module + `","rel_pc":"0x1"},{"module":"Crown.exe","rel_pc":"0x2"}]}`
+		c, err := FromNativeRecord([]byte(record))
+		if err != nil {
+			t.Fatal(module, err)
+		}
+		if len(c.Fields.Frames) != 2 || c.Fields.Frames[0].Module != "?" || c.Fields.Frames[1].Module != "Crown.exe" {
+			t.Fatalf("%s: %+v", module, c.Fields.Frames)
 		}
 	}
 }

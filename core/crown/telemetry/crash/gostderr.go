@@ -37,6 +37,8 @@ var (
 	locationRe = regexp.MustCompile(`^\t\S.*:\d+(?: \+0x([0-9a-fA-F]+))?(?: .*\bpc=0x([0-9a-fA-F]+))?\s*$`)
 	// recoveredRe is the mark of a panic that was recovered and panicked again.
 	recoveredRe = regexp.MustCompile(`\s*\[recovered[^\]]*\]\s*$`)
+	// symbolRe is a Go function's name as the traceback prints it.
+	symbolRe = regexp.MustCompile(`^[^\s"'<>]+$`)
 )
 
 type goFrame struct {
@@ -107,13 +109,13 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 			if !frame.hasPC || frame.pc < base {
 				continue
 			}
-			offset := int64(frame.offset)
-			fields.Frames = append(fields.Frames, Frame{
-				Module:   self.module,
-				RelPC:    hexPC(frame.pc - base),
-				Function: cut(frame.function, maxFunction),
-				Offset:   &offset,
-			})
+			out := Frame{Module: self.module, RelPC: hexPC(frame.pc - base)}
+			// A line another thread wrote between the function and its location is no Go symbol: no function then.
+			if symbolRe.MatchString(frame.function) {
+				offset := int64(frame.offset)
+				out.Function, out.Offset = cut(frame.function, maxFunction), &offset
+			}
+			fields.Frames = append(fields.Frames, out)
 		}
 	}
 	id := exitID(ProcessCore, strconv.Itoa(exitCode), strconv.FormatInt(uptimeS, 10), string(tail))
@@ -125,7 +127,8 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 func PanicText(line string) string {
 	value := strings.TrimPrefix(strings.TrimSpace(line), "panic: ")
 	value = recoveredRe.ReplaceAllString(value, "")
-	if strings.HasPrefix(value, "runtime error: ") {
+	// "interface conversion: …" is the runtime's text too: its type names are no hosts.
+	if strings.HasPrefix(value, "runtime error: ") || strings.HasPrefix(value, "interface conversion: ") {
 		return cut(value, maxPanicLine)
 	}
 	return cut(Redact(value), maxPanicValue)
