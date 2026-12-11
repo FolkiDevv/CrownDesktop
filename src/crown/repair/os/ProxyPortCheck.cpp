@@ -17,34 +17,54 @@ namespace Crown::Repair::Os {
         // Whether something accepts a TCP connection on the loopback port: the socket table of macOS (lsof) does not
         // show other users' sockets. Windows and Linux tables show every socket, and a refused loopback connection takes
         // Windows ~2 s of SYN retries, so it is not asked there.
-        bool proxyCheckAccepts(int port, const QDeadlineTimer &deadline) {
 #ifdef Q_OS_MACOS
+        enum class ProxyCheckProbe { Listening, Refused, Unknown };
+
+        ProxyCheckProbe proxyCheckAccepts(int port, const QDeadlineTimer &deadline) {
             for (const auto &address : {QHostAddress(QHostAddress::LocalHost), QHostAddress(QHostAddress::LocalHostIPv6)}) {
                 const auto waitMs = std::clamp<qint64>(deadline.remainingTime(), 0, 700);
-                if (waitMs <= 0) return false;
+                if (waitMs <= 0) return ProxyCheckProbe::Unknown;
                 QTcpSocket socket;
                 socket.connectToHost(address, static_cast<quint16>(port));
                 const bool connected = socket.waitForConnected(static_cast<int>(waitMs));
+                const auto socketError = socket.error();
                 socket.abort();
-                if (connected) return true;
+                if (connected) return ProxyCheckProbe::Listening;
+                // A timeout or any other error says nothing; only a refusal means nobody listens there.
+                if (socketError != QAbstractSocket::ConnectionRefusedError) return ProxyCheckProbe::Unknown;
+            }
+            return ProxyCheckProbe::Refused;
+        }
+#endif
+
+        // The listeners on ports; complete is false when it is not known whether some port has one (the socket table
+        // could not be read, or the connection that decides on macOS did not get an answer): then nobody may be judged
+        // gone, so no stale_proxy and nothing switched off.
+        struct ProxyCheckScan {
+            QList<PortListener> listeners;
+            bool complete = true;
+        };
+
+        ProxyCheckScan proxyCheckListeners(const QSet<int> &ports, const QDeadlineTimer &deadline) {
+            ProxyCheckScan scan;
+            // An empty set would ask the platform for every listener.
+            if (ports.isEmpty()) return scan;
+            bool tableRead = true;
+            scan.listeners = Platform::Listeners(ports, deadline, &tableRead);
+#ifdef Q_OS_MACOS
+            Q_UNUSED(tableRead)
+            QSet<int> seen;
+            for (const auto &listener : scan.listeners) seen << listener.port;
+            for (const int port : ports) {
+                if (seen.contains(port)) continue;
+                const auto probe = proxyCheckAccepts(port, deadline);
+                if (probe == ProxyCheckProbe::Listening) scan.listeners << PortListener{port, 0, {}, {}};
+                else if (probe == ProxyCheckProbe::Unknown) scan.complete = false;
             }
 #else
-            Q_UNUSED(port)
-            Q_UNUSED(deadline)
+            scan.complete = tableRead;
 #endif
-            return false;
-        }
-
-        QList<PortListener> proxyCheckListeners(const QSet<int> &ports, const QDeadlineTimer &deadline) {
-            // An empty set would ask the platform for every listener.
-            if (ports.isEmpty()) return {};
-            auto listeners = Platform::Listeners(ports, deadline);
-            QSet<int> seen;
-            for (const auto &listener : listeners) seen << listener.port;
-            for (const int port : ports) {
-                if (!seen.contains(port) && proxyCheckAccepts(port, deadline)) listeners << PortListener{port, 0, {}, {}};
-            }
-            return listeners;
+            return scan;
         }
 
         bool proxyCheckOwnListener(const PortListener &listener, const ProxyPortInputs &inputs) {
@@ -120,14 +140,15 @@ namespace Crown::Repair::Os {
     }
 
     QList<PortListener> ListenersOn(const QSet<int> &ports) {
-        return proxyCheckListeners(ports, QDeadlineTimer(kProxyCheckBudgetMs));
+        return proxyCheckListeners(ports, QDeadlineTimer(kProxyCheckBudgetMs)).listeners;
     }
 
     CheckResult CheckProxyPort(const ProxyPortInputs &inputs) {
         const QDeadlineTimer deadline(kProxyCheckBudgetMs);
         QStringList errors;
         const auto proxySlots = Platform::ReadProxySlots(deadline, errors);
-        const auto byPort = proxyCheckByPort(proxyCheckListeners(proxyCheckLocalPorts(proxySlots, inputs.port), deadline));
+        const auto scan = proxyCheckListeners(proxyCheckLocalPorts(proxySlots, inputs.port), deadline);
+        const auto byPort = proxyCheckByPort(scan.listeners);
         const auto own = [&inputs](const PortListener &listener) { return proxyCheckOwnListener(listener, inputs); };
 
         CheckResult result;
@@ -148,7 +169,7 @@ namespace Crown::Repair::Os {
         bool pointsAtOwn = false;
         for (const auto &slot : proxySlots) {
             if (!slot.enabled || slot.endpoints.isEmpty()) continue;
-            if (proxyCheckSlotStale(slot, byPort)) {
+            if (scan.complete && proxyCheckSlotStale(slot, byPort)) {
                 stale = true;
                 QStringList dead;
                 for (const auto &endpoint : slot.endpoints) dead << proxyCheckEndpointText(endpoint);
@@ -184,6 +205,7 @@ namespace Crown::Repair::Os {
 
         if (portBusy || stale || ownProxyMissing) result.status = QLatin1String(Key::Fail);
         else if (foreign) result.status = QLatin1String(Key::Warn);
+        if (!scan.complete) notes << QStringLiteral("the listening sockets could not be read: a stale system proxy is not judged");
         if (!errors.isEmpty()) notes << QStringLiteral("not read: ") + errors.join("; ");
         result.note = notes.join("; ");
         return result;
@@ -193,10 +215,12 @@ namespace Crown::Repair::Os {
         const QDeadlineTimer deadline(kProxyCheckBudgetMs);
         QStringList errors;
         const auto proxySlots = Platform::ReadProxySlots(deadline, errors);
-        const auto byPort = proxyCheckByPort(proxyCheckListeners(proxyCheckLocalPorts(proxySlots, 0), deadline));
+        const auto scan = proxyCheckListeners(proxyCheckLocalPorts(proxySlots, 0), deadline);
+        if (!scan.complete) errors << QStringLiteral("the listening sockets could not be read: nothing switched off");
+        const auto byPort = proxyCheckByPort(scan.listeners);
         QHash<QString, QString> stale; // slot id -> the endpoints judged dead
         for (const auto &slot : proxySlots) {
-            if (proxyCheckSlotStale(slot, byPort)) stale.insert(slot.id, proxyCheckEndpointsKey(slot.endpoints));
+            if (scan.complete && proxyCheckSlotStale(slot, byPort)) stale.insert(slot.id, proxyCheckEndpointsKey(slot.endpoints));
         }
         ProxySnapshot snapshot;
         if (stale.isEmpty()) {
@@ -209,10 +233,12 @@ namespace Crown::Repair::Os {
         for (const auto &slot : Platform::ReadProxySlots(deadline, errors)) {
             if (slot.enabled && stale.contains(slot.id) && stale.value(slot.id) == proxyCheckEndpointsKey(slot.endpoints)) still << slot;
         }
-        const auto byPortNow = proxyCheckByPort(proxyCheckListeners(proxyCheckLocalPorts(still, 0), deadline));
+        const auto scanNow = proxyCheckListeners(proxyCheckLocalPorts(still, 0), deadline);
+        if (!scanNow.complete) errors << QStringLiteral("the listening sockets could not be read again: nothing switched off");
+        const auto byPortNow = proxyCheckByPort(scanNow.listeners);
         QStringList ids;
         for (const auto &slot : still) {
-            if (proxyCheckSlotStale(slot, byPortNow)) ids << slot.id;
+            if (scanNow.complete && proxyCheckSlotStale(slot, byPortNow)) ids << slot.id;
         }
         if (!ids.isEmpty()) snapshot.data = Platform::DisableProxySlots(ids, deadline, errors);
         for (auto it = snapshot.data.begin(); it != snapshot.data.end(); ++it) {

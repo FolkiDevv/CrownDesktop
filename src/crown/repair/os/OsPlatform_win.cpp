@@ -162,7 +162,7 @@ namespace Crown::Repair::Os::Platform {
         }
 
         template <typename Table, typename Row>
-        void winCollectListeners(ULONG family, const QSet<int> &ports, QList<PortListener> &out, const QHash<qint64, QString> &names) {
+        bool winCollectListeners(ULONG family, const QSet<int> &ports, QList<PortListener> &out, const QHash<qint64, QString> &names) {
             DWORD size = 0;
             std::vector<char> buffer;
             DWORD ret = ERROR_INSUFFICIENT_BUFFER;
@@ -170,7 +170,7 @@ namespace Crown::Repair::Os::Platform {
                 buffer.resize(size);
                 ret = GetExtendedTcpTable(size == 0 ? nullptr : buffer.data(), &size, FALSE, family, TCP_TABLE_OWNER_PID_LISTENER, 0);
             }
-            if (ret != NO_ERROR) return;
+            if (ret != NO_ERROR) return false;
             const auto *table = reinterpret_cast<const Table *>(buffer.data());
             for (DWORD i = 0; i < table->dwNumEntries; ++i) {
                 const Row &row = table->table[i];
@@ -180,6 +180,7 @@ namespace Crown::Repair::Os::Platform {
                 if (known) continue;
                 out << PortListener{port, static_cast<qint64>(row.dwOwningPid), names.value(row.dwOwningPid), {}};
             }
+            return true;
         }
     } // namespace
 
@@ -227,11 +228,12 @@ namespace Crown::Repair::Os::Platform {
         return processes;
     }
 
-    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &) {
+    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &, bool *tableRead) {
         QList<PortListener> listeners;
         const auto names = winProcessNames();
-        winCollectListeners<MIB_TCPTABLE_OWNER_PID, MIB_TCPROW_OWNER_PID>(AF_INET, ports, listeners, names);
-        winCollectListeners<MIB_TCP6TABLE_OWNER_PID, MIB_TCP6ROW_OWNER_PID>(AF_INET6, ports, listeners, names);
+        const bool v4 = winCollectListeners<MIB_TCPTABLE_OWNER_PID, MIB_TCPROW_OWNER_PID>(AF_INET, ports, listeners, names);
+        const bool v6 = winCollectListeners<MIB_TCP6TABLE_OWNER_PID, MIB_TCP6ROW_OWNER_PID>(AF_INET6, ports, listeners, names);
+        if (tableRead != nullptr) *tableRead = v4 && v6;
         return listeners;
     }
 

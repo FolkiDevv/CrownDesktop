@@ -221,11 +221,14 @@ namespace Crown::Repair::Os::Platform {
         return processes;
     }
 
-    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline) {
+    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline, bool *tableRead) {
         // Every socket of the network namespace is in /proc/net/tcp{,6}; only their owners need /proc/<pid>/fd access.
         QHash<QString, int> inodes; // socket inode -> port
+        if (tableRead != nullptr) *tableRead = true;
         for (const auto *table : {"/proc/net/tcp", "/proc/net/tcp6"}) {
             const auto lines = QString::fromLatin1(linuxReadFile(QLatin1String(table))).split('\n', Qt::SkipEmptyParts);
+            // Each table has a header line; /proc/net/tcp6 is missing only without IPv6.
+            if (lines.isEmpty() && tableRead != nullptr && QFileInfo::exists(QLatin1String(table))) *tableRead = false;
             for (qsizetype i = 1; i < lines.size(); ++i) {
                 const auto fields = lines[i].split(' ', Qt::SkipEmptyParts);
                 if (fields.size() < 10 || fields[3] != QLatin1String(kLinuxTcpListen)) continue;

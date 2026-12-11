@@ -47,8 +47,9 @@ namespace Crown::Repair::Os::Platform {
 
     QList<ProcessEntry> Processes(const QDeadlineTimer &deadline);
 
-    // TCP listeners on these ports from the socket table (pid 0 where the owner is not visible).
-    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline);
+    // TCP listeners on these ports from the socket table (pid 0 where the owner is not visible). *tableRead, when given, is
+    // false if the table itself could not be read: then an empty answer does not mean that nobody listens.
+    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline, bool *tableRead = nullptr);
 
     QList<ProxySlot> ReadProxySlots(const QDeadlineTimer &deadline, QStringList &errors);
 

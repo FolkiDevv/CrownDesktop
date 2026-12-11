@@ -126,11 +126,13 @@ namespace Crown::Repair::Os::Platform {
         return processes;
     }
 
-    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline) {
+    QList<PortListener> Listeners(const QSet<int> &ports, const QDeadlineTimer &deadline, bool *tableRead) {
         // lsof sees this user's sockets only; ProxyPortCheck asks a connection for the ports it does not show.
         QList<PortListener> listeners;
         bool ok = false;
         const auto output = RunTool(QStringLiteral("/usr/sbin/lsof"), {"-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"}, deadline, &ok);
+        // lsof also exits 1 when nothing listens, so this is a hint: ProxyPortCheck's connection decides.
+        if (tableRead != nullptr) *tableRead = ok;
         qint64 pid = 0;
         QString command;
         QSet<QPair<int, qint64>> seen;
