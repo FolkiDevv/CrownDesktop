@@ -5,7 +5,26 @@
 #include <mutex>
 #include <QProcess>
 
+#ifdef Q_OS_UNIX
+#include <csignal>
+#endif
+
 namespace Configs_sys {
+    // Whether a child's exit is the one Throne's own QProcess::kill() leaves, after Throne asked for that kill: Qt's
+    // TerminateProcess code 0xf291 on Windows, SIGKILL elsewhere (FolkiDevv/CrownDesktop#144). A child that died by
+    // itself, even while a kill was on its way, keeps its own code and is no such exit.
+    inline bool IsOwnKill(bool killRequested, QProcess::ExitStatus status, int exitCode) {
+        if (!killRequested || status != QProcess::CrashExit) return false;
+#ifdef Q_OS_WIN
+        return static_cast<unsigned int>(exitCode) == 0xf291u;
+#elif defined(Q_OS_UNIX)
+        return exitCode == SIGKILL;
+#else
+        Q_UNUSED(exitCode)
+        return false;
+#endif
+    }
+
     // Headless sets it before the engine starts any child: the core and the guard then run in their own process group (Unix; Windows: a new process group without a console window),
     // so a terminal's Ctrl+C or hang-up reaches only Throne, which stops them in order.
     void SetIsolatedChildren(bool enabled);
@@ -34,6 +53,9 @@ namespace Configs_sys {
         // Waits up to waitMs for the process to exit, then (Windows) up to 10 s of what is left for the adopted elevated core.
         void Kill(int waitMs = 30000);
 
+        // DS_cores. Kills the process (and, with isolation, its group) without waiting, as Throne's own kill: see kill_requested.
+        void KillNow();
+
         CoreProcess(const QString &core_path, const QString &socketName, bool debugMode);
 
         // Also waits up to 5 s for the adopted elevated core, so the new one cannot race it for the Tun adapter and ports.
@@ -55,8 +77,10 @@ namespace Configs_sys {
         // Bumped by each Start(), so an exit or connection can be matched to the attempt that produced it.
         std::atomic<quint64> generation = 0;
 
-        // DS_cores only; failed_to_start is reset by each Start().
+        // DS_cores only; failed_to_start and kill_requested are reset by each Start(). kill_requested: Throne killed
+        // this process itself (KillNow), so its exit with IsOwnKill is a stop, not a crash.
         bool failed_to_start = false;
+        bool kill_requested = false;
         bool restarting = false;
 
     private:
