@@ -338,6 +338,26 @@ set(CROWN_SOURCES_TELEMETRY_DEVICE
         src/crown/telemetry/TelemetryClient.cpp
 )
 
+# ---- #44 Subscription messages: «Главная», the announcement, placeholders, the red subscription on «Серверы» ----
+# The rules, pure, so crown_notices_test builds them too.
+set(CROWN_SOURCES_NOTICES_PURE
+        src/crown/subscriptions/AnnounceLinks.h
+        src/crown/subscriptions/AnnounceLinks.cpp
+        src/crown/subscriptions/SubscriptionNotices.h
+        src/crown/subscriptions/SubscriptionNotices.cpp
+)
+set(CROWN_SOURCES_NOTICES
+        ${CROWN_SOURCES_NOTICES_PURE}
+        src/crown/subscriptions/NoticeBoard.h
+        src/crown/subscriptions/NoticeBoard.cpp
+        src/crown/subscriptions/NoticeTexts.h
+        src/crown/subscriptions/NoticeTexts.cpp
+        src/crown/ui/home/BannerAction.h
+        src/crown/ui/home/BannerAction.cpp
+        src/crown/ui/home/SubscriptionNotice.h
+        src/crown/ui/home/SubscriptionNotice.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -363,6 +383,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REMOTE_CHANGES}
         ${CROWN_SOURCES_START_TELEMETRY}
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
+        ${CROWN_SOURCES_NOTICES}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
@@ -397,6 +418,19 @@ if (CROWN_TESTS)
     set_property(TARGET crown_start_servers_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_start_servers_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_start_servers_test COMMAND crown_start_servers_test)
+
+    # The subscription messages (#44): `cmake --build build --target crown_notices_test`.
+    qt_add_executable(crown_notices_test
+            src/crown/subscriptions/tests/NoticesTest.cpp
+            src/crown/subscriptions/ProviderLinks.h
+            src/crown/subscriptions/ProviderLinks.cpp
+            ${CROWN_SOURCES_NOTICES_PURE}
+    )
+    target_include_directories(crown_notices_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_notices_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_notices_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_notices_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_notices_test COMMAND crown_notices_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.

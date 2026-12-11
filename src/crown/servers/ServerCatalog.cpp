@@ -13,6 +13,7 @@
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerRounds.h"
 #include "src/crown/servers/WhitelistKeywords.h"
+#include "src/crown/subscriptions/NoticeBoard.h"
 
 static_assert(Crown::Servers::LatencyFreshness::kConnectOnly == Configs::kLatencyConnectOnly);
 static_assert(Crown::Servers::LatencyFreshness::kInconclusive == Configs::kLatencyInconclusive);
@@ -64,9 +65,12 @@ namespace Crown::Servers::ServerCatalog {
             if (gid == service) continue;
             const auto group = groupsRepo->GetGroup(gid);
             if (group == nullptr || group->archive) continue;
-            out.groups << GroupEntry{group->id, group->name, !group->url.trimmed().isEmpty(), group->sub_last_update};
+            const bool subscription = !group->url.trimmed().isEmpty();
+            out.groups << GroupEntry{group->id, group->name, subscription, group->sub_last_update};
             for (const auto &profile : profilesRepo->GetProfileBatch(group->Profiles())) {
-                if (crownCatalogListed(profile)) out.servers << crownCatalogEntry(*profile, now);
+                if (!crownCatalogListed(profile)) continue;
+                if (subscription && Subscriptions::IsPlaceholderProfile(*profile)) out.placeholders << crownCatalogEntry(*profile, now);
+                else out.servers << crownCatalogEntry(*profile, now);
             }
         }
         out.sections = ServerList::Build(out.groups, out.servers, [](const QString &code) { return Countries::Name(code); });
@@ -76,6 +80,10 @@ namespace Crown::Servers::ServerCatalog {
     bool Entry(int profileId, ServerEntry *entry) {
         const auto profile = Configs::dataManager->profilesRepo->GetProfile(profileId);
         if (!crownCatalogListed(profile) || Managed::IsServiceGroup(profile->gid)) return false;
+        if (Subscriptions::IsPlaceholderProfile(*profile)) {
+            const auto group = Configs::dataManager->groupsRepo->GetGroup(profile->gid);
+            if (group != nullptr && !group->url.trimmed().isEmpty()) return false;
+        }
         *entry = crownCatalogEntry(*profile, QDateTime::currentSecsSinceEpoch());
         return true;
     }

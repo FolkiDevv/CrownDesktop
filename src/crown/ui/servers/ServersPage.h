@@ -10,6 +10,10 @@ class QLabel;
 class QVBoxLayout;
 class QTimer;
 
+namespace Crown::Subscriptions::Notices {
+    struct Notice;
+}
+
 namespace Crown::Servers {
     struct Choice;
     class WarmPings;
@@ -58,6 +62,8 @@ namespace Crown::Ui {
         void buildMine(QWidget *host, QVBoxLayout *layout);
         void buildWhitelist(QWidget *host, QVBoxLayout *layout);
         ServerRow *makeServerRow(const Servers::ServerEntry &server, QWidget *parent, bool badge);
+        // #44: the part of a subscription card its red or amber message adds.
+        QWidget *noticePart(const Subscriptions::Notices::Notice &notice);
         void toggleCountry(const QString &key);
         void openCountry(const QString &key, CountryRowRef &ref);
 

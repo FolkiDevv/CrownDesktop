@@ -318,6 +318,8 @@ namespace Crown::Telemetry::SnapshotLabels {
             // Importer: the digest of the clipboard last offered, and the ones declined.
             {"import_clipboard_seen", snapSkip(QStringLiteral("a digest of the clipboard"))},
             {"import_clipboard_declined", snapSkip(QStringLiteral("digests of the clipboard"))},
+            // Subscriptions::NoticeBoard (#44): «Позже» and ✕ of each subscription's message.
+            {"subscription_notices", snapSkip(kSnapState)},
         };
         return rules;
     }

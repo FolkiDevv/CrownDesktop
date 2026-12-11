@@ -239,6 +239,118 @@
             <numerusform>каждые %n мин</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Later</source>
+        <translation>Позже</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>Проверить снова</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Подробнее</translation>
+    </message>
+    <message>
+        <source>Hide the message</source>
+        <translation>Скрыть сообщение</translation>
+    </message>
+    <message>
+        <source>Got it</source>
+        <translation>Понятно</translation>
+    </message>
+    <message>
+        <source>Account</source>
+        <translation>Личный кабинет</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>Поддержка</translation>
+    </message>
+    <message>
+        <source>Message from %1</source>
+        <translation>Сообщение от %1</translation>
+    </message>
+    <message>
+        <source>The %1 subscription has ended</source>
+        <translation>Подписка %1 закончилась</translation>
+    </message>
+    <message>
+        <source>It ended on %1. Renew it: when you come back to Crown, the subscription is checked by itself.</source>
+        <translation>Срок закончился %1. Продлите её — когда вернётесь в Crown, подписка проверится сама.</translation>
+    </message>
+    <message>
+        <source>Renew it: when you come back to Crown, the subscription is checked by itself.</source>
+        <translation>Продлите её — когда вернётесь в Crown, подписка проверится сама.</translation>
+    </message>
+    <message>
+        <source>No traffic left in %1</source>
+        <translation>Трафик подписки %1 закончился</translation>
+    </message>
+    <message>
+        <source>Top it up: when you come back to Crown, the subscription is checked by itself.</source>
+        <translation>Пополните его — когда вернётесь в Crown, подписка проверится сама.</translation>
+    </message>
+    <message>
+        <source>Device limit in %1</source>
+        <translation>Лимит устройств в %1</translation>
+    </message>
+    <message>
+        <source>Every device the subscription allows is in use, so it gave no servers. Free a device in your account.</source>
+        <translation>Все устройства, которые разрешает подписка, заняты, поэтому серверов нет. Освободите устройство в личном кабинете.</translation>
+    </message>
+    <message>
+        <source>Every device the subscription allows is in use, so it did not update. The servers of the last update still work.</source>
+        <translation>Все устройства, которые разрешает подписка, заняты, поэтому она не обновилась. Серверы из прошлого обновления пока работают.</translation>
+    </message>
+    <message>
+        <source>%1 does not work</source>
+        <translation>Подписка %1 не работает</translation>
+    </message>
+    <message>
+        <source>Instead of servers the provider sent a message:</source>
+        <translation>Вместо серверов провайдер прислал сообщение:</translation>
+    </message>
+    <message>
+        <source>%1 did not update</source>
+        <translation>Подписка %1 не обновилась</translation>
+    </message>
+    <message>
+        <source>The provider sent a message instead of servers. The servers of the last update still work.</source>
+        <translation>Провайдер прислал сообщение вместо серверов. Серверы из прошлого обновления пока работают.</translation>
+    </message>
+    <message>
+        <source>The %1 subscription is ending</source>
+        <translation>Подписка %1 заканчивается</translation>
+    </message>
+    <message>
+        <source>It ends today. Renew it so the VPN keeps working.</source>
+        <translation>Заканчивается сегодня. Продлите её, чтобы VPN не отключился.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n day(s) left, until %1. Renew it in advance so the VPN keeps working.</source>
+        <translation>
+            <numerusform>Остался %n день, до %1. Продлите заранее, чтобы VPN не отключился.</numerusform>
+            <numerusform>Осталось %n дня, до %1. Продлите заранее, чтобы VPN не отключился.</numerusform>
+            <numerusform>Осталось %n дней, до %1. Продлите заранее, чтобы VPN не отключился.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Little traffic left in %1</source>
+        <translation>В подписке %1 мало трафика</translation>
+    </message>
+    <message>
+        <source>%1 of %2 left. Top it up in advance so the VPN keeps working.</source>
+        <translation>Осталось %1 из %2. Пополните заранее, чтобы VPN не отключился.</translation>
+    </message>
+    <message>
+        <source>Top up</source>
+        <translation>Пополнить</translation>
+    </message>
+    <message>
+        <source>Renew</source>
+        <translation>Продлить</translation>
+    </message>
 </context>
 <context>
     <name>Crown::Telemetry::RemoteChangeText</name>
@@ -2471,6 +2583,21 @@
     <message>
         <source>Done</source>
         <translation>Готово</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::SubscriptionNotice</name>
+    <message>
+        <source>The subscription is updated</source>
+        <translation>Подписка обновлена</translation>
+    </message>
+    <message>
+        <source>Could not update the subscription: %1</source>
+        <translation>Не удалось обновить подписку: %1</translation>
+    </message>
+    <message>
+        <source>Could not open the page</source>
+        <translation>Не удалось открыть страницу</translation>
     </message>
 </context>
 <context>

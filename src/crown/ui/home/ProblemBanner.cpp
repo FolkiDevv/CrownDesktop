@@ -8,62 +8,11 @@
 
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/home/BannerAction.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
 namespace Crown::Ui {
-
-    // A text button in the banner's own colour (the mockup's .tbtn: `color: inherit`), unlike TextButton's primary.
-    class BannerAction : public Pressable {
-    public:
-        BannerAction(const QString &text, Card *banner, QWidget *parent) : Pressable(parent), m_text(text), m_banner(banner) {
-            setAccessibleName(text);
-            setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        }
-
-        QSize sizeHint() const override {
-            return {QFontMetrics(actionFont()).horizontalAdvance(m_text) + 20, 32};
-        }
-
-        QSize minimumSizeHint() const override { return sizeHint(); }
-
-        void setText(const QString &text) {
-            m_text = text;
-            setAccessibleName(text);
-            updateGeometry();
-            update();
-        }
-
-    protected:
-        void paintEvent(QPaintEvent *) override {
-            const auto &c = Colors();
-            const QColor fg = m_banner->tone() == Card::Tone::Error ? c.onErrorContainer : c.onWarningContainer;
-            QPainter p(this);
-            p.setRenderHint(QPainter::Antialiasing);
-            if (isHovered() || isPressed()) {
-                QColor layer = fg;
-                layer.setAlphaF(isPressed() ? 0.14 : 0.10);
-                p.setPen(Qt::NoPen);
-                p.setBrush(layer);
-                p.drawRoundedRect(QRectF(rect()), 16, 16);
-            }
-            p.setFont(actionFont());
-            p.setPen(fg);
-            p.drawText(rect(), Qt::AlignCenter, m_text);
-            paintFocusRing(p, rect(), 16);
-        }
-
-    private:
-        QFont actionFont() const {
-            QFont font = this->font();
-            font.setPixelSize(14);
-            font.setBold(true);
-            return font;
-        }
-
-        QString m_text;
-        Card *m_banner;
-    };
 
     ProblemBanner::ProblemBanner(QWidget *parent) : Card(parent) {
         setClickable(false);

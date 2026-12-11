@@ -342,6 +342,9 @@ namespace Crown::Servers {
             if (!server.whitelist && server.country == choice.code) members << server;
             else others << server.matchName;
         }
+        for (const auto &placeholder : snapshot.placeholders) {
+            if (placeholder.groupId == choice.groupId) others << placeholder.matchName;
+        }
         // Best first: if the names do not all fit in one filter, the fastest stay.
         const auto rank = [](const ServerEntry &server) {
             if (server.latency > 0) return std::pair{0, server.latency};
