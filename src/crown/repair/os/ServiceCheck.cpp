@@ -81,6 +81,12 @@ namespace Crown::Repair::Os {
             case ServiceState::Running:
                 return ServiceAction{true, false, {}};
             case ServiceState::Missing:
+                if (probe.note == QLatin1String("grant_ineffective")) {
+                    return repairServiceFailed(QCoreApplication::translate("Crown::Repair::Os",
+                                                                           "The TUN service is installed, but the VPN core still "
+                                                                           "did not get administrator rights through it. The log "
+                                                                           "shows why."));
+                }
                 return repairServiceNotInstalled();
             case ServiceState::Unknown:
                 return repairServiceFailed(QCoreApplication::translate("Crown::Repair::Os",

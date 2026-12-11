@@ -97,6 +97,10 @@
         <translation>Crown не смог прочитать состояние службы TUN: %1.</translation>
     </message>
     <message>
+        <source>The TUN service is installed, but the VPN core still did not get administrator rights through it. The log shows why.</source>
+        <translation>Служба TUN установлена, но ядро VPN через неё так и не получило права администратора. Причина — в журнале.</translation>
+    </message>
+    <message>
         <source>The TUN service is not installed. Reinstall Crown, or connect through the system proxy.</source>
         <translation>Служба TUN не установлена. Переустановите Crown или подключайтесь через системный прокси.</translation>
     </message>
