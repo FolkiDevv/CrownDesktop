@@ -156,9 +156,14 @@ namespace {
         void apply(bool ok, const crown::TelemetryStatus &status) {
             m_polling = false;
             // A core that does not answer (stopped, restarting, telemetry not built in) shows nothing.
+            const bool wasEnabled = m_enabled;
             m_enabled = ok && status.enabled.value_or(false);
             const bool farewell = ok && status.farewell.value_or(false);
             const bool shown = m_enabled || farewell;
+            // Telemetry came back (an own subscription again): a send may work now.
+            if (m_enabled && !wasEnabled) m_unavailable = false;
+            // The core says telemetry ended (no own subscription, no farewell): the number was for that provider.
+            if (ok && !shown) SupportLog::ForgetLastNumber();
             m_explain->setVisible(shown);
 
             const qint64 delivered = status.last_delivery_t.value_or(0);

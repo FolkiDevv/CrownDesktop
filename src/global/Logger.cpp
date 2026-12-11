@@ -384,6 +384,11 @@ namespace Logging {
             QFile::remove(preserved);
             if (QFile::rename(g_logPath, preserved)) g_previousSessionLog = preserved;
             pruneOldest(g_logDir, {"crashed-*.log"}, MAX_CRASH_LOGS);
+        } else if (QFile::exists(g_logPath)) {
+            // Crown (#106): the log of the session before, kept for «Отправить журнал в поддержку».
+            const QString previous = QDir(g_logDir).absoluteFilePath("previous.log");
+            QFile::remove(previous);
+            QFile::rename(g_logPath, previous);
         }
 
         if (!openTruncated(g_file, g_logPath)) {

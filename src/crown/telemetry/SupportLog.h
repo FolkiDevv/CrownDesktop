@@ -57,6 +57,8 @@ namespace Crown::Telemetry {
         // The last number the backend gave, kept so the user can read it again; empty when none.
         static QString LastNumber();
         static qint64 LastNumberTime();
+        // Telemetry ended: the number belonged to that provider.
+        static void ForgetLastNumber();
 
     signals:
         void busyChanged(bool busy);

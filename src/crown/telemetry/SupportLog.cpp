@@ -35,14 +35,15 @@ namespace {
         return data;
     }
 
-    // The log files on disk, oldest first: what is left of earlier sessions (their rotated files, the logs of crashed
-    // sessions), then this session's.
+    // The log files on disk, oldest first: what is left of earlier sessions (the session before, their rotated files,
+    // the logs of crashed sessions), then this session's. Only when the Logger writes the directory itself, and no links.
     QStringList crownSupportLogFiles() {
         const QStringList current = Logging::LogFiles();
         const QString dir = Logging::LogDir();
-        if (dir.isEmpty()) return current;
+        if (dir.isEmpty() || current.isEmpty()) return current;
         QFileInfoList earlier;
-        const auto entries = QDir(dir).entryInfoList({QStringLiteral("throne.log.*"), QStringLiteral("crashed-*.log")}, QDir::Files);
+        const QStringList names = {QStringLiteral("previous.log"), QStringLiteral("throne.log.*"), QStringLiteral("crashed-*.log")};
+        const auto entries = QDir(dir).entryInfoList(names, QDir::Files | QDir::NoSymLinks);
         for (const auto &entry : entries) {
             const QString path = entry.absoluteFilePath();
             if (!current.contains(path, Qt::CaseInsensitive)) earlier << entry;
@@ -146,6 +147,13 @@ namespace Crown::Telemetry {
 
     QString SupportLog::LastNumber() {
         return CrownSettings::instance()->stringValue(kCrownSupportLastNumberKey, {});
+    }
+
+    void SupportLog::ForgetLastNumber() {
+        auto *settings = CrownSettings::instance();
+        if (settings->value(kCrownSupportLastNumberKey).isUndefined()) return;
+        settings->setValue(kCrownSupportLastNumberKey, QJsonValue());
+        settings->setValue(kCrownSupportLastTimeKey, QJsonValue());
     }
 
     qint64 SupportLog::LastNumberTime() {
