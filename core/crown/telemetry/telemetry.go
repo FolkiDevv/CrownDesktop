@@ -231,7 +231,9 @@ func (t *Telemetry) OnSince() int64 {
 	return t.sw.OnSince
 }
 
-// Emit queues an event of the core. It never blocks on I/O and never panics; while telemetry is off it does nothing.
+// Emit queues an event of the core. It never waits on the network or the disk and never panics; while telemetry is off
+// it does nothing. The first event after a change of the physical network reads its adapter kind for net.type
+// (GetAdaptersAddresses on Windows, /sys on Linux), a local call of about a millisecond; later ones take it cached.
 // fields is the type's own fields: a struct or a map that marshals to a JSON object, nil for none.
 func Emit(eventType string, fields any) { std.Emit(eventType, fields) }
 
