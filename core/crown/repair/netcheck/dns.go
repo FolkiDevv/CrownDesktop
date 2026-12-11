@@ -36,7 +36,7 @@ const MaxWhitelistServers = 4
 // maxDoHAnswer bounds the body of a DNS-over-HTTPS answer.
 const maxDoHAnswer = 64 << 10
 
-// maxTargets is how many addresses of a DNS server named by host name are asked at once.
+// maxTargets is how many addresses of one DNS server (or DNS servers of the network) are asked at once.
 const maxTargets = 8
 
 var (
@@ -243,7 +243,8 @@ func (q query) lookup(ctx context.Context, server dnsServer, name string) ([]net
 	switch server.scheme {
 	case "local":
 		protocol = "udp"
-		for _, address := range q.network.DNSServers() {
+		servers := q.network.DNSServers()
+		for _, address := range servers[:min(len(servers), maxTargets)] {
 			targets = append(targets, netip.AddrPortFrom(address, q.s.dnsPort))
 		}
 		if len(targets) == 0 {
