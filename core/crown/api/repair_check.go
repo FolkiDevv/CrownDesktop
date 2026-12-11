@@ -21,14 +21,9 @@ const (
 	RepairStepTimeout = 30 * time.Second
 	// RepairVPNStepTimeout bounds «DNS через VPN»: the client may first start the connection for it.
 	RepairVPNStepTimeout = 150 * time.Second
-	// ClockTolerance: a clock off by more than this is a problem (connection-repair «Проверка времени на устройстве»).
-	ClockTolerance = 60 * time.Second
-)
-
-// The connection methods of RepairInputs.connection_method; "" when the client does not say.
-const (
-	connectionTUN         = "tun"
-	connectionSystemProxy = "system_proxy"
+	// ClockToleranceS: a clock off by more seconds than this is a problem (connection-repair «Проверка времени на
+	// устройстве»). Seconds, as the Date header tells the time.
+	ClockToleranceS = 60
 )
 
 var (
@@ -113,11 +108,6 @@ func RepairCheck(ctx context.Context, request *RepairCheckRequest) (*RepairStepR
 		return nil, fmt.Errorf("repair: step %q is done already", step)
 	}
 	inputs := request.GetInputs()
-	switch method := inputs.GetConnectionMethod(); method {
-	case "", connectionTUN, connectionSystemProxy:
-	default:
-		return nil, fmt.Errorf("repair: unknown connection method %q", method)
-	}
 	generation := run.begin(len(done) == 0)
 	started := repairNow()
 	if reason := repair.SkipReason(step, done); reason != "" {
@@ -246,9 +236,14 @@ func (s repairStep) whitelists() repair.StepResult {
 }
 
 // clock: «Время на устройстве». It needs a physical network, not a passed internet check: a clock far off breaks the
-// HTTPS of «Интернет без VPN», and netcheck still tells the time over HTTP.
+// HTTPS of «Интернет без VPN», and netcheck still tells the time over HTTP. Without any physical network it is
+// skipped/no_internet, as in Kotlin.
 func (s repairStep) clock(ctx context.Context) (repair.StepResult, error) {
-	measured, err := repairNet.Clock(ctx, s.network(), CheckConfig())
+	network := s.network()
+	if network == nil {
+		return repair.NotChecked(repair.SkipNoInternet), nil
+	}
+	measured, err := repairNet.Clock(ctx, network, CheckConfig())
 	if err != nil {
 		return repair.StepResult{}, err
 	}
@@ -256,7 +251,7 @@ func (s repairStep) clock(ctx context.Context) (repair.StepResult, error) {
 		return repair.NotChecked(repair.SkipNoTimeSource), nil
 	}
 	result := repair.Ok()
-	if offset := time.Duration(measured.OffsetSeconds) * time.Second; offset > ClockTolerance || offset < -ClockTolerance {
+	if offset := measured.OffsetSeconds; offset > ClockToleranceS || offset < -ClockToleranceS {
 		result = repair.Failed(repair.FindingClockOff)
 	}
 	result.Values = map[string]int64{repair.ValueClockOffsetS: measured.OffsetSeconds}

@@ -301,6 +301,7 @@ func TestRepairClock(t *testing.T) {
 		"ahead":         {61, repair.Fail},
 		"behind":        {-3600, repair.Fail},
 		"far behind":    {-86400 * 400, repair.Fail},
+		"centuries":     {-86400 * 365 * 300, repair.Fail},
 		"right, behind": {-59, repair.OK},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -323,8 +324,19 @@ func TestRepairClock(t *testing.T) {
 	}
 	t.Run("no time source", func(t *testing.T) {
 		f := useChecks(t)
+		f.physical = newFakeNetwork("wifi")
 		f.clock = func(context.Context, prober.Network) (repairClock, error) { return repairClock{}, nil }
 		wants(t, check(t, repair.Clock, nil, failed(repair.Internet, repair.FindingNothingAnswers)), repair.Skipped, repair.SkipNoTimeSource)
+	})
+	// No physical network at all: not checked for no internet, as in Kotlin, and nothing measured.
+	t.Run("no network", func(t *testing.T) {
+		f := useChecks(t)
+		internet := runInternet(t, f, nil, prober.Result{})
+		calls := f.calls.Load()
+		wants(t, check(t, repair.Clock, nil, internet), repair.Skipped, repair.SkipNoInternet)
+		if f.calls.Load() != calls {
+			t.Error("clock measured without a network")
+		}
 	})
 	// The clock needs no passed internet check: with none in the run it asks through the physical network of now.
 	t.Run("internet failed", func(t *testing.T) {
@@ -342,7 +354,7 @@ func TestRepairClock(t *testing.T) {
 
 func TestRepairDirectDNS(t *testing.T) {
 	network := newFakeNetwork("wifi")
-	inputs := &RepairInputs{DirectDns: "tls://1.1.1.1", ConnectionMethod: connectionTUN}
+	inputs := &RepairInputs{DirectDns: "tls://1.1.1.1", ConnectionMethod: "tun"}
 	for name, c := range map[string]struct {
 		measured repairDNS
 		status   repair.Status
@@ -381,7 +393,7 @@ func vpnReady() []*RepairStepResult {
 }
 
 func TestRepairVPNDNS(t *testing.T) {
-	inputs := &RepairInputs{RemoteDns: "https://dns.example/dns-query", ConnectionMethod: connectionSystemProxy, VpnConnected: true}
+	inputs := &RepairInputs{RemoteDns: "https://dns.example/dns-query", ConnectionMethod: "system_proxy", VpnConnected: true}
 	for name, c := range map[string]struct {
 		measured repairDNS
 		status   repair.Status
@@ -439,6 +451,7 @@ func TestRepairClientAndDependencies(t *testing.T) {
 
 func TestRepairStepTimesOut(t *testing.T) {
 	f := useChecks(t)
+	f.physical = newFakeNetwork("wifi")
 	repairTimeout = func(repair.Step) time.Duration { return 20 * time.Millisecond }
 	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
 		<-ctx.Done()
@@ -527,7 +540,6 @@ func TestRepairCheckRefusesBadKeys(t *testing.T) {
 		"unknown rollback":  {Step: "dns_direct", Done: []*RepairStepResult{passed(repair.Internet), {Step: "clock", Status: "ok", RolledBack: []string{"x"}}}},
 		"step twice":        {Step: "clock", Done: []*RepairStepResult{passed(repair.Internet), passed(repair.Internet)}},
 		"step done already": {Step: "internet", Done: []*RepairStepResult{passed(repair.Internet)}},
-		"unknown method":    {Step: "internet", Inputs: &RepairInputs{ConnectionMethod: "vpn_service"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, err := checkRPC(t, context.Background(), request); err == nil {
