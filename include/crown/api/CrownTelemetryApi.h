@@ -39,7 +39,8 @@ namespace Crown::API::Telemetry {
                 QString *coreError = nullptr);
 
     // The state blob to store and its revision. waitMs > 0 is a long poll as Crown::API::QueryAutoState: the core
-    // answers once the revision differs from knownRevision, or after waitMs (at most 20000).
+    // answers once the revision differs from knownRevision, or after waitMs (at most 20000). With waitMs <= 0 the core
+    // answers at once and knownRevision is not sent.
     crown::TelemetryState ExportState(::API::Client *client, bool *rpcOK, qint64 knownRevision = 0, int waitMs = 0,
                                       QString *coreError = nullptr);
 
