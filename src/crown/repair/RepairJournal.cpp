@@ -415,8 +415,10 @@ namespace Crown::Repair {
         auto next = std::make_shared<std::function<void()>>();
         *next = [settle, next, done] {
             if (settle->isEmpty()) {
+                // Copied first: clearing next destroys this very closure, done with it.
+                const auto finish = done;
                 *next = nullptr;
-                if (done) done();
+                if (finish) finish();
                 return;
             }
             const auto settler = settle->takeFirst();
