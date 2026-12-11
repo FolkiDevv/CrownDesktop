@@ -147,6 +147,9 @@ set(CROWN_SOURCES_AUTOSELECTOR
         src/crown/autoselector/ExhaustedPool.cpp
         src/crown/autoselector/WarmCutoff.h
         src/crown/autoselector/WarmCutoff.cpp
+        # #32: the managed «Авто» get the core's tuning at each Start
+        src/crown/connection/StartPrepare.h
+        src/crown/connection/StartPrepare.cpp
 )
 
 # ---- #9 Updates: the check, the download with its SHA-256, the silent installer on Windows ----

@@ -17,6 +17,8 @@ namespace Crown::AutoSelector {
         struct CrownManagedState {
             QMutex mu;
             QSet<int> ids;
+            int autoId = -1;
+            int autoWhitelistId = -1;
             // The network_since_ms each selector's cutoff was last logged for: one line per network, not per plan.
             QHash<int, qint64> logged;
         };
@@ -28,13 +30,17 @@ namespace Crown::AutoSelector {
 
         void crownLoadManaged() {
             auto *settings = Crown::CrownSettings::instance();
+            const int autoId = settings->value(QString::fromLatin1(kManagedAutoKey)).toInt(-1);
+            const int autoWhitelistId = settings->value(QString::fromLatin1(kManagedAutoWhitelistKey)).toInt(-1);
             QSet<int> ids;
-            for (const auto *key : {kManagedAutoKey, kManagedAutoWhitelistKey}) {
-                if (const int id = settings->value(QString::fromLatin1(key)).toInt(-1); id >= 0) ids.insert(id);
+            for (const int id : {autoId, autoWhitelistId}) {
+                if (id >= 0) ids.insert(id);
             }
             auto &s = crownManagedState();
             QMutexLocker lock(&s.mu);
             s.ids = ids;
+            s.autoId = autoId;
+            s.autoWhitelistId = autoWhitelistId;
         }
     } // namespace
 
@@ -52,6 +58,15 @@ namespace Crown::AutoSelector {
         auto &s = crownManagedState();
         QMutexLocker lock(&s.mu);
         return s.ids.contains(selectorID);
+    }
+
+    ManagedKind KindOf(int selectorID) {
+        if (selectorID < 0) return ManagedKind::None;
+        auto &s = crownManagedState();
+        QMutexLocker lock(&s.mu);
+        if (selectorID == s.autoId) return ManagedKind::Auto;
+        if (selectorID == s.autoWhitelistId) return ManagedKind::AutoWhitelist;
+        return ManagedKind::None;
     }
 
     qint64 WarmCutoffOf(qint64 networkSinceMs, qint64 nowS) {

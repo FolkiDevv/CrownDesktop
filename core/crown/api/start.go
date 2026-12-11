@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log"
 	"slices"
 	"sync"
 	"time"
@@ -142,8 +143,23 @@ func (s *Start) apply(options *option.Options) error {
 		if err != nil {
 			return E.Cause(err, "auto-selector tuning")
 		}
+		logTuned(options, s.managedTags)
 	}
 	return nil
+}
+
+// logTuned writes the check settings of each tuned selector to the core's log: the one place the tuned config shows.
+func logTuned(options *option.Options, tags []string) {
+	for _, outbound := range options.Outbounds {
+		selector, ok := outbound.Options.(*option.AutoSelectorOutboundOptions)
+		if !ok || !slices.Contains(tags, outbound.Tag) {
+			continue
+		}
+		passive := selector.Passive != nil && selector.Passive.Enabled
+		log.Printf("crown autotune: %q timeout %s, watch_interval %s, connectivity_url %s, passive %t, warm %d",
+			outbound.Tag, time.Duration(selector.Timeout), time.Duration(selector.WatchInterval), selector.ConnectivityURL, passive,
+			len(selector.Warm))
+	}
 }
 
 // Started finishes the Start of the core whose context is ctx: it sets the clash mode the overlay starts in, which the

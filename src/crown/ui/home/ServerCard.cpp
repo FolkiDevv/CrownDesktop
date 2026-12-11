@@ -71,7 +71,7 @@ namespace Crown::Ui {
         // connection) or may have been deleted in the classic interface; connectNow() makes it either way.
         const bool off = phase == ConnectionModel::Phase::Off;
         const auto current = choice->current();
-        const bool autoCard = off ? current.kind == Servers::Choice::Kind::Auto : profile->id == choice->autoProfileId();
+        const bool autoCard = off ? current.kind == Servers::Choice::Kind::Auto : choice->isAutoSelector(profile->id);
         const bool countryCard = off ? current.kind == Servers::Choice::Kind::Country
                                      : profile->id == choice->countryProfileId() && current.kind == Servers::Choice::Kind::Country;
 

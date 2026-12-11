@@ -23,8 +23,8 @@ namespace Crown::Servers::WhitelistKeywords {
 
     bool IsWhitelistServer(const QString &name, const QStringList &keywords);
 
-    // With CheckConfig::WlKeywords(), the bundled copy until stage 2 moves the source into the core.
-    const QStringList &Keywords();
+    // With CheckConfig::WlKeywords(): the core's configuration, the bundled copy until the core first answers.
+    QStringList Keywords();
     bool IsWhitelistServer(const QString &name);
 
 }

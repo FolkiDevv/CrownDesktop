@@ -19,6 +19,10 @@ namespace Crown::AutoSelector {
     // Any thread: whether selectorID is one of the managed selectors.
     bool IsManaged(int selectorID);
 
+    // Any thread: which of the managed selectors selectorID is.
+    enum class ManagedKind { None, Auto, AutoWhitelist };
+    ManagedKind KindOf(int selectorID);
+
     // Unix seconds before which a result was taken in another network, at nowS. networkSinceMs is
     // CrownQueryAutoState.network_since_ms: when the core's «Авто» session saw the physical network it is in now arrive,
     // 0 without a session or a network. Then the network is new or unknown, and no stored result counts (nowS + 1).

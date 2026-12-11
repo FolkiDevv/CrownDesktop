@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 #include "src/crown/servers/ServerCatalog.h"
@@ -39,10 +40,19 @@ namespace Crown::Servers {
     };
 
     // The server choice of the simple interface, one per process, main thread only. It owns the managed auto-selectors
-    // behind «Авто» and the chosen country (Crown::Managed, keys "servers.auto" and "servers.country"):
+    // behind «Авто» and the chosen country (Crown::Managed, keys "servers.auto", "servers.auto_whitelist" and
+    // "servers.country"):
     // - «Авто» runs the ordinary servers of every subscription in the priority strategy, the «Серверы для БС» as its last
     //   tier (the implicit tier of the members that match no tier); without any subscription, the own servers.
+    // - «Авто · белые списки» (#32) runs the same servers the other way round: the servers for whitelists first. The
+    //   choice «Авто» runs it in the mode «Белые списки», «Авто» in the others (Crown's TrafficModePlan.server).
+    //   Both tier filters come from the «Конфигурация проверок» of the core (CheckConfig); both have passive checks, and
+    //   the core tunes their check at each Start (core/crown/autotune).
     // - A country runs the servers of that subscription in that country that a name filter can tell apart.
+    // The two «Авто» are ensured at startup, after a subscription update or a group change and when the configuration
+    // changes, once the engine is idle (no start in flight, no connection); a selector deleted or edited in the classic
+    // interface comes back then, or at the next connection. A routing profile switched in the classic interface
+    // restarts the running selector as it is: the other «Авто» takes over at the next connection.
     // Choosing applies at once: while VPN is on, Crown::ConnectionModel reconnects; while off, the next connection uses it.
     class ServerChoice : public QObject {
         Q_OBJECT
@@ -63,7 +73,19 @@ namespace Crown::Servers {
         // The same without making or changing anything: -1 when the selector does not exist yet.
         int storedTarget() const;
 
+        // The managed «Авто» to run in a mode: made or refreshed unless it is runningId, which is never touched; -1 when
+        // the choice is not «Авто» or nothing can run. whitelistMode: the mode «Белые списки».
+        int autoTargetForMode(bool whitelistMode, int runningId);
+
+        // Makes or puts back the two managed «Авто» when there are servers; scheduleEnsure() does it once on the next
+        // turn of the event loop, however often it is asked before.
+        void ensureManaged();
+        void scheduleEnsure();
+
         int autoProfileId() const;
+        int autoWhitelistProfileId() const;
+        // One of the two managed «Авто».
+        bool isAutoSelector(int profileId) const;
         int countryProfileId() const;
         bool isManagedSelector(int profileId) const;
 
@@ -103,6 +125,17 @@ namespace Crown::Servers {
     private:
         explicit ServerChoice(QObject *parent = nullptr);
 
+        struct AutoPair {
+            int autoId = -1;
+            int whitelistId = -1;
+            bool autoChanged = false;
+            bool whitelistChanged = false;
+        };
+        // Both managed «Авто»; autoId -1 with error when there are no servers or «Авто» cannot be saved. A failed
+        // «Авто · белые списки» leaves whitelistId -1, and «Авто» stands in for it.
+        AutoPair ensureAutoPair(const ServerCatalog::Snapshot &snapshot, QString *error);
+        // One managed «Авто»: «Авто · белые списки» when whitelist, with its name and first tier.
+        int ensureAutoSelector(bool whitelist, const QList<int> &gids, QString *error, bool *changed);
         // changed: the selector's stored definition is new (Managed::Ensure).
         int ensureAuto(const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
         int ensureCountry(const Choice &choice, const ServerCatalog::Snapshot &snapshot, QString *error, bool *changed = nullptr);
@@ -111,6 +144,12 @@ namespace Crown::Servers {
 
         // The last pick runningPickChanged() reported; -2 = none since the last connection.
         int m_lastPick = -2;
+        bool m_ensureQueued = false;
+        // An ensure asked while the engine was busy, run once it is idle.
+        bool m_ensureHeld = false;
+        // The serials of the starts dispatched and not finished yet.
+        QSet<quint64> m_startsInFlight;
+        bool engineBusy() const;
     };
 
 }
