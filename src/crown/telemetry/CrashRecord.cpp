@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <type_traits>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -325,6 +326,20 @@ namespace Crown::CrashRecord {
             return static_cast<std::int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
         }
 
+#if defined(__APPLE__) && defined(__aarch64__)
+        // The arm64 thread-state accessors (<mach/arm/_structs.h>) return uintptr_t where the state is opaque and the
+        // __uint64_t field itself where it is not: unsigned long against unsigned long long, which reinterpret_cast
+        // refuses. A pointer is accepted too, should an SDK hand one out.
+        template <typename T> std::uintptr_t toAddress(T value) {
+            if constexpr (std::is_pointer_v<T>) {
+                return reinterpret_cast<std::uintptr_t>(value);
+            } else {
+                static_assert(std::is_integral_v<T>, "thread-state accessor returned neither an integer nor a pointer");
+                return static_cast<std::uintptr_t>(value);
+            }
+        }
+#endif
+
         // The pc the signal interrupted, to drop the handler's own frames from the walk; 0 where unknown.
         std::uintptr_t interruptedPc(void *context) {
             if (context == nullptr) return 0;
@@ -337,8 +352,8 @@ namespace Crown::CrashRecord {
             return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip);
 #elif defined(__APPLE__) && defined(__aarch64__)
 #ifdef __darwin_arm_thread_state64_get_pc
-            // The accessor gives a pointer (it strips pointer authentication where there is any).
-            return reinterpret_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss));
+            // The accessor strips pointer authentication where there is any.
+            return toAddress(__darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss));
 #else
             return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__pc);
 #endif
@@ -399,7 +414,7 @@ namespace Crown::CrashRecord {
             fp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rbp);
 #elif defined(__aarch64__)
 #ifdef __darwin_arm_thread_state64_get_fp
-            fp = reinterpret_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_fp(uc->uc_mcontext->__ss));
+            fp = toAddress(__darwin_arm_thread_state64_get_fp(uc->uc_mcontext->__ss));
 #else
             fp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__fp);
 #endif
@@ -419,7 +434,7 @@ namespace Crown::CrashRecord {
                 if (sp >= bottom && sp + sizeof(std::uintptr_t) <= top) caller = *reinterpret_cast<const std::uintptr_t *>(sp);
 #elif defined(__aarch64__)
 #ifdef __darwin_arm_thread_state64_get_lr
-                caller = reinterpret_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_lr(uc->uc_mcontext->__ss));
+                caller = toAddress(__darwin_arm_thread_state64_get_lr(uc->uc_mcontext->__ss));
 #else
                 caller = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__lr);
 #endif
