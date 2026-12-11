@@ -2647,8 +2647,8 @@
         <translation>Режим трафика</translation>
     </message>
     <message>
-        <source>With the VPN on, Crown reconnects to apply the mode.</source>
-        <translation>Если VPN включён, Crown переподключится, чтобы применить режим.</translation>
+        <source>With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes.</source>
+        <translation>Если VPN включён, «Авто» и «Умный» переключаются друг на друга без переподключения, а для остальных режимов Crown переподключится.</translation>
     </message>
     <message>
         <source>Done</source>

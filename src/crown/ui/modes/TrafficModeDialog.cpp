@@ -115,7 +115,7 @@ namespace Crown::Ui {
         dialog->contentLayout()->addWidget(list);
         if (current == TrafficModes::Mode::Custom) dialog->addParagraph(TrafficModes::description(TrafficModes::Mode::Custom));
         dialog->addParagraph(QCoreApplication::translate("Crown::Ui::TrafficModeDialog",
-                                                         "With the VPN on, Crown reconnects to apply the mode."));
+                                                         "With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes."));
         dialog->addButton(QCoreApplication::translate("Crown::Ui::TrafficModeDialog", "Done"));
         dialog->open(focus);
     }
