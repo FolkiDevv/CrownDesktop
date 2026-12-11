@@ -266,6 +266,14 @@ namespace Crown::Ui {
     // ---- Requests ----
 
     void Importer::pasteClipboard() {
+        readClipboard(Origin::Clipboard);
+    }
+
+    void Importer::pasteClipboardConfirmed() {
+        readClipboard(Origin::TrayClipboard);
+    }
+
+    void Importer::readClipboard(Origin origin) {
         const QString text = QGuiApplication::clipboard()->text();
         if (text.trimmed().isEmpty()) {
             notify(tr("The clipboard is empty. Copy a link first"));
@@ -273,7 +281,7 @@ namespace Crown::Ui {
         }
         // Read on purpose here: no offer of the same text when the window comes back.
         m_seen = Import::Text::Digest(text);
-        importText(text, Origin::Clipboard);
+        importText(text, origin);
     }
 
     void Importer::scanScreen() {
@@ -370,8 +378,11 @@ namespace Crown::Ui {
         using Kind = Import::Plan::Kind;
         switch (plan.kind) {
             case Kind::Empty:
-                if (request.origin == Origin::Clipboard) notify(tr("The clipboard is empty. Copy a link first"));
-                else showNotRecognized();
+                if (request.origin == Origin::Clipboard || request.origin == Origin::TrayClipboard) {
+                    notify(tr("The clipboard is empty. Copy a link first"));
+                } else {
+                    showNotRecognized();
+                }
                 done();
                 return;
             case Kind::NotRecognized:
@@ -393,13 +404,21 @@ namespace Crown::Ui {
             done();
             return;
         }
-        if (request.origin == Origin::External) confirm(plan);
+        if (request.origin == Origin::External || request.origin == Origin::TrayClipboard) confirm(plan, request.origin);
         else perform(plan);
     }
 
-    void Importer::confirm(const Import::Plan &plan) {
+    void Importer::confirm(const Import::Plan &plan, Origin origin) {
         auto *dialog = new InWindowDialog(m_window);
-        if (plan.kind == Import::Plan::Kind::Subscription) {
+        if (origin == Origin::TrayClipboard) {
+            // The words of the clipboard offer: the user asked for the clipboard, only not from the window.
+            dialog->setTitle(tr("Add from the clipboard?"));
+            if (plan.kind == Import::Plan::Kind::Subscription) {
+                dialog->addParagraph(tr("The clipboard holds a subscription link (%1).").arg(crownImportShortHost(Import::Text::HostOf(plan.url))));
+            } else {
+                dialog->addParagraph(tr("The clipboard holds %n server(s).", nullptr, plan.count));
+            }
+        } else if (plan.kind == Import::Plan::Kind::Subscription) {
             const QString host = crownImportShortHost(Import::Text::HostOf(plan.url));
             dialog->setTitle(tr("Add a subscription?"));
             dialog->addParagraph(plan.name.trimmed().isEmpty()
@@ -418,7 +437,7 @@ namespace Crown::Ui {
         // Esc or a click beside it cancels. Pushed aside by a dialog of another page, it comes back after that one.
         dialog->setDismissAction([this] { done(); });
         // Later: the other dialog is not on screen yet while this one closes for it.
-        dialog->setReplacedAction([this, plan] { QTimer::singleShot(0, this, [this, plan] { confirm(plan); }); });
+        dialog->setReplacedAction([this, plan, origin] { QTimer::singleShot(0, this, [this, plan, origin] { confirm(plan, origin); }); });
         dialog->setArmDelay(crownImportArmMs);
         present(dialog);
     }

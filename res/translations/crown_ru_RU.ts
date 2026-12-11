@@ -577,6 +577,10 @@
 <context>
     <name>Crown::Ui::CrownTray</name>
     <message>
+        <source>Add from the clipboard</source>
+        <translation>Добавить из буфера обмена</translation>
+    </message>
+    <message>
         <source>Open Crown</source>
         <translation>Открыть Crown</translation>
     </message>
@@ -617,6 +621,10 @@
         <translation>Отключение…</translation>
     </message>
     <message>
+        <source>Auto · %1</source>
+        <translation>Авто · %1</translation>
+    </message>
+    <message>
         <source>Connect</source>
         <translation>Подключить</translation>
     </message>
@@ -631,6 +639,38 @@
     <message>
         <source>Disconnect</source>
         <translation>Отключить</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Сервер</translation>
+    </message>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 мс</translation>
+    </message>
+    <message>
+        <source>Connects</source>
+        <translation>Подключается</translation>
+    </message>
+    <message>
+        <source>No answer</source>
+        <translation>Нет ответа</translation>
+    </message>
+    <message>
+        <source>My servers</source>
+        <translation>Мои серверы</translation>
+    </message>
+    <message>
+        <source>For whitelists</source>
+        <translation>Для белых списков</translation>
     </message>
 </context>
 <context>

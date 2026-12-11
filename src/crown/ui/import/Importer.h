@@ -31,6 +31,9 @@ namespace Crown::Ui {
             Clipboard,
             // A browser or another program: a crown:// link, a file opened with Crown. Confirmed before anything is added.
             External,
+            // The tray's «Добавить из буфера обмена» (#45): the clipboard, read from outside the window, so a subscription
+            // or servers are added only after «Добавить из буфера обмена?» in it.
+            TrayClipboard,
         };
 
         // The importer of the simple window `inWindow` belongs to; made on first use, it then watches the window for
@@ -38,6 +41,8 @@ namespace Crown::Ui {
         static Importer *Of(QWidget *inWindow);
 
         void pasteClipboard();
+        // pasteClipboard() with the confirmation: the tray's «Добавить из буфера обмена».
+        void pasteClipboardConfirmed();
         void scanScreen();
         void askLink();
         void chooseFiles();
@@ -60,7 +65,8 @@ namespace Crown::Ui {
         void next();
         void done();
         void apply(const Request &request, const Import::Plan &plan);
-        void confirm(const Import::Plan &plan);
+        void confirm(const Import::Plan &plan, Origin origin);
+        void readClipboard(Origin origin);
         void perform(const Import::Plan &plan);
         void subscribe(const Import::Plan &plan);
         void addServers(const Import::Plan &plan);
