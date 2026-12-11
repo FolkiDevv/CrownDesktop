@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestAURLEditMovesTheFlagBothWays(t *testing.T) {
 func TestDeletingOneOfTwoIsNoFarewellTheLastIs(t *testing.T) {
 	tm, _ := testTelemetry(true)
 	var transitions []Transition
-	tm.OnTransition = func(tr Transition) { transitions = append(transitions, tr) }
+	tm.SetHooks(func(tr Transition) { transitions = append(transitions, tr) }, nil)
 	if reconcile(tm, own1, own2, foreign) != TurnedOn || len(tm.Pairs()) != 2 {
 		t.Fatal(tm.Pairs())
 	}
@@ -397,7 +398,7 @@ func TestSetDeviceWaitsForTheRestore(t *testing.T) {
 func TestRestoredBodiesAreNormalized(t *testing.T) {
 	blob := func(body string) []byte {
 		return []byte(string(stateMagic) + `{"format":1,"sections":{"switch":{"enabled":true,"on_since":1,"pairs":[]},` +
-			`"queue":{"seq":1,"dropped":{"age":0,"overflow":0,"rejected":0},"events":[{"id":"a","seq":1,"vc":1,"t":1,` +
+			`"queue":{"seq":1,"dropped":{"age":0,"overflow":0,"rejected":0},"events":[{"id":"a","seq":1,"vc":1,"t":` + fmt.Sprint(nowT) + `,` +
 			`"body":` + body + `}]}}}`)
 	}
 	tm, _ := testTelemetry(true)
@@ -414,5 +415,84 @@ func TestRestoredBodiesAreNormalized(t *testing.T) {
 		if err := next.RestoreState(blob(body)); !errors.Is(err, errBadState) {
 			t.Fatal(body[:min(len(body), 20)], err)
 		}
+	}
+}
+
+// A blob with a good switch and a broken queue restores nothing: the switch is not half applied.
+func TestABrokenQueueTakesTheSwitchWithIt(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	pair := `{"sub":"` + SubHash("AAAA1111") + `","hwid":"TESTHWID00000001"}`
+	err := tm.RestoreState([]byte(string(stateMagic) + `{"format":1,"sections":{"switch":{"enabled":true,"on_since":1,` +
+		`"pairs":[` + pair + `]},"queue":{"seq":-1,"dropped":{"age":0,"overflow":0,"rejected":0},"events":[]}}}`))
+	if !errors.Is(err, errBadState) || tm.Enabled() || len(tm.Pairs()) != 0 || tm.OnSince() != 0 {
+		t.Fatal(err, tm.Enabled(), tm.Pairs(), tm.OnSince())
+	}
+}
+
+// After a restore, events wait for the first SetDevice: until then the app version, and so vc, is unknown.
+func TestEventsWaitForTheFirstSetDevice(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
+	next, _ := testTelemetry(true)
+	if err := next.RestoreState(blob); err != nil || !next.Enabled() {
+		t.Fatal(err)
+	}
+	next.Emit("connect_attempt", nil)
+	if next.Status().PendingEvents != 0 {
+		t.Fatal("queued without a version")
+	}
+	reconcile(next, own1)
+	next.Emit("connect_attempt", nil)
+	if events := next.Pending(10, MaxBytes); len(events) != 1 || events[0].VC != 10_000_003 {
+		t.Fatal(events)
+	}
+}
+
+// A blob stored over 7 days ago loses its old events on restore, counted as age, before Pending gives them out.
+func TestRestoreDropsWhatAgedWhileStored(t *testing.T) {
+	tm, c := testTelemetry(true)
+	reconcile(tm, own1)
+	tm.Emit("connect_attempt", nil)
+	c.now = t0.Add(6 * 24 * time.Hour)
+	tm.Emit("session_end", nil)
+	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
+	next, c := testTelemetry(true)
+	c.now = t0.Add(8 * 24 * time.Hour)
+	if err := next.RestoreState(blob); err != nil {
+		t.Fatal(err)
+	}
+	if events := next.Pending(10, MaxBytes); len(events) != 1 || next.Dropped() != (Dropped{Age: 1}) {
+		t.Fatal(events, next.Dropped())
+	}
+}
+
+// After an update the events of the old version still go with their own vn and core.
+func TestTheHeaderCarriesTheVersionOfItsEvents(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	tm.Emit("connect_attempt", nil)
+	tm.SetDevice(subs(own1), Device{AppVersion: "1.0.0-pre.4"})
+	tm.Emit("connect_attempt", nil)
+	old, current := tm.Header(10_000_003), tm.Header(10_000_004)
+	if old.VN != "1.0.0-pre.3" || old.Core != "1.0.0-pre.3" || current.VN != "1.0.0-pre.4" {
+		t.Fatal(old.VN, old.Core, current.VN)
+	}
+}
+
+// A HWID the contract refuses makes no pair: a batch with it would fail. The subscription still turns telemetry on,
+// and the header then has an empty list, never null.
+func TestAHWIDOutsideTheContractMakesNoPair(t *testing.T) {
+	for _, hwid := range []string{"my_pc", "short", "TESTHWID 0001", strings.Repeat("A", 65)} {
+		if pairs := Identities([]Subscription{{URL: own1, HWID: hwid}}, domains); len(pairs) != 0 {
+			t.Fatal(hwid, pairs)
+		}
+	}
+	tm, _ := testTelemetry(true)
+	if _, transition := tm.setDevice([]Subscription{{URL: own1, HWID: "my_pc"}}, Device{}); transition != TurnedOn {
+		t.Fatal(transition)
+	}
+	if raw, _ := json.Marshal(tm.Header(0)); !strings.Contains(string(raw), `"identities":[]`) {
+		t.Fatal(string(raw))
 	}
 }

@@ -124,15 +124,15 @@ func TestHashIsSha256OfThePrefixedShortUUID(t *testing.T) {
 
 func TestTwoOwnSubscriptionsAndAForeignOneGiveTwoPairs(t *testing.T) {
 	pairs := Identities([]Subscription{
-		{"https://example.org/AAAA1111", "hwid-1"},
-		{"https://foreign.net/BBBB2222", "hwid-f"},
-		{"https://sub.example.org/CCCC3333/json", "hwid-2"},
-		{"https://example.org/AAAA1111", "hwid-1"},
-		{"https://example.org/", "hwid-3"},
+		{"https://example.org/AAAA1111", "HWID-000001"},
+		{"https://foreign.net/BBBB2222", "HWID-00000F"},
+		{"https://sub.example.org/CCCC3333/json", "HWID-000002"},
+		{"https://example.org/AAAA1111", "HWID-000001"},
+		{"https://example.org/", "HWID-000003"},
 		{"https://example.org/DDDD4444", ""},
 		{"https://example.org/EEEE5555", "bad\nvalue"},
 	}, domains)
-	want := []Identity{{SubHash("AAAA1111"), "hwid-1"}, {SubHash("CCCC3333"), "hwid-2"}}
+	want := []Identity{{SubHash("AAAA1111"), "HWID-000001"}, {SubHash("CCCC3333"), "HWID-000002"}}
 	if len(pairs) != 2 || pairs[0] != want[0] || pairs[1] != want[1] {
 		t.Fatal(pairs)
 	}
@@ -147,7 +147,7 @@ func TestTwoOwnSubscriptionsAndAForeignOneGiveTwoPairs(t *testing.T) {
 func TestAtMost16Pairs(t *testing.T) {
 	var subs []Subscription
 	for i := range 20 {
-		subs = append(subs, Subscription{URL: "https://example.org/Sub" + strings.Repeat("x", i+1), HWID: "hwid"})
+		subs = append(subs, Subscription{URL: "https://example.org/Sub" + strings.Repeat("x", i+1), HWID: "HWID-000001"})
 	}
 	if pairs := Identities(subs, domains); len(pairs) != MaxIdentities || pairs[0].Sub != SubHash("Subx") {
 		t.Fatal(len(pairs))

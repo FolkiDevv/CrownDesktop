@@ -14,8 +14,6 @@ const (
 	subHashPrefix = "crown-telemetry:"
 	// MaxIdentities caps the identity pairs of a batch (contract BatchHeader.identities).
 	MaxIdentities = 16
-	// maxHeaderValue: a HWID at least this long is not sent (Crown RequestIdentity.MAX_HEADER_VALUE).
-	maxHeaderValue = 1000
 )
 
 // clientTypes are the last path segments of a Remnawave subscription URL that name a client format, not the user:
@@ -86,10 +84,12 @@ func ShortUUID(rawURL string) string {
 // SubHash is sha256("crown-telemetry:" + shortUuid), 64 lowercase hex digits.
 func SubHash(shortUUID string) string { return sha256Hex(subHashPrefix + shortUUID) }
 
-// usableHeaderValue: a HWID the client would send in a header (Crown RequestIdentity.usableHeaderValue).
-func usableHeaderValue(value string) bool {
-	return value != "" && len(value) < maxHeaderValue && !strings.ContainsAny(value, "\r\n")
-}
+// usableHeaderValue: a HWID the backend takes in a pair, the contract's Identity.hwid. Stricter than Crown's
+// RequestIdentity.usableHeaderValue: the desktop lets the user set any HWID of a group, and a pair the contract refuses
+// would fail every batch (422).
+func usableHeaderValue(value string) bool { return hwidRe.MatchString(value) }
+
+var hwidRe = regexp.MustCompile(`^[a-zA-Z0-9=-]{10,64}$`)
 
 // Identities are the identity pairs of the own subscriptions among subs, in their order, without repeats, at most
 // MaxIdentities. An own subscription without a shortUuid or a usable HWID has no pair; foreign ones never appear.

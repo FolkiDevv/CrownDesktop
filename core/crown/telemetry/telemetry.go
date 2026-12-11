@@ -82,10 +82,12 @@ type Telemetry struct {
 	// server runs each call in its own goroutine, and a SetDevice sent before the restore answered waits for it.
 	restoring sync.Mutex
 
-	// OnTransition runs after a SetDevice turned telemetry on or off, outside the lock (#100: the farewell send).
-	OnTransition func(Transition)
-	// SendStatus gives the sender's part of Status (#100).
-	SendStatus func() SendStatus
+	// onTransition runs after a SetDevice turned telemetry on or off, outside the lock (#100: the farewell send).
+	onTransition func(Transition)
+	// sendStatus gives the sender's part of Status (#100).
+	sendStatus func() SendStatus
+	// deviceSet: a SetDevice came, so the app version of the events is known.
+	deviceSet bool
 }
 
 func newTelemetry(config Config, now func() time.Time, mono func() int64, net func() NetContext) *Telemetry {
@@ -169,6 +171,7 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 	t.access.Lock()
 	t.restoreClosed = true
 	t.device = device
+	t.deviceSet = true
 	transition := NoChange
 	if t.config.Configured() {
 		hashes := t.config.DomainHashes
@@ -192,7 +195,7 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 		}
 	}
 	enabled := t.enabledLocked()
-	hook := t.OnTransition
+	hook := t.onTransition
 	t.access.Unlock()
 	t.restoring.Unlock()
 	if transition != NoChange {
@@ -291,11 +294,12 @@ func (t *Telemetry) enqueue(eventType string, fields []byte, process string, hap
 	now := t.now()
 	t.access.Lock()
 	defer t.access.Unlock()
-	if !t.enabledLocked() || (!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
+	// Until the first SetDevice the app version is unknown: a restored switch can be on, but an event would carry vc 0.
+	if !t.enabledLocked() || !t.deviceSet || (!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
 		return false, nil
 	}
 	e := envelope{ID: NewID(), Type: eventType, T: now.UnixMilli(), Mono: t.mono(), Process: process, Net: net}
-	result, err := t.queue.insert(e.ID, VersionCode(t.device.AppVersion), e.T, e.T, func(seq int64) ([]byte, error) {
+	result, err := t.queue.insert(e.ID, VersionCode(t.device.AppVersion), t.device.AppVersion, e.T, e.T, func(seq int64) ([]byte, error) {
 		e.Seq = seq
 		return e.body(fields)
 	})
@@ -345,17 +349,39 @@ func (t *Telemetry) SubtractDropped(reported Dropped) {
 	t.bumpLocked()
 }
 
-// Header is the header of a batch of events of version vc sent now (#100), without the route.
+// SetHooks sets the sender's hooks (#100): onTransition runs after a SetDevice turned telemetry on or off, outside the
+// lock (the farewell send); sendStatus gives the sender's part of Status. Either may be nil.
+func (t *Telemetry) SetHooks(onTransition func(Transition), sendStatus func() SendStatus) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	t.onTransition, t.sendStatus = onTransition, sendStatus
+}
+
+// Header is the header of a batch of events of version vc sent now (#100), without the route. vn and core are those the
+// queued events of vc were recorded on (the events of an earlier app version stay after an update), the current
+// version when none is queued. Without identity pairs (own subscriptions without a shortUuid or a HWID the contract
+// takes) the contract refuses the batch: the sender sends nothing while Identities is empty.
 func (t *Telemetry) Header(vc int64) BatchHeader {
 	t.access.Lock()
 	defer t.access.Unlock()
+	version := t.device.AppVersion
+	for _, e := range t.queue.events {
+		if e.VC == vc && e.VN != "" {
+			version = e.VN
+			break
+		}
+	}
+	identities := slices.Clone(t.sw.Pairs)
+	if identities == nil {
+		identities = []Identity{}
+	}
 	return BatchHeader{
 		Schema:     Schema,
-		Identities: slices.Clone(t.sw.Pairs),
+		Identities: identities,
 		VC:         vc,
-		VN:         t.device.AppVersion,
+		VN:         version,
 		// The desktop core ships with the client, one version for both.
-		Core:      t.device.AppVersion,
+		Core:      version,
 		Model:     t.device.Model,
 		ABI:       runtime.GOARCH,
 		SentT:     t.now().UnixMilli(),
@@ -369,7 +395,7 @@ func (t *Telemetry) Header(vc int64) BatchHeader {
 func (t *Telemetry) Status() Status {
 	t.access.Lock()
 	status := Status{Enabled: t.enabledLocked(), PendingEvents: len(t.queue.events)}
-	send := t.SendStatus
+	send := t.sendStatus
 	t.access.Unlock()
 	if send != nil {
 		status.SendStatus = send()
@@ -485,6 +511,8 @@ func (t *Telemetry) RestoreState(data []byte) error {
 		return errBadState
 	}
 	t.access.Lock()
+	// A blob stored long ago may hold events past MaxAgeMs: they go now, counted as age, before Pending gives them out.
+	q.trimAge(t.now().UnixMilli())
 	t.sw, t.queue = sw, q
 	t.bumpLocked()
 	t.access.Unlock()

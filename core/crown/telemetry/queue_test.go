@@ -17,7 +17,7 @@ var nowT = int64(1_796_212_800_000)
 // put queues an event with this id and body (a JSON string of it) at t, as the store tests insert rows.
 func put(q *queue, id, body string, t int64) (insertResult, error) {
 	raw, _ := json.Marshal(body)
-	return q.insert(id, 42, t, nowT, func(int64) ([]byte, error) { return raw, nil })
+	return q.insert(id, 42, "1.0.0-pre.3", t, nowT, func(int64) ([]byte, error) { return raw, nil })
 }
 
 // bodyOf is a body of exactly n bytes.
@@ -136,7 +136,7 @@ func TestRemovedRowsCountAsRejectedOnlyWhenRefused(t *testing.T) {
 func TestPendingGivesTheOldestVersionFirstWithinTheLimits(t *testing.T) {
 	var q queue
 	add := func(id string, vc int64) {
-		q.insert(id, vc, nowT, nowT, func(int64) ([]byte, error) { return []byte(`"` + bodyOf(100) + `"`), nil })
+		q.insert(id, vc, "", nowT, nowT, func(int64) ([]byte, error) { return []byte(`"` + bodyOf(100) + `"`), nil })
 	}
 	add("a1", 1)
 	add("b1", 2)

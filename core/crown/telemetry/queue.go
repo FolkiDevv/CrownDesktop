@@ -25,9 +25,11 @@ var ErrEventTooBig = errors.New("telemetry: the event is over 64 KiB")
 
 // QueuedEvent is an event as the queue keeps it and Pending gives it out: Body is the event JSON with its seq.
 type QueuedEvent struct {
-	ID   string          `json:"id"`
-	Seq  int64           `json:"seq"`
-	VC   int64           `json:"vc"`
+	ID  string `json:"id"`
+	Seq int64  `json:"seq"`
+	VC  int64  `json:"vc"`
+	// VN is the app version the event was recorded on, for the batch header (vn, core) of its vc.
+	VN   string          `json:"vn"`
 	T    int64           `json:"t"`
 	Body json.RawMessage `json:"body"`
 }
@@ -64,7 +66,7 @@ const (
 )
 
 // insert queues an event built by build with the next seq, then applies the age and size limits at nowT.
-func (q *queue) insert(id string, vc, t int64, nowT int64, build func(seq int64) ([]byte, error)) (insertResult, error) {
+func (q *queue) insert(id string, vc int64, vn string, t, nowT int64, build func(seq int64) ([]byte, error)) (insertResult, error) {
 	if q.ids[id] {
 		return duplicate, nil
 	}
@@ -77,7 +79,7 @@ func (q *queue) insert(id string, vc, t int64, nowT int64, build func(seq int64)
 		return tooBig, ErrEventTooBig
 	}
 	q.seq++
-	q.add(QueuedEvent{ID: id, Seq: q.seq, VC: vc, T: t, Body: body})
+	q.add(QueuedEvent{ID: id, Seq: q.seq, VC: vc, VN: vn, T: t, Body: body})
 	q.trimAge(nowT)
 	q.trimOverflow()
 	return inserted, nil
@@ -202,7 +204,7 @@ func loadQueue(s queueSection) (queue, error) {
 		} else {
 			return queue{}, errBadState
 		}
-		if e.ID == "" || len(e.ID) > 64 || q.ids[e.ID] || e.Seq <= last || e.Seq > s.Seq || len(e.Body) > MaxEventBytes ||
+		if e.ID == "" || len(e.ID) > 64 || len(e.VN) > 64 || q.ids[e.ID] || e.Seq <= last || e.Seq > s.Seq || len(e.Body) > MaxEventBytes ||
 			!json.Valid(e.Body) {
 			return queue{}, errBadState
 		}
