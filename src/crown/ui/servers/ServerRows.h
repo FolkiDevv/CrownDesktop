@@ -1,11 +1,11 @@
 #pragma once
 
+#include <QLabel>
 #include <QWidget>
 
 #include "src/crown/ui/widgets/Pressable.h"
 
 class QHBoxLayout;
-class QLabel;
 class QVBoxLayout;
 
 namespace Crown::Ui {
@@ -112,22 +112,72 @@ namespace Crown::Ui {
         QLabel *m_note;
     };
 
-    // A subscription's card above its countries (the mockup's .subcard), minimal for #40: the name, the counts,
-    // «Обновить» and «⋯». The traffic left, the term and the provider's messages come with #43.
-    class SubscriptionCard : public QWidget {
+    // One line of text cut to the width with «…»; the whole text is its tool tip and accessible name.
+    class ElidedLabel : public QLabel {
         Q_OBJECT
 
     public:
-        SubscriptionCard(const QString &name, const QString &counts, QWidget *parent = nullptr);
-        IconButton *refreshButton() const { return m_refresh; }
-        IconButton *moreButton() const { return m_more; }
+        explicit ElidedLabel(QWidget *parent = nullptr);
+        void setFullText(const QString &text);
+        QSize minimumSizeHint() const override;
+
+    protected:
+        void resizeEvent(QResizeEvent *event) override;
+
+    private:
+        void elide();
+
+        QString m_full;
+    };
+
+    // The traffic meter of a subscription card (the mockup's .meter): the share left, on the primary colour.
+    class SubscriptionMeter : public QWidget {
+        Q_OBJECT
+
+    public:
+        explicit SubscriptionMeter(QWidget *parent = nullptr);
+        // 0..1.
+        void setShare(double share);
 
     protected:
         void paintEvent(QPaintEvent *event) override;
 
     private:
+        double m_share = 0;
+    };
+
+    // A subscription's card above its countries (the mockup's .subcard): the name and the counts, «Обновить» and «⋯»;
+    // under them what the provider sends (#43): the traffic meter, the traffic left and the term, one line of its
+    // announcement.
+    class SubscriptionCard : public QWidget {
+        Q_OBJECT
+
+    public:
+        struct Details {
+            // Subscriptions::Texts::LeftShare: negative hides the meter.
+            double leftShare = -1;
+            // The traffic and the term in one line; empty hides it.
+            QString line;
+            // One line of the announcement, cut to the width; empty hides it.
+            QString announce;
+        };
+
+        SubscriptionCard(const QString &name, const QString &counts, QWidget *parent = nullptr);
+        IconButton *refreshButton() const { return m_refresh; }
+        IconButton *moreButton() const { return m_more; }
+        void setDetails(const Details &details);
+
+    protected:
+        void paintEvent(QPaintEvent *event) override;
+
+    private:
+        QString m_name;
         IconButton *m_refresh;
         IconButton *m_more;
+        SubscriptionMeter *m_meter;
+        QLabel *m_line;
+        QWidget *m_announceRow;
+        ElidedLabel *m_announce;
     };
 
 }

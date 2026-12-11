@@ -25,6 +25,9 @@
 
 #include "3rdparty/QrDecoder.h"
 #include "include/configs/sub/GroupUpdater.hpp"
+#include "include/database/DatabaseManager.h"
+#include "include/database/GroupsRepo.h"
+#include "include/database/entities/Group.h"
 #include "include/engine/services/GroupService.h"
 #include "include/engine/services/ImportService.h"
 #include "include/global/Logger.hpp"
@@ -35,6 +38,7 @@
 #include "src/crown/import/ImportText.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/servers/SubscriptionDialogs.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -235,6 +239,20 @@ namespace {
         }
         if (const auto error = Engine::GroupService::Delete(gid)) {
             LOG_WARN(QStringLiteral("crown import: the failed subscription group %1 stays: %2").arg(gid).arg(error->message));
+        }
+    }
+
+    // A subscription added by a link without a name of its own is named after the host; the provider's Profile-Title
+    // names it better once the first download brought it (as Crown for Android does, SimpleImport.updateAutomatically).
+    void crownImportNameByProvider(int gid) {
+        const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
+        if (group == nullptr) return;
+        QString title = crownImportLine(group->sub_info.title).left(crownImportMaxName);
+        if (!title.isEmpty() && title.back().isHighSurrogate()) title.chop(1);
+        if (title.isEmpty() || title == group->name) return;
+        group->name = title;
+        if (const auto refusal = Engine::GroupService::Save(group)) {
+            LOG_WARN(QStringLiteral("crown import: the subscription %1 keeps its name: %2").arg(gid).arg(refusal->message));
         }
     }
 
@@ -475,17 +493,24 @@ namespace Crown::Ui {
         });
 
         QPointer<Importer> guard(this);
+        const bool named = !name.isEmpty();
         // The outcome always comes: GroupUpdater::drain() answers every queued refresh, and the download has a timeout.
         Subscription::updater()->RefreshWithOutcome(gid, Subscription::GroupUpdater::Surface::Log,
-                                                    [guard, finished, gid](const Subscription::UpdateOutcome &outcome) {
-            runOnUiThread([guard, finished, gid, outcome] {
+                                                    [guard, finished, gid, named](const Subscription::UpdateOutcome &outcome) {
+            runOnUiThread([guard, finished, gid, named, outcome] {
                 *finished = true;
                 const bool loaded = outcome.ok();
                 if (!loaded) crownImportDropGroup(gid);
+                if (loaded && !named) crownImportNameByProvider(gid);
                 if (guard == nullptr) return;
                 guard->m_subscribing = false;
                 guard->closeBusy();
-                if (loaded) {
+                // The first subscription gets its summary (#43): what it holds and what Crown turned on for it.
+                InWindowDialog *summary = nullptr;
+                if (loaded && SubscriptionDialogs::OnlySubscription(gid)) summary = SubscriptionDialogs::Summary(guard->m_window, gid);
+                if (summary != nullptr) {
+                    guard->present(summary);
+                } else if (loaded) {
                     guard->notify(Importer::tr("Subscription added: %n server(s)", nullptr, outcome.added + outcome.updated + outcome.kept));
                 } else {
                     QStringList paragraphs{Importer::tr("The subscription did not load, so nothing was added. Check the link and the "

@@ -174,6 +174,73 @@
     </message>
 </context>
 <context>
+    <name>Crown::Subscriptions</name>
+    <message>
+        <source>%1 TB</source>
+        <translation>%1 ТБ</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 ГБ</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 МБ</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 КБ</translation>
+    </message>
+    <message>
+        <source>Unlimited traffic</source>
+        <translation>Трафик без ограничений</translation>
+    </message>
+    <message>
+        <source>%1 left of %2</source>
+        <translation>Осталось %1 из %2</translation>
+    </message>
+    <message>
+        <source>Unlimited</source>
+        <translation>Без ограничений</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>Осталось %1</translation>
+    </message>
+    <message>
+        <source>Ended on %1</source>
+        <translation>Закончилась %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Valid until %1, %n day(s) left</source>
+        <translation>
+            <numerusform>Действует до %1, осталось %n день</numerusform>
+            <numerusform>Действует до %1, осталось %n дня</numerusform>
+            <numerusform>Действует до %1, осталось %n дней</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>daily</source>
+        <translation>ежедневно</translation>
+    </message>
+    <message numerus="yes">
+        <source>every %n h</source>
+        <translation>
+            <numerusform>каждый %n ч</numerusform>
+            <numerusform>каждые %n ч</numerusform>
+            <numerusform>каждые %n ч</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>every %n min</source>
+        <translation>
+            <numerusform>каждую %n мин</numerusform>
+            <numerusform>каждые %n мин</numerusform>
+            <numerusform>каждые %n мин</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>Crown::Telemetry::RemoteChangeText</name>
     <message>
         <source>Settings changed by the administrator</source>
@@ -2066,7 +2133,27 @@
         <translation>Не удалось вернуть сервер: %1</translation>
     </message>
     <message>
+        <source>Could not open the page</source>
+        <translation>Обновлено только что</translation>
+    </message>
+    <message>
+        <source>Personal account</source>
+        <translation>Личный кабинет</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>Поддержка</translation>
+    </message>
+    <message>
+        <source>All parameters</source>
+        <translation>Все параметры</translation>
+    </message>
+    <message>
         <source>Delete the subscription</source>
+        <translation>Удалить подписку</translation>
+    </message>
+    <message>
+        <source>The subscription was deleted while you were editing it</source>
         <translation>Удалить подписку</translation>
     </message>
     <message>
@@ -2217,6 +2304,93 @@
     <message>
         <source>Manage the subscription</source>
         <translation>Управление подпиской</translation>
+    </message>
+    <message>
+        <source>Your subscription %1</source>
+        <translation>Обновить подписку</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::SubscriptionDialogs</name>
+    <message>
+        <source>Share the subscription</source>
+        <translation>Поделиться подпиской</translation>
+    </message>
+    <message>
+        <source>The link is personal: whoever has it uses your subscription and its traffic. Share it only with your own devices.</source>
+        <translation>Ссылка личная: кто её получит, будет пользоваться вашей подпиской и её трафиком. Передавайте её только на свои устройства.</translation>
+    </message>
+    <message>
+        <source>QR code of the subscription link</source>
+        <translation>QR-код ссылки на подписку</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Copy the link</source>
+        <translation>Скопировать ссылку</translation>
+    </message>
+    <message>
+        <source>The link is copied</source>
+        <translation>Ссылка скопирована</translation>
+    </message>
+    <message>
+        <source>Subscription added</source>
+        <translation>Подписка добавлена</translation>
+    </message>
+    <message>
+        <source>Subscription</source>
+        <translation>Подписка</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n server(s)</source>
+        <translation>
+            <numerusform>%n сервер</numerusform>
+            <numerusform>%n сервера</numerusform>
+            <numerusform>%n серверов</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>in %n country(ies)</source>
+        <translation>
+            <numerusform>в %n стране</numerusform>
+            <numerusform>в %n странах</numerusform>
+            <numerusform>в %n странах</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Servers</source>
+        <translation>Серверы</translation>
+    </message>
+    <message>
+        <source>Traffic</source>
+        <translation>Трафик</translation>
+    </message>
+    <message>
+        <source>Term</source>
+        <translation>Срок</translation>
+    </message>
+    <message>
+        <source>«Auto»: the best server is chosen by itself</source>
+        <translation>«Авто»: лучший сервер выбирается сам</translation>
+    </message>
+    <message>
+        <source>Subscription updates: %1</source>
+        <translation>Обновление подписки: %1</translation>
+    </message>
+    <message>
+        <source>Smart mode: Russian sites go directly</source>
+        <translation>Умный режим: российские сайты — напрямую</translation>
+    </message>
+    <message>
+        <source>We turned on:</source>
+        <translation>Мы включили:</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Готово</translation>
     </message>
 </context>
 <context>

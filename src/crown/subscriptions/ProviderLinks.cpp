@@ -1,0 +1,55 @@
+#include "src/crown/subscriptions/ProviderLinks.h"
+
+#include <QRegularExpression>
+
+namespace Crown::Subscriptions::ProviderLinks {
+
+    namespace {
+
+        // `//host…` with a host before the path, query or fragment, after any user info and before any port.
+        bool crownProviderHasHost(QStringView rest) {
+            if (!rest.startsWith(u"//")) return false;
+            QStringView authority = rest.mid(2);
+            for (qsizetype i = 0; i < authority.size(); ++i) {
+                const QChar c = authority.at(i);
+                if (c == u'/' || c == u'?' || c == u'#' || c == u'\\') {
+                    authority = authority.left(i);
+                    break;
+                }
+            }
+            QStringView host = authority.mid(authority.lastIndexOf(u'@') + 1);
+            // An IPv6 literal keeps its colons.
+            if (host.startsWith(u'[')) {
+                const qsizetype end = host.indexOf(u']');
+                if (end < 0) return false;
+                host = host.mid(1, end - 1);
+            } else if (const qsizetype colon = host.indexOf(u':'); colon >= 0) {
+                host = host.left(colon);
+            }
+            if (host.trimmed().isEmpty()) return false;
+            for (const QChar c : host) {
+                if (c.isSpace() || c.category() == QChar::Other_Control) return false;
+            }
+            return true;
+        }
+
+    }
+
+    QString Safe(const QString &raw, bool allowTg) {
+        const QString text = raw.trimmed();
+        static const QRegularExpression scheme(QStringLiteral("^([A-Za-z][A-Za-z0-9+.\\-]*):"));
+        const auto match = scheme.match(text);
+        if (!match.hasMatch()) return {};
+        // No line breaks or other control characters anywhere: the link is shown and handed to the system as one line.
+        for (const QChar c : text) {
+            if (c.category() == QChar::Other_Control) return {};
+        }
+        const QString name = match.captured(1).toLower();
+        if (name == QLatin1String("http") || name == QLatin1String("https")) {
+            return crownProviderHasHost(QStringView(text).mid(name.size() + 1)) ? text : QString();
+        }
+        if (name == QLatin1String("tg")) return allowTg ? text : QString();
+        return {};
+    }
+
+}

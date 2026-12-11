@@ -131,18 +131,18 @@ namespace Configs {
         return changedKeys;
     }
 
-    static QStringView SubStrBefore(QStringView str, QStringView sub) {
-        const qsizetype pos = str.indexOf(sub);
-        return pos == -1 ? str : str.left(pos);
-    }
-
     QString SettingsRepo::GetUserAgent(bool isDefault) const {
         if (user_agent.isEmpty() || isDefault) {
-            const QStringView version = SubStrBefore(QStringLiteral(NKR_VERSION), u"-");
-            if (version.contains(u'.')) {
-                return QStringLiteral("Throne/") + version.toString();
-            }
-            return QStringLiteral("Throne/1.0.0");
+            // Crown (#43): Crown/<Windows|Linux|macOS>/<version>, as Crown for Android names itself to the panels.
+#if defined(Q_OS_WIN)
+            const QString os = QStringLiteral("Windows");
+#elif defined(Q_OS_MACOS)
+            const QString os = QStringLiteral("macOS");
+#else
+            const QString os = QStringLiteral("Linux");
+#endif
+            const QString version = QStringLiteral(NKR_VERSION).trimmed();
+            return QStringLiteral("Crown/%1/%2").arg(os, version.contains(u'.') ? version : QStringLiteral("1.0.0"));
         }
         return user_agent;
     }
