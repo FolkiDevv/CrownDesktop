@@ -326,6 +326,14 @@ void SnapshotTest::aCustomDnsGivesOnlySchemeAndHost() {
     QCOMPARE(canonical(setting(alsoHidden, "direct_dns")),
              QStringLiteral(R"([{"host":"max.rethinkdns.com","scheme":"https"},{"host":"2a07:a8c0::"}])"));
     QVERIFY(absent(alsoHidden, {"a1b2c3d4e5", "stamp9", "cd12"}));
+    Configs::SettingsValues nets;
+    nets.remote_dns = "tls://[2a07:a8c0::ab:cd12]:853";
+    nets.direct_dns = "2a06:98c1:54::1a2b, 2a07:a8c2::1";
+    const auto netsHidden = build(input(nets));
+    QCOMPARE(canonical(setting(netsHidden, "remote_dns")), QStringLiteral(R"({"host":"2a07:a8c0::","scheme":"tls"})"));
+    QCOMPARE(canonical(setting(netsHidden, "direct_dns")),
+             QStringLiteral(R"([{"host":"2a06:98c1:54::"},{"host":"2a07:a8c2::1"}])"));
+    QVERIFY(absent(netsHidden, {"cd12", "1a2b"}));
 }
 
 void SnapshotTest::aDefaultOrBuiltInAddressGoesAsItIs() {

@@ -372,10 +372,15 @@ namespace Crown::Telemetry::SettingsSnapshot {
         for (const auto &suffix : accountSuffixes) {
             if (host.endsWith(u'.' + suffix)) host = suffix;
         }
-        // NextDNS gives each account its own IPv6 addresses in 2a07:a8c0::/32 and 2a07:a8c1::/32: only the network goes.
+        // Services that give each account its own IPv6 address: only the network goes. NextDNS: 2a07:a8c0::/32 and
+        // 2a07:a8c1::/32; Cloudflare Zero Trust DNS locations: 2a06:98c1:54::/48.
         if (plain && host.contains(u':')) {
-            static const QHostAddress nextDns(QStringLiteral("2a07:a8c0::"));
-            if (QHostAddress(host).isInSubnet(nextDns, 31)) host = QStringLiteral("2a07:a8c0::");
+            static const std::pair<QHostAddress, int> accountNets[] = {{QHostAddress(QStringLiteral("2a07:a8c0::")), 31},
+                                                                       {QHostAddress(QStringLiteral("2a06:98c1:54::")), 48}};
+            const QHostAddress address(host);
+            for (const auto &[net, prefix] : accountNets) {
+                if (address.isInSubnet(net, prefix)) host = net.toString();
+            }
         }
         if (!plain) return std::nullopt;
         return std::make_pair(scheme, host);
