@@ -288,9 +288,8 @@ set(CROWN_SOURCES
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
-# Crown's Qt tests, run by ctest: `cmake -DCROWN_TESTS=ON`, `cmake --build build --target crown_snapshot_test`,
-# `ctest --test-dir build`. Each test builds only the pure sources it covers, without the app.
-option(CROWN_TESTS "Build Crown's Qt tests (ctest)" OFF)
+# The settings snapshot test (CROWN_TESTS, above), run by ctest: `cmake --build build --target crown_snapshot_test`,
+# `ctest --test-dir build`. It builds only the pure sources it covers, without the app.
 if (CROWN_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -307,6 +306,7 @@ if (CROWN_TESTS)
     set_property(TARGET crown_snapshot_test PROPERTY AUTOMOC ON)
     target_include_directories(crown_snapshot_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(crown_snapshot_test PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
+    set_target_properties(crown_snapshot_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_snapshot_test COMMAND crown_snapshot_test)
 endif ()
 
