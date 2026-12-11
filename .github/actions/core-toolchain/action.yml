@@ -29,7 +29,15 @@ runs:
           macOS-*) platform=osx-universal_binary ;;
           *) echo "::error::no protoc for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
         esac
+        # Each archive is pinned by its SHA-256; a new PROTOC_VERSION needs its pins here (docs/agents/upstream-sync.md).
+        case "$PROTOC_VERSION-$platform" in
+          36.2-linux-x86_64) sha256=121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 ;;
+          36.2-linux-aarch_64) sha256=8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a ;;
+          36.2-osx-universal_binary) sha256=83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b ;;
+          *) echo "::error::no pinned SHA-256 for protoc $PROTOC_VERSION $platform"; exit 1 ;;
+        esac
         curl -fLso "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC_VERSION/protoc-$PROTOC_VERSION-$platform.zip"
+        "$GITHUB_WORKSPACE/script/verify_sha256.sh" "$sha256" "$RUNNER_TEMP/protoc.zip" "protoc $PROTOC_VERSION $platform"
         unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
         echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
     - name: Install protoc-gen-go and protoc-gen-go-grpc

@@ -145,6 +145,26 @@ project(Throne VERSION 0.2)
 
 3. **GUI.** Полная сборка `cmake -GNinja .. && ninja`, как в CI. CI в PR собирает все три ОС — дождаться зелёных проверок.
 
+4. **Закреплённые загрузки.** Загрузки из таблицы ниже закреплены по SHA-256 и проверяются `script/verify_sha256.sh` до использования (Inno Setup — своим `sha256sum -c` в `crown-build.yml`). Несовпадение валит сборку с ошибкой `SHA-256 mismatch for <файл>: expected …, got …`. Шаг 4 «Как сливать» возвращает наш `.github/`, поэтому новые версии апстрима сами не приходят: переносить их руками, вместе с хешами. Где лежат хеши:
+
+   | Что | Где | Ссылка |
+   |---|---|---|
+   | Qt для Windows и Linux | `QT_WINDOWS_*`, `QT_LINUX_*` в `.github/workflows/crown-build.yml` | релиз `Qt_<версия>` в `throneproj/buildqt` |
+   | OpenSSL для Windows | `OPENSSL_WINDOWS_*` там же | `throneproj/env_windows_legacy`, тег `latest`: других релизов нет, закрепляет только хеш |
+   | `srslist.h` | `SRSLIST_*` там же | коммит ветки `rule-set` в `throneproj/routeprofiles` |
+   | `protoc` | `case` в `.github/actions/core-toolchain/action.yml` | `PROTOC_VERSION` в `crown-build.yml` |
+   | Qt для macOS | `jurplel/install-qt-action` по SHA коммита, `aqtversion` и `py7zrversion` — точные версии | хеши архивов Qt проверяет aqtinstall; зависимости aqtinstall с PyPI не закреплены |
+
+   Когда апстрим поменял версию (`QT_VERSION` и URL Qt, `PROTOC_VERSION`) или нужен свежий `srslist.h`, скачать новый файл и взять хеш. У ассетов релизов GitHub он есть в `digest`; сверить его со своим `sha256sum`:
+
+   ```bash
+   gh release view Qt_<версия> -R throneproj/buildqt --json assets -q '.assets[]|.name+" "+.digest'
+   gh api repos/throneproj/routeprofiles/commits/rule-set -q .sha   # коммит для SRSLIST_URL
+   curl -fLo f '<URL>' && sha256sum f
+   ```
+
+   Ссылку и хеш менять одним коммитом. Если `throneproj/env_windows_legacy` перезалил OpenSSL под `latest`, сборка Windows упадёт на проверке: сравнить новый архив со старым и только потом обновить хеш.
+
 ## Запись в `CROWN_CHANGELOG.md`
 
 В раздел `#### Unreleased` добавить строку (без неё проверка «Release plan» в CI не пропустит PR):
