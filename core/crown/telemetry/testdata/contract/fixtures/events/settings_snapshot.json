@@ -1,0 +1,35 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a17",
+  "seq": 117,
+  "type": "settings_snapshot",
+  "t": 1796212800000,
+  "mono": 90077000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "wifi"},
+  "hash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "settings": {
+    "directDns": [{"host": "192.0.2.53", "scheme": "tls"}, {"host": "2001:db8::53"}],
+    "dnsObject": {"keys": ["final", "servers"], "set": true},
+    "ipv6Mode": 0,
+    "mtu": 9000,
+    "remoteDns": {"host": "dns.example.com", "scheme": "https"},
+    "trafficMode": "auto",
+    "webdavPassword": {"set": false},
+    "webdavServer": {"set": true}
+  },
+  "unlabeled": 0,
+  "split_tunnel": {"proxy_apps": true, "bypass": true, "packages": ["org.example.bank"], "packages_total": 1},
+  "groups": [
+    {"sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "archive": false, "skip_auto_update": false,
+     "auto_clear_unavailable": true, "front_proxy": 0, "landing_proxy": 0, "own_route": false, "import_sub_route": true,
+     "options": {"country_filter": "NL,!XX", "name_filter": {"set": true}, "type_exclude": ["vless"], "update_interval": 60}}
+  ],
+  "route": {"source": "builtin", "name": "smart", "rules": 3, "types": {"domain": 2, "ip": 1}, "matchers": {"rule_set": 2},
+            "actions": {"route:proxy": 2, "route:direct": 1}, "disabled": 0, "remote_rules": 0, "rule_sets": ["geosite-example"],
+            "rule_sets_other": 0, "default_outbound": "proxy", "custom_dns": false, "auto_update": true},
+  "selected_kind": "own",
+  "selected_server": {"name": "Test Server A"},
+  "ui": {"advanced": null, "launch": "simple", "traffic_mode": "auto", "language": "ru", "theme": 0, "night_theme": 0,
+         "service_mode": "vpn"}
+}

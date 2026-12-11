@@ -1,0 +1,14 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a11",
+  "seq": 111,
+  "type": "auto_switch",
+  "t": 1796212800000,
+  "mono": 90071000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "from": {"name": "Test Server A"},
+  "to": {"name": "Test Server B"},
+  "reason": "faster member",
+  "from_stats": {"avg_ms": 120, "min_ms": 80, "max_ms": 900, "failures": 3, "dial_fail": 1}
+}

@@ -1,0 +1,17 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a04",
+  "seq": 104,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90064000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "exit_process": "bg",
+  "exit_t": 1796212770000,
+  "vc": 20400999,
+  "core": "abc1234",
+  "abi": "x86_64",
+  "kind": "go_fatal",
+  "panic": "fatal error: concurrent map writes"
+}

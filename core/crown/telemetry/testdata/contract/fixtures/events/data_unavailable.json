@@ -1,0 +1,11 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a08",
+  "seq": 108,
+  "type": "data_unavailable",
+  "t": 1796212800000,
+  "mono": 90068000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "other"},
+  "exception": "android.database.sqlite.SQLiteDatabaseCorruptException"
+}

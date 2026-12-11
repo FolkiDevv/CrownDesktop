@@ -1,0 +1,349 @@
+package telemetry
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+)
+
+// The switch (Crown TelemetrySwitchTest, without GroupRepo and backups: the client reports its subscriptions with
+// SetDevice), on_since (Crown TelemetryOnSinceTest, without crash files) and the state blob.
+
+const (
+	own1    = "https://example.org/AAAA1111"
+	own2    = "https://sub.example.org/CCCC3333/json"
+	foreign = "https://foreign.net/BBBB2222"
+)
+
+var t0 = time.UnixMilli(nowT)
+
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+
+// testTelemetry is a process's telemetry with the test build values (configured: with the backend's address) and a
+// clock the test moves.
+func testTelemetry(configured bool) (*Telemetry, *clock) {
+	c := &clock{now: t0}
+	values, err := ParseBuildValues("https://t.example.org", "example.org,sub.example.org", "")
+	if err != nil {
+		panic(err)
+	}
+	if !configured {
+		values.URL = ""
+	}
+	tm := newTelemetry(ParseConfig(values.URL, values.Domains, values.Keys), c.Now, func() int64 { return 90_000_000 },
+		func() NetContext { return NetContext{Type: NetWifi} })
+	return tm, c
+}
+
+func subs(urls ...string) []Subscription {
+	var out []Subscription
+	for _, u := range urls {
+		out = append(out, Subscription{URL: u, HWID: "TESTHWID00000001"})
+	}
+	return out
+}
+
+func reconcile(tm *Telemetry, urls ...string) Transition {
+	_, transition := tm.setDevice(subs(urls...), Device{AppVersion: "1.0.0-pre.3"})
+	return transition
+}
+
+func TestImportOfAnOwnSubscriptionTurnsItOn(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	if reconcile(tm, "") != NoChange || reconcile(tm, "", foreign) != NoChange || tm.Enabled() {
+		t.Fatal("on without an own subscription")
+	}
+	if reconcile(tm, "", foreign, own1) != TurnedOn || len(tm.Pairs()) != 1 || !tm.Enabled() {
+		t.Fatal(tm.Pairs())
+	}
+}
+
+func TestAURLEditMovesTheFlagBothWays(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	if reconcile(tm, own1) != TurnedOn || reconcile(tm, foreign) != TurnedOff || reconcile(tm, own2) != TurnedOn {
+		t.Fatal("the flag did not follow")
+	}
+}
+
+func TestDeletingOneOfTwoIsNoFarewellTheLastIs(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	var transitions []Transition
+	tm.OnTransition = func(tr Transition) { transitions = append(transitions, tr) }
+	if reconcile(tm, own1, own2, foreign) != TurnedOn || len(tm.Pairs()) != 2 {
+		t.Fatal(tm.Pairs())
+	}
+	if reconcile(tm, own2, foreign) != NoChange || !tm.Enabled() || len(tm.Pairs()) != 1 {
+		t.Fatal(tm.Pairs())
+	}
+	if reconcile(tm, foreign) != TurnedOff || tm.Enabled() {
+		t.Fatal("still on")
+	}
+	// The farewell sends with the pairs of the subscription just deleted.
+	if pairs := tm.Pairs(); len(pairs) != 1 || pairs[0].Sub != SubHash("CCCC3333") {
+		t.Fatal(pairs)
+	}
+	if len(transitions) != 2 || transitions[0] != TurnedOn || transitions[1] != TurnedOff {
+		t.Fatal(transitions)
+	}
+}
+
+func TestAnOwnSubscriptionWithoutShortUUIDStillCounts(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	if reconcile(tm, "https://example.org/") != TurnedOn || len(tm.Pairs()) != 0 {
+		t.Fatal(tm.Pairs())
+	}
+}
+
+func TestTheSwitchOnMomentIsStoredWithTheFlag(t *testing.T) {
+	tm, c := testTelemetry(true)
+	reconcile(tm, foreign)
+	if tm.OnSince() != 0 {
+		t.Fatal(tm.OnSince())
+	}
+	c.now = t0.Add(time.Second)
+	reconcile(tm, own1)
+	if tm.OnSince() != nowT+1000 {
+		t.Fatal(tm.OnSince())
+	}
+	// Staying on keeps the moment.
+	c.now = t0.Add(5 * time.Second)
+	reconcile(tm, own1)
+	if tm.OnSince() != nowT+1000 {
+		t.Fatal(tm.OnSince())
+	}
+	// Off and on again: a new moment.
+	c.now = t0.Add(9 * time.Second)
+	reconcile(tm, foreign)
+	c.now = t0.Add(20 * time.Second)
+	reconcile(tm, own1)
+	if tm.OnSince() != nowT+20_000 {
+		t.Fatal(tm.OnSince())
+	}
+}
+
+func TestACrashBeforeTheSwitchOnIsNotQueued(t *testing.T) {
+	tm, c := testTelemetry(true)
+	reconcile(tm, own1)
+	c.now = t0.Add(30 * time.Second)
+	// A crash found after the switch-on that happened before it: refused like telemetry off.
+	tm.EmitAt("crash", map[string]any{"kind": "go_panic"}, t0.Add(-6*time.Second))
+	if tm.Status().PendingEvents != 0 {
+		t.Fatal("queued")
+	}
+	tm.EmitAt("crash", map[string]any{"kind": "go_panic"}, t0.Add(time.Second))
+	// A live event is never cut, even with the clock set back before the switch-on.
+	c.now = t0.Add(-time.Hour)
+	tm.Emit("connect_attempt", nil)
+	if tm.Status().PendingEvents != 2 {
+		t.Fatal(tm.Status())
+	}
+}
+
+// Telemetry off (no address, or no own subscription): Emit and Record queue nothing.
+func TestNothingIsQueuedWhileTelemetryIsOff(t *testing.T) {
+	for _, configured := range []bool{false, true} {
+		tm, _ := testTelemetry(configured)
+		reconcile(tm, foreign)
+		if !configured {
+			reconcile(tm, own1)
+		}
+		tm.Emit("connect_attempt", map[string]any{"outcome": "connected"})
+		if queued, err := tm.Record("subscription_update", []byte(`{"outcome":"ok"}`)); queued || err != nil {
+			t.Fatal(queued, err)
+		}
+		if status := tm.Status(); status.Enabled || status.PendingEvents != 0 || tm.Dropped().Any() {
+			t.Fatal(configured, status)
+		}
+	}
+	// On, then the last own subscription goes: nothing more is queued, what was queued stays for the farewell.
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	tm.Emit("connect_attempt", nil)
+	reconcile(tm, foreign)
+	tm.Emit("connect_attempt", nil)
+	if tm.Status().PendingEvents != 1 {
+		t.Fatal(tm.Status())
+	}
+}
+
+func TestRecordChecksTheTypeAndTheSize(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	for _, bad := range []string{"crash", "Settings", "", "repair_run"} {
+		if _, err := tm.Record(bad, []byte(`{}`)); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	for _, fields := range []string{`[1]`, `"x"`, `{`, `null`} {
+		if _, err := tm.Record("settings_snapshot", []byte(fields)); err == nil {
+			t.Fatal(fields)
+		}
+	}
+	big := []byte(`{"x":"` + bodyOf(MaxEventBytes) + `"}`)
+	if _, err := tm.Record("settings_snapshot", big); !errors.Is(err, ErrEventTooBig) || tm.Dropped().Rejected != 1 {
+		t.Fatal(err, tm.Dropped())
+	}
+	if queued, err := tm.Record("settings_snapshot", []byte(`{"settings":{}}`)); !queued || err != nil {
+		t.Fatal(queued, err)
+	}
+	event := map[string]any{}
+	json.Unmarshal(tm.Pending(1, MaxBytes)[0].Body, &event)
+	if event["process"] != ProcessUI || event["type"] != "settings_snapshot" {
+		t.Fatal(event)
+	}
+}
+
+// The state survives ExportState, a new core process and RestoreState: the queue, seq, the counters and the switch.
+func TestTheStateSurvivesANewProcess(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	tm.Emit("connect_attempt", map[string]any{"outcome": "connected"})
+	tm.Emit("session_end", map[string]any{"reason": "user"})
+	tm.Emit("auto_switch", nil)
+	tm.Delete([]string{tm.Pending(1, MaxBytes)[0].ID})
+	tm.Record("settings_snapshot", []byte(`{"x":"`+bodyOf(MaxEventBytes)+`"}`))
+	_, blob, err := tm.ExportState(context.Background(), 0, 0)
+	if err != nil || len(blob) == 0 {
+		t.Fatal(err)
+	}
+
+	next, _ := testTelemetry(true)
+	if err := next.RestoreState(blob); err != nil {
+		t.Fatal(err)
+	}
+	if !next.Enabled() || next.OnSince() != tm.OnSince() || len(next.Pairs()) != 1 || next.Dropped() != (Dropped{Rejected: 1}) {
+		t.Fatal(next.Enabled(), next.OnSince(), next.Pairs(), next.Dropped())
+	}
+	if before, after := tm.Pending(10, MaxBytes), next.Pending(10, MaxBytes); len(after) != 2 ||
+		!bytes.Equal(before[0].Body, after[0].Body) || after[1].Seq != 3 {
+		t.Fatal(after)
+	}
+	reconcile(next, own1)
+	next.Emit("regime_change", nil)
+	if events := next.Pending(10, MaxBytes); events[2].Seq != 4 {
+		t.Fatal(events[2].Seq)
+	}
+	// A second restore, or one after the first SetDevice, is refused.
+	if err := next.RestoreState(blob); !errors.Is(err, errRestoreClosed) {
+		t.Fatal(err)
+	}
+}
+
+func TestABrokenOrForeignBlobIsRefused(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	tm.Emit("connect_attempt", nil)
+	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
+	good := string(blob)
+	for name, bad := range map[string]string{
+		"truncated":   good[:len(good)-10],
+		"no magic":    good[len(stateMagic):],
+		"format 2":    string(stateMagic) + `{"format":2,"sections":{}}`,
+		"garbage":     "PK\x03\x04 zip",
+		"bad pair":    string(stateMagic) + `{"format":1,"sections":{"switch":{"enabled":true,"on_since":1,"pairs":[{"sub":"x","hwid":"h"}]}}}`,
+		"seq back":    string(stateMagic) + `{"format":1,"sections":{"queue":{"seq":1,"dropped":{"age":0,"overflow":0,"rejected":0},"events":[{"id":"a","seq":2,"vc":1,"t":1,"body":{}}]}}}`,
+		"unknown key": string(stateMagic) + `{"format":1,"sections":{"switch":{"enabled":true,"evil":1}}}`,
+	} {
+		next, _ := testTelemetry(true)
+		if err := next.RestoreState([]byte(bad)); !errors.Is(err, errBadState) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// The queue starts empty, and SetDevice works as in a new process.
+		if reconcile(next, own1) != TurnedOn || next.Status().PendingEvents != 0 {
+			t.Fatal(name, next.Status())
+		}
+	}
+	// An empty blob is nothing to restore.
+	next, _ := testTelemetry(true)
+	if err := next.RestoreState(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSectionsOfOtherPackagesTravelInTheBlob(t *testing.T) {
+	stored := json.RawMessage(`{"last_n":7}`)
+	var loaded json.RawMessage
+	RegisterSection("test_sender", Section{
+		Save: func() (json.RawMessage, error) { return stored, nil },
+		Load: func(raw json.RawMessage) error {
+			if raw != nil && !json.Valid(raw) {
+				return errors.New("bad")
+			}
+			loaded = raw
+			return nil
+		},
+	})
+	t.Cleanup(func() {
+		sectionsAccess.Lock()
+		delete(sections, "test_sender")
+		sectionsAccess.Unlock()
+	})
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
+	next, _ := testTelemetry(true)
+	if err := next.RestoreState(blob); err != nil || string(loaded) != `{"last_n":7}` {
+		t.Fatal(err, string(loaded))
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a repeated section name was taken")
+		}
+	}()
+	RegisterSection("queue", Section{})
+}
+
+func TestExportStateWaitsForAChange(t *testing.T) {
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	revision, _, _ := tm.ExportState(context.Background(), 0, 0)
+	done := make(chan int64)
+	go func() {
+		r, _, _ := tm.ExportState(context.Background(), revision, 10*time.Second)
+		done <- r
+	}()
+	time.Sleep(50 * time.Millisecond)
+	tm.Emit("connect_attempt", nil)
+	select {
+	case r := <-done:
+		if r == revision {
+			t.Fatal("same revision")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the long poll did not answer the change")
+	}
+	start := time.Now()
+	r, _, _ := tm.ExportState(context.Background(), revision+1, 100*time.Millisecond)
+	if r != revision+1 || time.Since(start) < 100*time.Millisecond {
+		t.Fatal(r, time.Since(start))
+	}
+}
+
+func TestWithoutAnAddressTheStateIsEmptyAndIsOwnStillAnswers(t *testing.T) {
+	tm, _ := testTelemetry(false)
+	if err := tm.RestoreState([]byte("anything")); err != nil {
+		t.Fatal(err)
+	}
+	if _, blob, err := tm.ExportState(context.Background(), 0, 0); err != nil || blob != nil {
+		t.Fatal(blob, err)
+	}
+	if own := tm.IsOwn([]string{own1, foreign, own2}); !own[0] || own[1] || !own[2] {
+		t.Fatal(own)
+	}
+}
+
+func TestVersionCodeIsCrownsFormula(t *testing.T) {
+	for version, want := range map[string]int64{
+		"1.0.0-pre.3": 10_000_003, "1.0.0": 10_000_999, "v1.2.3-pre.12": 10_203_012, "2.4.0": 20_400_999,
+		"": 0, "1.0": 0, "1.0.0-rc.1": 0, "1.0.0-pre.0": 0, "21.0.0": 0,
+	} {
+		if got := VersionCode(version); got != want {
+			t.Fatalf("%s: %d", version, got)
+		}
+	}
+}

@@ -1,0 +1,26 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a02",
+  "seq": 102,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90062000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "cellular", "mcc_mnc": "001-01"},
+  "exit_process": "bg",
+  "exit_t": 1796212790000,
+  "vc": 20400999,
+  "core": "abc1234",
+  "uptime_s": 120,
+  "abi": "arm64-v8a",
+  "kind": "native",
+  "vpn_state": "connected",
+  "signal": "SIGSEGV",
+  "code": "SEGV_MAPERR",
+  "fault": "near_zero",
+  "abort": "<redacted>",
+  "frames": [
+    {"module": "/apex/com.android.runtime/lib64/bionic/libc.so", "rel_pc": "0x5a0b4", "build_id": "0011223344556677"},
+    {"module": "libthrone.so", "rel_pc": "0x1c2d3e", "build_id": "8899aabbccddeeff0011", "function": "main.example", "offset": 64}
+  ]
+}

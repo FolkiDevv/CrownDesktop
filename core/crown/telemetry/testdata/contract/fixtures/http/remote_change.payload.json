@@ -1,0 +1,23 @@
+{
+  "id": "9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d",
+  "n": 7,
+  "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "hwid": "TESTHWID00000001",
+  "iat": 1796212800000,
+  "exp": 1797422400000,
+  "author_tag": "operator",
+  "settings": {
+    "traffic_mode": "smart",
+    "remote_dns": "https://dns.example/dns-query",
+    "mtu": 1400,
+    "vpn_ipv6": false,
+    "split_tunnel": {"enabled": true, "bypass": true, "packages": ["org.example.bank"]},
+    "sub_auto_update": 360
+  },
+  "actions": [
+    {"action": "update_subscription"},
+    {"action": "select_server", "server": {"name": "Test Server A"}},
+    {"action": "select_server", "server": {"auto": true}},
+    {"action": "send_log"}
+  ]
+}

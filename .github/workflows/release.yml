@@ -73,6 +73,11 @@ jobs:
     uses: ./.github/workflows/crown-build.yml
     with:
       version: ${{ needs.plan.outputs.app-version }}
+      # The telemetry build values are repository variables (not secrets: an address, host hashes and public keys, as
+      # Crown keeps them); a called workflow sees no environment's. Without them the release has no telemetry (#107).
+      telemetry-url: ${{ vars.CROWN_TELEMETRY_URL }}
+      telemetry-domains: ${{ vars.CROWN_TELEMETRY_DOMAINS }}
+      telemetry-keys: ${{ vars.CROWN_TELEMETRY_KEYS }}
 
   # The release as it will be published: the three assets, SHA256SUMS and the notes, in the artifact release-<tag>.
   assemble:

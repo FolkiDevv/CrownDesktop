@@ -1,0 +1,12 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a23",
+  "seq": 123,
+  "type": "session_end",
+  "t": 1796212800000,
+  "mono": 90083000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "duration_s": 61,
+  "reason": "app"
+}
