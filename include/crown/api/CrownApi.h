@@ -50,4 +50,22 @@ namespace Crown::API {
     // one. A failed download of the release list or of SHA256SUMS is an error; the call can take up to 45 s.
     crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
                                            QString *coreError = nullptr);
+    // «Починка» (crown.proto, CrownRepair*): the core holds the plan, its network checks, the verdict and the report;
+    // the client runs the steps and the fixes. The keys of steps, statuses, findings and fixes are in crown.proto.
+
+    // The steps in order and who runs each: "core" or "client".
+    crown::RepairPlanResponse RepairPlan(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
+    // One step: skipped by the plan, the core's network check, or status "client" (the client runs the step). Waits up
+    // to 160 s: servers, dns_vpn and sites_vpn take up to 150 s in the core.
+    crown::RepairStepResult RepairCheck(::API::Client *client, bool *rpcOK, const crown::RepairCheckRequest &request,
+                                        QString *coreError = nullptr);
+
+    // The verdict over the results of a run.
+    crown::RepairVerdict RepairVerdict(::API::Client *client, bool *rpcOK, const crown::RepairVerdictRequest &request,
+                                       QString *coreError = nullptr);
+
+    // The redacted report archive as bytes, with its suggested file name; the client saves it.
+    crown::RepairExportResponse RepairExport(::API::Client *client, bool *rpcOK, const crown::RepairExportRequest &request,
+                                             QString *coreError = nullptr);
 } // namespace Crown::API

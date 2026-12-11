@@ -40,6 +40,69 @@ service CrownService {
   // compares its SHA-256 with sha256 before it runs anything. A failed download of the list or of SHA256SUMS is the
   // call's error.
   rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
+  // «Починка» (connection repair). The core holds the policy and the texts: the order of the checks and what each
+  // needs, the network checks, the verdict, the report and its redaction (ReportRedactor). The client runs the steps,
+  // keeps the rollback journal and applies the fixes: they change the settings of the client and the OS, and the
+  // core's RPC goes one way, client to core. The core writes no report file: it may run as a system service.
+  //
+  // The keys below are the vocabulary of stage 3 (snake_case strings); the handlers and the client use these and no
+  // others.
+  //
+  // Steps, in order (owner in brackets):
+  //   internet      Интернет без VPN (core)
+  //   whitelists    Белые списки в сети (core)
+  //   clock         Время на устройстве (core)
+  //   other_vpn     Другие VPN и прокси-клиенты (client)
+  //   service       Служба TUN (client)
+  //   proxy_port    Системный прокси и порт (client)
+  //   firewall      Брандмауэр (client)
+  //   dns_direct    DNS напрямую (core)
+  //   subscription  Подписка (client)
+  //   servers       Доступность серверов (client)
+  //   dns_vpn       DNS через VPN (core)
+  //   sites_vpn     Сайты через VPN (client: the URL test of the running connection)
+  //   ru_direct     Российские сайты напрямую (core)
+  //
+  // Statuses: ok, warn, fail, skipped, fixed; and client, only in a CrownRepairCheck answer: the client runs the step.
+  //
+  // Skip reasons (Kotlin SkipReason without the Android ones no_vpn_permission, unsupported_android,
+  // app_bypasses_vpn, headless): no_internet, no_working_server, other_vpn, vpn_off, vpn_start_failed,
+  // no_subscription, unsupported_dns, no_time_source, tests_busy, timed_out, error, stopped; and the desktop's:
+  //   not_applicable  the step does not apply to the chosen connection method
+  //   unsupported_os
+  //   service_down    the TUN service does not run: our VPN cannot be raised
+  //   port_busy       the port is taken by another process
+  //
+  // Findings (Kotlin Finding without private_dns, battery_optimized, background_restricted): no_network,
+  // nothing_answers, whitelists_found, no_whitelists, clock_off, other_vpn, dns_no_answer, subscription_expired,
+  // traffic_exhausted, subscription_empty, subscription_ends_soon, traffic_low, no_servers, no_server_answers,
+  // current_server_down, vpn_dns_no_answer, vpn_sites_down, ru_sites_down; and the desktop's:
+  //   other_tun        another TUN or VPN adapter is active
+  //   other_client     Throne or another Crown runs
+  //   foreign_proxy    the system proxy is another application's
+  //   stale_proxy      the system proxy points to a local port nobody listens on
+  //   service_missing, service_stopped
+  //   port_busy
+  //   firewall_block   a firewall rule blocks the Crown core
+  //
+  // Fixes: switched_server, direct_dns_whitelisted, vpn_dns_alternative, subscription_updated, mtu_lowered (TUN); and
+  // the desktop's:
+  //   service_started      the installed but stopped Crown service was started
+  //   stale_proxy_cleared
+  //   port_changed         our own port moved to a free one
+  // routes_updated is not ported: the desktop has no routing profiles of Android.
+  //
+  // Verdict kinds: fixed, cause_found, unknown. The causes are the model's (core/crown/repair).
+
+  // The steps in order and who runs each.
+  rpc CrownRepairPlan(RepairPlanRequest) returns (RepairPlanResponse);
+  // One step. The core answers skipped by the plan when a prerequisite in done did not pass, runs its own network
+  // check, or answers status client: the client runs the step itself. servers, dns_vpn and sites_vpn take up to 150 s.
+  rpc CrownRepairCheck(RepairCheckRequest) returns (RepairStepResult);
+  // The verdict over the results of a run.
+  rpc CrownRepairVerdict(RepairVerdictRequest) returns (RepairVerdict);
+  // The redacted report archive, as bytes: the client saves it.
+  rpc CrownRepairExport(RepairExportRequest) returns (RepairExportResponse);
 }
 
 message PrepareStartRequest {
@@ -195,4 +258,143 @@ message CheckUpdateResponse {
   string file_url = 7;
   string sha256 = 8;
   int64 size = 9;
+}
+
+message RepairPlanRequest {}
+
+message RepairPlanResponse {
+  // In the order of the run.
+  repeated RepairPlanStep steps = 1;
+}
+
+message RepairPlanStep {
+  // A step key (see CrownService).
+  string step = 1;
+  // "core" or "client".
+  string owner = 2;
+}
+
+message RepairCheckRequest {
+  // The step to check.
+  string step = 1;
+  // The results of the steps run before it in this run, in order.
+  repeated RepairStepResult done = 2;
+  RepairInputs inputs = 3;
+}
+
+// What the core's checks need from the client's settings.
+message RepairInputs {
+  // The direct and the remote DNS addresses of the client's settings.
+  string direct_dns = 1;
+  string remote_dns = 2;
+  // "tun" or "system_proxy".
+  string connection_method = 3;
+  // The client's connection is up.
+  bool vpn_connected = 4;
+}
+
+// One step's result, as Kotlin StepResult.
+message RepairStepResult {
+  // A step key.
+  string step = 1;
+  // A status key; client only in a CrownRepairCheck answer.
+  string status = 2;
+  // Finding keys.
+  repeated string findings = 3;
+  // A skip reason key when skipped, else "".
+  string skip = 4;
+  // The fix that helped (status fixed), else "".
+  string fix = 5;
+  // A fix that had helped, put back because the user stopped «Починка»; the status is the one before the fix.
+  string undone_fix = 6;
+  // The setting fix (or undone_fix) changed; for the report.
+  RepairFixChange fix_change = 7;
+  // Fixes tried for this step that did not help and were put back.
+  repeated string rolled_back = 8;
+  // The numbers the explanation shows: clock_offset_s, reached, asked, days_left, latency_ms…
+  map<string, int64> values = 9;
+  // What servers found.
+  RepairServers servers = 10;
+  // Free text for the report only (an error message); never shown as the explanation.
+  string note = 11;
+  // Epoch ms.
+  int64 started_at_ms = 12;
+  int64 elapsed_ms = 13;
+}
+
+message RepairFixChange {
+  string setting = 1;
+  string before = 2;
+  string after = 3;
+}
+
+// What «Доступность серверов» found (Kotlin ServersSummary); the verdict tells the whitelist cases apart by it.
+message RepairServers {
+  int32 total = 1;
+  int32 answering = 2;
+  // Servers for whitelists (the check configuration's keywords).
+  int32 whitelist_total = 3;
+  int32 whitelist_answering = 4;
+  // The profile id of the server for the checks through the VPN; 0 for none.
+  int64 chosen_id = 5;
+  // The current server answered (for «Авто»: any of its servers did).
+  bool current_answers = 6;
+  // Each tested server's delay in ms by profile id; -1 when it did not answer.
+  map<int64, int32> delays = 7;
+}
+
+message RepairVerdictRequest {
+  repeated RepairStepResult results = 1;
+}
+
+message RepairVerdict {
+  // A verdict kind key: fixed, cause_found, unknown.
+  string kind = 1;
+  // A cause key of the model (core/crown/repair) with cause_found, else "".
+  string cause = 2;
+  // The fixes that helped.
+  repeated RepairVerdictFix fixes = 3;
+  // No check that ran found a problem (fail or warn) and nothing was fixed; skipped steps do not count (see
+  // not_checked).
+  bool nothing_found = 4;
+  // The step keys left «не проверено».
+  repeated string not_checked = 5;
+}
+
+message RepairVerdictFix {
+  string step = 1;
+  string fix = 2;
+}
+
+message RepairExportRequest {
+  repeated RepairStepResult results = 1;
+  RepairVerdict verdict = 2;
+  RepairDevice device = 3;
+  // The client's log and its config; the core redacts both.
+  string log = 4;
+  string config = 5;
+  // Server addresses, subscription URLs and other secrets that must not stay in the archive.
+  repeated string servers = 6;
+  repeated string subscriptions = 7;
+  repeated string secrets = 8;
+  // When the run ended, epoch ms; names the archive.
+  int64 created_at_ms = 9;
+}
+
+message RepairDevice {
+  string os = 1;
+  string os_version = 2;
+  string app = 3;
+  string build = 4;
+  string core = 5;
+  string network = 6;
+  // Other state for the report (connection method, port, mode…).
+  map<string, string> state = 7;
+}
+
+message RepairExportResponse {
+  // The archive (zip) to save.
+  bytes archive = 1;
+  // The archive's suggested file name.
+  string file_name = 2;
 }

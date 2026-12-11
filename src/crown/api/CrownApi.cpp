@@ -17,6 +17,10 @@ namespace Crown::API {
         constexpr int kRefreshTimeoutMs = 45000;
         // CrownCheckUpdate: the core's two downloads take up to 30 s together (core/crown/update CheckTimeout).
         constexpr int kCheckUpdateTimeoutMs = 45000;
+        // CrownRepairCheck: servers, dns_vpn and sites_vpn take up to 150 s in the core.
+        constexpr int kRepairCheckTimeoutMs = 160000;
+        // CrownRepairExport: the core redacts the log and packs the archive.
+        constexpr int kRepairExportTimeoutMs = 60000;
 
         // Calls method and parses the reply into reply; timeoutMs 0 is the channel's default. spb throws on malformed
         // input; uncaught on a worker thread that would end the process.
@@ -110,5 +114,33 @@ namespace Crown::API {
         crown::CheckUpdateResponse reply;
         *rpcOK = Call(client, "CrownCheckUpdate", request, reply, coreError, kCheckUpdateTimeoutMs);
         return *rpcOK ? reply : crown::CheckUpdateResponse{};
+    }
+
+    crown::RepairPlanResponse RepairPlan(::API::Client *client, bool *rpcOK, QString *coreError) {
+        crown::RepairPlanRequest request;
+        crown::RepairPlanResponse reply;
+        *rpcOK = Call(client, "CrownRepairPlan", request, reply, coreError);
+        return *rpcOK ? reply : crown::RepairPlanResponse{};
+    }
+
+    crown::RepairStepResult RepairCheck(::API::Client *client, bool *rpcOK, const crown::RepairCheckRequest &request,
+                                        QString *coreError) {
+        crown::RepairStepResult reply;
+        *rpcOK = Call(client, "CrownRepairCheck", request, reply, coreError, kRepairCheckTimeoutMs);
+        return *rpcOK ? reply : crown::RepairStepResult{};
+    }
+
+    crown::RepairVerdict RepairVerdict(::API::Client *client, bool *rpcOK, const crown::RepairVerdictRequest &request,
+                                       QString *coreError) {
+        crown::RepairVerdict reply;
+        *rpcOK = Call(client, "CrownRepairVerdict", request, reply, coreError);
+        return *rpcOK ? reply : crown::RepairVerdict{};
+    }
+
+    crown::RepairExportResponse RepairExport(::API::Client *client, bool *rpcOK, const crown::RepairExportRequest &request,
+                                             QString *coreError) {
+        crown::RepairExportResponse reply;
+        *rpcOK = Call(client, "CrownRepairExport", request, reply, coreError, kRepairExportTimeoutMs);
+        return *rpcOK ? reply : crown::RepairExportResponse{};
     }
 } // namespace Crown::API
