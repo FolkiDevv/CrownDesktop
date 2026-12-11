@@ -103,6 +103,10 @@ service CrownService {
   rpc CrownRepairVerdict(RepairVerdictRequest) returns (RepairVerdict);
   // The redacted report archive, as bytes: the client saves it.
   rpc CrownRepairExport(RepairExportRequest) returns (RepairExportResponse);
+  // Queues the telemetry event repair_run of a run that ended, finished or stopped (#109; Crown RepairRunEvent.kt):
+  // the core takes the verdict over the results itself and keeps only enums, numbers and the names of own servers.
+  // While telemetry is off nothing is queued: queued says so.
+  rpc CrownRepairRecordRun(RepairRecordRunRequest) returns (RepairRecordRunResponse);
 }
 
 message PrepareStartRequest {
@@ -426,6 +430,34 @@ message RepairDevice {
   string network = 6;
   // Other state for the report (connection method, port, mode…).
   map<string, string> state = 7;
+}
+
+message RepairRecordRunRequest {
+  // "user" (the «Починка» screen) or "remote" (the remote change run_repair).
+  string trigger = 1;
+  // The results of the steps done, in order.
+  repeated RepairStepResult results = 2;
+  // The run was stopped before its end: it has no verdict.
+  bool stopped = 3;
+  // The URLs of all the client's subscriptions: days_left goes only when there is one and every one is own (the
+  // build's hosts). Never logged.
+  repeated string subscriptions = 4;
+  // The servers the results name by profile id (servers.delays, the server a fix switched): an own one (of an own
+  // subscription) goes by its name, the others only in the counters.
+  repeated RepairRunServer servers = 5;
+}
+
+message RepairRunServer {
+  int64 id = 1;
+  // The name as its subscription gave it.
+  string name = 2;
+  // The URL of the subscription it came from, "" for a server added by hand. Never logged.
+  string subscription = 3;
+}
+
+message RepairRecordRunResponse {
+  // The event went to the queue: telemetry is on.
+  bool queued = 1;
 }
 
 message RepairExportResponse {
