@@ -367,9 +367,15 @@ namespace Crown::Telemetry::SettingsSnapshot {
         const bool plain = host.contains(u':') ? snapIsIpv6(host) : dnsName.match(host).hasMatch();
         // Private DNS services name the account in the host (<id>.dns.nextdns.io): only the service goes.
         static const QStringList accountSuffixes = {QStringLiteral("dns.nextdns.io"), QStringLiteral("d.adguard-dns.com"),
-                                                    QStringLiteral("dns.controld.com")};
+                                                    QStringLiteral("dns.controld.com"), QStringLiteral("cloudflare-gateway.com"),
+                                                    QStringLiteral("max.rethinkdns.com")};
         for (const auto &suffix : accountSuffixes) {
             if (host.endsWith(u'.' + suffix)) host = suffix;
+        }
+        // NextDNS gives each account its own IPv6 addresses in 2a07:a8c0::/32 and 2a07:a8c1::/32: only the network goes.
+        if (plain && host.contains(u':')) {
+            static const QHostAddress nextDns(QStringLiteral("2a07:a8c0::"));
+            if (QHostAddress(host).isInSubnet(nextDns, 31)) host = QStringLiteral("2a07:a8c0::");
         }
         if (!plain) return std::nullopt;
         return std::make_pair(scheme, host);

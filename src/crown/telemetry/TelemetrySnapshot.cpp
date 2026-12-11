@@ -179,6 +179,10 @@ namespace Crown::Telemetry {
             }
         }
 
+        // The state this process last kept (an empty one: removed), over the file: the file may fail to be written or removed.
+        // Unset until the first change; one check runs at a time.
+        std::optional<std::optional<SnapshotQueue::State>> snapWritten;
+
         // Worker thread: the core's word on telemetry and ownership, the snapshot, the queue. The settings are read on the
         // main thread, and only while telemetry is on. Never throws.
         SnapshotQueue::Outcome snapshotRun(const QString &statePath, QString *note) {
@@ -193,6 +197,7 @@ namespace Crown::Telemetry {
             if (!status.enabled.value_or(false)) {
                 // Off: nothing is remembered, so the first snapshot after it goes on is sent at once.
                 SnapshotQueue::Save(statePath, std::nullopt);
+                snapWritten.emplace();
                 return SnapshotQueue::Outcome::Off;
             }
             SnapshotRaw raw;
@@ -247,10 +252,7 @@ namespace Crown::Telemetry {
                 *note = QStringLiteral("over the size limit");
                 return SnapshotQueue::Outcome::Failed;
             }
-            // The last state this process wrote, for when the file could not be written: one check runs at a time.
-            static std::optional<SnapshotQueue::State> written;
-            auto stored = SnapshotQueue::Load(statePath);
-            if (written && (!stored || stored->at < written->at)) stored = written;
+            auto stored = snapWritten ? *snapWritten : SnapshotQueue::Load(statePath);
             const auto outcome = SnapshotQueue::Offer(&stored, built->hash, QDateTime::currentMSecsSinceEpoch(), [&]() -> std::optional<bool> {
                 bool recorded = false;
                 const bool queued = Crown::API::Telemetry::Record(client, &recorded, kSnapshotType, built->Fields(), &error);
@@ -258,7 +260,7 @@ namespace Crown::Telemetry {
                 return queued;
             });
             if (outcome == SnapshotQueue::Outcome::Queued || outcome == SnapshotQueue::Outcome::Off) {
-                written = stored;
+                snapWritten = stored;
                 // Never the path: it holds the user's name.
                 if (!SnapshotQueue::Save(statePath, stored)) *note = QStringLiteral("cannot write the state file");
             }

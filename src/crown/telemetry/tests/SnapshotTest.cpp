@@ -318,6 +318,14 @@ void SnapshotTest::aCustomDnsGivesOnlySchemeAndHost() {
     QCOMPARE(canonical(setting(hidden, "direct_dns")),
              QStringLiteral(R"([{"host":"dns.nextdns.io"},{"host":"d.adguard-dns.com","scheme":"https"}])"));
     QVERIFY(absent(hidden, {"abc123", "Acc0unt7"}));
+    Configs::SettingsValues more;
+    more.remote_dns = "tls://a1b2c3d4e5.cloudflare-gateway.com";
+    more.direct_dns = "https://1-stamp9.max.rethinkdns.com/dns-query, 2a07:a8c1::ab:cd12";
+    const auto alsoHidden = build(input(more));
+    QCOMPARE(canonical(setting(alsoHidden, "remote_dns")), QStringLiteral(R"({"host":"cloudflare-gateway.com","scheme":"tls"})"));
+    QCOMPARE(canonical(setting(alsoHidden, "direct_dns")),
+             QStringLiteral(R"([{"host":"max.rethinkdns.com","scheme":"https"},{"host":"2a07:a8c0::"}])"));
+    QVERIFY(absent(alsoHidden, {"a1b2c3d4e5", "stamp9", "cd12"}));
 }
 
 void SnapshotTest::aDefaultOrBuiltInAddressGoesAsItIs() {
