@@ -55,6 +55,8 @@ namespace Crown::Ui {
         m_actions->addStretch(1);
         layout->addLayout(m_actions);
         m_host->installEventFilter(this);
+        // Content that changes its height once shown (a text laid out in the theme's font, #44) resizes the card too.
+        m_card->installEventFilter(this);
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
             update();
             m_card->update();
@@ -150,6 +152,7 @@ namespace Crown::Ui {
 
     bool InWindowDialog::eventFilter(QObject *watched, QEvent *event) {
         if (watched == m_host && event->type() == QEvent::Resize && isVisible()) place();
+        if (watched == m_card && event->type() == QEvent::LayoutRequest && isVisible()) place();
         return QWidget::eventFilter(watched, event);
     }
 
