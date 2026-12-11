@@ -453,19 +453,48 @@ func TestRepairStepTimesOut(t *testing.T) {
 	f := useChecks(t)
 	f.physical = newFakeNetwork("wifi")
 	repairTimeout = func(repair.Step) time.Duration { return 20 * time.Millisecond }
-	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
-		<-ctx.Done()
-		return repairClock{}, nil
-	}
-	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
-	// A check that does not hear its context is left behind.
+	// The fake is set once, before the checks: a check the step left behind still reads it. The first check hears its
+	// context; the second does not and is left behind until release.
+	var looks atomic.Int32
 	release := make(chan struct{})
-	defer close(release)
-	f.clock = func(context.Context, prober.Network) (repairClock, error) {
+	entered, returned := make(chan struct{}, 2), make(chan struct{}, 2)
+	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
+		defer func() { returned <- struct{}{} }()
+		look := looks.Add(1)
+		entered <- struct{}{}
+		if look == 1 {
+			<-ctx.Done()
+			return repairClock{}, nil
+		}
 		<-release
 		return repairClock{Found: true}, nil
 	}
+	// Registered after useChecks, so it runs before useChecks puts the real checks back: every check left behind must
+	// have ended by then.
+	t.Cleanup(func() {
+		close(release)
+		for range looks.Load() {
+			select {
+			case <-returned:
+			case <-time.After(5 * time.Second):
+				t.Error("a check left behind did not end")
+				return
+			}
+		}
+	})
+	// Each check waits for the one before to reach the fake, so the first look is the first check's.
+	reached := func() {
+		t.Helper()
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the clock was not measured")
+		}
+	}
 	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
+	reached()
+	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
+	reached()
 }
 
 func TestRepairTimeouts(t *testing.T) {
