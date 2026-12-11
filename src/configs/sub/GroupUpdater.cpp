@@ -1183,6 +1183,7 @@ namespace Subscription {
                 group->sub_info.no_servers = true; // Crown (#44): the message replaces the servers, the old ones stay.
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44): the message shows now, not at the next redraw.
             }
             probeReport.addFatal(QObject::tr("No profiles found in the subscription: %1 was left unchanged.").arg(group->name));
             logImportReport(probeReport);
@@ -1198,6 +1199,7 @@ namespace Subscription {
                 group->sub_info = subInfo;
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44)
             }
             ImportReport filteredReport;
             filteredReport.addFatal(QObject::tr("The filters of %1 remove all %2 profiles of the subscription, so the group was left unchanged.")

@@ -20,6 +20,10 @@ namespace Crown::Subscriptions::Notices {
     inline constexpr int kLowTrafficPercent = 10;
     // …or less than this, whichever comes first.
     inline constexpr qint64 kLowTrafficBytes = qint64(1) << 30;
+    // The provider's text kept for a message, in characters: enough for any real announcement, short enough to lay out.
+    inline constexpr qsizetype kMaxMessageChars = 4000;
+    // Placeholder names quoted at most: the rest of a long list says nothing new.
+    inline constexpr qsizetype kMaxPlaceholderLines = 20;
 
     enum class Expiry { None, Ok, Soon, Expired };
     enum class Traffic { None, Unlimited, Ok, Low, Exhausted };

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <QDateTime>
+#include <QSet>
 
 namespace {
 
@@ -70,13 +71,19 @@ namespace {
     }
 
     // The provider's placeholders as one quote: trimmed, without empty ones or repeats.
+    // A provider may send thousands of them: a set for the repeats, and a bounded quote.
     QString crownNoticesPlaceholderText(const QStringList &names) {
+        using namespace Crown::Subscriptions::Notices;
         QStringList out;
+        QSet<QString> seen;
         for (const auto &name : names) {
+            if (out.size() == kMaxPlaceholderLines) break;
             const auto trimmed = name.trimmed();
-            if (!trimmed.isEmpty() && !out.contains(trimmed)) out << trimmed;
+            if (trimmed.isEmpty() || seen.contains(trimmed)) continue;
+            seen.insert(trimmed);
+            out << trimmed;
         }
-        return out.join(QLatin1Char('\n'));
+        return out.join(QLatin1Char('\n')).left(kMaxMessageChars);
     }
 
 }
@@ -93,7 +100,8 @@ namespace Crown::Subscriptions::Notices {
     Traffic TrafficOf(bool hasQuota, qint64 total, qint64 used) {
         if (!hasQuota) return Traffic::None;
         if (total <= 0) return Traffic::Unlimited;
-        const qint64 remaining = std::max<qint64>(total - used, 0);
+        // A negative used is a provider's overflow: no traffic counted rather than a wrapped subtraction.
+        const qint64 remaining = used <= 0 ? total : (used >= total ? 0 : total - used);
         if (remaining == 0) return Traffic::Exhausted;
         // remaining / total < 10 % without overflowing on huge quotas.
         const bool lowShare = static_cast<double>(remaining) * 100.0 < static_cast<double>(total) * kLowTrafficPercent;

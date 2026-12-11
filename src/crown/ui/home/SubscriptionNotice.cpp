@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QTextDocument>
 #include <QTextLayout>
 #include <QTimer>
 #include <QUrl>
@@ -96,7 +97,8 @@ namespace Crown::Ui {
             }
         }
         if (m_label->text() != shown) m_label->setText(shown);
-        m_label->setToolTip(shown == m_full ? QString() : m_full);
+        // Plain text: a tooltip would read the provider's markup as rich text.
+        m_label->setToolTip(shown == m_full ? QString() : Qt::convertFromPlainText(m_full, Qt::WhiteSpaceNormal));
     }
 
     NoticeQuote::NoticeQuote(QWidget *parent) : Pressable(parent) {
@@ -140,7 +142,10 @@ namespace Crown::Ui {
             text->setTextFormat(Qt::RichText);
             text->setOpenExternalLinks(false);
             text->setTextInteractionFlags(Qt::TextBrowserInteraction);
-            text->setText(Subscriptions::AnnounceLinks::Html(notice.message, Colors().primary.name()));
+            const QString message = notice.message;
+            const auto paint = [text, message] { text->setText(Subscriptions::AnnounceLinks::Html(message, Colors().primary.name())); };
+            paint();
+            QObject::connect(SimpleTheme::instance(), &SimpleTheme::changed, text, paint);
             QObject::connect(text, &QLabel::linkActivated, text, &crownNoticeOpenLink);
             // A long announcement scrolls inside the dialog; the window stays in view.
             auto *scroll = new QScrollArea(dialog);

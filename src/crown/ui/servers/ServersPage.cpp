@@ -41,6 +41,7 @@
 #include "src/crown/ui/home/SubscriptionNotice.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/servers/ProviderPages.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/servers/ServerRows.h"
 #include "src/crown/ui/servers/SubscriptionDialogs.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
@@ -400,30 +401,31 @@ namespace Crown::Ui {
 
     QWidget *ServersPage::noticePart(const Subscriptions::Notices::Notice &notice) {
         using Subscriptions::Notices::Level;
-        using Subscriptions::Notices::Reason;
         const auto texts = Subscriptions::NoticeTexts::Of(notice);
-        const auto &c = Colors();
         const bool blocked = notice.level == Level::Blocked;
         auto *part = new QWidget;
         auto *column = new QVBoxLayout(part);
         column->setContentsMargins(0, 2, 6, 0);
         column->setSpacing(8);
-        // The end and the traffic are on the card's line already.
-        if (!blocked || (notice.reason != Reason::Expired && notice.reason != Reason::Exhausted)) {
-            auto *row = new QHBoxLayout;
-            row->setSpacing(8);
-            auto *icon = new LineIcon(QStringLiteral("warn"), 16, part);
-            icon->setColor(blocked ? c.error : c.warning);
-            row->addWidget(icon, 0, Qt::AlignTop);
-            auto *body = MakeText(texts.body, TextRole::Sub, part);
-            body->setStyleSheet(QStringLiteral("color: %1;").arg((blocked ? c.error : c.warning).name()));
-            row->addWidget(body, 1);
-            column->addLayout(row);
-        }
+        auto *row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto *icon = new LineIcon(QStringLiteral("warn"), 16, part);
+        row->addWidget(icon, 0, Qt::AlignTop);
+        auto *body = MakeText(texts.body, TextRole::Sub, part);
+        row->addWidget(body, 1);
+        column->addLayout(row);
+        // The colours follow the theme, as the card's edge does; the quote reads its own when painted.
+        const auto paint = [icon, body, blocked] {
+            const auto &now = Colors();
+            const QColor tone = blocked ? now.error : now.warning;
+            icon->setColor(tone);
+            body->setStyleSheet(QStringLiteral("color: %1;").arg(tone.name()));
+        };
+        paint();
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, part, paint);
         if (!texts.quote.isEmpty()) {
             auto *quote = new NoticeQuote(part);
             quote->setText(texts.quote);
-            quote->setColor(c.onSurface);
             if (texts.quote == notice.facts.announce) {
                 quote->setClickable(true);
                 const int gid = notice.groupId();

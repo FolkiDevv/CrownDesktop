@@ -2,12 +2,13 @@
 """A local subscription for live tests of «Серверы» (#40) and the subscriptions (#43, #44). Standard library only.
 
     python test-subscription.py [--port 18080] [--ss-base 18400] [--singbox server.json] [--bind-interface Ethernet]
-                                [--variant 1]
+                                [--variant 1] [--server-host 192.168.1.5]
 
 Serves http://127.0.0.1:<port>/sub: a base64 list of shadowsocks links (aes-128-gcm, password crown-test) whose names
 carry what Crown reads: flags, English and Russian country names, ISO codes, whitelist keywords, names of no country.
-The working servers are 127.0.0.1:<ss-base>+i; --singbox writes a sing-box config with an inbound for each, so their
-pings succeed (`sing-box run -c server.json`). The dead ones point at TEST-NET-3 (203.0.113.0/24): no answer.
+The working servers are <server-host>:<ss-base>+i; --singbox writes a sing-box config with an inbound for each, so their
+pings succeed (`sing-box run -c server.json`). The server host is this machine's own IPv4 address, not 127.0.0.1: Crown
+hides loopback servers as a provider's placeholders (#44). The dead ones point at TEST-NET-3 (203.0.113.0/24): no answer.
 
 GET /variant/<n> switches the list (2: one server gone, one added, one renamed) to test a refresh; GET / prints the
 links. Prints the link to add the subscription to Crown (throne://addsub/...) and one more link for «Мои серверы».
@@ -34,6 +35,7 @@ until the text changes.
 import argparse
 import base64
 import json
+import socket
 import sys
 import time
 import urllib.parse
@@ -106,20 +108,30 @@ def ss_link(host, port, name):
 WORKING = list(dict.fromkeys(name for v in sorted(VARIANTS) for name, ok in VARIANTS[v] if ok))
 
 
-def endpoints(variant, ss_base):
+def own_address():
+    """This machine's IPv4 address on its default route; nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("203.0.113.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            sys.exit("no network address: pass --server-host")
+
+
+def endpoints(variant, ss_base, host):
     """[(name, host, port)] of a variant."""
     out = []
     dead = 0
     for name, working in VARIANTS[variant]:
         if working:
-            out.append((name, "127.0.0.1", ss_base + WORKING.index(name)))
+            out.append((name, host, ss_base + WORKING.index(name)))
         else:
             dead += 1
             out.append((name, DEAD_HOST.format(dead), 8388))
     return out
 
 
-def singbox_config(ss_base, count, bind_interface=None):
+def singbox_config(ss_base, count, host, bind_interface=None):
     direct = {"type": "direct", "tag": "direct"}
     if bind_interface:
         # Past a TUN of Crown on the same machine: otherwise its traffic would go back into the tunnel.
@@ -130,7 +142,7 @@ def singbox_config(ss_base, count, bind_interface=None):
             {
                 "type": "shadowsocks",
                 "tag": f"ss-{i}",
-                "listen": "127.0.0.1",
+                "listen": host,
                 "listen_port": ss_base + i,
                 "method": METHOD,
                 "password": PASSWORD,
@@ -151,14 +163,16 @@ def main():
     parser.add_argument("--interval", type=int, default=12, help="profile-update-interval in hours (0: none)")
     parser.add_argument("--expire-days", type=int, default=34, help="days until the subscription ends")
     parser.add_argument("--mode", default="normal", choices=MODES, help="what /sub answers (/sub/<mode> picks one per URL)")
+    parser.add_argument("--server-host", help="the address of the working servers (default: this machine's IPv4 address)")
     args = parser.parse_args()
+    server_host = args.server_host or own_address()
 
     state = {"variant": args.variant, "announce": 1}
     # The own server takes the port after the subscription's.
     own_port = args.ss_base + len(WORKING)
     if args.singbox:
         with open(args.singbox, "w", encoding="utf-8") as f:
-            json.dump(singbox_config(args.ss_base, len(WORKING) + 1, args.bind_interface), f, indent=2)
+            json.dump(singbox_config(args.ss_base, len(WORKING) + 1, server_host, args.bind_interface), f, indent=2)
         print(f"sing-box config: {args.singbox} (ports {args.ss_base}-{own_port})")
 
     def body(mode="normal"):
@@ -166,7 +180,7 @@ def main():
             return ""
         if mode == "placeholders":
             return "\n".join(ss_link(host, port, name) for host, port, name in PLACEHOLDERS)
-        links = [ss_link(host, port, name) for name, host, port in endpoints(state["variant"], args.ss_base)]
+        links = [ss_link(host, port, name) for name, host, port in endpoints(state["variant"], args.ss_base, server_host)]
         return "\n".join(links)
 
     base = f"http://127.0.0.1:{args.port}"
@@ -253,7 +267,7 @@ def main():
     addsub = "throne://addsub/" + base64.b64encode(f"{url}#Crown test".encode()).decode()
     print(f"subscription: {url} (variant {state['variant']})")
     print(f"add to Crown: {addsub}")
-    print(f"own server:   {ss_link('127.0.0.1', own_port, OWN_SERVER)}")
+    print(f"own server:   {ss_link(server_host, own_port, OWN_SERVER)}")
     for mode in MODES:
         mode_url = f"{url}/{mode}"
         print(f"  {mode + ':':19}{mode_url}  throne://addsub/" + base64.b64encode(f"{mode_url}#Crown {mode}".encode()).decode())

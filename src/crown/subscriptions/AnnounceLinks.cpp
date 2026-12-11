@@ -30,6 +30,8 @@ namespace Crown::Subscriptions::AnnounceLinks {
             const char16_t u = c.unicode();
             if (u == u'\n' || u == u'\t') return false;
             if ((u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)) return true;
+            // The implicit marks too: they move digits and punctuation in mixed text.
+            if (u == 0x061C || u == 0x200E || u == 0x200F) return true;
             return c.category() == QChar::Other_Control;
         });
         return out.trimmed();

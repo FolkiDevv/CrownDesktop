@@ -118,6 +118,8 @@ private slots:
         QCOMPARE(Notices::TrafficOf(false, 10 * kGb, 10 * kGb), Traffic::None);
         // A huge quota does not overflow the share.
         QCOMPARE(Notices::TrafficOf(true, std::numeric_limits<qint64>::max() / 2, 0), Traffic::Ok);
+        // A used that overflowed below zero counts as nothing used, not as a wrapped remainder.
+        QCOMPARE(Notices::TrafficOf(true, std::numeric_limits<qint64>::max(), std::numeric_limits<qint64>::min()), Traffic::Ok);
     }
 
     void expiryThresholds() {
@@ -152,6 +154,16 @@ private slots:
         QVERIFY(of({.usable = 3, .placeholders = {QStringLiteral("ℹ️ Осталось 20 дней")}}).isEmpty());
         // The end quotes the placeholders that tell of it.
         QCOMPARE(of({.expire = kNow - kDay, .usable = 0, .placeholders = {QStringLiteral("Истекла")}})[0].message, QStringLiteral("Истекла"));
+    }
+
+    void placeholderQuoteIsBounded() {
+        QStringList many;
+        for (int i = 0; i < 5000; ++i) many << QStringLiteral("msg %1").arg(i % 2500);
+        const auto notices = of({.usable = 0, .placeholders = many});
+        QCOMPARE(notices[0].message.count(QLatin1Char('\n')) + 1, Notices::kMaxPlaceholderLines);
+        QVERIFY(notices[0].message.startsWith(QStringLiteral("msg 0\nmsg 1\n")));
+        const auto longName = of({.usable = 0, .placeholders = {QString(10000, QLatin1Char('x'))}});
+        QCOMPARE(longName[0].message.size(), Notices::kMaxMessageChars);
     }
 
     void deviceLimitIsAmberWhileOldServersWork() {
@@ -290,6 +302,7 @@ private slots:
     void announcementIsCleaned() {
         const QString spoofed = QStringLiteral("Оплата \u202Egnp.exe\u202C\r\nВторая\u0007 строка\t!");
         QCOMPARE(AnnounceLinks::Clean(spoofed), QStringLiteral("Оплата gnp.exe\nВторая строка\t!"));
+        QCOMPARE(AnnounceLinks::Clean(QStringLiteral("\u200F1\u200E2\u061C3")), QStringLiteral("123"));
     }
 };
 

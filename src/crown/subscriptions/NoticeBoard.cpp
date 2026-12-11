@@ -34,7 +34,7 @@ namespace {
             facts.hasQuota = info.has_quota;
             facts.total = info.total;
             facts.used = info.used();
-            facts.announce = AnnounceLinks::Clean(info.announce);
+            facts.announce = AnnounceLinks::Clean(info.announce.left(Notices::kMaxMessageChars));
             // Only pages the provider's buttons may open.
             facts.webUrl = ProviderLinks::Safe(info.web_url, false);
             facts.supportUrl = ProviderLinks::Safe(info.support_url, true);
@@ -56,7 +56,10 @@ namespace Crown::Subscriptions {
     bool IsPlaceholderProfile(const Configs::Profile &profile) {
         const auto &outbound = profile.outbound;
         if (outbound == nullptr || outbound->invalid || !outbound->HasServerEndpoint()) return false;
-        return Notices::IsPlaceholder(outbound->GetAddress(), outbound->server_port, outbound->ServerPortOptional());
+        // GetPort, not server_port: WireGuard keeps its port in the peer.
+        bool known = false;
+        const int port = outbound->GetPort().toInt(&known);
+        return Notices::IsPlaceholder(outbound->GetAddress(), known ? port : 0, outbound->ServerPortOptional());
     }
 
     NoticeBoard *NoticeBoard::instance() {
