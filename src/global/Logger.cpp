@@ -1,5 +1,6 @@
 #include "include/global/Logger.hpp"
 #include "NkrVersion.h"
+#include "src/crown/telemetry/CrashRecord.h"
 
 #include <atomic>
 #include <cstdio>
@@ -435,7 +436,8 @@ namespace Logging {
 
         if (pruneCrashDir) {
             pruneOldest(g_crashDir, {"*.dmp"}, MAX_CRASH_DUMPS);
-            pruneOldest(g_crashDir, {"*.txt"}, MAX_CRASH_DUMPS);
+            // Throne's sidecars only: Crown's crash files (core-crash-*.txt, #102) keep their own limit.
+            pruneOldest(g_crashDir, {"Throne_*.txt"}, MAX_CRASH_DUMPS);
         }
     }
 
@@ -531,7 +533,13 @@ namespace Logging {
             }
             Write(level, text, context.file, context.line);
             // Qt aborts the process the moment this returns for a fatal message.
-            if (type == QtFatalMsg) FlushForCrash();
+            if (type == QtFatalMsg) {
+                FlushForCrash();
+#ifdef Q_OS_WIN
+                // Crown (#102): Qt's abort on Windows is a fail-fast that no crash filter sees; the record is written here.
+                if (g_initialized) Crown::CrashRecord::WriteFatal(g_crashDirNative.c_str());
+#endif
+            }
         }
     }
 

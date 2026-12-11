@@ -10,6 +10,7 @@
 #include "include/sys/CoreElevation.hpp"
 #include "include/sys/KillSwitch.hpp"
 #include "include/sys/Process.hpp"
+#include "src/crown/telemetry/Crashes.h"
 
 #include <functional>
 #include <memory>
@@ -517,6 +518,8 @@ namespace Engine {
             }
         };
         const auto stderrTail = std::make_shared<CoreSupervisorStderrTail>();
+        // Crown (#102): a panicking core's stderr tail, saved for telemetry.
+        const auto crashTail = std::make_shared<Crown::Telemetry::Crashes::CoreCrashTail>();
         // The process is the context, so every handler runs on DS_cores, where the process lives.
         connect(process, &QProcess::readyReadStandardOutput, process, [this, process] {
             auto log = process->readAllStandardOutput();
@@ -540,9 +543,10 @@ namespace Engine {
             if (linesBefore > Configs::dataManager->settingsRepo->max_log_line) return;
             MW_show_log(log);
         });
-        connect(process, &QProcess::readyReadStandardError, process, [process, stderrTail] {
+        connect(process, &QProcess::readyReadStandardError, process, [process, stderrTail, crashTail] {
             const auto log = process->readAllStandardError();
             coreSupervisorFeedStderr(*stderrTail, process->generation.load(), log);
+            crashTail->feed(process->generation.load(), log);
             MW_show_log(log.trimmed());
         });
         connect(process, &QProcess::started, process, [self, process] {
@@ -569,9 +573,10 @@ namespace Engine {
                                .arg(Configs::dataManager->settingsRepo->prepare_exit ? " (during shutdown)" : ""));
         });
         const auto runningGen = std::make_shared<quint64>(0);
-        connect(process, &QProcess::stateChanged, process, [process, postExit, stderrTail, runningGen](QProcess::ProcessState state) {
+        connect(process, &QProcess::stateChanged, process, [process, postExit, stderrTail, crashTail, runningGen](QProcess::ProcessState state) {
             if (state == QProcess::Running) {
                 *runningGen = process->generation.load();
+                crashTail->started(*runningGen);
                 return;
             }
             if (state != QProcess::NotRunning) return;
@@ -585,6 +590,8 @@ namespace Engine {
             const QString cause = failedToStart ? coreSupervisorOneLine(process->errorString()) : coreSupervisorStderrCause(*stderrTail, gen);
             Configs::dataManager->settingsRepo->core_running = false;
             qDebug() << "Core stated changed to not running";
+            // A panic is saved even during an exit or a restart.
+            if (!failedToStart) crashTail->exited(gen, exitCode);
 
             if (Configs::dataManager->settingsRepo->prepare_exit || process->restarting) return;
 

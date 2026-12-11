@@ -28,6 +28,7 @@
 #include "include/engine/app/ExitCodes.h"
 #include "include/engine/app/InstanceServer.h"
 #include "include/engine/headless/HeadlessMain.h"
+#include "src/crown/telemetry/Crashes.h"
 #include "src/crown/ui/CrownUi.h"
 #include "include/sys/Process.hpp"
 #include "include/sys/ServiceManager.hpp"
@@ -194,6 +195,8 @@ int main(int argc, char* argv[]) {
 
     // Must follow the single-instance check: opening the log earlier truncates the running instance's file and fakes a crash marker.
     Engine::Bootstrap::StartLogging(dataDir);
+    // Crown (#102): the crash record of this process and the crash files waiting for telemetry.
+    Crown::Telemetry::Crashes::Start(Logging::CrashDir(), arguments);
     GuiStartup::InstallSessionEndHooks(a, signal_handler);
 
     API::defaultClient = new API::Client();
