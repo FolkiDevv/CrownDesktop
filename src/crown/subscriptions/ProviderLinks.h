@@ -3,7 +3,7 @@
 #include <QString>
 
 // The provider's pages a subscription names (Profile-Web-Page-Url, Support-Url) as the simple interface opens them
-// (FolkiDevv/Crown ProviderLinks.kt): only web pages with a host, and Telegram for support. Anything else (file://,
+// (FolkiDevv/Crown ProviderLinks.kt): only web pages with a host and no user info, and Telegram for support. Anything else (file://,
 // javascript:, another program's scheme) is no page, so a panel cannot make a button open what it likes. No Qt Widgets.
 namespace Crown::Subscriptions::ProviderLinks {
 

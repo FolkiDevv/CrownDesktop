@@ -6,7 +6,8 @@ namespace Crown::Subscriptions::ProviderLinks {
 
     namespace {
 
-        // `//host…` with a host before the path, query or fragment, after any user info and before any port.
+        // `//host…` with a host before the path, query or fragment and before any port. No user info: in
+        // `https://bank.example@evil.example/` the host is the part after `@`, and the link would mislead.
         bool crownProviderHasHost(QStringView rest) {
             if (!rest.startsWith(u"//")) return false;
             QStringView authority = rest.mid(2);
@@ -17,7 +18,8 @@ namespace Crown::Subscriptions::ProviderLinks {
                     break;
                 }
             }
-            QStringView host = authority.mid(authority.lastIndexOf(u'@') + 1);
+            if (authority.contains(u'@')) return false;
+            QStringView host = authority;
             // An IPv6 literal keeps its colons.
             if (host.startsWith(u'[')) {
                 const qsizetype end = host.indexOf(u']');
