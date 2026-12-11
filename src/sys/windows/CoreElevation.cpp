@@ -547,6 +547,15 @@ namespace Sys::CoreElevation {
         return coreElevationGrantedCoreUnprivileged && CurrentStatus() == Status::Granted;
     }
 
+    QString TaskName() {
+        return coreElevationLocalInstall(coreElevationUserSid()).taskName;
+    }
+
+    QString GrantedCorePath() {
+        const QString dir = coreElevationLocalInstall(coreElevationUserSid()).grantDir;
+        return dir.isEmpty() ? QString() : dir + "\\ThroneCore.exe";
+    }
+
     int Grant() {
         const int code = coreElevationLaunch({QStringLiteral("grant"), coreElevationUserSid(), coreElevationArgPath(Logging::CrashDir())});
         if (code == HelperOk) coreElevationGrantedCoreUnprivileged = false;

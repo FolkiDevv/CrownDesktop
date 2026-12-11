@@ -137,6 +137,18 @@ endif ()
 # builds never do.
 option(CROWN_UPDATE_TEST_SOURCE "Read Crown releases from CROWN_UPDATE_SOURCE, a local test server" OFF)
 
+# ---- #89 Repair: the OS checks of the TUN service and the firewall ----
+set(CROWN_SOURCES_REPAIR_OS_SERVICE
+        src/crown/repair/os/OsCheck.h
+        src/crown/repair/os/OsCheck.cpp
+        src/crown/repair/os/OsPlatform.h
+        src/crown/repair/os/OsPlatform.cpp
+        src/crown/repair/os/ServiceCheck.h
+        src/crown/repair/os/ServiceCheck.cpp
+        src/crown/repair/os/FirewallCheck.h
+        src/crown/repair/os/FirewallCheck.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -149,6 +161,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_SUBSCRIPTIONS}
         ${CROWN_SOURCES_AUTOSELECTOR}
         ${CROWN_SOURCES_UPDATES}
+        ${CROWN_SOURCES_REPAIR_OS_SERVICE}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
@@ -157,6 +170,8 @@ set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWi
 if (CROWN_UPDATE_TEST_SOURCE)
     target_compile_definitions(Throne PRIVATE CROWN_UPDATE_TEST_SOURCE)
 endif ()
+# OsPlatform.cpp includes <windows.h> and TaskSchedulerCom.h, whose anonymous helpers AutoRun.cpp and CoreElevation.cpp also define.
+set_property(SOURCE src/crown/repair/os/OsPlatform.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 if (WIN32)
     target_link_libraries(Throne PRIVATE dwmapi)
 endif ()
