@@ -9,6 +9,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace Logging {
     struct BufferedLine;
@@ -47,10 +48,17 @@ namespace Crown::Repair::Report {
         QString network;
     };
 
+    // The most configs kept: the last one and the earlier ones within the log window (RepairExportRequest
+    // earlier_configs: a server of one of them, deleted since, may still be named in the log).
+    constexpr qsizetype kMaxStartConfigs = 16;
+
     // The sing-box config of a Start the core accepted (StartCoordinator); any thread.
     void NoteStartConfig(const QString &config);
     // Empty before the first Start since Crown started.
     QString LastStartConfig();
+    // The configs of the Starts before the last one that were in effect within the last kLogWindowSecs before nowSecs,
+    // each once, none equal to the last one.
+    QStringList EarlierStartConfigs(qint64 nowSecs);
 
     // The lines of the last kLogWindowSecs before nowSecs, oldest first, one per line.
     QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs);

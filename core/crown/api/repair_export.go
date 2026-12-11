@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"ThroneCore/crown/redact"
@@ -24,7 +25,7 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 	if err := checkRedactionLists(request.GetServers(), request.GetSubscriptions(), request.GetSecrets()); err != nil {
 		return nil, err
 	}
-	if err := checkProfiles(request.GetProfiles()); err != nil {
+	if err := checkProfiles(request); err != nil {
 		return nil, err
 	}
 	servers, secrets := profileValues(request)
@@ -131,8 +132,9 @@ const (
 
 // profileValues are the request's servers and secrets followed by the server names and the secret values of its
 // profiles (RepairReportExport.redactor of FolkiDevv/Crown) and of the config's outbounds, each value once. The config
-// is the one of the last Start: a profile deleted or changed since then is no longer among the profiles, yet its
-// server and credentials are still in the config and in the log.
+// is the one of the last Start, the earlier configs those of the Starts before it within the log: a profile deleted or
+// changed since then is no longer among the profiles, yet its server and credentials are still in the config and in
+// the log.
 func profileValues(request *RepairExportRequest) (servers, secrets []string) {
 	var serverSet, secretSet orderedValues
 	serverSet.add(request.GetServers()...)
@@ -141,14 +143,44 @@ func profileValues(request *RepairExportRequest) (servers, secrets []string) {
 		serverSet.add(redact.ServerNames(p.GetServer(), p.GetOutbound())...)
 		secretSet.add(redact.SecretValues(p.GetOutbound())...)
 	}
-	if config := request.GetConfig(); config != "" && len(config) <= report.MaxConfig {
-		// As a Custom profile's full config: its outbounds and endpoints are walked, its DNS, route and inbounds are not.
-		if wrapped, err := json.Marshal(map[string]string{"config": config}); err == nil {
-			serverSet.add(redact.ServerNames("", string(wrapped))...)
-			secretSet.add(redact.SecretValues(string(wrapped))...)
-		}
+	for _, config := range append([]string{request.GetConfig()}, request.GetEarlierConfigs()...) {
+		names, values := configValues(config)
+		serverSet.add(names...)
+		secretSet.add(values...)
 	}
 	return serverSet.list, secretSet.list
+}
+
+// configValues are the server names and the secret values of a sing-box config's outbounds and endpoints, read as a
+// Custom profile's full config is: its DNS, route and inbounds are not walked. A name that is the tag of one of its DNS
+// servers is not a server: an outbound's `domain_resolver` names the DNS server "dns-direct" under a "server" key.
+func configValues(config string) (servers, secrets []string) {
+	if config == "" {
+		return nil, nil
+	}
+	wrapped, err := json.Marshal(map[string]string{"config": config})
+	if err != nil {
+		return nil, nil
+	}
+	var parsed struct {
+		DNS struct {
+			Servers []struct {
+				Tag string `json:"tag"`
+			} `json:"servers"`
+		} `json:"dns"`
+	}
+	dnsTags := map[string]bool{}
+	if json.Unmarshal([]byte(config), &parsed) == nil {
+		for _, s := range parsed.DNS.Servers {
+			dnsTags[strings.ToLower(strings.TrimSpace(s.Tag))] = true
+		}
+	}
+	for _, name := range redact.ServerNames("", string(wrapped)) {
+		if !dnsTags[name] {
+			servers = append(servers, name)
+		}
+	}
+	return servers, redact.SecretValues(string(wrapped))
 }
 
 // orderedValues keeps each value once, in the order first added.
@@ -169,24 +201,37 @@ func (o *orderedValues) add(values ...string) {
 	}
 }
 
-// The most profiles a request may carry and their total size: they bound the parsing and the values taken from them,
-// which the limits of the explicit lists (maxRedactionValues) do not count: a subscription of thousands of servers
-// still gets its report. A request over them is refused, never cleaned in part.
+// The most profiles and earlier configs a request may carry and their total size: they bound the parsing and the
+// values taken from them, which the limits of the explicit lists (maxRedactionValues) do not count: a subscription of
+// thousands of servers still gets its report. A request over them is refused, never cleaned in part. The config of
+// the last Start is read for values up to maxProfilesBytes too (the archive leaves out one over report.MaxConfig, the
+// log stays and still needs its values).
 const (
-	maxProfiles      = 20000
-	maxProfilesBytes = 32 << 20
+	maxProfiles       = 20000
+	maxEarlierConfigs = 32
+	maxProfilesBytes  = 32 << 20
 )
 
-func checkProfiles(profiles []*RepairProfile) error {
+func checkProfiles(request *RepairExportRequest) error {
+	profiles, earlier := request.GetProfiles(), request.GetEarlierConfigs()
 	if len(profiles) > maxProfiles {
 		return fmt.Errorf("repair export: %d profiles, more than %d", len(profiles), maxProfiles)
+	}
+	if len(earlier) > maxEarlierConfigs {
+		return fmt.Errorf("repair export: %d earlier configs, more than %d", len(earlier), maxEarlierConfigs)
 	}
 	total := 0
 	for _, p := range profiles {
 		total += len(p.GetServer()) + len(p.GetOutbound())
 	}
+	for _, config := range earlier {
+		total += len(config)
+	}
 	if total > maxProfilesBytes {
-		return fmt.Errorf("repair export: %d bytes of profiles, more than %d", total, maxProfilesBytes)
+		return fmt.Errorf("repair export: %d bytes of profiles and earlier configs, more than %d", total, maxProfilesBytes)
+	}
+	if len(request.GetConfig()) > maxProfilesBytes {
+		return fmt.Errorf("repair export: a config of %d bytes, more than %d", len(request.GetConfig()), maxProfilesBytes)
 	}
 	return nil
 }

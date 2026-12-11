@@ -276,3 +276,39 @@ func exportFiles(t *testing.T, request *api.RepairExportRequest) map[string]stri
 	}
 	return files
 }
+
+// The DNS server an outbound resolves its server with (domain_resolver, "dns-direct") is no server: its tag stays.
+// A server of an earlier Start within the log is hidden though it is in no profile and not in the last config.
+func TestRepairExportConfigNames(t *testing.T) {
+	const (
+		earlierServer = "earlier-node.example.net"
+		earlierPw     = "EarlierPw2024"
+		current       = "current-node.example.net"
+	)
+	config, _ := json.Marshal(map[string]any{
+		"dns": map[string]any{"servers": []any{map[string]any{"tag": "dns-direct", "type": "udp", "server": "77.88.8.8"}}},
+		"outbounds": []any{
+			map[string]any{"type": "hysteria2", "tag": "proxy", "server": current, "server_port": 443, "password": "CurrentPw1",
+				"domain_resolver": map[string]any{"server": "dns-direct", "strategy": "ipv4_only"}},
+		},
+	})
+	earlier, _ := json.Marshal(map[string]any{
+		"outbounds": []any{map[string]any{"type": "trojan", "tag": "proxy", "server": earlierServer, "server_port": 443, "password": earlierPw}},
+	})
+	files := exportFiles(t, &api.RepairExportRequest{
+		Log:            "INFO dns: exchange via [dns-direct]\nERROR dial tcp " + earlierServer + ":443: i/o timeout " + earlierPw + "\n",
+		Config:         string(config),
+		EarlierConfigs: []string{string(earlier)},
+		CreatedAtMs:    1765400100000,
+	})
+	for name, data := range files {
+		for _, leaked := range []string{earlierServer, earlierPw, current} {
+			if strings.Contains(strings.ToLower(data), strings.ToLower(leaked)) {
+				t.Errorf("%s keeps %q:\n%s", name, leaked, data)
+			}
+		}
+	}
+	if !strings.Contains(files["config.json"], `"dns-direct"`) || !strings.Contains(files["core.log"], "[dns-direct]") {
+		t.Errorf("the DNS tag was taken for a server:\nconfig.json:\n%s\ncore.log:\n%s", files["config.json"], files["core.log"])
+	}
+}

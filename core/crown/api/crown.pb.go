@@ -2005,9 +2005,12 @@ type RepairExportRequest struct {
 	// Every profile of the user: the core takes their server names (redact.ServerNames) and secret values
 	// (redact.SecretValues: passwords, UUIDs, keys, service_name…) and hides them with servers and secrets, as
 	// RepairReportExport.redactor of FolkiDevv/Crown does.
-	Profiles      []*RepairProfile `protobuf:"bytes,10,rep,name=profiles,proto3" json:"profiles,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Profiles []*RepairProfile `protobuf:"bytes,10,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	// The configs of the earlier Starts whose time is within the log: their servers and credentials are hidden too (a
+	// profile deleted since may still be named in the log). Not put in the archive.
+	EarlierConfigs []string `protobuf:"bytes,11,rep,name=earlier_configs,json=earlierConfigs,proto3" json:"earlier_configs,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RepairExportRequest) Reset() {
@@ -2106,6 +2109,13 @@ func (x *RepairExportRequest) GetCreatedAtMs() int64 {
 func (x *RepairExportRequest) GetProfiles() []*RepairProfile {
 	if x != nil {
 		return x.Profiles
+	}
+	return nil
+}
+
+func (x *RepairExportRequest) GetEarlierConfigs() []string {
+	if x != nil {
+		return x.EarlierConfigs
 	}
 	return nil
 }
@@ -2469,7 +2479,7 @@ const file_crown_proto_rawDesc = "" +
 	"notChecked\"8\n" +
 	"\x10RepairVerdictFix\x12\x12\n" +
 	"\x04step\x18\x01 \x01(\tR\x04step\x12\x10\n" +
-	"\x03fix\x18\x02 \x01(\tR\x03fix\"\xff\x02\n" +
+	"\x03fix\x18\x02 \x01(\tR\x03fix\"\xa8\x03\n" +
 	"\x13RepairExportRequest\x121\n" +
 	"\aresults\x18\x01 \x03(\v2\x17.crown.RepairStepResultR\aresults\x12.\n" +
 	"\averdict\x18\x02 \x01(\v2\x14.crown.RepairVerdictR\averdict\x12+\n" +
@@ -2481,7 +2491,8 @@ const file_crown_proto_rawDesc = "" +
 	"\asecrets\x18\b \x03(\tR\asecrets\x12\"\n" +
 	"\rcreated_at_ms\x18\t \x01(\x03R\vcreatedAtMs\x120\n" +
 	"\bprofiles\x18\n" +
-	" \x03(\v2\x14.crown.RepairProfileR\bprofiles\"C\n" +
+	" \x03(\v2\x14.crown.RepairProfileR\bprofiles\x12'\n" +
+	"\x0fearlier_configs\x18\v \x03(\tR\x0eearlierConfigs\"C\n" +
 	"\rRepairProfile\x12\x16\n" +
 	"\x06server\x18\x01 \x01(\tR\x06server\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\"\x83\x02\n" +

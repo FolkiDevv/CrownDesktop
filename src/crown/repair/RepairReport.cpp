@@ -27,9 +27,15 @@ namespace {
     // How long `core --version` may take.
     constexpr int kCrownReportCoreVersionMs = 3000;
 
+    // The configs of the Starts, oldest first: the last one, and the earlier ones that were in effect within the log
+    // window (until the next Start).
     struct CrownReportStartConfig {
+        struct Entry {
+            qint64 startedSecs = 0;
+            QString config;
+        };
         QMutex mutex;
-        QString config;
+        QList<Entry> entries;
     };
 
     // Leaked, as the log buffer: a late Start may note its config during the exit.
@@ -110,14 +116,33 @@ namespace Crown::Repair::Report {
 
     void NoteStartConfig(const QString &config) {
         auto &store = crownReportStartConfig();
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
         QMutexLocker lock(&store.mutex);
-        store.config = config;
+        auto &entries = store.entries;
+        // A config is in effect until the next Start: an earlier one that ended before the window says nothing the
+        // log still holds.
+        while (entries.size() > 1 && entries[1].startedSecs < now - kLogWindowSecs) entries.removeFirst();
+        entries.append({now, config});
+        while (entries.size() > kMaxStartConfigs) entries.removeFirst();
     }
 
     QString LastStartConfig() {
         auto &store = crownReportStartConfig();
         QMutexLocker lock(&store.mutex);
-        return store.config;
+        return store.entries.isEmpty() ? QString() : store.entries.constLast().config;
+    }
+
+    QStringList EarlierStartConfigs(qint64 nowSecs) {
+        auto &store = crownReportStartConfig();
+        QMutexLocker lock(&store.mutex);
+        const auto &entries = store.entries;
+        QStringList earlier;
+        for (qsizetype i = 0; i + 1 < entries.size(); i++) {
+            // In effect until entries[i + 1] started; the same config as the last one adds nothing.
+            if (entries[i + 1].startedSecs < nowSecs - kLogWindowSecs || entries[i].config == entries.constLast().config) continue;
+            if (!earlier.contains(entries[i].config)) earlier << entries[i].config;
+        }
+        return earlier;
     }
 
     QString LogTail(const QList<Logging::BufferedLine> &lines, qint64 nowSecs) {
@@ -148,6 +173,7 @@ namespace Crown::Repair::Report {
         const qint64 now = QDateTime::currentSecsSinceEpoch();
         request.log = crownReportStd(LogTail(Logging::BufferedTail(kCrownReportLogLines).lines, now));
         request.config = crownReportStd(LastStartConfig());
+        for (const auto &config : EarlierStartConfigs(now)) request.earlier_configs.push_back(crownReportStd(config));
         crownReportProfiles(request);
         request.created_at_ms = run.endedAtMs > 0 ? run.endedAtMs : QDateTime::currentMSecsSinceEpoch();
         return request;
