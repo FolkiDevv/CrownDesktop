@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QString>
@@ -22,8 +24,9 @@ namespace Crown::Telemetry::Crashes {
     // After a successful CrownTelemetrySetDevice of a core process (#103 calls it after each one): with telemetry on
     // (enabled) the crash files go to the core, oldest first, each deleted once the core took it. An answer
     // "telemetry: not ready" or a failed call keeps it and the rest for the next time; a file the core refuses goes.
-    // Runs on a worker thread; a call while one runs does nothing.
-    void OnDeviceSet(::API::Client *client, bool enabled);
+    // Runs on a worker thread; a call while one runs does nothing. stillCurrent, when given, is asked before each file:
+    // false (the core process changed, its successor not yet given the device) keeps that file and the rest.
+    void OnDeviceSet(::API::Client *client, bool enabled, std::function<bool()> stillCurrent = {});
 
     // The stderr of one core process, kept from its first panic line ("panic:", "fatal error:", "Core panicked:"),
     // at most 64 KiB. CoreSupervisor feeds it on the thread of the process.

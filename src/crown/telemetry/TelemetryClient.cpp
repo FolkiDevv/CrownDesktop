@@ -288,8 +288,11 @@ namespace Crown::Telemetry {
             if (!crownTelemetryNotReady(error)) qWarning() << "telemetry: the device was not taken:" << error;
             return;
         }
-        // The crash files of #102 go to the core once it knows the device and telemetry is on.
-        Crashes::OnDeviceSet(::API::defaultClient, enabled);
+        // The crash files of #102 go to the core once it knows the device and telemetry is on, and only to this core.
+        if (current(gen)) {
+            Crashes::OnDeviceSet(::API::defaultClient, enabled,
+                                 [this, gen] { return current(gen) && m_restoredGen.load() == gen; });
+        }
 
         // A new own subscription is a cause to send now. The first device of the client's run only sets the baseline;
         // one added while a core was restarting is compared with the list of the core before.
