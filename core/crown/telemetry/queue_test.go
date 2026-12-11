@@ -156,3 +156,13 @@ func TestPendingGivesTheOldestVersionFirstWithinTheLimits(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// An event over 7 days in the future (a wrong clock, or one set back since) would never age: it goes as age too.
+func TestAnEventFarInTheFutureGoesAsAge(t *testing.T) {
+	var q queue
+	put(&q, "future", "", nowT+8*day)
+	put(&q, "soon", "", nowT+6*day)
+	if got := ids(q.pending(10, MaxBytes)); fmt.Sprint(got) != "[soon]" || q.dropped != (Dropped{Age: 1}) {
+		t.Fatal(got, q.dropped)
+	}
+}

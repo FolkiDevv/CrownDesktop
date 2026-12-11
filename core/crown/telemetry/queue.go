@@ -97,7 +97,8 @@ func (q *queue) add(e QueuedEvent) {
 // trimAge drops the events older than MaxAgeMs at nowT, by wall time: the desktop has no boot count to compare the
 // monotonic clock within one boot. Returns how many.
 func (q *queue) trimAge(nowT int64) int {
-	n := q.removeWhere(func(e QueuedEvent) bool { return nowT-e.T > MaxAgeMs })
+	// An event over 7 days in the future goes too: its clock was wrong, or was set back since, and it would never age.
+	n := q.removeWhere(func(e QueuedEvent) bool { return nowT-e.T > MaxAgeMs || e.T-nowT > MaxAgeMs })
 	q.dropped.Age += int64(n)
 	return n
 }

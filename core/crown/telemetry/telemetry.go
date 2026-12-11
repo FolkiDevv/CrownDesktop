@@ -197,13 +197,14 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 	enabled := t.enabledLocked()
 	hook := t.onTransition
 	t.access.Unlock()
-	t.restoring.Unlock()
+	// The hook runs under restoring, so the hooks of two SetDevice calls come in the order of their transitions.
 	if transition != NoChange {
 		log.Printf("telemetry: %s", map[Transition]string{TurnedOn: "on", TurnedOff: "off"}[transition])
 		if hook != nil {
 			hook(transition)
 		}
 	}
+	t.restoring.Unlock()
 	return enabled, transition
 }
 
@@ -236,7 +237,9 @@ func Emit(eventType string, fields any) { std.Emit(eventType, fields) }
 func (t *Telemetry) Emit(eventType string, fields any) { t.EmitAt(eventType, fields, time.Time{}) }
 
 // EmitAt is Emit for an event about something that happened at happened, earlier than now (a crash found at the next
-// start, #99): before the last switch-on it is not queued. A zero happened is now.
+// start, #99): before the last switch-on it is not queued. A zero happened is now. Like Emit, it queues nothing before
+// the client's first SetDevice (the app version is unknown until then), even when the restored state is on: #99 emits
+// the crash it finds at start after that.
 func (t *Telemetry) EmitAt(eventType string, fields any, happened time.Time) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -269,7 +272,8 @@ func (t *Telemetry) Record(eventType string, fieldsJSON []byte) (bool, error) {
 	}
 	if len(fieldsJSON) > MaxEventBytes {
 		t.access.Lock()
-		if t.enabledLocked() {
+		// Counted only where a valid event would have been queued.
+		if t.enabledLocked() && t.deviceSet {
 			t.queue.dropped.Rejected++
 			t.bumpLocked()
 		}
@@ -349,8 +353,9 @@ func (t *Telemetry) SubtractDropped(reported Dropped) {
 	t.bumpLocked()
 }
 
-// SetHooks sets the sender's hooks (#100): onTransition runs after a SetDevice turned telemetry on or off, outside the
-// lock (the farewell send); sendStatus gives the sender's part of Status. Either may be nil.
+// SetHooks sets the sender's hooks (#100): onTransition runs after a SetDevice turned telemetry on or off (the farewell
+// send), in the order of the transitions and outside the state lock, so it must not call SetDevice or RestoreState and
+// should only hand the work on; sendStatus gives the sender's part of Status. Either may be nil.
 func (t *Telemetry) SetHooks(onTransition func(Transition), sendStatus func() SendStatus) {
 	t.access.Lock()
 	defer t.access.Unlock()
