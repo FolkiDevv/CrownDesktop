@@ -7,7 +7,7 @@
 // javascript:, another program's scheme) is no page, so a panel cannot make a button open what it likes. No Qt Widgets.
 namespace Crown::Subscriptions::ProviderLinks {
 
-    // `raw` trimmed when it may be opened, empty otherwise. allowTg: tg:// links pass too (support only).
+    // `raw` trimmed when it may be opened, empty otherwise. allowTg: tg://… links pass too (support only).
     QString Safe(const QString &raw, bool allowTg);
 
 }

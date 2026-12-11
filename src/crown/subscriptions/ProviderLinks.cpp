@@ -48,7 +48,8 @@ namespace Crown::Subscriptions::ProviderLinks {
         if (name == QLatin1String("http") || name == QLatin1String("https")) {
             return crownProviderHasHost(QStringView(text).mid(name.size() + 1)) ? text : QString();
         }
-        if (name == QLatin1String("tg")) return allowTg ? text : QString();
+        // Telegram as tg://<command>…, never a bare scheme.
+        if (name == QLatin1String("tg")) return allowTg && text.size() > 5 && QStringView(text).mid(2, 3) == u"://" ? text : QString();
         return {};
     }
 

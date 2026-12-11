@@ -171,7 +171,6 @@ namespace Crown::Ui {
         void paintEvent(QPaintEvent *event) override;
 
     private:
-        QString m_name;
         IconButton *m_refresh;
         IconButton *m_more;
         SubscriptionMeter *m_meter;

@@ -245,7 +245,7 @@ namespace Crown::Ui {
             // Only the pings (or their age) changed: the rows stay, and so do the focus, a menu and the scroll position.
             for (const auto &section : std::as_const(m_snapshot.sections.subscriptions)) {
                 if (auto *header = m_subscriptionHeaders.value(section.group.id)) header->setNote(crownServersUpdated(section.group.updatedAt));
-                // The days left move on by themselves.
+                // The days left are counted anew at each reload.
                 if (auto *card = m_subscriptionCards.value(section.group.id)) card->setDetails(crownServersCardDetails(section.group.id));
             }
             updateSelection();

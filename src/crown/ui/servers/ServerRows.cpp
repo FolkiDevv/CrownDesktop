@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -290,7 +291,8 @@ namespace Crown::Ui {
 
     void ElidedLabel::setFullText(const QString &text) {
         m_full = text;
-        setToolTip(text);
+        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
+        setToolTip(text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
         setAccessibleName(text);
         elide();
     }
@@ -333,7 +335,7 @@ namespace Crown::Ui {
         p.drawRoundedRect(QRectF(track.left(), track.top(), std::max(track.height(), track.width() * m_share), track.height()), 3, 3);
     }
 
-    SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent), m_name(name) {
+    SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent) {
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(16, 14, 10, 14);
         column->setSpacing(8);

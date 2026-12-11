@@ -54,12 +54,15 @@ namespace Crown::Ui {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         const auto last = refreshed.constFind(groupId);
         if (last != refreshed.cend() && now - *last < crownProviderRefreshGapMs) return;
-        refreshed.insert(groupId, now);
         // Quietly: the card shows «Обновлено только что», or the subscription's own message when it failed.
         const auto refusal = Engine::GroupService::Update(groupId, [groupId](const Subscription::UpdateOutcome &outcome) {
             if (!outcome.ok()) LOG_WARN(QStringLiteral("crown subscriptions: the update of %1 after the provider's page failed: %2").arg(groupId).arg(outcome.error));
         });
-        if (refusal) LOG_WARN(QStringLiteral("crown subscriptions: no update of %1 after the provider's page: %2").arg(groupId).arg(refusal->message));
+        if (refusal) {
+            LOG_WARN(QStringLiteral("crown subscriptions: no update of %1 after the provider's page: %2").arg(groupId).arg(refusal->message));
+            return;
+        }
+        refreshed.insert(groupId, now);
     }
 
     bool ProviderPages::eventFilter(QObject *watched, QEvent *event) {

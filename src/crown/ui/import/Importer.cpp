@@ -244,9 +244,10 @@ namespace {
 
     // A subscription added by a link without a name of its own is named after the host; the provider's Profile-Title
     // names it better once the first download brought it (as Crown for Android does, SimpleImport.updateAutomatically).
-    void crownImportNameByProvider(int gid) {
+    // A name the user gave it meanwhile (a slow first download leaves the card on «Серверы» already) stays.
+    void crownImportNameByProvider(int gid, const QString &givenName) {
         const auto group = Configs::dataManager->groupsRepo->GetGroup(gid);
-        if (group == nullptr) return;
+        if (group == nullptr || group->name != givenName) return;
         QString title = crownImportLine(group->sub_info.title).left(crownImportMaxName);
         if (!title.isEmpty() && title.back().isHighSurrogate()) title.chop(1);
         if (title.isEmpty() || title == group->name) return;
@@ -493,15 +494,16 @@ namespace Crown::Ui {
         });
 
         QPointer<Importer> guard(this);
-        const bool named = !name.isEmpty();
+        // Without a name of its own: the name it got here, which the provider's title replaces unless the user renamed it meanwhile.
+        const QString givenName = name.isEmpty() ? spec.name : QString();
         // The outcome always comes: GroupUpdater::drain() answers every queued refresh, and the download has a timeout.
         Subscription::updater()->RefreshWithOutcome(gid, Subscription::GroupUpdater::Surface::Log,
-                                                    [guard, finished, gid, named](const Subscription::UpdateOutcome &outcome) {
-            runOnUiThread([guard, finished, gid, named, outcome] {
+                                                    [guard, finished, gid, givenName](const Subscription::UpdateOutcome &outcome) {
+            runOnUiThread([guard, finished, gid, givenName, outcome] {
                 *finished = true;
                 const bool loaded = outcome.ok();
                 if (!loaded) crownImportDropGroup(gid);
-                if (loaded && !named) crownImportNameByProvider(gid);
+                if (loaded && !givenName.isEmpty()) crownImportNameByProvider(gid, givenName);
                 if (guard == nullptr) return;
                 guard->m_subscribing = false;
                 guard->closeBusy();
