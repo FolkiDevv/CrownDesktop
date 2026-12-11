@@ -453,18 +453,34 @@ func TestRepairStepTimesOut(t *testing.T) {
 	f := useChecks(t)
 	f.physical = newFakeNetwork("wifi")
 	repairTimeout = func(repair.Step) time.Duration { return 20 * time.Millisecond }
-	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
-		<-ctx.Done()
-		return repairClock{}, nil
-	}
-	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
-	// A check that does not hear its context is left behind.
+	// The fake is set once, before the checks: a check the step left behind still reads it. The first check hears its
+	// context; the second does not and is left behind until release.
+	var looks atomic.Int32
 	release := make(chan struct{})
-	defer close(release)
-	f.clock = func(context.Context, prober.Network) (repairClock, error) {
+	returned := make(chan struct{}, 2)
+	f.clock = func(ctx context.Context, _ prober.Network) (repairClock, error) {
+		defer func() { returned <- struct{}{} }()
+		if looks.Add(1) == 1 {
+			<-ctx.Done()
+			return repairClock{}, nil
+		}
 		<-release
 		return repairClock{Found: true}, nil
 	}
+	// Registered after useChecks, so it runs before useChecks puts the real checks back: both checks left behind
+	// must have ended by then.
+	t.Cleanup(func() {
+		close(release)
+		for range 2 {
+			select {
+			case <-returned:
+			case <-time.After(5 * time.Second):
+				t.Error("a check left behind did not end")
+				return
+			}
+		}
+	})
+	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
 	wants(t, check(t, repair.Clock, nil, passed(repair.Internet)), repair.Skipped, repair.SkipTimedOut)
 }
 
