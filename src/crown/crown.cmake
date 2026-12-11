@@ -211,6 +211,31 @@ set(CROWN_SOURCES_TELEMETRY_SUPPORT
         src/crown/ui/settings/TelemetrySettings.cpp
 )
 
+# ---- #90 «Починка»: OS checks — other VPNs and clients, the system proxy and the port ----
+# OsCheck and OsPlatform (shared with #89) are in the list above.
+set(CROWN_SOURCES_REPAIR_OS_CONFLICT
+        src/crown/repair/os/ConflictCheck.h
+        src/crown/repair/os/ConflictCheck.cpp
+        src/crown/repair/os/ProxyPortCheck.h
+        src/crown/repair/os/ProxyPortCheck.cpp
+)
+if (WIN32)
+    list(APPEND CROWN_SOURCES_REPAIR_OS_CONFLICT src/crown/repair/os/OsPlatform_win.cpp)
+    # <windows.h> stays in its own translation unit.
+    set_property(SOURCE src/crown/repair/os/OsPlatform_win.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+elseif (APPLE)
+    list(APPEND CROWN_SOURCES_REPAIR_OS_CONFLICT src/crown/repair/os/OsPlatform_macos.cpp)
+else ()
+    list(APPEND CROWN_SOURCES_REPAIR_OS_CONFLICT src/crown/repair/os/OsPlatform_linux.cpp)
+endif ()
+# The VM test driver of these checks (OsProbe) is built only on request, never in a release: it follows environment
+# variables, so in an elevated Crown it would act for whoever can set them.
+option(CROWN_REPAIR_OS_PROBE "Build the test driver of the OS checks of «Починка» (VM tests only)" OFF)
+if (CROWN_REPAIR_OS_PROBE)
+    list(APPEND CROWN_SOURCES_REPAIR_OS_CONFLICT src/crown/repair/os/OsProbe.h src/crown/repair/os/OsProbe.cpp)
+    target_compile_definitions(Throne PRIVATE CROWN_REPAIR_OS_PROBE)
+endif ()
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -227,6 +252,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_JOURNAL}
         ${CROWN_SOURCES_REPAIR_SCREEN}
         ${CROWN_SOURCES_TELEMETRY_SUPPORT}
+        ${CROWN_SOURCES_REPAIR_OS_CONFLICT}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 

@@ -1,8 +1,10 @@
 #include "src/crown/repair/os/OsPlatform.h"
 
 #include <QDir>
+#include <QProcess>
 #include <QSet>
 
+#include <algorithm>
 #include <iterator>
 
 #ifdef Q_OS_WIN
@@ -166,4 +168,63 @@ namespace Crown::Repair::Os::Platform {
     }
 #endif
 
+} // namespace Crown::Repair::Os::Platform
+
+namespace Crown::Repair::Os::Platform {
+    QString RunTool(const QString &program, const QStringList &args, const QDeadlineTimer &deadline, bool *ok, QString *error) {
+        *ok = false;
+        const qint64 waitMs = std::clamp<qint64>(deadline.remainingTime(), 0, 4000);
+        if (waitMs <= 0) {
+            if (error != nullptr) *error = program + ": out of time";
+            return {};
+        }
+        QProcess process;
+        process.start(program, args);
+        if (!process.waitForFinished(static_cast<int>(waitMs))) {
+            if (error != nullptr) *error = program + ": " + process.errorString();
+            process.kill();
+            process.waitForFinished(500);
+            return {};
+        }
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            if (error != nullptr) {
+                const auto err = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+                *error = program + " " + args.join(' ') + ": " + (err.isEmpty() ? QString("exit code %1").arg(process.exitCode()) : err);
+            }
+            return {};
+        }
+        *ok = true;
+        return QString::fromUtf8(process.readAllStandardOutput());
+    }
+
+    ProxyEndpoint ParseEndpoint(QString text, const QString &scheme) {
+        ProxyEndpoint endpoint;
+        endpoint.scheme = scheme;
+        text = text.trimmed();
+        if (const auto sep = text.indexOf(QLatin1String("://")); sep >= 0) {
+            if (endpoint.scheme.isEmpty()) endpoint.scheme = text.left(sep).toLower();
+            text = text.mid(sep + 3);
+        }
+        if (const auto slash = text.indexOf('/'); slash >= 0) text.truncate(slash);
+        // KDE writes "http://host port".
+        if (const auto space = text.lastIndexOf(' '); space > 0) {
+            endpoint.host = text.left(space).trimmed();
+            endpoint.port = text.mid(space + 1).trimmed().toInt();
+        } else if (text.startsWith('[')) {
+            const auto close = text.indexOf(']');
+            endpoint.host = text.mid(1, close - 1);
+            if (close >= 0 && text.mid(close + 1).startsWith(':')) endpoint.port = text.mid(close + 2).toInt();
+        } else if (const auto colon = text.lastIndexOf(':'); colon > 0 && text.count(':') == 1) {
+            endpoint.host = text.left(colon);
+            endpoint.port = text.mid(colon + 1).toInt();
+        } else {
+            endpoint.host = text;
+        }
+        if (endpoint.host.startsWith('[') && endpoint.host.endsWith(']')) endpoint.host = endpoint.host.mid(1, endpoint.host.size() - 2);
+        if (endpoint.port == 0) {
+            // A proxy without a port: WinINet takes 80 for an HTTP proxy (also the one for https traffic), 1080 for SOCKS.
+            endpoint.port = endpoint.scheme.startsWith(QLatin1String("socks")) ? 1080 : 80;
+        }
+        return endpoint;
+    }
 } // namespace Crown::Repair::Os::Platform

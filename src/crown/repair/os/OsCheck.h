@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
 // The OS steps of «Починка» that the client runs itself (the core answers `client` for them): their result and the pure
 // decisions behind it. Keys are the repair API's vocabulary (#84, core/crown/api/crown.proto); the run (#94) copies them into
-// RepairStepResult. Nothing here touches the OS: the probes live in OsPlatform, the glue in ServiceCheck and FirewallCheck.
+// RepairStepResult. Nothing here touches the OS: the probes live in OsPlatform, the glue in ServiceCheck, FirewallCheck,
+// ConflictCheck and ProxyPortCheck.
 namespace Crown::Repair::Os {
 
     namespace Key {
@@ -21,16 +23,34 @@ namespace Crown::Repair::Os {
         inline constexpr char ServiceMissing[] = "service_missing";
         inline constexpr char ServiceStopped[] = "service_stopped";
         inline constexpr char FirewallBlock[] = "firewall_block";
+        inline constexpr char OtherTun[] = "other_tun";
+        inline constexpr char OtherClient[] = "other_client";
+        inline constexpr char ForeignProxy[] = "foreign_proxy";
+        inline constexpr char StaleProxy[] = "stale_proxy";
+        inline constexpr char PortBusy[] = "port_busy";
         // Fixes.
         inline constexpr char ServiceStarted[] = "service_started";
+        inline constexpr char StaleProxyCleared[] = "stale_proxy_cleared";
+        inline constexpr char PortChanged[] = "port_changed";
     }
 
-    // One step's outcome. finding is set with Fail, skip with Skipped; note is for the report (machine words, rule names).
+    // The connection methods of the contract's `connection_method` input.
+    namespace Method {
+        inline constexpr char Tun[] = "tun";
+        inline constexpr char SystemProxy[] = "system_proxy";
+    }
+
+    // One step's outcome. findings are set with Fail or Warn, skip with Skipped; note is for the report (machine words, rule
+    // names, the English text as RepairReport.kt).
     struct CheckResult {
-        QString status;
-        QString finding;
+        QString status = QString::fromLatin1(Key::Ok);
+        QStringList findings;
         QString skip;
         QString note;
+
+        bool has(const char *finding) const { return findings.contains(QLatin1String(finding)); }
+
+        QJsonObject toJson() const;
     };
 
     // What the OS says about the TUN service: the Windows scheduled task of the core elevation grant.

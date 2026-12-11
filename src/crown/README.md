@@ -36,6 +36,7 @@
 | `ui/servers/` | Страница «Серверы» (#40): `ServersPage`, строки и карточки `ServerRows`. |
 | `telemetry/SupportLog.*` | #106: журнал для поддержки — сбор (`Collect`: файлы журнала Throne этого и прошлых запусков, в них и журнал ядра) и отправка через `CrownTelemetrySendLog` с ожиданием до 100 с |
 | `ui/settings/TelemetrySettings.*` | #106: разделы «Телеметрия» (статус `CrownTelemetryStatus` раз в 5 с, пока настройки на экране) и «Поддержка» |
+| `repair/os/` | #89, #90: проверки ОС «Починки» без UI. `OsCheck` — ключи контракта и `CheckResult`; `ServiceCheck` и `FirewallCheck` — шаги службы TUN и брандмауэра (#89). `ConflictCheck` — шаг `other_vpn` (чужой адаптер TUN/TAP/WireGuard с маршрутом по умолчанию, запущенный Throne/nekoray/второй Crown), `ProxyPortCheck` — шаг `proxy_port` (чужой процесс на нашем порту, устаревший или чужой системный прокси) и примитивы исправлений `ClearStaleProxy`/`StillCleared`/`RestoreProxy`, `PickFreePort`. Обращения к ОС — `OsPlatform.cpp` (Windows-проверки #89 и общие `RunTool`/`ParseEndpoint`) и `OsPlatform_{win,linux,macos}.cpp`. `OsProbe` — тест-драйвер для VM, собирается только с `-DCROWN_REPAIR_OS_PROBE=ON` (в релизах его нет): с переменной `CROWN_REPAIR_OS_PROBE` Crown выполняет команды проверок вместо запуска (`Crown::Ui::Install`) и выходит. |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 

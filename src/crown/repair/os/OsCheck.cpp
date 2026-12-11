@@ -1,11 +1,26 @@
 #include "src/crown/repair/os/OsCheck.h"
 
+#include <QJsonArray>
+
 namespace Crown::Repair::Os {
 
     namespace {
         CheckResult repairOsResult(const char *status, const char *finding = "", const char *skip = "", const QString &note = {}) {
-            return CheckResult{QString::fromLatin1(status), QString::fromLatin1(finding), QString::fromLatin1(skip), note};
+            CheckResult result;
+            result.status = QString::fromLatin1(status);
+            if (*finding != '\0') result.findings << QString::fromLatin1(finding);
+            result.skip = QString::fromLatin1(skip);
+            result.note = note;
+            return result;
         }
+    }
+
+    QJsonObject CheckResult::toJson() const {
+        QJsonObject json{{"status", status}};
+        if (!findings.isEmpty()) json["findings"] = QJsonArray::fromStringList(findings);
+        if (!skip.isEmpty()) json["skip"] = skip;
+        if (!note.isEmpty()) json["note"] = note;
+        return json;
     }
 
     CheckResult DecideService(bool tun, bool corePrivileged, bool serviceSupported, const ServiceProbe &probe) {
