@@ -226,6 +226,7 @@ namespace Crown::Ui {
             }
             updateSelection();
             updatePings();
+            updateStatus();
             return;
         }
         m_layout = layout;

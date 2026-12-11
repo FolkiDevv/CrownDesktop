@@ -165,10 +165,9 @@ namespace Crown::Servers {
             }
         }
         m_sessionIds.clear();
-        if (!m_testing.isEmpty()) {
-            m_testing.clear();
-            emit testingChanged();
-        }
+        // Always: the session itself ended, so «Проверяем пинг…» goes even when every server has answered.
+        m_testing.clear();
+        emit testingChanged();
         emit reloadWanted();
         const bool again = m_testAgain && m_visible;
         m_testAgain = false;

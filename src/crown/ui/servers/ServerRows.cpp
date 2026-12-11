@@ -200,7 +200,11 @@ namespace Crown::Ui {
     }
 
     void ServerRow::addTrailingSpace() {
-        m_layout->addSpacing(40);
+        // A widget, not addSpacing(): a spacer gets no layout spacing before it, and the ping would stand off the buttons'.
+        auto *space = new QWidget(this);
+        space->setFixedSize(40, 1);
+        space->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_layout->addWidget(space, 0, Qt::AlignVCenter);
     }
 
     void ServerRow::setRoundedCorners(bool top, bool bottom) {
