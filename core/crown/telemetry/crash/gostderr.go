@@ -38,7 +38,9 @@ var (
 	// recoveredRe is the mark of a panic that was recovered and panicked again.
 	recoveredRe = regexp.MustCompile(`\s*\[recovered[^\]]*\]\s*$`)
 	// symbolRe is a Go function's name as the traceback prints it.
-	symbolRe = regexp.MustCompile(`^[^\s"'<>]+$`)
+	symbolRe = regexp.MustCompile(`^[\p{L}\p{N}_.*()\[\]{},/:-]+$`)
+	// conversionRe is the runtime's text of a failed type assertion, with Go type names only.
+	conversionRe = regexp.MustCompile(`^interface conversion: (?:interface \{\}|[\w.*\[\]/]+) is (?:not [\w.*\[\]/]+: missing method \w+|(?:interface \{\}|[\w.*\[\]/]+)(?:, not (?:interface \{\}|[\w.*\[\]/]+))?)$`)
 )
 
 type goFrame struct {
@@ -127,8 +129,8 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 func PanicText(line string) string {
 	value := strings.TrimPrefix(strings.TrimSpace(line), "panic: ")
 	value = recoveredRe.ReplaceAllString(value, "")
-	// "interface conversion: …" is the runtime's text too: its type names are no hosts.
-	if strings.HasPrefix(value, "runtime error: ") || strings.HasPrefix(value, "interface conversion: ") {
+	// A failed type assertion is the runtime's text too, when it has Go type names only: they are no hosts.
+	if strings.HasPrefix(value, "runtime error: ") || conversionRe.MatchString(value) {
 		return cut(value, maxPanicLine)
 	}
 	return cut(Redact(value), maxPanicValue)

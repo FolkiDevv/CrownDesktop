@@ -300,6 +300,8 @@ func TestPanicText(t *testing.T) {
 		"panic: seq.Inc: unknown refnum: -2000000000":                              "<host>: unknown refnum: -2000000000",
 		"panic: open /home/alice/.config/crown/x.json: denied":                     "open <path>: denied",
 		"panic: interface conversion: interface {} is *tls.Conn, not *net.TCPConn": "interface conversion: interface {} is *tls.Conn, not *net.TCPConn",
+		"panic: interface conversion: main.T is not main.I: missing method M":      "interface conversion: main.T is not main.I: missing method M",
+		"panic: interface conversion: token at vpn.example.com":                    "interface conversion: token <redacted> <host>",
 		"panic: (main.T) 0xc000012345":                                             "(main.T) <addr>",
 	} {
 		if got := PanicText(line); got != want {
@@ -341,6 +343,9 @@ func TestRedact(t *testing.T) {
 		"hysteria auth_str mypassword":                                                          "hysteria auth_str <redacted>",
 		"bad apiKey=abc":                                                                        "bad apiKey <redacted>",
 		"file Users/ivan/x.conf":                                                                "file <path>",
+		`bad outbound {"password":"hunter2","short_id":"ab12"}`:                                 `bad outbound {"password <redacted>,"short_id <redacted>}`,
+		`"private_key": "hunter2" and password="hunter two"`:                                    `"private_key <redacted> and password <redacted>`,
+		"open bob/secret.txt failed":                                                            "open <path> failed",
 	} {
 		if got := Redact(text); got != want {
 			t.Fatalf("%q: %q, want %q", text, got, want)
@@ -365,4 +370,16 @@ func TestAnInterleavedLineIsNoFunction(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	checkContract(t, c.Fields)
+}
+
+func TestOnlyAGoSymbolIsAFunction(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"main.(*conn).handle": true, "github.com/sagernet/sing-box/route.(*Router).Start.func1": true,
+		"type:.eq.main.T": true, "main.F[...]": true,
+		"https://u:p@host/x": false, "bob@example.com": false, "a=b": false, "log: x": false,
+	} {
+		if symbolRe.MatchString(name) != ok {
+			t.Fatal(name)
+		}
+	}
 }
