@@ -66,7 +66,7 @@
 | `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
 | `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
 | `src/ui/app/GuiStartup.cpp` | #37: `Deeplink_IsLink` вместо `throne://` для ссылки от второго экземпляра и `QFileOpenEvent` macOS |
-| `src/database/SettingsRepo.cpp` | #43: `GetUserAgent` по умолчанию — `Crown/<Windows|Linux|macOS>/<версия>`; свой User-Agent из настроек и у группы по-прежнему важнее |
+| `src/database/SettingsRepo.cpp` | #43: `GetUserAgent` по умолчанию — `Crown/<Windows|Linux|macOS>/<версия>` (без суффикса `-pre.N`, как у Throne); свой User-Agent из настроек и у группы по-прежнему важнее |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
 | `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |

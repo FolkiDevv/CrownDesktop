@@ -131,18 +131,26 @@ namespace Configs {
         return changedKeys;
     }
 
+    static QStringView SubStrBefore(QStringView str, QStringView sub) {
+        const qsizetype pos = str.indexOf(sub);
+        return pos == -1 ? str : str.left(pos);
+    }
+
     QString SettingsRepo::GetUserAgent(bool isDefault) const {
         if (user_agent.isEmpty() || isDefault) {
             // Crown (#43): Crown/<Windows|Linux|macOS>/<version>, as Crown for Android names itself to the panels.
 #if defined(Q_OS_WIN)
-            const QString os = QStringLiteral("Windows");
+            const QString prefix = QStringLiteral("Crown/Windows/");
 #elif defined(Q_OS_MACOS)
-            const QString os = QStringLiteral("macOS");
+            const QString prefix = QStringLiteral("Crown/macOS/");
 #else
-            const QString os = QStringLiteral("Linux");
+            const QString prefix = QStringLiteral("Crown/Linux/");
 #endif
-            const QString version = QStringLiteral(NKR_VERSION).trimmed();
-            return QStringLiteral("Crown/%1/%2").arg(os, version.contains(u'.') ? version : QStringLiteral("1.0.0"));
+            const QStringView version = SubStrBefore(QStringLiteral(NKR_VERSION), u"-");
+            if (version.contains(u'.')) {
+                return prefix + version.toString();
+            }
+            return prefix + QStringLiteral("1.0.0");
         }
         return user_agent;
     }
