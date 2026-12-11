@@ -34,7 +34,8 @@
 | `ui/repair/` | #88: экран «Починки» `RepairPage`, тексты `RepairTexts`, кнопки в настройки системы `RepairActions`, кнопка «Что-то не работает?» `RepairEntry`, демонстрация `RepairDemo`. Подробнее — «Починка». |
 | `servers/` | #40, без Qt Widgets: `Countries` (250 стран CLDR, название по-русски и по-английски, флаг), `CountryFromName` (страна по имени сервера — порт Android), `WhitelistKeywords` (сервер для БС по `wlKeywords`), `ServerList` (разделы «Серверов»), `ServerRounds` (свежесть пинга, план раунда — порт Android), `ServerCatalog` (снимок групп и профилей), `ServerChoice` (выбор пользователя и управляемые автовыборы), `WarmPings` (тёплые пинги). |
 | `managed/` | `ManagedProfiles`: управляемые профили Crown в служебной группе (см. «Управляемые профили»). |
-| `ui/servers/` | Страница «Серверы» (#40): `ServersPage`, строки и карточки `ServerRows`. |
+| `ui/servers/` | Страница «Серверы» (#40): `ServersPage`, строки и карточки `ServerRows`. #43: диалоги подписки `SubscriptionDialogs` («Поделиться», сводка «Подписка добавлена»), страницы провайдера `ProviderPages`. |
+| `subscriptions/` | #43, без Qt Widgets: `ProviderLinks` (какие ссылки провайдера открываются), `SubscriptionTexts` (трафик, срок, объявление, интервал обновления), `SubscriptionDefaults` (настройки подписок по умолчанию). Подробнее — «Подписки». |
 | `telemetry/SupportLog.*` | #106: журнал для поддержки — сбор (`Collect`: файлы журнала Throne этого и прошлых запусков, в них и журнал ядра) и отправка через `CrownTelemetrySendLog` с ожиданием до 100 с |
 | `ui/settings/TelemetrySettings.*` | #106: разделы «Телеметрия» (статус `CrownTelemetryStatus` раз в 5 с, пока настройки на экране) и «Поддержка» |
 | `repair/os/` | #89, #90: проверки ОС «Починки» без UI. `OsCheck` — ключи контракта и `CheckResult`; `ServiceCheck` и `FirewallCheck` — шаги службы TUN и брандмауэра (#89). `ConflictCheck` — шаг `other_vpn` (чужой адаптер TUN/TAP/WireGuard с маршрутом по умолчанию, запущенный Throne/nekoray/второй Crown), `ProxyPortCheck` — шаг `proxy_port` (чужой процесс на нашем порту, устаревший или чужой системный прокси) и примитивы исправлений `ClearStaleProxy`/`StillCleared`/`RestoreProxy`, `PickFreePort`. Обращения к ОС — `OsPlatform.cpp` (Windows-проверки #89 и общие `RunTool`/`ParseEndpoint`) и `OsPlatform_{win,linux,macos}.cpp`. `OsProbe` — тест-драйвер для VM, собирается только с `-DCROWN_REPAIR_OS_PROBE=ON` (в релизах его нет): с переменной `CROWN_REPAIR_OS_PROBE` Crown выполняет команды проверок вместо запуска (`Crown::Ui::Install`) и выходит. |
@@ -65,6 +66,7 @@
 | `src/engine/services/BackupArchive.cpp` | часть «settings» резервной копии везёт `crown.json` (`CrownSettings::BackupEntry`), восстановление отдаёт его `CrownSettings::restoreBackup` |
 | `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
 | `src/ui/app/GuiStartup.cpp` | #37: `Deeplink_IsLink` вместо `throne://` для ссылки от второго экземпляра и `QFileOpenEvent` macOS |
+| `src/database/SettingsRepo.cpp` | #43: `GetUserAgent` по умолчанию — `Crown/<Windows|Linux|macOS>/<версия>` (без суффикса `-pre.N`, как у Throne); свой User-Agent из настроек и у группы по-прежнему важнее |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
 | `src/configs/AutoSelectorPlan.cpp` | #34: срез `Crown::AutoSelector::WarmCutoff` — у управляемого «Авто» проверки до него ранжируются как непроверенные, а пул, ранжированный до него, не задаёт порядок |
@@ -337,3 +339,12 @@
 Тестовая сборка: `-DCROWN_TELEMETRY_TEST_HOOKS=ON`. `--crown-test-crash[=segv|abort|terminate]` роняет GUI через 3 с;
 `--crown-test-send-crashes` отправляет файлы при каждом подключении ядра без `SetDevice`. Проверки файлов и формата:
 `-DCROWN_TESTS=ON`, цель `crown_crash_tests`; обработчик сигналов — `crown_crash_record_posix_test` (Linux, macOS).
+
+## Подписки
+
+- Карточка подписки на «Серверах» (`SubscriptionCard`) показывает то, что прислал провайдер (`Group::sub_info`, разбор — `GroupUpdater::fetch`): полоску и «Осталось X из Y» (или «Трафик без ограничений» при `total=0`), «Действует до …, осталось N дн.», одну строку объявления (целиком — #44). «Обновлено …» — в заголовке над карточкой.
+- «⋯»: «Личный кабинет» (`Profile-Web-Page-Url`) и «Поддержка» (`Support-Url`) — только если ссылка проходит `ProviderLinks::Safe` (http(s) с хостом, без учётной части `user@`; `tg://` — только поддержка), «Переименовать», «Поделиться» (QR и «Скопировать ссылку»), в «Расширенном режиме» «Все параметры» (`DialogEditGroup` Throne), «Удалить подписку».
+- `ProviderPages::Open` открывает страницу провайдера; когда окно снова становится активным, подписка обновляется (`ProviderPages::RefreshSoon`, не чаще раза в минуту на подписку). #44 открывает свои страницы так же.
+- Настройки по умолчанию (`SubscriptionDefaults::ApplyOnce`, один раз на профиль, ключ `CrownSettings` `subscription_defaults_applied`): `sub_send_hwid`, `sub_respect_server_interval` и `sub_auto_update = 1440`. Меняется только значение, которое всё ещё равно умолчанию Throne; любое другое — выбор пользователя, его не трогаем. Выключенное автообновление остаётся выключенным.
+- После первой подписки (других подписок нет) импорт показывает сводку «Подписка добавлена» (`SubscriptionDialogs::Summary`): серверы и страны, трафик, срок и «Мы включили:» — «Авто», если выбран он; обновление подписки, если оно идёт (`ResolveAutoUpdate`); «Умный режим», пока нет режима трафика «Авто» (#33). Подписка, добавленная по ссылке без имени, получает имя из `Profile-Title`.
+- Проверка вживую: `script/crown/test-subscription.py` отдаёт все заголовки подписки и печатает User-Agent и HWID каждого запроса.

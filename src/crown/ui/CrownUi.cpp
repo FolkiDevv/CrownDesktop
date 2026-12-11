@@ -11,6 +11,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QProgressDialog>
+#include <QTimer>
 #include <QTranslator>
 
 #include "include/engine/EngineHost.h"
@@ -28,6 +29,7 @@
 #include "src/crown/repair/os/OsProbe.h"
 #endif
 #include "src/crown/servers/ServerChoice.h"
+#include "src/crown/subscriptions/SubscriptionDefaults.h"
 #include "src/crown/telemetry/TelemetrySnapshot.h"
 #include "src/crown/telemetry/RemoteChanges.h"
 #include "src/crown/ui/SimpleWindow.h"
@@ -105,6 +107,8 @@ namespace Crown::Ui {
         // #105: remote changes are applied from here on; their notification goes to the tray.
         RemoteHistory::Install();
         Crown::Telemetry::RemoteChanges::instance()->install();
+        // Once the engine is up (Engine::host()->init runs after Install): the subscription defaults of #43, once per profile.
+        QTimer::singleShot(0, qApp, [] { Crown::Subscriptions::Defaults::ApplyOnce(); });
     }
 
     void ApplyTrays() {

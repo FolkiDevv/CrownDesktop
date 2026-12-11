@@ -1,11 +1,14 @@
 #include "src/crown/ui/servers/ServerRows.h"
 
+#include <algorithm>
+
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -279,22 +282,120 @@ namespace Crown::Ui {
         m_note->setVisible(!note.isEmpty());
     }
 
+    ElidedLabel::ElidedLabel(QWidget *parent) : QLabel(parent) {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(false);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setProperty("crownText", QStringLiteral("sub"));
+    }
+
+    void ElidedLabel::setFullText(const QString &text) {
+        m_full = text;
+        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
+        setToolTip(text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
+        setAccessibleName(text);
+        elide();
+    }
+
+    QSize ElidedLabel::minimumSizeHint() const {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
+
+    void ElidedLabel::resizeEvent(QResizeEvent *event) {
+        QLabel::resizeEvent(event);
+        elide();
+    }
+
+    void ElidedLabel::elide() {
+        const QString shown = fontMetrics().elidedText(m_full, Qt::ElideRight, std::max(0, contentsRect().width()));
+        if (shown != text()) setText(shown);
+    }
+
+    SubscriptionMeter::SubscriptionMeter(QWidget *parent) : QWidget(parent) {
+        setFixedHeight(6);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void SubscriptionMeter::setShare(double share) {
+        m_share = std::clamp(share, 0.0, 1.0);
+        update();
+    }
+
+    void SubscriptionMeter::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const QRectF track(rect());
+        p.setBrush(c.containerHighest);
+        p.drawRoundedRect(track, 3, 3);
+        if (m_share <= 0) return;
+        p.setBrush(c.primary);
+        p.drawRoundedRect(QRectF(track.left(), track.top(), std::max(track.height(), track.width() * m_share), track.height()), 3, 3);
+    }
+
     SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent) {
-        auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(16, 14, 10, 14);
-        layout->setSpacing(4);
+        auto *column = new QVBoxLayout(this);
+        column->setContentsMargins(16, 14, 10, 14);
+        column->setSpacing(8);
+        auto *top = new QHBoxLayout;
+        top->setContentsMargins(0, 0, 0, 0);
+        top->setSpacing(4);
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
         auto *title = MakeText(name, TextRole::Title, this);
         title->setTextFormat(Qt::PlainText);
         texts->addWidget(title);
         texts->addWidget(MakeText(counts, TextRole::Sub, this));
-        layout->addLayout(texts, 1);
+        top->addLayout(texts, 1);
         m_refresh = new IconButton(QStringLiteral("refresh"), tr("Update the subscription"), IconButton::Style::Standard, this);
         m_more = new IconButton(QStringLiteral("more"), tr("Manage the subscription"), IconButton::Style::Standard, this);
-        layout->addWidget(m_refresh, 0, Qt::AlignVCenter);
-        layout->addWidget(m_more, 0, Qt::AlignVCenter);
+        top->addWidget(m_refresh, 0, Qt::AlignVCenter);
+        top->addWidget(m_more, 0, Qt::AlignVCenter);
+        column->addLayout(top);
+
+        // The meter keeps clear of the buttons' column on the right, as in the mockup.
+        m_meter = new SubscriptionMeter(this);
+        m_meter->hide();
+        auto *meterRow = new QHBoxLayout;
+        meterRow->setContentsMargins(0, 0, 6, 0);
+        meterRow->addWidget(m_meter);
+        column->addLayout(meterRow);
+        m_line = MakeText({}, TextRole::Sub, this);
+        m_line->setTextFormat(Qt::PlainText);
+        m_line->setWordWrap(true);
+        m_line->hide();
+        column->addWidget(m_line);
+
+        m_announceRow = new QWidget(this);
+        auto *announceLayout = new QHBoxLayout(m_announceRow);
+        announceLayout->setContentsMargins(0, 0, 6, 0);
+        announceLayout->setSpacing(8);
+        announceLayout->addWidget(new LineIcon(QStringLiteral("info"), 16, m_announceRow), 0, Qt::AlignVCenter);
+        m_announce = new ElidedLabel(m_announceRow);
+        announceLayout->addWidget(m_announce, 1);
+        m_announceRow->hide();
+        column->addWidget(m_announceRow);
+
+        setAccessibleName(tr("Your subscription %1").arg(name));
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void SubscriptionCard::setDetails(const Details &details) {
+        m_meter->setVisible(details.leftShare >= 0);
+        if (details.leftShare >= 0) {
+            m_meter->setShare(details.leftShare);
+            m_meter->setAccessibleName(details.line);
+        }
+        m_line->setText(details.line);
+        m_line->setVisible(!details.line.isEmpty());
+        m_announce->setFullText(details.announce);
+        m_announceRow->setVisible(!details.announce.isEmpty());
+        QStringList description;
+        if (!details.line.isEmpty()) description << details.line;
+        if (!details.announce.isEmpty()) description << details.announce;
+        setAccessibleDescription(description.join(QStringLiteral(". ")));
     }
 
     void SubscriptionCard::paintEvent(QPaintEvent *) {

@@ -139,6 +139,16 @@ set(CROWN_SOURCES_TRAY
 
 # ---- #43, #44 Subscriptions ----
 set(CROWN_SOURCES_SUBSCRIPTIONS
+        src/crown/subscriptions/ProviderLinks.h
+        src/crown/subscriptions/ProviderLinks.cpp
+        src/crown/subscriptions/SubscriptionDefaults.h
+        src/crown/subscriptions/SubscriptionDefaults.cpp
+        src/crown/subscriptions/SubscriptionTexts.h
+        src/crown/subscriptions/SubscriptionTexts.cpp
+        src/crown/ui/servers/ProviderPages.h
+        src/crown/ui/servers/ProviderPages.cpp
+        src/crown/ui/servers/SubscriptionDialogs.h
+        src/crown/ui/servers/SubscriptionDialogs.cpp
 )
 
 # ---- #34 Auto selector: no idle restarts of an exhausted pool, no ranking by another network ----

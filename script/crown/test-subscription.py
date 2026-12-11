@@ -11,12 +11,17 @@ pings succeed (`sing-box run -c server.json`). The dead ones point at TEST-NET-3
 
 GET /variant/<n> switches the list (2: one server gone, one added, one renamed) to test a refresh; GET / prints the
 links. Prints the link to add the subscription to Crown (throne://addsub/...) and one more link for «Мои серверы».
+
+For the subscription card (#43) /sub sends what providers send: Subscription-Userinfo (34 of 120 GiB used, ending in
+--expire-days days), Profile-Title, Profile-Web-Page-Url and Support-Url (pages of this server, /cabinet and /support),
+Announce and profile-update-interval (--interval hours). Each request to /sub prints its User-Agent and HWID headers.
 """
 
 import argparse
 import base64
 import json
 import sys
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -58,6 +63,14 @@ VARIANTS = {
     ],
 }
 OWN_SERVER = "My home server"
+ANNOUNCE = "Плановые работы 14 декабря с 02:00 до 04:00 по Москве. Возможны короткие перерывы."
+GIB = 1024 ** 3
+# The request headers a subscription request is checked for.
+IDENTITY_HEADERS = ("User-Agent", "x-hwid", "x-device-os", "x-ver-os", "x-device-model")
+
+
+def b64_header(text):
+    return "base64:" + base64.b64encode(text.encode()).decode()
 
 
 def ss_link(host, port, name):
@@ -111,6 +124,8 @@ def main():
     parser.add_argument("--singbox", help="write a sing-box server config for the working servers here")
     parser.add_argument("--variant", type=int, default=1, choices=sorted(VARIANTS))
     parser.add_argument("--bind-interface", help="the network adapter the sing-box server goes out through (for TUN tests)")
+    parser.add_argument("--interval", type=int, default=12, help="profile-update-interval in hours (0: none)")
+    parser.add_argument("--expire-days", type=int, default=34, help="days until the subscription ends")
     args = parser.parse_args()
 
     state = {"variant": args.variant}
@@ -125,15 +140,32 @@ def main():
         links = [ss_link(host, port, name) for name, host, port in endpoints(state["variant"], args.ss_base)]
         return "\n".join(links)
 
+    base = f"http://127.0.0.1:{args.port}"
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/sub":
+                identity = "; ".join(f"{name}: {self.headers.get(name, '-')}" for name in IDENTITY_HEADERS)
+                print(f"[request] {identity}")
+                sys.stdout.flush()
                 data = base64.b64encode(body().encode()).decode().encode()
+                expire = int(time.time()) + args.expire_days * 86400
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Subscription-Userinfo", "upload=0; download=1073741824; total=10737418240; expire=0")
-                self.send_header("Profile-Title", "base64:" + base64.b64encode("Crown test".encode()).decode())
+                self.send_header("Subscription-Userinfo", f"upload={2 * GIB}; download={32 * GIB}; total={120 * GIB}; expire={expire}")
+                self.send_header("Profile-Title", b64_header("Crown test"))
+                self.send_header("Profile-Web-Page-Url", f"{base}/cabinet")
+                self.send_header("Support-Url", f"{base}/support")
+                self.send_header("Announce", b64_header(ANNOUNCE))
+                if args.interval > 0:
+                    self.send_header("profile-update-interval", str(args.interval))
+            elif path in ("/cabinet", "/support"):
+                print(f"[page] {path}")
+                sys.stdout.flush()
+                data = f"<!doctype html><meta charset=utf-8><title>{path[1:]}</title><h1>Crown test {path[1:]}</h1>".encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
             elif path.startswith("/variant/"):
                 try:
                     variant = int(path.rsplit("/", 1)[1])

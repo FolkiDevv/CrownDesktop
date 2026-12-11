@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "include/configs/sub/GroupUpdater.hpp"
 #include "include/database/DatabaseManager.h"
 #include "include/database/GroupsRepo.h"
 #include "include/database/ProfilesRepo.h"
@@ -25,15 +26,20 @@
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/engine/services/GroupService.h"
 #include "include/engine/services/ProfileService.h"
+#include "include/ui/group/dialog_edit_group.h"
 #include "include/ui/profile/dialog_edit_profile.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/servers/WarmPings.h"
+#include "src/crown/subscriptions/ProviderLinks.h"
+#include "src/crown/subscriptions/SubscriptionTexts.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
+#include "src/crown/ui/servers/ProviderPages.h"
 #include "src/crown/ui/servers/ServerRows.h"
+#include "src/crown/ui/servers/SubscriptionDialogs.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -63,6 +69,22 @@ namespace {
         if (ago < 86400) return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated %n h ago", "", static_cast<int>(ago / 3600));
         return QCoreApplication::translate("Crown::Ui::ServersPage", "Updated %1")
             .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(updatedAt).date(), QLocale::ShortFormat));
+    }
+
+    // What the subscription card shows from what the provider sends (#43).
+    Crown::Ui::SubscriptionCard::Details crownServersCardDetails(int groupId) {
+        Crown::Ui::SubscriptionCard::Details details;
+        const auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
+        if (group == nullptr) return details;
+        namespace Texts = Crown::Subscriptions::Texts;
+        const auto &info = group->sub_info;
+        details.leftShare = Texts::LeftShare(info);
+        QStringList parts;
+        if (const auto traffic = Texts::Traffic(info); !traffic.isEmpty()) parts << traffic;
+        if (const auto term = Texts::Term(info, QDateTime::currentSecsSinceEpoch()); !term.isEmpty()) parts << term;
+        details.line = parts.join(QStringLiteral(" · "));
+        details.announce = Texts::AnnounceLine(info);
+        return details;
     }
 
     // What the rows show apart from the pings, the choice and the age of an update: equal signatures need no new rows.
@@ -223,6 +245,8 @@ namespace Crown::Ui {
             // Only the pings (or their age) changed: the rows stay, and so do the focus, a menu and the scroll position.
             for (const auto &section : std::as_const(m_snapshot.sections.subscriptions)) {
                 if (auto *header = m_subscriptionHeaders.value(section.group.id)) header->setNote(crownServersUpdated(section.group.updatedAt));
+                // The days left are counted anew at each reload.
+                if (auto *card = m_subscriptionCards.value(section.group.id)) card->setDetails(crownServersCardDetails(section.group.id));
             }
             updateSelection();
             updatePings();
@@ -245,6 +269,7 @@ namespace Crown::Ui {
         m_countryRows.clear();
         m_refreshButtons.clear();
         m_subscriptionHeaders.clear();
+        m_subscriptionCards.clear();
 
         m_content = new QWidget(this);
         auto *layout = new QVBoxLayout(m_content);
@@ -302,6 +327,8 @@ namespace Crown::Ui {
         if (section.whitelistCount > 0) counts += QStringLiteral(" · ") + tr("%n for whitelists", "", section.whitelistCount);
         auto *card = new SubscriptionCard(section.group.name, counts, host);
         const int gid = section.group.id;
+        card->setDetails(crownServersCardDetails(gid));
+        m_subscriptionCards.insert(gid, card);
         auto *refresh = card->refreshButton();
         refresh->setEnabled(!m_updating.contains(gid));
         m_refreshButtons.insert(gid, refresh);
@@ -615,10 +642,46 @@ namespace Crown::Ui {
     }
 
     void ServersPage::subscriptionMenu(int groupId, QWidget *anchor) {
-        PopupMenu::Show(anchor, {
-            PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }},
-            PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }},
+        const auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
+        if (group == nullptr) return;
+        QList<PopupMenu::Item> items;
+        // The provider's pages only when it names one Crown opens (Subscriptions::ProviderLinks).
+        const QString cabinet = Subscriptions::ProviderLinks::Safe(group->sub_info.web_url, false);
+        const QString support = Subscriptions::ProviderLinks::Safe(group->sub_info.support_url, true);
+        QPointer<ServersPage> self(this);
+        const auto open = [self, groupId](const QString &link, bool allowTg) {
+            if (self != nullptr && !ProviderPages::Open(self, groupId, link, allowTg)) {
+                Snackbar::Show(self, tr("Could not open the page"));
+            }
+        };
+        if (!cabinet.isEmpty()) items << PopupMenu::Item{tr("Personal account"), [open, cabinet] { open(cabinet, false); }};
+        if (!support.isEmpty()) items << PopupMenu::Item{tr("Support"), [open, support] { open(support, true); }};
+        items << PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }};
+        items << PopupMenu::Item{tr("Share"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }};
+        if (SettingsPage::AdvancedMode()) {
+            items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }};
+        }
+        items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }};
+        PopupMenu::Show(anchor, items);
+    }
+
+    void ServersPage::subscriptionParameters(int groupId) {
+        auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
+        if (group == nullptr) return;
+        // Throne's editor (the link, the update interval, HWID and User-Agent under «Advanced»), as a window of its own:
+        // the simple window's style sheet stays off it. Committed as the classic interface commits it (GroupItem.cpp).
+        auto *dialog = new DialogEditGroup(group, nullptr);
+        QPointer<ServersPage> self(this);
+        QObject::connect(dialog, &QDialog::finished, dialog, [self, dialog, group] {
+            dialog->deleteLater();
+            if (dialog->result() != QDialog::Accepted) return;
+            if (Engine::GroupService::Save(group, dialog->RestartNeeded())) {
+                if (self) Snackbar::Show(self, tr("The subscription was deleted while you were editing it"));
+                return;
+            }
+            if (dialog->RefreshNeeded()) Subscription::updater()->RefreshGroup(group->id, nullptr, true);
         });
+        dialog->show();
     }
 
     void ServersPage::updateSubscription(int groupId) {

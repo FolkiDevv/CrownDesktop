@@ -21,6 +21,7 @@ namespace Crown::Ui {
     class ServerListGroup;
     class ServerSectionHeader;
     class ServerRow;
+    class SubscriptionCard;
 
     // «Серверы» (#40): «Авто» on top; each subscription's card with its servers by country (a country opens to its
     // servers); «Мои серверы»; «Для белых списков». No protocol, address or port anywhere. A click chooses at once
@@ -75,6 +76,7 @@ namespace Crown::Ui {
         void deleteServer(int profileId);
         void renameSubscription(int groupId);
         void deleteSubscription(int groupId);
+        void subscriptionParameters(int groupId);
         void connectTo(int profileId);
 
         int shownLatency(const Servers::ServerEntry &server) const;
@@ -95,6 +97,8 @@ namespace Crown::Ui {
         QHash<int, IconButton *> m_refreshButtons;
         // Each subscription's heading, for «Обновлено …».
         QHash<int, ServerSectionHeader *> m_subscriptionHeaders;
+        // Each subscription's card, for the traffic, the term and the announcement.
+        QHash<int, SubscriptionCard *> m_subscriptionCards;
         // What the current rows show (crownServersLayout): a reload with the same one keeps them.
         QString m_layout;
 
