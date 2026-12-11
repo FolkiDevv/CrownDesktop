@@ -150,6 +150,33 @@
     </message>
 </context>
 <context>
+    <name>Crown::Repair::Os</name>
+    <message>
+        <source>Crown could not change the TUN service: %1.</source>
+        <translation>Crown не смог изменить службу TUN: %1.</translation>
+    </message>
+    <message>
+        <source>Crown could not read the state of the TUN service: %1.</source>
+        <translation>Crown не смог прочитать состояние службы TUN: %1.</translation>
+    </message>
+    <message>
+        <source>The TUN service is not installed. Reinstall Crown, or connect through the system proxy.</source>
+        <translation>Служба TUN не установлена. Переустановите Crown или подключайтесь через системный прокси.</translation>
+    </message>
+    <message>
+        <source>The system did not let Crown start %1: %2</source>
+        <translation>Система не дала Crown запустить %1: %2</translation>
+    </message>
+    <message>
+        <source>The system did not let Crown stop %1: %2</source>
+        <translation>Система не дала Crown остановить %1: %2</translation>
+    </message>
+    <message>
+        <source>Windows did not let this account change the TUN service. Ask an administrator of this computer to enable the «%1» task in Task Scheduler.</source>
+        <translation>Windows не разрешает этой учётной записи менять службу TUN. Попросите администратора этого компьютера включить задачу «%1» в Планировщике заданий.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::AddPage</name>
     <message>
         <source>Add a server</source>
