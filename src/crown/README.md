@@ -37,6 +37,7 @@
 | `telemetry/SupportLog.*` | #106: журнал для поддержки — сбор (`Collect`: файлы журнала Throne этого и прошлых запусков, в них и журнал ядра) и отправка через `CrownTelemetrySendLog` с ожиданием до 100 с |
 | `ui/settings/TelemetrySettings.*` | #106: разделы «Телеметрия» (статус `CrownTelemetryStatus` раз в 5 с, пока настройки на экране) и «Поддержка» |
 | `repair/os/` | #89, #90: проверки ОС «Починки» без UI. `OsCheck` — ключи контракта и `CheckResult`; `ServiceCheck` и `FirewallCheck` — шаги службы TUN и брандмауэра (#89). `ConflictCheck` — шаг `other_vpn` (чужой адаптер TUN/TAP/WireGuard с маршрутом по умолчанию, запущенный Throne/nekoray/второй Crown), `ProxyPortCheck` — шаг `proxy_port` (чужой процесс на нашем порту, устаревший или чужой системный прокси) и примитивы исправлений `ClearStaleProxy`/`StillCleared`/`RestoreProxy`, `PickFreePort`. Обращения к ОС — `OsPlatform.cpp` (Windows-проверки #89 и общие `RunTool`/`ParseEndpoint`) и `OsPlatform_{win,linux,macos}.cpp`. `OsProbe` — тест-драйвер для VM, собирается только с `-DCROWN_REPAIR_OS_PROBE=ON` (в релизах его нет): с переменной `CROWN_REPAIR_OS_PROBE` Crown выполняет команды проверок вместо запуска (`Crown::Ui::Install`) и выходит. |
+| `telemetry/Crash*` | #102: записи падений для телеметрии. `CrashRecord` — запись падения GUI из обработчика (Windows — фильтр `MiniDump.cpp`, POSIX — сигналы на альтернативном стеке; без Qt и без выделения памяти), `CrashFolder` — файлы `crash-<id>.json` и `core-crash-<id>.txt` в папке `crashes` (не больше 10), `Crashes` — старт, хвост паники ядра и отправка ядру после `SetDevice`. Подробнее — «Записи падений». |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -66,6 +67,10 @@
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 | `src/global/Logger.cpp` | #106: `Init` после чистого завершения сохраняет журнал прошлого запуска как `logs/previous.log` (вместо обрезки), чтобы «Отправить журнал в поддержку» отправил и его |
+| `src/main.cpp` | #102: `Crown::Telemetry::Crashes::Start(Logging::CrashDir(), arguments)` сразу после `StartLogging` |
+| `src/sys/windows/MiniDump.cpp` | #102: фильтр исключений после дампа и `.txt` пишет запись `Crown::CrashRecord::WriteWindows` |
+| `src/global/Logger.cpp` | #102: на `qFatal` (Windows) — `Crown::CrashRecord::WriteFatal`: `qAbort` Qt там — fail-fast мимо фильтра; ротация `.txt` в `crashes` трогает только `Throne_*.txt` |
+| `src/engine/supervisor/CoreSupervisor.cpp` | #102: stderr ядра идёт ещё и в `Crown::Telemetry::Crashes::CoreCrashTail`; при выходе с паникой хвост сохраняется в `core-crash-<id>.txt` |
 
 ## Переключение интерфейсов
 
@@ -256,3 +261,22 @@
 - `options()` — список для трея (#45): «Авто», страны, «Мои серверы», «Для белых списков» с пингом и отметкой выбранного.
 
 Тёплые пинги — `servers/WarmPings.h`: раунд до 150 серверов при открытии «Серверов» (не чаще раза в 2 минуты) и каждые 5 минут, пока экран открыт (до 3 на страну: 2 лучших по прошлым результатам и давно не проверенный), видимые строки без свежего пинга проверяются через секунду. Пинг старше 10 минут не показывается. Тест идёт через `TestRunner::runUrlTests` и не удаляет недоступные серверы.
+
+## Записи падений
+
+#102, эталон — `TelemetryEventFiles` Crown для Android (D3). Падающий GUI пишет `crash-<id>.json` в папку `crashes` рядом
+с дампами (формат — `telemetry/CrashRecord.h`, общий с #99). `CoreSupervisor` при выходе ядра с ошибкой не позже 10 с
+после строки `panic:`, `fatal error:` или `Core panicked:` в stderr пишет `core-crash-<id>.txt` (права только владельца):
+заголовок с кодом выхода и временем работы, затем хвост stderr от строки паники, не больше 64 КиБ. Файлы ведёт только GUI;
+папка `crashes`, которая оказалась символической ссылкой другого пользователя, не используется (как журналы в `Logger`). Файлы пишутся всегда, даже без адреса backend, и не больше 10: в полную папку новые
+не попадают. При старте удаляются недописанные `.tmp` старше суток, файлы старше 7 дней (их всё равно отбросит очередь
+ядра) и всё сверх 10.
+
+Отправка — `Crashes::OnDeviceSet(client, enabled)` после успешного `CrownTelemetrySetDevice` (зовёт #103). Только при
+включённой телеметрии: файлы по одному уходят в `CrownTelemetryReportCrash` и удаляются после успешного ответа. Ответ
+`telemetry: not ready` или сбой вызова оставляет файл и остальные до следующего раза. Файл, который ядро отклонило, и
+битый файл удаляются.
+
+Тестовая сборка: `-DCROWN_TELEMETRY_TEST_HOOKS=ON`. `--crown-test-crash[=segv|abort|terminate]` роняет GUI через 3 с;
+`--crown-test-send-crashes` отправляет файлы при каждом подключении ядра без `SetDevice`. Проверки файлов и формата:
+`-DCROWN_TESTS=ON`, цель `crown_crash_tests`; обработчик сигналов — `crown_crash_record_posix_test` (Linux, macOS).

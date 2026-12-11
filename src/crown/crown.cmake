@@ -186,6 +186,20 @@ set(CROWN_SOURCES_REPAIR_JOURNAL
 # A test build applies one fix at its start from CROWN_REPAIR_DEBUG_APPLY (ClientRepairFixes::DebugApplyFromEnvironment),
 # for the live check of the journal; release builds never do.
 option(CROWN_REPAIR_TEST_HOOK "Apply the fix named by CROWN_REPAIR_DEBUG_APPLY at the start (test builds only)" OFF)
+# ---- #102 Telemetry: the client's crash records and the core's panics ----
+set(CROWN_SOURCES_TELEMETRY_CRASHES
+        src/crown/telemetry/CrashFolder.h
+        src/crown/telemetry/CrashFolder.cpp
+        src/crown/telemetry/CrashRecord.h
+        src/crown/telemetry/CrashRecord.cpp
+        src/crown/telemetry/Crashes.h
+        src/crown/telemetry/Crashes.cpp
+)
+# A test build crashes on --crown-test-crash and sends the crash files without SetDevice on --crown-test-send-crashes
+# (src/crown/telemetry/Crashes.cpp); release builds never do.
+option(CROWN_TELEMETRY_TEST_HOOKS "Crash on --crown-test-crash, a test build for the crash records" OFF)
+# The checks of the crash files and records: `cmake --build build --target crown_crash_tests`, then run it.
+option(CROWN_TESTS "Build Crown's C++ checks" OFF)
 
 # ---- #88 Repair: the screen, the verdict and the entry points ----
 set(CROWN_SOURCES_REPAIR_SCREEN
@@ -253,11 +267,13 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_SCREEN}
         ${CROWN_SOURCES_TELEMETRY_SUPPORT}
         ${CROWN_SOURCES_REPAIR_OS_CONFLICT}
+        ${CROWN_SOURCES_TELEMETRY_CRASHES}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
 # <windows.h> stays in its own translation unit.
-set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp src/crown/telemetry/CrashRecord.cpp
+        PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 if (CROWN_UPDATE_TEST_SOURCE)
     target_compile_definitions(Throne PRIVATE CROWN_UPDATE_TEST_SOURCE)
 endif ()
@@ -265,6 +281,29 @@ endif ()
 set_property(SOURCE src/crown/repair/os/OsPlatform.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 if (CROWN_REPAIR_TEST_HOOK)
     target_compile_definitions(Throne PRIVATE CROWN_REPAIR_TEST_HOOK)
+endif ()
+if (CROWN_TELEMETRY_TEST_HOOKS)
+    target_compile_definitions(Throne PRIVATE CROWN_TELEMETRY_TEST_HOOKS)
+endif ()
+if (UNIX)
+    # dladdr of the crash record handler (src/crown/telemetry/CrashRecord.cpp): in libdl before glibc 2.34.
+    target_link_libraries(Throne PRIVATE ${CMAKE_DL_LIBS})
+endif ()
+if (CROWN_TESTS)
+    qt_add_executable(crown_crash_tests
+            src/crown/telemetry/tests/CrashFilesTest.cpp
+            src/crown/telemetry/CrashFolder.cpp
+            src/crown/telemetry/CrashRecord.cpp)
+    target_include_directories(crown_crash_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_crash_tests PRIVATE Qt6::Core)
+    set_target_properties(crown_crash_tests PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    if (NOT WIN32)
+        add_executable(crown_crash_record_posix_test
+                src/crown/telemetry/tests/CrashRecordPosixTest.cpp
+                src/crown/telemetry/CrashRecord.cpp)
+        target_include_directories(crown_crash_record_posix_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(crown_crash_record_posix_test PRIVATE ${CMAKE_DL_LIBS})
+    endif ()
 endif ()
 if (WIN32)
     target_link_libraries(Throne PRIVATE dwmapi)
