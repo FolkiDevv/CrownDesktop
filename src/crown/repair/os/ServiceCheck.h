@@ -23,7 +23,7 @@ namespace Crown::Repair::Os {
 
     struct ServiceAction {
         bool ok = false;
-        // The service's state changed: only then may the rollback call StopService().
+        // The service's state changed: only then may the rollback call StopTunService().
         bool changed = false;
         // For the user when !ok, translated.
         QString error;
@@ -31,9 +31,10 @@ namespace Crown::Repair::Os {
 
     // Starts the installed, stopped service as this user, without UAC: enables the Windows task, or
     // `systemctl --no-ask-password start` on Linux. Already running: ok, unchanged. No right to do it: !ok with why.
-    ServiceAction StartService();
+    // Not StartService: <windows.h> turns that name into StartServiceW in every file that includes it.
+    ServiceAction StartTunService();
 
-    // The rollback of StartService(), only after it returned changed: the service was stopped before «Починка».
-    ServiceAction StopService();
+    // The rollback of StartTunService(), only after it returned changed: the service was stopped before «Починка».
+    ServiceAction StopTunService();
 
 } // namespace Crown::Repair::Os

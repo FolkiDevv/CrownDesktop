@@ -80,7 +80,7 @@ namespace Crown::Repair::Os {
 #endif
     }
 
-    ServiceAction StartService() {
+    ServiceAction StartTunService() {
 #if defined(Q_OS_WIN)
         const ServiceProbe probe = repairServiceProbe();
         switch (probe.state) {
@@ -111,7 +111,7 @@ namespace Crown::Repair::Os {
 #endif
     }
 
-    ServiceAction StopService() {
+    ServiceAction StopTunService() {
 #if defined(Q_OS_WIN)
         return repairServiceSetEnabled(false);
 #elif defined(Q_OS_LINUX)
