@@ -1877,6 +1877,14 @@
         <translation>Обновления</translation>
     </message>
     <message>
+        <source>Telemetry</source>
+        <translation>Телеметрия</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>Поддержка</translation>
+    </message>
+    <message>
         <source>Advanced</source>
         <translation>Для опытных</translation>
     </message>
@@ -1941,6 +1949,173 @@
     <message>
         <source>Manage the subscription</source>
         <translation>Управление подпиской</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::TelemetrySettings</name>
+    <message>
+        <source>%1: no network</source>
+        <translation>%1: нет сети</translation>
+    </message>
+    <message>
+        <source>%1: the server is unreachable</source>
+        <translation>%1: сервер недоступен</translation>
+    </message>
+    <message>
+        <source>%1: the server refused the data</source>
+        <translation>%1: сервер отклонил данные</translation>
+    </message>
+    <message>
+        <source>%1: the server asked to wait</source>
+        <translation>%1: сервер попросил подождать</translation>
+    </message>
+    <message>
+        <source>%1: the data was not delivered</source>
+        <translation>%1: данные не доставлены</translation>
+    </message>
+    <message>
+        <source>Telemetry of your provider</source>
+        <translation>Телеметрия для вашего провайдера</translation>
+    </message>
+    <message>
+        <source>Your administrator issued the subscription, so Crown sends them reports of connection failures and crashes. Server addresses of other subscriptions and your traffic are not sent. There is no switch: you agreed to it when you got the subscription.</source>
+        <translation>Подписку выдал ваш администратор, поэтому Crown отправляет ему сведения о сбоях подключения и падениях. Адреса серверов других подписок и ваш трафик не отправляются. Переключателя нет: согласие дано при выдаче подписки.</translation>
+    </message>
+    <message>
+        <source>Last delivery</source>
+        <translation>Последняя доставка</translation>
+    </message>
+    <message>
+        <source>Waiting to be sent</source>
+        <translation>Ждут отправки</translation>
+    </message>
+    <message>
+        <source>The last attempt failed</source>
+        <translation>Последняя попытка не удалась</translation>
+    </message>
+    <message>
+        <source>A log waits to be sent</source>
+        <translation>Журнал ждёт отправки</translation>
+    </message>
+    <message>
+        <source>It goes with the next delivery.</source>
+        <translation>Уйдёт со следующей отправкой.</translation>
+    </message>
+    <message>
+        <source>Last log sent</source>
+        <translation>Последний отправленный журнал</translation>
+    </message>
+    <message>
+        <source>Farewell send in progress</source>
+        <translation>Идёт прощальная отправка</translation>
+    </message>
+    <message>
+        <source>The subscription was removed. The waiting reports are sent, then deleted from this computer.</source>
+        <translation>Подписка удалена. Ждущие события отправляются, затем удаляются с компьютера.</translation>
+    </message>
+    <message>
+        <source>Send the log to support</source>
+        <translation>Отправить журнал в поддержку</translation>
+    </message>
+    <message>
+        <source>Save the log</source>
+        <translation>Сохранить журнал</translation>
+    </message>
+    <message>
+        <source>To a file, to give it to support yourself</source>
+        <translation>В файл, чтобы передать поддержке самому</translation>
+    </message>
+    <message>
+        <source>Not yet</source>
+        <translation>Ещё не было</translation>
+    </message>
+    <message>
+        <source>Number %1, %2. Click to copy.</source>
+        <translation>Номер %1, %2. Нажмите, чтобы скопировать.</translation>
+    </message>
+    <message>
+        <source>Number %1. Click to copy.</source>
+        <translation>Номер %1. Нажмите, чтобы скопировать.</translation>
+    </message>
+    <message>
+        <source>Sending… This can take up to two minutes.</source>
+        <translation>Отправляем… Это может занять до двух минут.</translation>
+    </message>
+    <message>
+        <source>Not available yet. Save the log to a file and give it to support.</source>
+        <translation>Пока недоступно. Сохраните журнал в файл и передайте его поддержке.</translation>
+    </message>
+    <message>
+        <source>The log of the app and the core, cleaned of keys and addresses. Support gets a number to find it.</source>
+        <translation>Журнал приложения и ядра, очищенный от ключей и адресов. Вы получите номер, по которому поддержка его найдёт.</translation>
+    </message>
+    <message>
+        <source>The log is sent</source>
+        <translation>Журнал отправлен</translation>
+    </message>
+    <message>
+        <source>Give this number to support:</source>
+        <translation>Назовите этот номер поддержке:</translation>
+    </message>
+    <message>
+        <source>Number for support</source>
+        <translation>Номер для поддержки</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Скопировать</translation>
+    </message>
+    <message>
+        <source>We will send it when there is a connection</source>
+        <translation>Отправим, когда появится связь</translation>
+    </message>
+    <message>
+        <source>The log is kept on this computer and goes to support with the next delivery.</source>
+        <translation>Журнал сохранён на компьютере и уйдёт в поддержку со следующей отправкой.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>ОК</translation>
+    </message>
+    <message>
+        <source>The server did not accept the log</source>
+        <translation>Сервер не принял журнал</translation>
+    </message>
+    <message>
+        <source>Save the log to a file and give it to support yourself.</source>
+        <translation>Сохраните журнал в файл и передайте его поддержке сами.</translation>
+    </message>
+    <message>
+        <source>Could not collect the log</source>
+        <translation>Не удалось собрать журнал</translation>
+    </message>
+    <message>
+        <source>Try again later, or save the log to a file and give it to support yourself.</source>
+        <translation>Попробуйте позже или сохраните журнал в файл и передайте его поддержке сами.</translation>
+    </message>
+    <message>
+        <source>Sending the log is not available</source>
+        <translation>Отправка журнала недоступна</translation>
+    </message>
+    <message>
+        <source>Number %1 copied</source>
+        <translation>Номер %1 скопирован</translation>
+    </message>
+    <message>
+        <source>Log files (*.log);;All files (*)</source>
+        <translation>Файлы журнала (*.log);;Все файлы (*)</translation>
+    </message>
+    <message>
+        <source>Log saved: %1</source>
+        <translation>Журнал сохранён: %1</translation>
+    </message>
+    <message>
+        <source>Could not save the log</source>
+        <translation>Не удалось сохранить журнал</translation>
     </message>
 </context>
 <context>

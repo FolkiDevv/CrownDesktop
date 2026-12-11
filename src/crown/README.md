@@ -34,6 +34,8 @@
 | `servers/` | #40, без Qt Widgets: `Countries` (250 стран CLDR, название по-русски и по-английски, флаг), `CountryFromName` (страна по имени сервера — порт Android), `WhitelistKeywords` (сервер для БС по `wlKeywords`), `ServerList` (разделы «Серверов»), `ServerRounds` (свежесть пинга, план раунда — порт Android), `ServerCatalog` (снимок групп и профилей), `ServerChoice` (выбор пользователя и управляемые автовыборы), `WarmPings` (тёплые пинги). |
 | `managed/` | `ManagedProfiles`: управляемые профили Crown в служебной группе (см. «Управляемые профили»). |
 | `ui/servers/` | Страница «Серверы» (#40): `ServersPage`, строки и карточки `ServerRows`. |
+| `telemetry/SupportLog.*` | #106: журнал для поддержки — сбор (`Collect`: файлы журнала Throne этого и прошлых запусков, в них и журнал ядра) и отправка через `CrownTelemetrySendLog` с ожиданием до 100 с |
+| `ui/settings/TelemetrySettings.*` | #106: разделы «Телеметрия» (статус `CrownTelemetryStatus` раз в 5 с, пока настройки на экране) и «Поддержка» |
 
 Ресурсы — `res/crown/crown.qrc` (префикс `:/crown`), перевод — `res/translations/crown_ru_RU.ts` (в ресурсах `:/crown/i18n`).
 
@@ -62,6 +64,7 @@
 | `src/engine/autoselector/AutoSelectorController.cpp` | #34: `noteBuilt` отдаёт `rejected` в `NoteBuilt`; `onPoolExhausted` спрашивает `PlanRebuild` и `RerankedSame` и вместо пустого перезапуска зовёт `KeepExhausted` |
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
+| `src/global/Logger.cpp` | #106: `Init` после чистого завершения сохраняет журнал прошлого запуска как `logs/previous.log` (вместо обрезки), чтобы «Отправить журнал в поддержку» отправил и его |
 
 ## Переключение интерфейсов
 
@@ -108,6 +111,8 @@
 | `Transfer` | #38: «Перенос на другой компьютер» в «Общих» |
 | `Updates` | #38: раздел «Обновления» |
 | `AdvancedScreens` | #39: экраны «Расширенного режима» над «Классическим интерфейсом», видны только в расширенном режиме |
+| `Telemetry` | #106, #105: раздел «Телеметрия» после «Обновлений»; виден, пока видна хоть одна его строка (#106 показывает свои по `CrownTelemetryStatus`) |
+| `Support` | #106: раздел «Поддержка» перед «Для опытных»: «Отправить журнал в поддержку», «Сохранить журнал» |
 
 `SettingsPage::reveal(Slot)` прокручивает настройки к группе слота: так плашка способа подключения на главной открывает «Способ подключения».
 

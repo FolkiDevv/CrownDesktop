@@ -1,5 +1,6 @@
 #include "src/crown/ui/pages/SettingsPage.h"
 
+#include <QEvent>
 #include <QLabel>
 #include <QPointer>
 #include <QTimer>
@@ -11,6 +12,7 @@
 #include "src/crown/ui/modes/TrafficModeDialog.h"  // #41
 #include "src/crown/ui/repair/RepairEntry.h"  // #88
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
+#include "src/crown/ui/settings/TelemetrySettings.h"  // #106
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
@@ -79,6 +81,15 @@ namespace Crown::Ui {
         m_updatesAnchor = crownSettingsAnchor(m_updates);
         column()->addWidget(m_updates);
 
+        m_telemetry = new SettingsSection(tr("Telemetry"), this);
+        m_telemetryAnchor = crownSettingsAnchor(m_telemetry);
+        m_telemetry->hide();
+        column()->addWidget(m_telemetry);
+
+        m_support = new SettingsSection(tr("Support"), this);
+        m_supportAnchor = crownSettingsAnchor(m_support);
+        column()->addWidget(m_support);
+
         m_advanced = new SettingsSection(tr("Advanced"), this);
         auto *advancedRow = new SettingsRow(tr("Advanced mode"), tr("Show the technical screens of the classic interface here"), this);
         m_advancedSwitch = advancedRow->addSwitch(AdvancedMode());
@@ -114,6 +125,10 @@ namespace Crown::Ui {
         UpdateSettings::AddRows(this);
         // #39 Screens of the advanced mode: Slot::AdvancedScreens.
         ClassicScreens::AddRows(this);
+        // #105 «Изменения администратора»: Slot::Telemetry, first in «Телеметрия».
+        // (free)
+        // #106 «Телеметрия» (what is sent, the state of sending) and «Поддержка» (the log): Slot::Telemetry, Slot::Support.
+        TelemetrySettings::AddRows(this);
     }
 
     void SettingsPage::addRow(Slot slot, QWidget *row) {
@@ -131,7 +146,27 @@ namespace Crown::Ui {
                 m_advancedRows << row;
                 row->setVisible(AdvancedMode());
                 break;
+            case Slot::Telemetry:
+                m_telemetry->insertRow(row, m_telemetryAnchor);
+                m_telemetryRows << row;
+                row->installEventFilter(this);
+                updateTelemetrySection();
+                break;
+            case Slot::Support: m_support->insertRow(row, m_supportAnchor); break;
         }
+    }
+
+    bool SettingsPage::eventFilter(QObject *watched, QEvent *event) {
+        if (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent) updateTelemetrySection();
+        return Page::eventFilter(watched, event);
+    }
+
+    void SettingsPage::updateTelemetrySection() {
+        bool shown = false;
+        for (const auto &row : std::as_const(m_telemetryRows)) {
+            if (row && !row->isHidden()) shown = true;
+        }
+        m_telemetry->setVisible(shown);
     }
 
     void SettingsPage::reveal(Slot slot) {
@@ -143,6 +178,8 @@ namespace Crown::Ui {
             case Slot::Transfer: group = m_general; break;
             case Slot::Updates: group = m_updates; break;
             case Slot::AdvancedScreens: group = m_advanced; break;
+            case Slot::Telemetry: group = m_telemetry; break;
+            case Slot::Support: group = m_support; break;
         }
         // After the switch to this page has laid it out.
         QTimer::singleShot(0, this, [this, group = QPointer<QWidget>(group)] {

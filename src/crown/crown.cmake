@@ -203,6 +203,14 @@ set(CROWN_SOURCES_REPAIR_SCREEN
         src/crown/ui/repair/RepairTexts.cpp
 )
 
+# ---- #106 Telemetry: «Телеметрия», the log to support ----
+set(CROWN_SOURCES_TELEMETRY_SUPPORT
+        src/crown/telemetry/SupportLog.h
+        src/crown/telemetry/SupportLog.cpp
+        src/crown/ui/settings/TelemetrySettings.h
+        src/crown/ui/settings/TelemetrySettings.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -218,6 +226,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_REPAIR_OS_SERVICE}
         ${CROWN_SOURCES_REPAIR_JOURNAL}
         ${CROWN_SOURCES_REPAIR_SCREEN}
+        ${CROWN_SOURCES_TELEMETRY_SUPPORT}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
 
