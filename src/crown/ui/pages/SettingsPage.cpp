@@ -8,6 +8,7 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
+#include "src/crown/ui/modes/TrafficModeDialog.h"  // #41
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -93,7 +94,7 @@ namespace Crown::Ui {
     // PRs never touch the same lines; the headers stay as they are.
     void SettingsPage::fillSlots() {
         // #41 «Режим трафика»: Slot::TrafficMode.
-        // (free)
+        addRow(Slot::TrafficMode, new TrafficModeRow(this));
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
         ConnectionSettings::AddRows(this);
         // #38 «Перенос на другой компьютер»: Slot::Transfer.

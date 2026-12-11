@@ -2,5 +2,6 @@
     <qresource prefix="/crown">
         <file>config.json</file>
         <file>tray/Problem.png</file>
+        <file>routes/Bypass_Russia</file>
     </qresource>
 </RCC>

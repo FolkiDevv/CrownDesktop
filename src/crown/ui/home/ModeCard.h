@@ -4,13 +4,20 @@
 
 namespace Crown::Ui {
 
-    // «Что идёт через VPN» on «Главная»: a stand-in that says «Умный» and does nothing yet. #41 fills it with the
-    // traffic modes.
+    // «Что идёт через VPN» on «Главная» (#41): the traffic mode in effect (the mockup's modeVals). «Белые списки» is amber
+    // while the VPN is on or reconnecting; «Свои правила» when the routing comes from the classic interface. A click
+    // opens the «Режим трафика» dialog.
     class ModeCard : public Card {
         Q_OBJECT
 
     public:
         explicit ModeCard(QWidget *parent = nullptr);
+
+    protected:
+        void showEvent(QShowEvent *event) override;
+
+    private:
+        void refresh();
     };
 
 }
