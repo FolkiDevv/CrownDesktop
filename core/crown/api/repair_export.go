@@ -36,6 +36,9 @@ func exportRepair(_ context.Context, request *RepairExportRequest) (*RepairExpor
 	}
 	redactor := newReportRedactor(request.GetServers(), request.GetSubscriptions(), request.GetSecrets())
 	archive, err := report.Archive(in, redactor)
+	if err == nil {
+		err = redactor.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -114,25 +117,26 @@ func typed[K ~string](keys []string) []K {
 	return out
 }
 
-// The most values a request may list, and the longest value: the cleaning walks each value's prefix at every
-// position of up to 10 MB of text. A request over them is refused, never cleaned in part.
+// The most values a request may list and their total size: they bound the cleaning's trie (its walk is bounded by
+// redactionBudget). A request over them is refused, never cleaned in part.
 const (
 	maxRedactionValues = 20000
-	maxRedactionValue  = 4096
+	maxRedactionBytes  = 256 << 10
 )
 
 func checkRedactionLists(request *RepairExportRequest) error {
-	count := 0
+	count, total := 0, 0
 	for _, list := range [][]string{request.GetServers(), request.GetSubscriptions(), request.GetSecrets()} {
 		count += len(list)
 		for _, value := range list {
-			if len(value) > maxRedactionValue {
-				return fmt.Errorf("repair export: a value to hide is %d bytes, more than %d", len(value), maxRedactionValue)
-			}
+			total += len(value)
 		}
 	}
 	if count > maxRedactionValues {
 		return fmt.Errorf("repair export: %d values to hide, more than %d", count, maxRedactionValues)
+	}
+	if total > maxRedactionBytes {
+		return fmt.Errorf("repair export: %d bytes of values to hide, more than %d", total, maxRedactionBytes)
 	}
 	return nil
 }
