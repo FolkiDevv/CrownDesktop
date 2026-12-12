@@ -172,13 +172,8 @@ namespace Crown::Servers {
     ServerChoice::ServerChoice(QObject *parent) : QObject(parent) {
         if (Stats::autoSelectorMonitor != nullptr) {
             // Emitted on the monitor's poll thread: queued to this object's.
-            connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, [this] {
-                const auto pick = runningPick();
-                const int id = pick != nullptr ? pick->id : -1;
-                if (id == m_lastPick) return;
-                m_lastPick = id;
-                emit runningPickChanged();
-            }, Qt::QueuedConnection);
+            connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, &ServerChoice::refreshRunningPick,
+                    Qt::QueuedConnection);
         }
         // The monitor says nothing when a connection ends: the pick is gone then, and the next connection's first one,
         // even the same server, is news.
@@ -494,8 +489,23 @@ namespace Crown::Servers {
         auto *monitor = Stats::autoSelectorMonitor;
         if (monitor == nullptr || !monitor->Active()) return nullptr;
         const auto view = monitor->Snapshot();
-        if (!view.valid || view.selectedProfileID < 0 || !isManagedSelector(view.profileID)) return nullptr;
-        return Configs::dataManager->profilesRepo->GetProfile(view.selectedProfileID);
+        if (!view.valid || !isManagedSelector(view.profileID)) return nullptr;
+        int selected = view.selectedProfileID;
+        // The whitelist rules of «Авто» go through the core's copy of it, servers for whitelists first: its pick is the
+        // server while they run.
+        if (const auto copy = AutoMode::instance()->whitelistSelector(); !copy.isEmpty() && view.profileID == autoProfileId()) {
+            selected = view.otherSelectedProfileIDs.value(copy, -1);
+        }
+        if (selected < 0) return nullptr;
+        return Configs::dataManager->profilesRepo->GetProfile(selected);
+    }
+
+    void ServerChoice::refreshRunningPick() {
+        const auto pick = runningPick();
+        const int id = pick != nullptr ? pick->id : -1;
+        if (id == m_lastPick) return;
+        m_lastPick = id;
+        emit runningPickChanged();
     }
 
     int ServerChoice::autoServerCount(const ServerCatalog::Snapshot &snapshot) const {

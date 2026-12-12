@@ -81,6 +81,8 @@ type session struct {
 
 // autoPoll is one reading of the running «Авто» selector.
 type autoPoll struct {
+	// tag is the selector read: «Авто» or, while the whitelist rules run, its copy.
+	tag      string
 	selected string
 	members  map[string]group.AutoSelectorMemberStatus
 	counts   RebuildCounts
@@ -410,14 +412,15 @@ func (t *Tracker) sample(ctx context.Context, s *session, status group.AutoSelec
 	}
 	previous := s.poll
 	s.poll = &autoPoll{
-		selected: status.Selected, members: members,
+		tag: status.Tag, selected: status.Selected, members: members,
 		counts: RebuildCounts{Probed: status.MembersProbed, Alive: status.MembersAlive, Qualified: status.MembersQualified},
 	}
 	s.member = status.Selected
 	if working && !s.reported {
 		t.reportLocked(s, &now)
 	}
-	if previous == nil {
+	// Another selector (the whitelist rules went on or off) counts its own probes and switches: a new start.
+	if previous == nil || previous.tag != status.Tag {
 		return
 	}
 	// One event per switch of the TCP member; a switch to a member that does not work either (every member dead: the

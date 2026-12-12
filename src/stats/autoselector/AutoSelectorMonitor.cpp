@@ -328,6 +328,11 @@ namespace Stats
             next.profileID = profileID;
             next.upstream = upstream;
             next.tierLabels = tierLabels;
+            for (const auto &group : resp.groups) {
+                const auto tag = QString::fromStdString(group.tag.value());
+                if (tag == wantedTag) continue;
+                next.otherSelectedProfileIDs.insert(tag, tagToProfile.value(QString::fromStdString(group.selected.value()), -1));
+            }
             for (const auto &member : status->members) {
                 AutoSelectorMemberView entry;
                 entry.tag = QString::fromStdString(member.tag.value());

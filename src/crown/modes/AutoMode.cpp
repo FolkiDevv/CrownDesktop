@@ -371,6 +371,11 @@ namespace Crown {
         return ZoneWarning::None;
     }
 
+    QString AutoMode::whitelistSelector() const {
+        if (!m_hasState || !m_state.session.value_or(false) || !m_state.whitelist_rules.value_or(false)) return {};
+        return QString::fromStdString(m_state.whitelist_selector.value_or(std::string()));
+    }
+
     quint64 AutoMode::zoneNetwork() const {
         return zoneWarning() == ZoneWarning::None ? 0 : m_state.network.value_or(0);
     }

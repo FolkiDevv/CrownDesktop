@@ -206,7 +206,7 @@ func TestQueryAutoStateGivesEveryFieldInUnixMs(t *testing.T) {
 	fake.setState(auto.State{
 		Session: true, Network: netwatch.Handle(3), Cellular: true,
 		Verdict: &whitelist, VerdictAt: verdictAt,
-		Held: true, WhitelistRules: true, WantedMode: overlay.ModeWhitelist,
+		Held: true, WhitelistRules: true, WhitelistSelector: "proxy-whitelist", WantedMode: overlay.ModeWhitelist,
 		Checking: true, LastCheckAt: checkAt, LastCheckReason: "network changed",
 		NetworkSince: since, ZoneUse: regime.ZoneServer, Warn: true, NetworkUnusable: true, ConfigVersion: 9,
 	})
@@ -214,7 +214,7 @@ func TestQueryAutoStateGivesEveryFieldInUnixMs(t *testing.T) {
 	want := &AutoState{
 		Revision: state.Revision, Session: true, Network: 3, Cellular: true,
 		Verdict: "whitelist", VerdictAtMs: 1_700_000_001_000,
-		Held: true, WhitelistRules: true, WantedMode: "whitelist",
+		Held: true, WhitelistRules: true, WhitelistSelector: "proxy-whitelist", WantedMode: "whitelist",
 		Checking: true, LastCheckAtMs: 1_700_000_000_500, LastCheckReason: "network changed",
 		NetworkSinceMs: 1_700_000_000_000, ZoneUse: "server", Warn: true, NetworkUnusable: true, ConfigVersion: 9,
 	}
@@ -370,11 +370,14 @@ func TestCoreHooks(t *testing.T) {
 	request := overlayRequest()
 	request.AutoSelectorTag, request.AutoWhitelistSelectorTag = "Авто", "Авто · белые списки"
 	prepare(t, request)
-	CoreStarted(context.Background(), 0x2023, TakeStart())
+	start := TakeStart()
+	start.whitelistSelector = "Авто-whitelist"
+	CoreStarted(context.Background(), 0x2023, start)
 	fake.mu.Lock()
 	running := *fake.running
 	fake.mu.Unlock()
-	if running.AutoTag != "Авто" || running.AutoWhitelistTag != "Авто · белые списки" || running.Mark != 0x2023 || running.Core == nil {
+	if running.AutoTag != "Авто" || running.AutoWhitelistTag != "Авто · белые списки" || running.WhitelistSelector != "Авто-whitelist" ||
+		running.Mark != 0x2023 || running.Core == nil {
 		t.Fatalf("attached %+v", running)
 	}
 	// «Починка» asks DNS through the running core and gets past its Tun.

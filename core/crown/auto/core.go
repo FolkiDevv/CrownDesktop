@@ -36,6 +36,9 @@ type Running struct {
 	// none.
 	AutoTag          string
 	AutoWhitelistTag string
+	// WhitelistSelector is the overlay's copy of «Авто» that the whitelist rules route through (overlay.WhitelistSelector),
+	// "" when they route through the proxy itself. The client shows its server while those rules run.
+	WhitelistSelector string
 }
 
 // BoxCore is the core whose box context is ctx.

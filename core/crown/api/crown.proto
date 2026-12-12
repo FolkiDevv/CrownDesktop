@@ -247,6 +247,9 @@ message AutoState {
   bool network_unusable = 16;
   // The version of the check configuration in effect.
   int32 config_version = 17;
+  // The running core's copy of «Авто» with the servers for whitelists first, which the whitelist rules route through:
+  // while they run, its selected member is the server. "" when they route through the server itself.
+  string whitelist_selector = 18;
 }
 
 message RefreshCheckConfigRequest {}

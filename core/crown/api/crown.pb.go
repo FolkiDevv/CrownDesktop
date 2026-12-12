@@ -810,8 +810,11 @@ type AutoState struct {
 	NetworkUnusable bool `protobuf:"varint,16,opt,name=network_unusable,json=networkUnusable,proto3" json:"network_unusable,omitempty"`
 	// The version of the check configuration in effect.
 	ConfigVersion int32 `protobuf:"varint,17,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The running core's copy of «Авто» with the servers for whitelists first, which the whitelist rules route through:
+	// while they run, its selected member is the server. "" when they route through the server itself.
+	WhitelistSelector string `protobuf:"bytes,18,opt,name=whitelist_selector,json=whitelistSelector,proto3" json:"whitelist_selector,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *AutoState) Reset() {
@@ -961,6 +964,13 @@ func (x *AutoState) GetConfigVersion() int32 {
 		return x.ConfigVersion
 	}
 	return 0
+}
+
+func (x *AutoState) GetWhitelistSelector() string {
+	if x != nil {
+		return x.WhitelistSelector
+	}
+	return ""
 }
 
 type RefreshCheckConfigRequest struct {
@@ -2565,7 +2575,7 @@ const file_crown_proto_rawDesc = "" +
 	"\x14CheckNetworkResponse\"W\n" +
 	"\x15QueryAutoStateRequest\x12%\n" +
 	"\x0eknown_revision\x18\x01 \x01(\x03R\rknownRevision\x12\x17\n" +
-	"\await_ms\x18\x02 \x01(\x05R\x06waitMs\"\xaf\x04\n" +
+	"\await_ms\x18\x02 \x01(\x05R\x06waitMs\"\xde\x04\n" +
 	"\tAutoState\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x18\n" +
 	"\asession\x18\x02 \x01(\bR\asession\x12\x18\n" +
@@ -2585,7 +2595,8 @@ const file_crown_proto_rawDesc = "" +
 	"\bzone_use\x18\x0e \x01(\tR\azoneUse\x12\x12\n" +
 	"\x04warn\x18\x0f \x01(\bR\x04warn\x12)\n" +
 	"\x10network_unusable\x18\x10 \x01(\bR\x0fnetworkUnusable\x12%\n" +
-	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersion\"\x1b\n" +
+	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersion\x12-\n" +
+	"\x12whitelist_selector\x18\x12 \x01(\tR\x11whitelistSelector\"\x1b\n" +
 	"\x19RefreshCheckConfigRequest\"6\n" +
 	"\x1aRefreshCheckConfigResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\"\x96\x01\n" +

@@ -85,3 +85,17 @@ func TestManagedStatus(t *testing.T) {
 		t.Fatalf("no managed selector: %+v", status)
 	}
 }
+
+// The state names the running core's copy of «Авто» for the whitelist rules, whose server the client shows while they
+// run; nothing once the core stopped.
+func TestStateNamesTheCopyOfAutoOfTheRunningCore(t *testing.T) {
+	w := New(Options{Network: &fakeNetwork{}, Logf: t.Logf})
+	w.Attach(Running{Core: newCore(overlay.ModeDefault), AutoTag: "proxy", WhitelistSelector: "proxy-whitelist"})
+	if got := w.State().WhitelistSelector; got != "proxy-whitelist" {
+		t.Fatalf("state's copy of «Авто» %q", got)
+	}
+	w.Detach()
+	if got := w.State().WhitelistSelector; got != "" {
+		t.Fatalf("state's copy of «Авто» after the stop %q", got)
+	}
+}

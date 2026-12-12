@@ -336,3 +336,47 @@ func selector(t *testing.T, options *option.Options, tag string) *option.AutoSel
 	t.Fatalf("no outbound %q", tag)
 	return nil
 }
+
+// The managed «Авто» as the desktop emits it, under the proxy tag with its tiers: the overlay adds its copy for the
+// whitelist rules after the tuning, so the copy runs with the tuned checks too, and the Start remembers it for the
+// watcher's state.
+func TestAdjustCopiesTheTunedAutoForTheWhitelistRules(t *testing.T) {
+	setProviders(t, overlay.ModeWhitelist, checkconfig.Config{ProbesAllowed: []string{"http://127.0.0.1:9/check"}})
+	forget(t)
+	request := overlayRequest()
+	request.ManagedSelectorTags, request.AutoSelectorTag = []string{"proxy"}, "proxy"
+	prepare(t, request)
+	start := TakeStart()
+	options := parse(t)
+	var outbounds []option.Outbound
+	for _, outbound := range options.Outbounds {
+		switch outbound.Tag {
+		case "proxy":
+			continue
+		case "Авто":
+			outbound.Tag = "proxy"
+			auto := outbound.Options.(*option.AutoSelectorOutboundOptions)
+			auto.Strategy, auto.Tiers = "priority", [][]string{{"pool-0"}}
+		}
+		outbounds = append(outbounds, outbound)
+	}
+	options.Outbounds = outbounds
+	start.Adjust(options)
+	if start.err != nil {
+		t.Fatal(start.err)
+	}
+	if start.whitelistSelector != "proxy-whitelist" {
+		t.Fatalf("the Start's copy of «Авто» is %q", start.whitelistSelector)
+	}
+	auto, copied := selector(t, options, "proxy"), selector(t, options, "proxy-whitelist")
+	if time.Duration(copied.Timeout) != autotune.ProbeTimeout || copied.ConnectivityURL != "http://127.0.0.1:9/check" ||
+		len(copied.Warm) != 0 || copied.RestoreSelected == nil || *copied.RestoreSelected {
+		t.Fatalf("the copy is not tuned as «Авто»: %s", marshal(t, &option.Options{Outbounds: options.Outbounds}))
+	}
+	if time.Duration(copied.WatchInterval) != time.Minute || time.Duration(auto.WatchInterval) != autotune.WatchInterval {
+		t.Fatalf("watch intervals: «Авто» %s, its copy %s", time.Duration(auto.WatchInterval), time.Duration(copied.WatchInterval))
+	}
+	if !reflect.DeepEqual(copied.Outbounds, []string{"pool-1", "pool-0"}) || !reflect.DeepEqual(copied.Tiers, [][]string{{"pool-1"}, {"pool-0"}}) {
+		t.Fatalf("the copy's members %v, tiers %v", copied.Outbounds, copied.Tiers)
+	}
+}

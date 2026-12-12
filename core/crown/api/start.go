@@ -25,9 +25,11 @@ type Start struct {
 	// What telemetry's connection events know of this Start (#101).
 	telemetry connection.Plan
 
-	// Set by Adjust.
-	mode string
-	err  error
+	// Set by Adjust. whitelistSelector is the overlay's copy of «Авто» that the whitelist rules route through, "" when
+	// they route through the proxy itself.
+	whitelistSelector string
+	mode              string
+	err               error
 }
 
 var (
@@ -125,14 +127,7 @@ func (s *Start) Adjust(options *option.Options) {
 }
 
 func (s *Start) apply(options *option.Options) error {
-	if s.overlay != nil {
-		p := *s.overlay
-		p.InitialMode = InitialMode()
-		if err := overlay.Apply(options, p); err != nil {
-			return err
-		}
-		s.mode = p.InitialMode
-	}
+	// The tuning first: the overlay's copy of «Авто» takes its settings as tuned.
 	if len(s.managedTags) > 0 {
 		err := autotune.Apply(options, autotune.Params{
 			ManagedTags:  s.managedTags,
@@ -143,7 +138,22 @@ func (s *Start) apply(options *option.Options) error {
 		if err != nil {
 			return E.Cause(err, "auto-selector tuning")
 		}
-		logTuned(options, s.managedTags)
+	}
+	tuned := s.managedTags
+	if s.overlay != nil {
+		p := *s.overlay
+		p.InitialMode = InitialMode()
+		p.AutoSelector = s.autoTag
+		if err := overlay.Apply(options, p); err != nil {
+			return err
+		}
+		s.mode = p.InitialMode
+		if s.whitelistSelector = overlay.WhitelistSelectorOf(options, p); s.whitelistSelector != "" {
+			tuned = append(slices.Clone(tuned), s.whitelistSelector)
+		}
+	}
+	if len(tuned) > 0 {
+		logTuned(options, tuned)
 	}
 	return nil
 }
