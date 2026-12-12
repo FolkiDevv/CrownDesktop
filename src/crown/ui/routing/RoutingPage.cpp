@@ -7,6 +7,9 @@
 #include <QPainter>
 #include <QUrl>
 #include <QVBoxLayout>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #include "include/ui/utils/ProcessIcon.h"
 #include "src/crown/connection/ConnectionModel.h"
@@ -105,6 +108,10 @@ namespace {
     // is gone with the folder, not with the version it was added for. Network paths are not looked up: that may hang.
     bool crownProgramMissing(const QString &path) {
         if (path.startsWith(QLatin1String("\\\\"))) return false;
+#ifdef Q_OS_WIN
+        // A drive mapped to a share is a network path too.
+        if (path.size() >= 3 && path[1] == u':' && GetDriveTypeW(reinterpret_cast<LPCWSTR>(path.left(3).utf16())) == DRIVE_REMOTE) return false;
+#endif
         const QString folder = RoutingSettings::CoveredFolder(path);
         return !QFileInfo::exists(folder.isEmpty() ? path : folder);
     }
@@ -149,8 +156,8 @@ namespace Crown::Ui {
             modeRows->addWidget(option);
             m_modes << option;
             connect(option, &Pressable::clicked, this, [this, mode = options[i].mode] {
+                // The current mode too: choosing it again applies routing changes that could not be applied before.
                 auto *modes = TrafficModes::instance();
-                if (modes->current() == mode) return;
                 QString error;
                 if (!modes->select(mode, &error)) Snackbar::Show(this, error);
                 else Snackbar::Show(this, tr("«%1» mode is on").arg(TrafficModes::title(mode)));
@@ -292,6 +299,8 @@ namespace Crown::Ui {
 
             view.row = new SettingsRow(groupInfo.title, view.names, group);
             auto *trailing = new QWidget(view.row);
+            // A press between the switch and the arrow is not a press on the row.
+            trailing->setAttribute(Qt::WA_NoMousePropagation);
             auto *trailingLayout = new QHBoxLayout(trailing);
             trailingLayout->setContentsMargins(0, 0, 0, 0);
             trailingLayout->setSpacing(4);

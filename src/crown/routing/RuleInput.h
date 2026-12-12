@@ -25,8 +25,8 @@ namespace Crown::Routing {
         qint64 lastSeen = 0;
     };
 
-    // Whether a connection's outbound tag is the VPN: not direct (Throne's "direct", "l3-direct", "warp-bypass"), not
-    // blocked, not empty.
+    // Whether a connection's outbound tag is the VPN: not direct (Throne's "direct", "l3-direct"), not blocked, not
+    // empty. "warp-bypass" is the VPN too: the user's server when WARP is in front of it.
     bool IsVpnOutbound(const QString &tag);
 
     // Gathers what each source knows of a program file into one entry. Programs without a path are left out: a rule of

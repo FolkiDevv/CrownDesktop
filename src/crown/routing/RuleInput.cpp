@@ -24,8 +24,7 @@ namespace {
 namespace Crown::Routing {
 
     bool IsVpnOutbound(const QString &tag) {
-        static const QStringList notVpn = {QStringLiteral("direct"), QStringLiteral("l3-direct"), QStringLiteral("warp-bypass"),
-                                           QStringLiteral("block")};
+        static const QStringList notVpn = {QStringLiteral("direct"), QStringLiteral("l3-direct"), QStringLiteral("block")};
         return !tag.isEmpty() && !notVpn.contains(tag);
     }
 
@@ -100,6 +99,8 @@ namespace Crown::Routing {
             host.remove(port);
         }
         if (host.startsWith(QLatin1String("www."), Qt::CaseInsensitive)) host.remove(0, 4);
+        // "www.com" would leave a whole top-level domain with every site under it.
+        if (!host.contains(u'.')) return {};
         return CanonicalDomain(host);
     }
 

@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QScrollArea>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -104,7 +105,15 @@ namespace {
     }
 
     // The path a program rule takes for a file chosen in «Выбрать файл…»: the final path, as the core reports it.
-    QString crownChosenPath(const QString &file) {
+    // A macOS app bundle runs the program its Info.plist names (as ProcessPicker's processPickerCanonical).
+    QString crownChosenPath(QString file) {
+#ifdef Q_OS_MACOS
+        if (file.endsWith(QStringLiteral(".app"), Qt::CaseInsensitive) && QFileInfo(file).isDir()) {
+            const QSettings info(file + QStringLiteral("/Contents/Info.plist"), QSettings::NativeFormat);
+            const QString executable = info.value(QStringLiteral("CFBundleExecutable")).toString();
+            if (!executable.isEmpty()) file += QStringLiteral("/Contents/MacOS/") + executable;
+        }
+#endif
 #ifdef Q_OS_WIN
         if (const QString final = Windows_FinalPath(file); !final.isEmpty()) return final;
         return QDir::toNativeSeparators(QFileInfo(file).absoluteFilePath());
@@ -330,6 +339,8 @@ namespace Crown::Ui {
             runOnUiThread([alive, window, fix, direction, rows, body, problem, loaded, filter, snapshot = std::move(snapshot)] {
                 if (alive == nullptr) return;
                 for (const auto &program : snapshot.programs) {
+                    // The statistics still know the missing file: offering it again would fix nothing.
+                    if (fix.has_value() && program.path.compare(fix->value, Qt::CaseInsensitive) == 0) continue;
                     auto *row = new CrownProgramRow(program, body);
                     rows->insertWidget(rows->count() - 1, row);
                     QObject::connect(row, &Pressable::clicked, alive, [alive, window, fix, direction, path = program.path] {

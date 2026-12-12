@@ -330,6 +330,7 @@ private slots:
         QVERIFY(!ranked[3].connectedNow);
 
         QVERIFY(IsVpnOutbound("proxy"));
+        QVERIFY(IsVpnOutbound("warp-bypass"));
         QVERIFY(!IsVpnOutbound("direct"));
         QVERIFY(!IsVpnOutbound("l3-direct"));
         QVERIFY(!IsVpnOutbound(""));
@@ -355,7 +356,8 @@ private slots:
         QCOMPARE(SiteFromText("*.example.com"), QStringLiteral("example.com"));
         QCOMPARE(SiteFromText(QString::fromUtf8("пример.рф")), QStringLiteral("xn--e1afmkfd.xn--p1ai"));
         QCOMPARE(SiteFromText(QString::fromUtf8("https://пример.рф/путь")), QStringLiteral("xn--e1afmkfd.xn--p1ai"));
-        for (const char *bad : {"", "not a site", "10.0.0.1", "https://10.0.0.1/", "user@example.com", "C:\\Games\\game.exe", "https://"}) {
+        QCOMPARE(SiteFromText("www.example.com"), QStringLiteral("example.com"));
+        for (const char *bad : {"", "not a site", "www.com", "10.0.0.1", "https://10.0.0.1/", "user@example.com", "C:\\Games\\game.exe", "https://"}) {
             QVERIFY2(SiteFromText(QString::fromUtf8(bad)).isEmpty(), bad);
         }
     }
