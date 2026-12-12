@@ -45,9 +45,9 @@ func TestParse(t *testing.T) {
 		t.Fatalf("steam: %+v", steam)
 	}
 	set := steam.Rules[0].RuleSets[0]
-	if set.ListName() != "geosite-steam" || set.Entry() != "geosite-steam" ||
+	if set.ListName() != "geosite-steam" ||
 		set.URL() != "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam.srs" {
-		t.Errorf("steam rule set: %q %q %q", set.ListName(), set.Entry(), set.URL())
+		t.Errorf("steam rule set: %q %q", set.ListName(), set.URL())
 	}
 	cs2 := list.Services[1]
 	if cs2.Group != "games" || strings.Join(cs2.Rules[0].Processes.For(Windows), ",") != "cs2.exe" ||
@@ -57,8 +57,8 @@ func TestParse(t *testing.T) {
 	twitch := list.Services[2]
 	ads, video := twitch.Rules[0], twitch.Rules[1]
 	if ads.RuleSets[0].ListName() != "" ||
-		ads.RuleSets[0].Entry() != "https://raw.githubusercontent.com/hydraponique/roscomvpn-geosite/release/sing-box/twitch-ads.srs" {
-		t.Errorf("twitch-ads entry: %q", ads.RuleSets[0].Entry())
+		ads.RuleSets[0].URL() != "https://raw.githubusercontent.com/hydraponique/roscomvpn-geosite/release/sing-box/twitch-ads.srs" {
+		t.Errorf("twitch-ads: %q %q", ads.RuleSets[0].ListName(), ads.RuleSets[0].URL())
 	}
 	// twitch-ads always goes through the VPN and stands first; twitch follows the switch.
 	if ads.DirectionFor(Direct) != VPN || ads.DirectionFor(VPN) != VPN {
@@ -71,10 +71,10 @@ func TestParse(t *testing.T) {
 
 func TestParseKeepsOnceAndTrims(t *testing.T) {
 	list := mustParse(t, `{"version": 1, "services": [{"id": "a", "title": "  A  ", "default": "vpn",
-	  "rules": [{"ruleSets": [{"source": "metacubex", "name": "x"}, {"source": "metacubex", "name": "x"}],
-	             "processes": {"windows": ["a.exe", "a.exe"]}}]}]}`)
+	  "rules": [{"ruleSets": [{"source": "metacubex", "name": "x"}, {"source": "metacubex", "name": "x"}]},
+	             {"processes": {"windows": ["a.exe", "a.exe"]}}]}]}`)
 	service := list.Services[0]
-	if service.Title != "A" || len(service.Rules[0].RuleSets) != 1 || len(service.Rules[0].Processes.Windows) != 1 {
+	if service.Title != "A" || len(service.Rules[0].RuleSets) != 1 || len(service.Rules[1].Processes.Windows) != 1 {
 		t.Errorf("got %+v", service)
 	}
 	if len(list.Groups) != 0 {
@@ -93,11 +93,13 @@ func replace(t *testing.T, old, new string) string {
 
 func TestParseRefusesDamaged(t *testing.T) {
 	for name, text := range map[string]string{
-		"empty":      ``,
-		"cut":        minimal[:len(minimal)/2],
-		"not object": `[1, 2]`,
-		"two values": minimal + ` {}`,
-		"html":       `<html>404</html>`,
+		"empty":         ``,
+		"cut":           minimal[:len(minimal)/2],
+		"not object":    `[1, 2]`,
+		"two values":    minimal + ` {}`,
+		"stray brace":   minimal + ` }`,
+		"stray bracket": minimal + ` ]`,
+		"html":          `<html>404</html>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Parse([]byte(text)); err == nil {
@@ -109,30 +111,32 @@ func TestParseRefusesDamaged(t *testing.T) {
 
 func TestParseRefusesInvalid(t *testing.T) {
 	cases := map[string]string{
-		"no version":            replace(t, `"version": 3,`, ``),
-		"version zero":          replace(t, `"version": 3`, `"version": 0`),
-		"version fraction":      replace(t, `"version": 3`, `"version": 3.5`),
-		"version string":        replace(t, `"version": 3`, `"version": "3"`),
-		"version too big":       replace(t, `"version": 3`, `"version": 4294967296`),
-		"unknown root key":      replace(t, `"version": 3,`, `"version": 3, "dns": {},`),
-		"no services":           `{"version": 1, "services": []}`,
-		"services missing":      `{"version": 1}`,
-		"repeated service":      replace(t, `"id": "cs2"`, `"id": "steam"`),
-		"bad service id":        replace(t, `"id": "cs2"`, `"id": "CS 2"`),
-		"unknown group":         replace(t, `"group": "games"`, `"group": "other"`),
-		"repeated group":        replace(t, `"groups": [{"id": "games", "title": "Популярные игры", "subtitle": "по имени процесса"}]`, `"groups": [{"id": "games", "title": "a"}, {"id": "games", "title": "b"}]`),
-		"group without title":   replace(t, `"title": "Популярные игры", `, ``),
-		"service without title": replace(t, `"title": "Steam", `, ``),
-		"blank title":           replace(t, `"title": "Steam"`, `"title": "   "`),
-		"long title":            replace(t, `"title": "Steam"`, `"title": "`+strings.Repeat("я", MaxTitleLength+1)+`"`),
-		"control in title":      replace(t, `"title": "Steam"`, `"title": "St\neam"`),
-		"no default":            replace(t, `"title": "Steam", "default": "direct",`, `"title": "Steam",`),
-		"bad default":           replace(t, `"title": "Steam", "default": "direct"`, `"title": "Steam", "default": "block"`),
-		"bad fixed direction":   replace(t, `"direction": "vpn"`, `"direction": "reject"`),
-		"no rules":              replace(t, `"rules": [{"ruleSets": [{"source": "metacubex", "name": "steam"}]}]`, `"rules": []`),
-		"empty rule":            replace(t, `"rules": [{"ruleSets": [{"source": "metacubex", "name": "steam"}]}]`, `"rules": [{}]`),
-		"empty rule sets":       replace(t, `[{"source": "metacubex", "name": "steam"}]`, `[]`),
-		"empty processes":       replace(t, `{"windows": ["cs2.exe"], "linux": ["cs2"]}`, `{}`),
+		"no version":              replace(t, `"version": 3,`, ``),
+		"version zero":            replace(t, `"version": 3`, `"version": 0`),
+		"version fraction":        replace(t, `"version": 3`, `"version": 3.5`),
+		"version string":          replace(t, `"version": 3`, `"version": "3"`),
+		"version too big":         replace(t, `"version": 3`, `"version": 4294967296`),
+		"unknown root key":        replace(t, `"version": 3,`, `"version": 3, "dns": {},`),
+		"no services":             `{"version": 1, "services": []}`,
+		"services missing":        `{"version": 1}`,
+		"repeated service":        replace(t, `"id": "cs2"`, `"id": "steam"`),
+		"bad service id":          replace(t, `"id": "cs2"`, `"id": "CS 2"`),
+		"unknown group":           replace(t, `"group": "games"`, `"group": "other"`),
+		"repeated group":          replace(t, `"groups": [{"id": "games", "title": "Популярные игры", "subtitle": "по имени процесса"}]`, `"groups": [{"id": "games", "title": "a"}, {"id": "games", "title": "b"}]`),
+		"group without title":     replace(t, `"title": "Популярные игры", `, ``),
+		"service without title":   replace(t, `"title": "Steam", `, ``),
+		"blank title":             replace(t, `"title": "Steam"`, `"title": "   "`),
+		"long title":              replace(t, `"title": "Steam"`, `"title": "`+strings.Repeat("я", MaxTitleLength+1)+`"`),
+		"control in title":        replace(t, `"title": "Steam"`, `"title": "St\neam"`),
+		"format char in title":    replace(t, `"title": "Steam"`, `"title": "St\u202eeam"`),
+		"rule sets and processes": replace(t, `{"processes": {"windows": ["cs2.exe"], "linux": ["cs2"]}}`, `{"ruleSets": [{"source": "metacubex", "name": "steam"}], "processes": {"windows": ["cs2.exe"]}}`),
+		"no default":              replace(t, `"title": "Steam", "default": "direct",`, `"title": "Steam",`),
+		"bad default":             replace(t, `"title": "Steam", "default": "direct"`, `"title": "Steam", "default": "block"`),
+		"bad fixed direction":     replace(t, `"direction": "vpn"`, `"direction": "reject"`),
+		"no rules":                replace(t, `"rules": [{"ruleSets": [{"source": "metacubex", "name": "steam"}]}]`, `"rules": []`),
+		"empty rule":              replace(t, `"rules": [{"ruleSets": [{"source": "metacubex", "name": "steam"}]}]`, `"rules": [{}]`),
+		"empty rule sets":         replace(t, `[{"source": "metacubex", "name": "steam"}]`, `[]`),
+		"empty processes":         replace(t, `{"windows": ["cs2.exe"], "linux": ["cs2"]}`, `{}`),
 		// What the list may add: only rules to direct or VPN by rule sets of allowed sources and process names.
 		"source not allowed":   replace(t, `"source": "metacubex"`, `"source": "example"`),
 		"rule set by url":      replace(t, `"name": "steam"`, `"name": "https://example.org/x.srs"`),
@@ -213,6 +217,15 @@ func TestIsProcessName(t *testing.T) {
 		{"svchost.exe", true, false},
 		{"launcher.exe", true, false},
 		{"wineserver", false, false},
+		{"mDNSResponder", false, false},
+		{"systemd-resolved", false, false},
+		{"vmmem.exe", true, false},
+		{"wslhost.exe", true, false},
+		{"qemu-system-x86_64", false, false},
+		{"chrome.exe", true, false},
+		{"QtWebEngineProcess.exe", true, false},
+		{"ld-linux-x86-64.so.2", false, false},
+		{"cs2\u200b.exe", true, false},
 		{strings.Repeat("a", MaxProcessNameLength-4) + ".exe", true, true},
 		{strings.Repeat("a", MaxProcessNameLength) + ".exe", true, false},
 	} {
@@ -270,12 +283,14 @@ func TestBundled(t *testing.T) {
 		twitch.Rules[1].Fixed != "" || twitch.Rules[1].RuleSets[0].Source != "roscomvpn" {
 		t.Errorf("twitch: %+v", twitch)
 	}
-	// Every MetaCubeX set of the list is in Throne's srslist.h under its list name.
+	// The list names follow srslist.h: geosite-<name> points to .../geosite/<name>.srs of MetaCubeX. Whether a build's
+	// srslist.h has a name is the client's to check; it falls back to the URL.
 	for _, service := range list.Services {
 		for _, rule := range service.Rules {
 			for _, set := range rule.RuleSets {
-				if set.Source == "metacubex" && !strings.HasPrefix(set.Entry(), "geosite-") {
-					t.Errorf("%s: %q", service.ID, set.Entry())
+				if set.Source == "metacubex" && (set.ListName() != "geosite-"+set.Name ||
+					set.URL() != "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/"+set.Name+".srs") {
+					t.Errorf("%s: %q %q", service.ID, set.ListName(), set.URL())
 				}
 			}
 		}

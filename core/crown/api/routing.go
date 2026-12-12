@@ -28,7 +28,7 @@ func routingServicesResponse(list routing.List) *GetRoutingServicesResponse {
 		for _, rule := range service.Rules {
 			r := &RoutingRule{FixedDirection: string(rule.Fixed)}
 			for _, set := range rule.RuleSets {
-				r.RuleSets = append(r.RuleSets, set.Entry())
+				r.RuleSets = append(r.RuleSets, &RoutingRuleSet{ListName: set.ListName(), Url: set.URL()})
 			}
 			// ForOS kept one OS's names only, so the other lists are empty.
 			r.ProcessNames = append(append(append(r.ProcessNames, rule.Processes.Windows...), rule.Processes.Linux...), rule.Processes.MacOS...)

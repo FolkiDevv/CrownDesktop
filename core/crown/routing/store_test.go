@@ -130,17 +130,48 @@ func TestStoreRefusesDamagedAndInvalid(t *testing.T) {
 	}
 }
 
-func TestStoreIgnoresOlderDownload(t *testing.T) {
-	store, answer := serve(t, false)
-	answer.set(versioned(bundledVersion() + 5))
-	if err := store.Refresh(context.Background()); err != nil {
-		t.Fatalf("Refresh: %v", err)
+// A list published once with a huge version must not stay: the file on main is the one source, so a later valid
+// download replaces it whatever its version, and the bundled copy wins again when the download is not newer.
+func TestStoreOlderDownloadUndoesABadOne(t *testing.T) {
+	for _, memory := range []bool{false, true} {
+		store, answer := serve(t, memory)
+		answer.set(versioned(2147483647))
+		if err := store.Refresh(context.Background()); err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+		answer.set(versioned(bundledVersion() + 1))
+		if err := store.Refresh(context.Background()); err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+		if got := store.Current().Version; got != bundledVersion()+1 {
+			t.Errorf("memory=%v: version %d after a revert of main", memory, got)
+		}
+		answer.set(versioned(bundledVersion()))
+		if err := store.Refresh(context.Background()); err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+		if got := store.Current(); got.Version != bundledVersion() || len(got.Services) != len(Bundled().Services) {
+			t.Errorf("memory=%v: version %d, %d services: the bundled copy must win", memory, got.Version, len(got.Services))
+		}
 	}
-	answer.set(versioned(bundledVersion() + 1))
-	if err := store.Refresh(context.Background()); err != nil {
-		t.Fatalf("Refresh of an older list is no error: %v", err)
+}
+
+func TestStoreRefusesRedirects(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(versioned(bundledVersion() + 1)))
+	}))
+	t.Cleanup(target.Close)
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/services.json", http.StatusFound)
+	}))
+	t.Cleanup(redirect.Close)
+	store := NewMemoryStore()
+	store.URL = redirect.URL + "/services.json"
+	store.Timeout = 5 * time.Second
+	if err := store.Refresh(context.Background()); err == nil {
+		t.Errorf("followed a redirect")
 	}
-	if got := store.Current().Version; got != bundledVersion()+5 {
+	if got := store.Current().Version; got != bundledVersion() {
 		t.Errorf("version %d", got)
 	}
 }

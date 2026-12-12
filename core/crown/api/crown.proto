@@ -265,6 +265,16 @@ message RefreshCheckConfigResponse {
 
 message GetRoutingServicesRequest {}
 
+// A rule set of an allowed source, for a Throne route rule's rule_set: list_name when the client's built-in list
+// (srslist.h) knows it, so the rule-set mirror setting applies, else url. A list name unknown to the client would fail
+// the whole config, and a newer list can name a set added to the source after the client was built.
+message RoutingRuleSet {
+  // Such as geosite-steam; "" when the source is not in Throne's list.
+  string list_name = 1;
+  // The https URL of the .srs file.
+  string url = 2;
+}
+
 // The list as core/crown/routing List.ForOS gives it for the core's OS: a service without rules there is left out, and
 // so is a group without services. Every value passed routing.Parse: rules go only direct or through the VPN, by rule
 // sets of the allowed sources and by plain process names.
@@ -300,11 +310,10 @@ message RoutingService {
   repeated RoutingRule rules = 6;
 }
 
-// A routing rule of a service: its traffic matches any of rule_sets or process_names.
+// A routing rule of a service: its traffic matches any of rule_sets, or any of process_names. A rule has one kind or
+// the other, never both.
 message RoutingRule {
-  // What a Throne route rule's rule_set takes: a name of Throne's built-in list (srslist.h, such as geosite-steam), so
-  // the rule-set mirror setting applies, or the https URL of a .srs file of an allowed source.
-  repeated string rule_sets = 1;
+  repeated RoutingRuleSet rule_sets = 1;
   // sing-box process_name values for the core's OS.
   repeated string process_names = 2;
   // "" when the rule follows the service's switch; "direct" or "vpn" when it always goes there (Twitch's service

@@ -51,11 +51,14 @@ func TestGetRoutingServicesAnswersTheListForThisOS(t *testing.T) {
 	if ads.GetFixedDirection() != "vpn" || video.GetFixedDirection() != "" {
 		t.Errorf("directions: %q %q", ads.GetFixedDirection(), video.GetFixedDirection())
 	}
-	if got := strings.Join(ads.GetRuleSets(), ","); got != "https://raw.githubusercontent.com/hydraponique/roscomvpn-geosite/release/sing-box/twitch-ads.srs" {
-		t.Errorf("twitch-ads: %s", got)
+	// Both the list name and the URL: the client's srslist.h may lack a name added to the source after its build.
+	if sets := ads.GetRuleSets(); len(sets) != 1 || sets[0].GetListName() != "" ||
+		sets[0].GetUrl() != "https://raw.githubusercontent.com/hydraponique/roscomvpn-geosite/release/sing-box/twitch-ads.srs" {
+		t.Errorf("twitch-ads: %v", sets)
 	}
-	if got := strings.Join(video.GetRuleSets(), ","); got != "geosite-twitch" {
-		t.Errorf("twitch: %s", got)
+	if sets := video.GetRuleSets(); len(sets) != 1 || sets[0].GetListName() != "geosite-twitch" ||
+		sets[0].GetUrl() != "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/twitch.srs" {
+		t.Errorf("twitch: %v", sets)
 	}
 	want := map[string]string{"windows": "game.exe", "linux": "game", "darwin": "Game"}[runtime.GOOS]
 	if got := strings.Join(response.GetServices()[1].GetRules()[0].GetProcessNames(), ","); got != want {

@@ -31,9 +31,11 @@ const (
 	storedFile = "routing-services.json"
 )
 
-// Store is where the list in effect comes from: the bundled copy and a downloaded one in
-// <data dir>/crown/routing-services.json that wins only when its version is newer. A damaged, invalid or older
-// download is refused and the previous copy stays. It works as checkconfig.Store does.
+// Store is where the list in effect comes from: the bundled copy and the last valid download, kept in
+// <data dir>/crown/routing-services.json, which wins only when its version is newer than the bundled one. A damaged
+// or invalid download is refused and the previous copy stays. Unlike checkconfig.Store, a valid download replaces the
+// stored copy whatever its version: the file on main is the one source, so reverting it, or a release with a newer
+// bundled list, undoes a bad list published once with a huge version.
 type Store struct {
 	path string
 	// URL is where Refresh downloads from; SourceURL by default.
@@ -94,8 +96,7 @@ func (s *Store) Current() List {
 	return clone(list)
 }
 
-// Refresh downloads the list and keeps it when it is valid and not older than the one in effect. The version check and
-// the replacement run under one lock, so a slower, older download never replaces a newer one.
+// Refresh downloads the list and keeps it when it is valid, in place of the stored copy.
 func (s *Store) Refresh(ctx context.Context) error {
 	data, err := s.download(ctx)
 	if err != nil {
@@ -108,17 +109,7 @@ func (s *Store) Refresh(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.path == "" {
-		if downloaded.Version >= Choose(Bundled(), s.memory).Version {
-			s.memory = &downloaded
-		}
-		return nil
-	}
-	// The stored copy itself, not the cache: it may have been replaced since.
-	var stored *List
-	if _, exists := s.stat(); exists {
-		stored = s.readStored()
-	}
-	if downloaded.Version < Choose(Bundled(), stored).Version {
+		s.memory = &downloaded
 		return nil
 	}
 	if err := writeAtomically(s.path, data); err != nil {
@@ -172,7 +163,12 @@ func (s *Store) download(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	response, err := (&http.Client{Transport: transport}).Do(request)
+	// No redirects: the list comes from SourceURL itself.
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +197,7 @@ func (s *Store) stat() (fileStamp, bool) {
 
 // readStored is nil when the stored copy cannot be read or is refused; the bundled one is then in effect.
 func (s *Store) readStored() *List {
-	data, err := os.ReadFile(s.path)
+	data, err := readRegular(s.path, MaxDownloadSize+1)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) && s.Log != nil {
 			s.Log("routing services: stored copy unreadable: %v", err)
@@ -222,6 +218,24 @@ func (s *Store) readStored() *List {
 		return nil
 	}
 	return &list
+}
+
+// readRegular reads at most limit bytes of path, which must be a regular file: something swapped in for it, such as a
+// pipe, would block the read under the store's lock.
+func readRegular(path string, limit int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return io.ReadAll(io.LimitReader(file, limit))
 }
 
 // writeAtomically writes a temporary file of this writer only and renames it over path.

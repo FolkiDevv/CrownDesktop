@@ -16,6 +16,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -95,22 +96,14 @@ func (r RuleSet) URL() string {
 	return fmt.Sprintf(Sources[r.Source].URL, r.Name)
 }
 
-// ListName is the name of the rule set in Throne's built-in list, such as geosite-steam; empty when its source is not
-// in that list.
+// ListName is the name the rule set would have in Throne's built-in list (srslist.h), such as geosite-steam, for the
+// same URL; empty when its source is not in that list. The client's build may lack a name added to the source later,
+// so the client uses it only when its list knows it (the rule-set mirror setting then applies) and URL otherwise.
 func (r RuleSet) ListName() string {
 	if prefix := Sources[r.Source].ListPrefix; prefix != "" {
 		return prefix + r.Name
 	}
 	return ""
-}
-
-// Entry is what a Throne route rule's rule_set takes: the list name when there is one, so the rule-set mirror setting
-// applies to it, else the URL.
-func (r RuleSet) Entry() string {
-	if name := r.ListName(); name != "" {
-		return name
-	}
-	return r.URL()
 }
 
 // Processes are the process names of a game on each OS, matched as sing-box's process_name: the file name of the
@@ -136,7 +129,8 @@ func (p Processes) For(goos string) []string {
 
 func (p Processes) empty() bool { return len(p.Windows) == 0 && len(p.Linux) == 0 && len(p.MacOS) == 0 }
 
-// Rule is one routing rule of a service: its traffic matches any of the rule sets or process names.
+// Rule is one routing rule of a service: its traffic matches any of its rule sets, or any of its process names. A rule
+// has one kind or the other, never both: sing-box would match a rule with both only where both match.
 type Rule struct {
 	RuleSets  []RuleSet
 	Processes Processes
@@ -258,8 +252,8 @@ func Parse(data []byte) (List, error) {
 	if err := decoder.Decode(&value); err != nil {
 		return List{}, fmt.Errorf("not JSON: %w", err)
 	}
-	if decoder.More() {
-		return List{}, fmt.Errorf("more than one JSON value")
+	if _, err := decoder.Token(); err != io.EOF {
+		return List{}, fmt.Errorf("text after the JSON value")
 	}
 	root, err := object(value, "list", "version", "groups", "services")
 	if err != nil {
@@ -385,8 +379,8 @@ func parseRules(value any, label string) ([]Rule, error) {
 				return nil, err
 			}
 		}
-		if len(rule.RuleSets) == 0 && rule.Processes.empty() {
-			return nil, fmt.Errorf("%s matches nothing: it needs ruleSets or processes", ruleLabel)
+		if (len(rule.RuleSets) == 0) == rule.Processes.empty() {
+			return nil, fmt.Errorf("%s needs either ruleSets or processes", ruleLabel)
 		}
 		if obj["direction"] != nil {
 			if rule.Fixed, err = direction(obj["direction"], ruleLabel+".direction"); err != nil {
@@ -482,20 +476,33 @@ func processNames(value any, label string, windows bool) ([]string, error) {
 	return names, nil
 }
 
-// sharedHost holds the names of interpreters and hosts that run many unrelated programs under one name: a rule by
-// such a name would take them all. It follows Configs::ProcessRules::IsSharedHost of the client, plus launcher, which
-// several unrelated games ship (ADR 0007).
-var sharedHost = regexp.MustCompile(`(?i)^(?:python[0-9.]*w?|pythonw[0-9.]*|java|javaw|node|nodejs|bun|deno|ruby|perl|php|dotnet|pwsh|powershell|cmd|bash|sh|zsh|` +
-	`svchost|dllhost|rundll32|msedgewebview2|wscript|cscript|mshta|electron|com\.apple\.webkit\.networking|nsurlsessiond|` +
+// sharedHost holds the names of programs whose traffic is not one program's: interpreters, shells and loaders that run
+// many unrelated programs under one name, embedded browser hosts that many apps ship, virtual machine and WSL hosts
+// that carry a whole guest's traffic, the system's DNS resolvers and the browsers. A rule by such a name would take
+// all of it. It covers Configs::ProcessRules::IsSharedHost of the client, plus launcher, which several unrelated games
+// ship (ADR 0007).
+var sharedHost = regexp.MustCompile(`(?i)^(?:` +
+	`python[0-9.]*w?|pythonw[0-9.]*|java|javaw|node|nodejs|bun|deno|ruby|perl|php|dotnet|pwsh|powershell|cmd|conhost|` +
+	`bash|sh|zsh|fish|dash|ksh|busybox|env|osascript|ld-linux.*|ld\.so.*|` +
+	`svchost|dllhost|rundll32|wscript|cscript|mshta|explorer|services|lsass|system|` +
+	`msedgewebview2|electron|nw|cefsharp\.browsersubprocess|qtwebengineprocess|steamwebhelper|` +
+	`com\.apple\.webkit\.networking|nsurlsessiond|mdnsresponder|systemd-resolved|dnsmasq|networkmanager|` +
+	`vmmem|vmmemwsl|vmwp|vmcompute|wsl|wslhost|wslrelay|wslservice|virtualboxvm|vboxheadless|vmware-vmx|` +
+	`com\.docker\.backend|com\.docker\.vpnkit|vpnkit|qemu-system-.*|` +
+	`chrome|msedge|firefox|opera|brave|browser|safari|vivaldi|` +
 	`launcher|wine|wine64|wine-preloader|wine64-preloader|wineserver)(?:\.exe)?$`)
 
+// hidden reports a character that does not show as itself: a control (Cc) or format (Cf) character, such as a
+// right-to-left override.
+func hidden(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
 // IsProcessName reports whether name is the file name of one program, as sing-box's process_name compares it: no
-// folder, no control characters, not a shared host, and on Windows an .exe.
+// folder, no control or format characters, not a shared host, and on Windows an .exe.
 func IsProcessName(name string, windows bool) bool {
 	if name == "" || len(name) > MaxProcessNameLength || !utf8.ValidString(name) || name == "." || name == ".." {
 		return false
 	}
-	if strings.ContainsAny(name, `/\:`) || strings.ContainsFunc(name, unicode.IsControl) {
+	if strings.ContainsAny(name, `/\:`) || strings.ContainsFunc(name, hidden) {
 		return false
 	}
 	if strings.TrimSpace(name) != name {
@@ -541,8 +548,8 @@ func text(value any, label string, max int, required bool) (string, error) {
 		return "", fmt.Errorf("%s must be a string", label)
 	}
 	s = strings.TrimSpace(s)
-	if !utf8.ValidString(s) || strings.ContainsFunc(s, unicode.IsControl) {
-		return "", fmt.Errorf("%s holds control characters", label)
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, hidden) {
+		return "", fmt.Errorf("%s holds control or format characters", label)
 	}
 	if n := utf8.RuneCountInString(s); n > max {
 		return "", fmt.Errorf("%s is longer than %d: %d", label, max, n)
