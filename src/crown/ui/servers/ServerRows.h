@@ -12,8 +12,8 @@ class QVBoxLayout;
 
 namespace Crown::Ui {
 
+    class ElidedLabel;
     class IconButton;
-    class LineIcon;
 
     // The round badge at the start of a row (the mockup's .cc): a flag, or a line icon.
     class ServerBadge : public QWidget {
@@ -25,6 +25,8 @@ namespace Crown::Ui {
         void setFlag(const QString &flag);
         // A line icon; primary: on the primary colour («Авто»).
         void setIcon(const QString &icon, bool primary);
+        // 30 px instead of 36 in a narrow window (the mockup's .cc at max-width 560px).
+        void setCompact(bool compact);
 
     protected:
         void paintEvent(QPaintEvent *event) override;
@@ -35,14 +37,35 @@ namespace Crown::Ui {
         QString m_flag;
         QString m_icon;
         bool m_primary = false;
+        bool m_compact = false;
         // The flag's glyph cut to its ink: emoji fonts (Noto Color Emoji, Twemoji) place the glyph off the centre of
         // their line box, so AlignCenter text sits low and to the right; the ink box is centred instead.
         QImage m_flagImage;
         qreal m_flagImageDpr = 0;
     };
 
-    // A row of «Серверы» (the mockup's .row): badge, title, subtitle, a check when chosen, the ping, an optional trailing
-    // icon button. Clicking the row chooses it.
+    // The choice mark at the right edge of a row (the mockup's .radio): a 20 px ring, filled with a 10 px dot when chosen.
+    // It takes no clicks: a click on it is the row's, so it chooses exactly as the row does.
+    class ServerRadio : public QWidget {
+        Q_OBJECT
+
+    public:
+        explicit ServerRadio(QWidget *parent = nullptr);
+        void setChecked(bool checked);
+        // A row that cannot be chosen keeps the place empty, so the marks of the other rows stay in one column.
+        void setShown(bool shown);
+
+    protected:
+        void paintEvent(QPaintEvent *event) override;
+
+    private:
+        bool m_checked = false;
+        bool m_shown = true;
+    };
+
+    // A row of «Серверы» (the mockup's .row): badge, title, subtitle, the ping, an optional trailing icon button, and the
+    // radio of the choice last (Crown for Android's ChoiceRow). The title and the subtitle keep to one line each and end
+    // in «…» when they do not fit, as in ChoiceRow. Clicking the row chooses it.
     class ServerRow : public Pressable {
         Q_OBJECT
 
@@ -59,10 +82,12 @@ namespace Crown::Ui {
         void setTexts(const QString &title, const QString &subtitle = {});
         void setSelected(bool selected);
         bool isSelected() const { return m_selected; }
+        // A row that only opens (a country that is not known): no radio, its place stays.
+        void setSelectable(bool selectable);
         // A server under an opened country: lighter, indented, no badge.
         void setChild(bool child);
         void setPing(const Ping &ping);
-        // Takes the place at the end (40 px); a child row keeps that place empty so the pings line up.
+        // Takes the place before the radio (40 px); a row without a button keeps that place empty so the pings line up.
         IconButton *addTrailingButton(const QString &icon, const QString &accessibleText);
         void addTrailingSpace();
 
@@ -71,21 +96,31 @@ namespace Crown::Ui {
 
     protected:
         void paintEvent(QPaintEvent *event) override;
+        void resizeEvent(QResizeEvent *event) override;
+        void showEvent(QShowEvent *event) override;
 
     private:
+        // Margins, gaps, the ping's width and the badge, for the window's width (the mockup's max-width 560px rule).
+        void applyMetrics();
+        void updateCompact();
         void applyPingStyle();
-        // For screen readers: «chosen» and the ping, which only the check and the colour show.
+        // For screen readers: «chosen» and the ping, which only the radio and the colour show.
         void updateDescription();
 
         QHBoxLayout *m_layout;
+        // The trailing button or its empty place, then the radio, side by side as in the mockup.
+        QHBoxLayout *m_trailing;
         ServerBadge *m_badge;
-        QLabel *m_title;
-        QLabel *m_subtitle;
-        LineIcon *m_check;
+        ElidedLabel *m_title;
+        ElidedLabel *m_subtitle;
+        ServerRadio *m_radio;
         QLabel *m_ping;
         Ping m_pingValue;
+        // The ping's place in a wide window: «0000 ms», so the pings of all rows line up.
+        int m_pingWidth = 0;
         bool m_selected = false;
         bool m_child = false;
+        bool m_compact = false;
         bool m_roundTop = true;
         bool m_roundBottom = true;
     };
@@ -127,15 +162,20 @@ namespace Crown::Ui {
     public:
         explicit ElidedLabel(QWidget *parent = nullptr);
         void setFullText(const QString &text);
+        // The tool tip only while the text is cut (a server row's title), not always (an announcement's line).
+        void setToolTipOnlyWhenCut(bool onlyWhenCut);
         QSize minimumSizeHint() const override;
 
     protected:
         void resizeEvent(QResizeEvent *event) override;
+        // A font from the window's style sheet (crownText) changes the width the text needs.
+        void changeEvent(QEvent *event) override;
 
     private:
         void elide();
 
         QString m_full;
+        bool m_tipOnlyWhenCut = false;
     };
 
     // The traffic meter of a subscription card (the mockup's .meter): the share left, on the primary colour.
