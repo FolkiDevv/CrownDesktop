@@ -27,6 +27,7 @@
 #include "include/configs/sub/GroupUpdater.hpp"
 #include "include/database/DatabaseManager.h"
 #include "include/database/GroupsRepo.h"
+#include "include/database/ProfilesRepo.h"
 #include "include/database/entities/Group.h"
 #include "include/engine/services/GroupService.h"
 #include "include/engine/services/ImportService.h"
@@ -144,6 +145,12 @@ namespace {
     QString crownImportShortHost(const QString &host) {
         const QString line = crownImportAsciiHost(host);
         return crownImportBreakable(line.size() <= crownImportMaxShown ? line : QChar(0x2026) + line.right(crownImportMaxShown - 1));
+    }
+
+    // Onboarding (#174): no server at all, «Добро пожаловать» on «Главная». Only then is the clipboard read without the
+    // user asking; later only «Вставить из буфера обмена», the tray's «Добавить из буфера обмена» and a drop read it.
+    bool crownImportOnboarding() {
+        return Configs::dataManager != nullptr && Configs::dataManager->profilesRepo->GetAllProfileIds().isEmpty();
     }
 
     bool crownImportDeclined(const QString &fingerprint) {
@@ -561,10 +568,10 @@ namespace Crown::Ui {
         }
     }
 
-    // ---- The clipboard offer ----
+    // ---- The clipboard offer: onboarding only (#174) ----
 
     void Importer::scheduleClipboardCheck() {
-        if (m_checkScheduled) return;
+        if (m_checkScheduled || !crownImportOnboarding()) return;
         m_checkScheduled = true;
         // After the window settled: a click through a passing activation does not get a dialog under the cursor.
         QTimer::singleShot(400, this, [this] {
@@ -575,6 +582,8 @@ namespace Crown::Ui {
 
     void Importer::checkClipboard() {
         if (m_running || !m_queue.isEmpty() || !m_pending.isEmpty() || dialogOpen() || !m_window->isActiveWindow() || !SimpleActive()) return;
+        // Asked again after the wait: a server may have come meanwhile. Outside onboarding the clipboard is not even read.
+        if (!crownImportOnboarding()) return;
         const QString text = QGuiApplication::clipboard()->text();
         if (text.trimmed().isEmpty() || text.size() > crownImportMaxOfferChars) return;
         const QString digest = Import::Text::Digest(text);
@@ -592,7 +601,7 @@ namespace Crown::Ui {
 
     void Importer::offer(const QString &text, const QString &digest, const Import::Plan &plan) {
         const bool addable = (plan.kind == Import::Plan::Kind::Subscription || plan.kind == Import::Plan::Kind::Servers) && !plan.added;
-        if (!addable) return;
+        if (!addable || !crownImportOnboarding()) return;
         const QString fingerprint = Import::Text::Fingerprint(text);
         if (crownImportDeclined(fingerprint)) return;
         if (m_running || !m_queue.isEmpty() || !m_pending.isEmpty() || dialogOpen()) {

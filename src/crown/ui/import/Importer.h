@@ -18,7 +18,8 @@ namespace Crown::Ui {
     // The universal add of the simple interface (#37, FolkiDevv/Crown AddViewModel): the clipboard, a QR code on the
     // screen, a link typed in, a file chosen or dropped on the window, a crown:// link or a file opened from another
     // program. The format is told apart by Import::MakePlan; nothing is added without the user's action: the clipboard is
-    // only offered, and what another program sends is added only after «Добавить подписку?» / «Добавить серверы?».
+    // read on its own only in onboarding (no server at all, #174), and then only offered; what another program sends is
+    // added only after «Добавить подписку?» / «Добавить серверы?».
     // One import at a time; later requests wait in a queue.
     class Importer : public QObject {
         Q_OBJECT
@@ -37,7 +38,7 @@ namespace Crown::Ui {
         };
 
         // The importer of the simple window `inWindow` belongs to; made on first use, it then watches the window for
-        // activation (the clipboard offer) and for dropped files.
+        // activation (the clipboard offer, while there is no server) and for dropped files.
         static Importer *Of(QWidget *inWindow);
 
         void pasteClipboard();
