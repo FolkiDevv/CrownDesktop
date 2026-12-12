@@ -1,6 +1,7 @@
 #include "src/crown/connection/LocalProxy.h"
 
 #include <QHostAddress>
+#include <QUrl>
 
 namespace Crown::LocalProxy {
 
@@ -14,6 +15,25 @@ namespace Crown::LocalProxy {
             host = QLatin1Char('[') + address.toString() + QLatin1Char(']');
         }
         return host + QLatin1Char(':') + QString::number(port);
+    }
+
+    QString Link(const QString &scheme, const QString &listenAddress, int port, const QString &user, const QString &password) {
+        const QString endpoint = Endpoint(listenAddress, port);
+        if (endpoint.isEmpty()) return {};
+        QString credentials;
+        if (!user.isEmpty() || !password.isEmpty()) {
+            credentials = QString::fromLatin1(QUrl::toPercentEncoding(user)) + QLatin1Char(':') +
+                          QString::fromLatin1(QUrl::toPercentEncoding(password)) + QLatin1Char('@');
+        }
+        return scheme + QStringLiteral("://") + credentials + endpoint;
+    }
+
+    bool OpenToNetwork(const QString &listenAddress) {
+        const QString host = listenAddress.trimmed();
+        if (host.isEmpty() || host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0) return false;
+        const QHostAddress address(host);
+        // A name other than localhost is resolved by sing-box: it may be any interface.
+        return address.isNull() || !address.isLoopback();
     }
 
 }

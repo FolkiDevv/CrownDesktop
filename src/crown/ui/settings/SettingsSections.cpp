@@ -88,12 +88,11 @@ namespace Crown::Ui {
         method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::Tun), tr("Whole computer (TUN)"), QStringLiteral("monitor"));
         method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::SystemProxy), tr("System proxy"), QStringLiteral("globe"));
         method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::ProxyOnly), tr("Proxy only"), QStringLiteral("plug"));
-        // #165: under the method, only with «Только прокси».
+        // Under the method, with every one of them (#170): the core opens the port with each.
         auto *addressRow = new ProxyAddressRow(page);
-        const auto refresh = [methodRow, method, addressRow] {
+        const auto refresh = [methodRow, method] {
             const auto current = ConnectionMethod::Current();
             method->setCurrent(ConnectionMethod::KeyOf(current));
-            addressRow->setVisible(current == ConnectionMethod::Method::ProxyOnly);
             if (current == ConnectionMethod::Method::SystemProxy) {
                 methodRow->setSubtitle(tr("Browsers and programs that use the system proxy go through the VPN. Games and some "
                                           "programs go directly."));

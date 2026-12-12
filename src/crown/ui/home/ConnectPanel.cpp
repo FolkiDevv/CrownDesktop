@@ -39,6 +39,15 @@ namespace {
         return qobject_cast<Crown::Ui::SimpleWindow *>(widget->window());
     }
 
+    // Throne's mode as it is, and the choice when neither is on: «Только прокси» (#165), or TUN not applied yet (no rights so
+    // far: the next connect asks).
+    Crown::Ui::ConnectionMethod::Method crownHomeMethod() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->spmode_vpn) return Crown::Ui::ConnectionMethod::Method::Tun;
+        if (settings->spmode_system_proxy) return Crown::Ui::ConnectionMethod::Method::SystemProxy;
+        return Crown::Ui::ConnectionMethod::Current();
+    }
+
 }
 
 namespace Crown::Ui {
@@ -189,6 +198,7 @@ namespace Crown::Ui {
           m_down(new HomeChip(QStringLiteral("down"), this)),
           m_up(new HomeChip(QStringLiteral("up"), this)),
           m_method(new HomeChip(QStringLiteral("monitor"), this)),
+          m_proxy(new HomeChip(QStringLiteral("plug"), this)),
           m_clock(new QTimer(this)) {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 12, 0, 8);
@@ -209,6 +219,7 @@ namespace Crown::Ui {
         chips->addWidget(m_down);
         chips->addWidget(m_up);
         chips->addWidget(m_method);
+        chips->addWidget(m_proxy);
         chips->addStretch(1);
         layout->addLayout(chips);
 
@@ -217,7 +228,9 @@ namespace Crown::Ui {
         m_down->setToolTip(tr("Download"));
         m_up->setToolTip(tr("Upload"));
         m_method->setToolTip(tr("Connection method"));
-        connect(m_method, &HomeChip::clicked, this, &ConnectPanel::openMethodSettings);
+        m_proxy->setVisible(false);
+        connect(m_method, &HomeChip::clicked, this, &ConnectPanel::onMethodClicked);
+        connect(m_proxy, &HomeChip::clicked, this, [this] { showProxyMenu(m_proxy); });
         connect(m_button, &ConnectButton::clicked, this, &ConnectPanel::onClicked);
 
         m_clock->setInterval(1000);
@@ -342,13 +355,19 @@ namespace Crown::Ui {
         m_up->setVisible(show);
     }
 
-    // Throne's mode as it is, and the choice when neither is on: «Только прокси» (#165), or TUN not applied yet (no rights so
-    // far: the next connect asks).
+    // The method as crownHomeMethod() sees it. The local proxy's address (#170): in the method's chip with «Только прокси»,
+    // which warns when the port is off; in a chip of its own with the others, while protected.
     void ConnectPanel::refreshMethod() {
-        const auto &settings = Configs::dataManager->settingsRepo;
-        auto method = ConnectionMethod::Current();
-        if (settings->spmode_vpn) method = ConnectionMethod::Method::Tun;
-        else if (settings->spmode_system_proxy) method = ConnectionMethod::Method::SystemProxy;
+        const auto method = crownHomeMethod();
+        const QString address = ProxyAddressRow::CurrentAddress();
+        const QString proxyTip = ProxyAddressRow::OpenToNetwork()
+                                     ? tr("Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.")
+                                     : tr("Local proxy, HTTP and SOCKS5: copy a link");
+        const bool protectedNow = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
+        m_proxy->setVisible(protectedNow && method != ConnectionMethod::Method::ProxyOnly && !address.isEmpty());
+        m_proxy->setText(address);
+        m_proxy->setToolTip(proxyTip);
+        m_method->setToolTip(tr("Connection method"));
         switch (method) {
             case ConnectionMethod::Method::Tun:
                 m_method->setIconName(QStringLiteral("monitor"));
@@ -358,13 +377,32 @@ namespace Crown::Ui {
                 m_method->setIconName(QStringLiteral("globe"));
                 m_method->setText(tr("System proxy"));
                 break;
-            case ConnectionMethod::Method::ProxyOnly: {
-                m_method->setIconName(QStringLiteral("plug"));
-                const QString address = ProxyAddressRow::CurrentAddress();
-                m_method->setText(address.isEmpty() ? tr("Proxy only") : tr("Proxy only · %1").arg(address));
+            case ConnectionMethod::Method::ProxyOnly:
+                if (address.isEmpty()) {
+                    // Nothing reaches the VPN: the settings row says where the port is turned on.
+                    m_method->setIconName(QStringLiteral("warn"));
+                    m_method->setText(tr("Proxy only · port turned off"));
+                    m_method->setToolTip(tr("The local proxy is turned off in the classic interface's settings"));
+                } else {
+                    m_method->setIconName(QStringLiteral("plug"));
+                    m_method->setText(tr("Proxy only · %1").arg(address));
+                    m_method->setToolTip(proxyTip);
+                }
                 break;
-            }
         }
+    }
+
+    // «Только прокси» with the port on opens the copy menu; otherwise the method's settings.
+    void ConnectPanel::onMethodClicked() {
+        if (crownHomeMethod() != ConnectionMethod::Method::ProxyOnly || ProxyAddressRow::CurrentAddress().isEmpty()) {
+            openMethodSettings();
+            return;
+        }
+        showProxyMenu(m_method);
+    }
+
+    void ConnectPanel::showProxyMenu(QWidget *anchor) {
+        ProxyAddressRow::ShowCopyMenu(anchor, {PopupMenu::Item{tr("Connection settings"), [this] { openMethodSettings(); }}});
     }
 
     void ConnectPanel::openMethodSettings() {

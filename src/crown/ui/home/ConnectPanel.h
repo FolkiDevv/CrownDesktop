@@ -44,7 +44,8 @@ namespace Crown::Ui {
         qreal m_angle = 0;
     };
 
-    // An outlined chip under the button (the mockup's .ochip): the speed, and the connection method that opens the settings.
+    // An outlined chip under the button (the mockup's .ochip): the speed, the connection method that opens the settings, and the
+    // local proxy's address that opens its copy menu (#170).
     class HomeChip : public Pressable {
         Q_OBJECT
 
@@ -85,7 +86,9 @@ namespace Crown::Ui {
         void refresh();
         void refreshRates();
         void refreshMethod();
+        void onMethodClicked();
         void openMethodSettings();
+        void showProxyMenu(QWidget *anchor);
 
         ConnectButton *m_button;
         QLabel *m_title;
@@ -93,6 +96,8 @@ namespace Crown::Ui {
         HomeChip *m_down;
         HomeChip *m_up;
         HomeChip *m_method;
+        // The local proxy's address while protected with TUN or the system proxy (#170); «Только прокси» shows it in m_method.
+        HomeChip *m_proxy;
         QTimer *m_clock;
     };
 
