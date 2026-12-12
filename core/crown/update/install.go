@@ -28,6 +28,9 @@ import (
 //   - macOS: Crown.app is replaced whole, so its ad-hoc signature stays sealed: the new bundle is unpacked next to the
 //     old one, and two renames swap them.
 //
+// A step killed halfway leaves its stage, with what it moved aside and the names it added (FolkiDevv/CrownDesktop#121):
+// at the next start Recover (recover.go) finishes or rolls it back.
+//
 // Nothing is written when the installation is not writable for this user (ErrNotWritable): Crown then saves the
 // archive to the downloads folder, as before #80. The step refuses to run with privileges (a setuid or setcap core):
 // root would write wherever the arguments say.
