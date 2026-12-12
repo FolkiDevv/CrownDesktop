@@ -90,7 +90,7 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// vfFile and versionFileJSON write a version file as script/release_version_file.sh does.
+// vfFile and versionFileJSON write a version file as script/release_version_file.py does.
 type vfFile struct {
 	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`

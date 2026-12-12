@@ -35,7 +35,7 @@ import (
 )
 
 const (
-	// VersionFile is the version file of every release, as script/release_version_file.sh writes it. The name is a
+	// VersionFile is the version file of every release, as script/release_version_file.py writes it. The name is a
 	// contract (docs/agents/release.md): the permanent links of both channels end with it.
 	VersionFile = "crown-update.json"
 	// VersionFileFormat is the format of VersionFile this client reads. Fields may be added within a format; a file of

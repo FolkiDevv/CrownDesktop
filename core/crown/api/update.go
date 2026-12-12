@@ -10,7 +10,8 @@ import (
 var updateSource = update.GitHub
 
 // CheckUpdate answers CrownCheckUpdate. The version files download the way the apps' traffic goes, as the check
-// configuration does: a whitelist can close GitHub. Never directly: that would show GitHub the user's own address.
+// configuration does: a whitelist can close GitHub. Never around the VPN while it runs: that would show GitHub the
+// user's own address.
 func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdateResponse, error) {
 	checker := &update.Checker{
 		Source: updateSource,
