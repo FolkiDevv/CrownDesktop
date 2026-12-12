@@ -73,8 +73,12 @@ set(CROWN_SOURCES_IMPORT
 
 # ---- #38 Settings: the connection method, autostart, the transfer, updates ----
 set(CROWN_SOURCES_SETTINGS
+        src/crown/connection/LocalProxy.h
+        src/crown/connection/LocalProxy.cpp
         src/crown/ui/settings/ConnectionMethod.h
         src/crown/ui/settings/ConnectionMethod.cpp
+        src/crown/ui/settings/ProxyAddressRow.h
+        src/crown/ui/settings/ProxyAddressRow.cpp
         src/crown/ui/settings/SettingsSections.h
         src/crown/ui/settings/SettingsSections.cpp
 )
@@ -455,6 +459,18 @@ if (CROWN_TESTS)
     set_property(TARGET crown_routing_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_routing_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_routing_test COMMAND crown_routing_test)
+
+    # The address «Адрес прокси» shows (#165): `cmake --build build --target crown_local_proxy_test`.
+    qt_add_executable(crown_local_proxy_test
+            src/crown/connection/tests/LocalProxyTest.cpp
+            src/crown/connection/LocalProxy.h
+            src/crown/connection/LocalProxy.cpp
+    )
+    target_include_directories(crown_local_proxy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_local_proxy_test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    set_property(TARGET crown_local_proxy_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_local_proxy_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_local_proxy_test COMMAND crown_local_proxy_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.

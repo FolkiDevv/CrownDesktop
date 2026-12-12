@@ -12,6 +12,7 @@
 | `ui/CrownUi.*` | Точки подключения к Throne и переключение интерфейсов. |
 | `ui/SimpleWindow.*` | Окно: навигация слева, страница справа. Наблюдается `Crown::AutoSelector::Pacer()`: пока окно на экране, автовыбор опрашивается раз в 2 с. |
 | `ui/NavRail.*` | Боковая навигация «Добавить / Главная / Серверы / Настройки», на узком окне — колонка иконок. |
+| `connection/LocalProxy.*` | #165: адрес смешанного порта ядра для программ (`Endpoint`), чистый код; тест `crown_local_proxy_test`. |
 | `connection/ConnectionModel.*` | Модель подключения простого интерфейса поверх движка: фазы кнопки, время, скорость, проблема главной, проверки сервера. Подробнее — «Модель подключения». |
 | `ui/home/` | Главная (#36): `ConnectPanel` (кнопка, состояние, скорость, плашка способа подключения, строка состояния навигации), `ProblemBanner`, заготовка `ServerCard` (#40), карточка режима трафика `ModeCard` (#41). |
 | `modes/` | #41: режимы трафика (`TrafficModes`), управляемые маршрутные профили (`ManagedRoutes`), содержимое «Умного» (`SmartRoute`). Подробнее — «Режимы трафика». |
@@ -25,7 +26,7 @@
 | `import/` | Импорт без UI (#37): `CrownLinks` — разбор `crown://`, `ImportText` — правила текста (вид, нормализация, отпечаток), `ImportPlan` — что текст добавит, через парсер Throne. |
 | `ui/import/` | `Importer` — импорт простого интерфейса: очередь, подтверждения, предложение из буфера в онбординге, QR, файлы, перетаскивание, хуки ссылок. `ImportViews` — «Добавить» и «Добро пожаловать». |
 | `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
-| `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
+| `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `ProxyAddressRow` («Адрес прокси», #165), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
 | `ui/tray/` | #42: `CrownTray` — значок Crown в трее и его меню. Подробнее — «Трей». |
 | `autoselector/PollPacer.*` | #24: как часто монитор автовыбора Throne читает состояние ядра. |
 | `autoselector/ExhaustedPool.*` | #34: автовыбор, у которого не отвечает ни один сервер, — пересборка только если она запустит другие серверы, иначе перепроверка без перезапуска ядра. |
@@ -211,7 +212,9 @@
 
 ## Способ подключения
 
-`ui/settings/ConnectionMethod.h`, ADR 0005. Выбор пользователя — ключ `connection_method` в `CrownSettings` (`tun` / `proxy`, на чистом профиле `tun`). Состояние Throne (`spmode_vpn`, `spmode_system_proxy`) меняется только через `ConnectionManager::setTun` / `setSystemProxy`.
+`ui/settings/ConnectionMethod.h`, ADR 0005. Выбор пользователя — ключ `connection_method` в `CrownSettings` (`tun` / `proxy` / `proxy_only`, на чистом профиле `tun`). Состояние Throne (`spmode_vpn`, `spmode_system_proxy`) меняется только через `ConnectionManager::setTun` / `setSystemProxy`.
+
+- **«Только прокси»** (`proxy_only`, #165): выключены и TUN, и системный прокси; Crown ничего не меняет в системе, ядро только слушает смешанный порт Throne (`inbound_address`, `inbound_socks_port`, HTTP и SOCKS5). Адрес показывает и копирует `ui/settings/ProxyAddressRow` — строка «Адрес прокси» под способом в настройках; плашка на главной пишет «Только прокси · адрес». Адрес для программ — `connection/LocalProxy::Endpoint`: `0.0.0.0` и `::` становятся `127.0.0.1`. В «Починке» способ передаётся как `proxy_only`: проверка службы TUN не применяется, свой системный прокси не ожидается.
 
 - **Перед запуском профиля** из простого интерфейса (кнопка подключения #36, трей #42) вызывайте `ConnectionMethod::BeforeConnect(widget, connect)`. Если TUN выбран, а прав у ядра нет, сначала откроется диалог «Нужно разрешение администратора один раз», а `connect` выполнится после ответа.
 - Запуск в обход `BeforeConnect` (трей и горячие клавиши Throne, подключение при запуске) при невозможном TUN останавливается и задаёт тот же вопрос.

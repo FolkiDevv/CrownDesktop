@@ -7,7 +7,8 @@ class QPainter;
 
 namespace Crown::Ui {
 
-    enum class TextRole { Page, Section, Title, Body, Sub, Label, DialogTitle, DialogBody };
+    // Mono: an address or a path, as the mockup's .mono.
+    enum class TextRole { Page, Section, Title, Body, Sub, Label, DialogTitle, DialogBody, Mono };
 
     // A label in one of the simple interface's text roles; the colours and sizes live in SimpleTheme::styleSheet().
     QLabel *MakeText(const QString &text, TextRole role, QWidget *parent = nullptr);

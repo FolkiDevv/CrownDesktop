@@ -61,6 +61,16 @@ namespace Crown::Repair {
             LOG_INFO(QStringLiteral("crown repair: ") + line);
         }
 
+        // The contract's connection_method of the chosen method; main thread.
+        const char *desktopRepairMethod() {
+            switch (Ui::ConnectionMethod::Current()) {
+                case Ui::ConnectionMethod::Method::SystemProxy: return Os::Method::SystemProxy;
+                case Ui::ConnectionMethod::Method::ProxyOnly: return Os::Method::ProxyOnly;
+                case Ui::ConnectionMethod::Method::Tun: break;
+            }
+            return Os::Method::Tun;
+        }
+
         StepResult desktopRepairStatus(const QString &status, const QStringList &findings = {}) {
             StepResult r;
             r.status = status;
@@ -374,8 +384,7 @@ namespace Crown::Repair {
                    const auto dns = Configs::RouteDns::Current();
                    in.direct_dns = dns.direct_dns.toStdString();
                    in.remote_dns = dns.remote_dns.toStdString();
-                   const bool tun = Ui::ConnectionMethod::Current() == Ui::ConnectionMethod::Method::Tun;
-                   in.connection_method = std::string(tun ? Os::Method::Tun : Os::Method::SystemProxy);
+                   in.connection_method = std::string(desktopRepairMethod());
                    in.vpn_connected = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
                    return in;
                })
@@ -447,7 +456,7 @@ namespace Crown::Repair {
             const auto &settings = Configs::dataManager->settingsRepo;
             s.proxy.port = settings->inbound_socks_port;
             s.proxy.address = settings->inbound_address;
-            s.proxy.connectionMethod = QString::fromLatin1(s.tun ? Os::Method::Tun : Os::Method::SystemProxy);
+            s.proxy.connectionMethod = QString::fromLatin1(desktopRepairMethod());
             s.proxy.vpnConnected = s.connected;
             if (const qint64 pid = Engine::host()->supervisor()->corePid(); pid > 0) s.proxy.ownPids.insert(pid);
             return s;

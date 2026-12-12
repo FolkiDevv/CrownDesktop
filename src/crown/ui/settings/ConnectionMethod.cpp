@@ -35,6 +35,9 @@ namespace {
         // Runs while such a permission is awaited; its timeout is the failure.
         QTimer *permissionTimeout = nullptr;
         bool syncQueued = false;
+        // TUN was chosen while connected with neither mode («Только прокси»): until the question or the wait for the right
+        // ends, a restart of that connection runs with neither again, as it runs with the system proxy it kept.
+        bool keptNeither = false;
     };
 
     CrownMethodState &crownMethodState() {
@@ -65,6 +68,7 @@ namespace {
     void crownMethodStopWaiting() {
         auto &s = crownMethodState();
         s.afterTun = {};
+        s.keptNeither = false;
         if (s.permissionTimeout != nullptr) s.permissionTimeout->stop();
     }
 
@@ -80,11 +84,22 @@ namespace {
         auto &s = crownMethodState();
         auto *connection = crownMethodConnection();
         const auto &settings = Configs::dataManager->settingsRepo;
-        if (Crown::Ui::ConnectionMethod::Current() == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
+        const auto method = Crown::Ui::ConnectionMethod::Current();
+        if (method == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
             s.tunWanted = false;
             crownMethodStopWaiting();
             // The proxy first: a running connection is never left with neither.
             if (!settings->spmode_system_proxy) connection->setSystemProxy(true, Engine::ModeChange{.interactive = false});
+            if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
+            return;
+        }
+        if (method == Crown::Ui::ConnectionMethod::Method::ProxyOnly) {
+            // Neither, as chosen: the system's proxy settings and routes are left alone, the mixed inbound stays.
+            s.tunWanted = false;
+            crownMethodStopWaiting();
+            if (settings->spmode_system_proxy) {
+                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+            }
             if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
             return;
         }
@@ -127,17 +142,29 @@ namespace {
 
     void crownMethodUseProxy(const std::function<void()> &connect) {
         crownMethodStopWaiting();
-        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("proxy"));
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key,
+                                                 Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Method::SystemProxy));
         crownMethodSync();
         if (connect) connect();
     }
 
-    // The permission did not come: the waiting connect is dropped, and a connection that kept the system proxy keeps it
-    // as the choice too, as closing the dialog does.
+    // TUN was chosen while connected and did not come: the choice goes back to what the connection kept, the system proxy or
+    // neither («Только прокси», which must not turn the system proxy on).
+    void crownMethodKeepRunningMode() {
+        crownMethodStopWaiting();
+        if (!crownMethodRunning() || Configs::dataManager->settingsRepo->spmode_vpn) return;
+        const auto kept = Configs::dataManager->settingsRepo->spmode_system_proxy ? Crown::Ui::ConnectionMethod::Method::SystemProxy
+                                                                                  : Crown::Ui::ConnectionMethod::Method::ProxyOnly;
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, Crown::Ui::ConnectionMethod::KeyOf(kept));
+        crownMethodSync();
+    }
+
+    // The permission did not come: the waiting connect is dropped, and a running connection keeps its mode as the choice
+    // too, as closing the dialog does.
     void crownMethodPermissionFailed(const QString &text) {
         crownMethodStopWaiting();
         crownMethodSnack(text);
-        if (crownMethodRunning() && !Configs::dataManager->settingsRepo->spmode_vpn) crownMethodUseProxy({});
+        crownMethodKeepRunningMode();
     }
 
     void crownMethodWaitForPrivileges(int waitMs) {
@@ -157,7 +184,8 @@ namespace {
     void crownMethodGrant(const std::function<void()> &connect) {
         auto &s = crownMethodState();
         s.afterTun = connect;
-        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("tun"));
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key,
+                                                 Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Method::Tun));
 #ifdef Q_OS_WIN
         Sys::CoreElevation::GrantAsync(Crown::Ui::Window(), [](int code) {
             if (code != Sys::CoreElevation::HelperOk) {
@@ -247,9 +275,23 @@ namespace Crown::Ui::ConnectionMethod {
 
     const QString Key = QStringLiteral("connection_method");
 
+    QString KeyOf(Method method) {
+        switch (method) {
+            case Method::SystemProxy: return QStringLiteral("proxy");
+            case Method::ProxyOnly: return QStringLiteral("proxy_only");
+            case Method::Tun: break;
+        }
+        return QStringLiteral("tun");
+    }
+
+    Method FromKey(const QString &value) {
+        if (value == QLatin1String("proxy")) return Method::SystemProxy;
+        if (value == QLatin1String("proxy_only")) return Method::ProxyOnly;
+        return Method::Tun;
+    }
+
     Method Current() {
-        return CrownSettings::instance()->stringValue(Key, QStringLiteral("tun")) == QLatin1String("proxy") ? Method::SystemProxy
-                                                                                                         : Method::Tun;
+        return FromKey(CrownSettings::instance()->stringValue(Key, KeyOf(Method::Tun)));
     }
 
     bool ServiceAvailable() {
@@ -266,7 +308,7 @@ namespace Crown::Ui::ConnectionMethod {
         if (s.installed || Window() == nullptr) return;
         s.installed = true;
         // A clean profile: TUN, as ADR 0005 says; written so the choice is visible in crown.json.
-        if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, QStringLiteral("tun"));
+        if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, KeyOf(Method::Tun));
 
         auto *connection = crownMethodConnection();
         // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
@@ -289,8 +331,9 @@ namespace Crown::Ui::ConnectionMethod {
                 manager->setTun(true, Engine::ModeChange{.interactive = false, .restart = false});
                 return;
             }
-            // The system proxy Throne kept is a mode; without it the start would run with neither.
-            if (settings->spmode_system_proxy) return;
+            // The system proxy Throne kept is a mode, and so is neither while TUN is asked for over «Только прокси»; otherwise
+            // the start would run with neither.
+            if (settings->spmode_system_proxy || crownMethodState().keptNeither) return;
             QTimer::singleShot(0, Window(), [profileId] {
                 crownMethodConnection()->stop(Engine::StopOptions{.manual = true});
                 crownMethodAskPermission(nullptr, [profileId] { crownMethodConnection()->start(Engine::StartRequest{profileId}); }, {});
@@ -300,11 +343,16 @@ namespace Crown::Ui::ConnectionMethod {
     }
 
     void Choose(Method method, QWidget *inWindow) {
-        CrownSettings::instance()->setValue(Key, method == Method::Tun ? QStringLiteral("tun") : QStringLiteral("proxy"));
+        const auto &settings = Configs::dataManager->settingsRepo;
+        const bool neither = crownMethodRunning() && !settings->spmode_vpn && !settings->spmode_system_proxy;
+        CrownSettings::instance()->setValue(Key, KeyOf(method));
         crownMethodSync();
-        if (method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion()) {
-            // Dismissed: the connection keeps the system proxy, so the choice goes back to it.
-            crownMethodAskPermission(inWindow, {}, [] { crownMethodUseProxy({}); });
+        const bool asks = method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion();
+        // Every choice sets it anew, so a flag of an earlier question never outlives the choice.
+        crownMethodState().keptNeither = asks && neither;
+        if (asks) {
+            // Dismissed: the connection keeps the system proxy or neither, so the choice goes back to it.
+            crownMethodAskPermission(inWindow, {}, [] { crownMethodKeepRunningMode(); });
         }
     }
 

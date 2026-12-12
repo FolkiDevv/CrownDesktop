@@ -839,8 +839,12 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
-        <source>Local proxy only</source>
-        <translation>Только локальный прокси</translation>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
+    </message>
+    <message>
+        <source>Proxy only · %1</source>
+        <translation>Только прокси · %1</translation>
     </message>
 </context>
 <context>
@@ -913,8 +917,16 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
+    </message>
+    <message>
         <source>Browsers and programs that use the system proxy go through the VPN. Games and some programs go directly.</source>
         <translation>Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.</translation>
+    </message>
+    <message>
+        <source>Crown changes nothing in the system. Only the programs where you entered the proxy address go through the VPN.</source>
+        <translation>Crown ничего не меняет в системе. Через VPN идут только программы, в которых вы сами указали адрес прокси.</translation>
     </message>
     <message>
         <source>All of the computer&apos;s traffic goes through the VPN. Works through the Crown service: connecting needs no administrator rights.</source>
@@ -1446,6 +1458,33 @@
     <message>
         <source>Try again</source>
         <translation>Повторить</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ProxyAddressRow</name>
+    <message>
+        <source>Proxy address</source>
+        <translation>Адрес прокси</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Скопировать</translation>
+    </message>
+    <message>
+        <source>Copy the proxy address</source>
+        <translation>Скопировать адрес прокси</translation>
+    </message>
+    <message>
+        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
+        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
+    </message>
+    <message>
+        <source>HTTP and SOCKS5. Enter it in the settings of the program you need</source>
+        <translation>HTTP и SOCKS5. Укажите его в настройках нужной программы</translation>
+    </message>
+    <message>
+        <source>Address %1 copied</source>
+        <translation>Адрес %1 скопирован</translation>
     </message>
 </context>
 <context>

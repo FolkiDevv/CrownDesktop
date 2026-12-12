@@ -378,7 +378,7 @@ message RepairInputs {
   // The direct and the remote DNS addresses of the client's settings.
   string direct_dns = 1;
   string remote_dns = 2;
-  // "tun" or "system_proxy".
+  // "tun", "system_proxy" or "proxy_only" (neither: the client only listens on its local port).
   string connection_method = 3;
   // The client's connection is up.
   bool vpn_connected = 4;

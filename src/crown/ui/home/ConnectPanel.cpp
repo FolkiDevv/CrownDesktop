@@ -11,11 +11,14 @@
 #include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/ui/NavRail.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
+#include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/settings/ProxyAddressRow.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Icons.h"
 
@@ -227,6 +230,9 @@ namespace Crown::Ui {
         // The method changes through a settings commit or through the engine's own mode switches (its statusChanged
         // reaches refresh() as the model's targetChanged).
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &ConnectPanel::refreshMethod);
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ConnectionMethod::Key) refreshMethod();
+        });
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &ConnectPanel::refresh);
 
         refresh();
@@ -336,17 +342,28 @@ namespace Crown::Ui {
         m_up->setVisible(show);
     }
 
+    // Throne's mode as it is, and the choice when neither is on: «Только прокси» (#165), or TUN not applied yet (no rights so
+    // far: the next connect asks).
     void ConnectPanel::refreshMethod() {
         const auto &settings = Configs::dataManager->settingsRepo;
-        if (settings->spmode_vpn) {
-            m_method->setIconName(QStringLiteral("monitor"));
-            m_method->setText(tr("Whole computer (TUN)"));
-        } else if (settings->spmode_system_proxy) {
-            m_method->setIconName(QStringLiteral("globe"));
-            m_method->setText(tr("System proxy"));
-        } else {
-            m_method->setIconName(QStringLiteral("link"));
-            m_method->setText(tr("Local proxy only"));
+        auto method = ConnectionMethod::Current();
+        if (settings->spmode_vpn) method = ConnectionMethod::Method::Tun;
+        else if (settings->spmode_system_proxy) method = ConnectionMethod::Method::SystemProxy;
+        switch (method) {
+            case ConnectionMethod::Method::Tun:
+                m_method->setIconName(QStringLiteral("monitor"));
+                m_method->setText(tr("Whole computer (TUN)"));
+                break;
+            case ConnectionMethod::Method::SystemProxy:
+                m_method->setIconName(QStringLiteral("globe"));
+                m_method->setText(tr("System proxy"));
+                break;
+            case ConnectionMethod::Method::ProxyOnly: {
+                m_method->setIconName(QStringLiteral("plug"));
+                const QString address = ProxyAddressRow::CurrentAddress();
+                m_method->setText(address.isEmpty() ? tr("Proxy only") : tr("Proxy only · %1").arg(address));
+                break;
+            }
         }
     }
 
