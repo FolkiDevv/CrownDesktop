@@ -24,6 +24,8 @@
 #include "include/ui/utils/NativeFileDialog.h"
 #include "include/ui/utils/ProcessIcon.h"
 #ifdef Q_OS_WIN
+#include <windows.h>
+
 #include "include/sys/windows/guihelper.h"
 #endif
 #include "src/crown/routing/RoutingSettings.h"
@@ -86,6 +88,8 @@ namespace {
             if (program.path.startsWith(own, Qt::CaseInsensitive)) continue;
             const bool online = program.vpnBytes > 0 || program.connectedNow || program.lastSeen > 0;
             if (!online && Configs::ProcessRules::IsSystemProgram(program.path)) continue;
+            // A path no rule can be written for (control or format characters, a relative path): nothing to choose.
+            if (!Crown::Routing::IsProgramPath(program.path)) continue;
             snapshot.programs << program;
         }
         // The core's spelling of each path, for RoutingSettings::addProgram (ProcessRules::KnownSpelling).
@@ -127,7 +131,8 @@ namespace {
     // A program of the list (the mockup's .mrow): its icon, name, path, and how much of it goes through the VPN.
     class CrownProgramRow : public Crown::Ui::Pressable {
     public:
-        CrownProgramRow(const ProgramEntry &program, QWidget *parent) : Pressable(parent), m_program(program) {
+        CrownProgramRow(const ProgramEntry &program, QWidget *parent)
+            : Pressable(parent), m_program(program), m_iconPath(RoutingDialogs::IsNetworkPath(program.path) ? QString() : program.path) {
             using Crown::Ui::MakeText;
             using Crown::Ui::TextRole;
             auto *row = new QHBoxLayout(this);
@@ -170,7 +175,7 @@ namespace {
             p.drawRoundedRect(QRectF(rect()), 12, 12);
             // The icon is read when the row is first painted: a list of hundreds of programs opens without waiting for them.
             const QRect icon(16, (height() - 28) / 2, 28, 28);
-            ProcessIcon::ForPath(m_program.path).paint(&p, icon);
+            ProcessIcon::ForPath(m_iconPath).paint(&p, icon);
             if (isKeyboardFocused()) {
                 p.setPen(QPen(c.primary, 2));
                 p.setBrush(Qt::NoBrush);
@@ -180,6 +185,8 @@ namespace {
 
     private:
         ProgramEntry m_program;
+        // Empty for a network path: the generic icon.
+        QString m_iconPath;
     };
 
     // The scrolling list inside the dialog: as tall as its rows, between 120 and 340 px, so the dialog fits the window.
@@ -232,6 +239,14 @@ namespace Crown::Ui {
 
     SegmentedButton *RoutingDialogs::DirectionSwitch(QWidget *parent, const QString &name, Routing::Direction current) {
         return crownDirectionSwitch(parent, name, current);
+    }
+
+    bool RoutingDialogs::IsNetworkPath(const QString &path) {
+        if (path.startsWith(QLatin1String("\\\\")) || path.startsWith(QLatin1String("//"))) return true;
+#ifdef Q_OS_WIN
+        if (path.size() >= 3 && path[1] == u':') return GetDriveTypeW(reinterpret_cast<LPCWSTR>(path.left(3).utf16())) == DRIVE_REMOTE;
+#endif
+        return false;
     }
 
     QString RoutingDialogs::Breakable(const QString &path) {

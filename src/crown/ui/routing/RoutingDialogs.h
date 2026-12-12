@@ -33,6 +33,9 @@ namespace Crown::Ui {
         static SegmentedButton *DirectionSwitch(QWidget *parent, const QString &name, Routing::Direction current);
         // A path that a label may break after each separator, as the mockup's .mono does (overflow-wrap: anywhere).
         static QString Breakable(const QString &path);
+        // A path on a network share (\\server\… or a mapped drive). The UI thread does not look such a file up: a share
+        // that is gone or slow would hang the window.
+        static bool IsNetworkPath(const QString &path);
 
     private:
         static void openPicker(QWidget *inWindow, const Routing::OwnRule *fix);

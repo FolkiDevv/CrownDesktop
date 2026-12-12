@@ -7,9 +7,6 @@
 #include <QPainter>
 #include <QUrl>
 #include <QVBoxLayout>
-#ifdef Q_OS_WIN
-#include <windows.h>
-#endif
 
 #include "include/ui/utils/ProcessIcon.h"
 #include "src/crown/connection/ConnectionModel.h"
@@ -36,7 +33,10 @@ namespace {
     // The mockup's .appico: a program's own icon, or the globe of a site, on a rounded square.
     class CrownRuleIcon : public QWidget {
     public:
-        CrownRuleIcon(const QString &programPath, QWidget *parent) : QWidget(parent), m_path(programPath) { setFixedSize(32, 32); }
+        CrownRuleIcon(const QString &programPath, QWidget *parent)
+            : QWidget(parent), m_path(programPath), m_network(Crown::Ui::RoutingDialogs::IsNetworkPath(programPath)) {
+            setFixedSize(32, 32);
+        }
 
     protected:
         void paintEvent(QPaintEvent *) override {
@@ -47,11 +47,13 @@ namespace {
             p.setBrush(c.containerHighest);
             p.drawRoundedRect(QRectF(rect()), 8, 8);
             if (m_path.isEmpty()) Crown::Ui::Icons::Paint(p, QRectF(rect()).adjusted(7, 7, -7, -7), QStringLiteral("globe"), c.onSurface);
-            else ProcessIcon::ForPath(m_path).paint(&p, rect().adjusted(4, 4, -4, -4));
+            else ProcessIcon::ForPath(m_network ? QString() : m_path).paint(&p, rect().adjusted(4, 4, -4, -4));
         }
 
     private:
         QString m_path;
+        // Not looked up on the UI thread (RoutingDialogs::IsNetworkPath): the generic icon.
+        bool m_network = false;
     };
 
     // The mockup's .badge.warn: «Файл не найден».
@@ -107,11 +109,7 @@ namespace {
     // A program rule whose file is gone: the rule matches nothing any more. A rule on a folder that changes with updates
     // is gone with the folder, not with the version it was added for. Network paths are not looked up: that may hang.
     bool crownProgramMissing(const QString &path) {
-        if (path.startsWith(QLatin1String("\\\\"))) return false;
-#ifdef Q_OS_WIN
-        // A drive mapped to a share is a network path too.
-        if (path.size() >= 3 && path[1] == u':' && GetDriveTypeW(reinterpret_cast<LPCWSTR>(path.left(3).utf16())) == DRIVE_REMOTE) return false;
-#endif
+        if (Crown::Ui::RoutingDialogs::IsNetworkPath(path)) return false;
         const QString folder = RoutingSettings::CoveredFolder(path);
         return !QFileInfo::exists(folder.isEmpty() ? path : folder);
     }
