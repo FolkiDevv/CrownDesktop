@@ -582,3 +582,29 @@ func TestRecoverAfterAKillWhileRollingBack(t *testing.T) {
 		t.Fatalf("only %d runs", runs)
 	}
 }
+
+// TestInstallWaitsForRecovery: while an earlier step's stage is there, no new step runs; Recover would roll that stage
+// back over the new files.
+func TestInstallWaitsForRecovery(t *testing.T) {
+	needSymlinks(t)
+	archive, sum := killArchive(t)
+	target := killInstall(t)
+	before := snapshot(t, target)
+	failRename(t, 4, true)
+	if err := Install("linux-x64", archive, sum, target); exitCode(err) != InstallDamaged {
+		t.Fatalf("got %v, want DamagedError", err)
+	}
+	rename = os.Rename
+	left := snapshot(t, target)
+	if err := Install("linux-x64", archive, sum, target); err == nil || exitCode(err) != InstallFailed {
+		t.Fatalf("installed over the stage of an earlier step: %v", err)
+	}
+	sameTree(t, snapshot(t, target), left)
+	if _, err := Recover("linux-x64", target); err != nil {
+		t.Fatal(err)
+	}
+	sameTree(t, snapshot(t, target), before)
+	if err := Install("linux-x64", archive, sum, target); err != nil {
+		t.Fatal(err)
+	}
+}

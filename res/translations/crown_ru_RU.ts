@@ -3191,8 +3191,8 @@
         <translation>Скачанный файл не совпадает с контрольной суммой релиза</translation>
     </message>
     <message>
-        <source>Crown could not replace all of its files and could not put the old ones back. Quit Crown and unpack %1 over it; the log says where the old files are.</source>
-        <translation>Crown не смог заменить все свои файлы и вернуть старые. Закройте Crown и распакуйте %1 поверх него. Где лежат старые файлы, написано в журнале.</translation>
+        <source>Crown could not replace all of its files and could not put the old ones back. Restart Crown: at start it puts the old files back.</source>
+        <translation>Crown не смог заменить все свои файлы и вернуть старые. Перезапустите Crown: при запуске он вернёт старые файлы.</translation>
     </message>
     <message>
         <source>The update was installed, but not over this copy of Crown: start the installed Crown</source>

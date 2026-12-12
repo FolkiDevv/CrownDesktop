@@ -22,8 +22,8 @@ import (
 //   - When every name of the update is in place (the step was killed while removing its stage), the update is done and
 //     only the stage goes.
 //   - Otherwise the update is rolled back: what the step moved aside comes back with a rename, over the new name, and
-//     the names it added go. Crown then restarts into the old version and offers the update again. The new files are
-//     never trusted: they were not flushed, and after a power off they may be cut short.
+//     the names it added go. Crown then restarts into the old version and offers the update again. The unpacked files
+//     not yet in place are never used to finish the job.
 //
 // Every action is a rename or a removal whose result the next run recognises, so a recovery killed in turn goes on
 // where it stopped. Recovery acts only on what a step creates: stages whose names it gives, and inside a stage on

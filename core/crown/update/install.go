@@ -131,6 +131,9 @@ func Install(platform, archive, sum, target string) error {
 	if err := checkInstallation(layout, target); err != nil {
 		return err
 	}
+	if err := checkNoStage(layout, target); err != nil {
+		return err
+	}
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -170,6 +173,25 @@ func checkInstallation(layout installLayout, target string) error {
 		info, err := os.Lstat(filepath.Join(target, filepath.FromSlash(name)))
 		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("%s is not an installation of Crown: no %s", target, name)
+		}
+	}
+	return nil
+}
+
+// checkNoStage: no earlier step left its stage at target. Recover would roll that stage back over what this step puts
+// in place: its old files over the new ones.
+func checkNoStage(layout installLayout, target string) error {
+	folder, prefix := target, mergeStagePrefix
+	if layout.bundle {
+		folder, prefix = filepath.Dir(target), bundleStagePrefix
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if stageSuffix(entry.Name(), prefix) {
+			return fmt.Errorf("an earlier update left %s; restart Crown to finish it first", filepath.Join(folder, entry.Name()))
 		}
 	}
 	return nil
@@ -355,6 +377,11 @@ func unpackFile(entry archiveEntry, name string) error {
 	}
 	// archive/zip checks the size and the CRC-32 as the file is read.
 	_, err = io.Copy(out, io.LimitReader(reader, int64(entry.file.UncompressedSize64)+1))
+	// On disk before any rename puts it in place (F_FULLFSYNC on macOS): the old file it replaces is removed once every
+	// name is in place, also by Recover after a power off.
+	if err == nil {
+		err = out.Sync()
+	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
@@ -544,6 +571,10 @@ func (m *merger) put(entry archiveEntry) error {
 	} else {
 		crashPoint()
 		if _, err := m.added.WriteString(strconv.Quote(entry.rel) + "\n"); err != nil {
+			return err
+		}
+		// On disk before the name appears, also after a power off; a release adds few names.
+		if err := m.added.Sync(); err != nil {
 			return err
 		}
 	}

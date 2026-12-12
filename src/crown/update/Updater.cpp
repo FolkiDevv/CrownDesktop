@@ -475,11 +475,11 @@ namespace Crown::Update {
                     MW_show_log(QStringLiteral("Crown update: not installed in place (code %1), saving the archive instead").arg(step.code));
                     result = crownUpdateSaveToDownloads(path, offer, &error);
                     if (step.code == kCrownInstallDamaged) {
-                        // Said even when the archive could not be saved: then it is to be downloaded again.
+                        // The step kept its stage: the next start puts the old files back (FolkiDevv/CrownDesktop#121).
+                        // Unpacking the archive over Crown meanwhile would have that put the old files over the new ones.
                         if (!error.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(error));
-                        error = tr("Crown could not replace all of its files and could not put the old ones back. Quit Crown and "
-                                   "unpack %1 over it; the log says where the old files are.")
-                                    .arg(error.isEmpty() ? QDir::toNativeSeparators(result) : offer.fileUrl);
+                        error = tr("Crown could not replace all of its files and could not put the old ones back. Restart Crown: at "
+                                   "start it puts the old files back.");
                     }
                 }
             }
