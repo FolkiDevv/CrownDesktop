@@ -48,7 +48,7 @@ type Store struct {
 	// Log receives a line per failed background download or refused stored copy; log.Printf-like. Nil drops them.
 	Log func(format string, args ...any)
 
-	// mu serializes the version check with the replacement, and reads with writes of the file.
+	// mu serializes the replacement with reads of the file and the cache.
 	mu    sync.Mutex
 	stamp fileStamp
 	cache *List
