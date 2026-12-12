@@ -57,13 +57,18 @@ namespace {
                                     QStandardPaths::DocumentsLocation, QStandardPaths::TempLocation}) {
             dirs << QStandardPaths::writableLocation(location);
         }
+        const QString home = dirs.first();
+        const auto under = [](const QString &dir, const char *child) { return dir.isEmpty() ? QString() : dir + u'/' + QLatin1String(child); };
 #ifdef Q_OS_WIN
         const QString local = qEnvironmentVariable("LOCALAPPDATA");
-        dirs << qEnvironmentVariable("APPDATA") << local << (local.isEmpty() ? QString() : local + QStringLiteral("\\Programs"));
+        dirs << qEnvironmentVariable("APPDATA") << local << under(local, "Programs") << under(home, "AppData") << under(home, "AppData/LocalLow")
+             << qEnvironmentVariable("PUBLIC");
+#else
+        dirs << QStringLiteral("/usr/local") << QStringLiteral("/Users/Shared");
 #endif
         for (auto &dir : dirs) {
-            dir = QDir::toNativeSeparators(dir);
-            while (dir.size() > 1 && (dir.endsWith(u'\\') || dir.endsWith(u'/'))) dir.chop(1);
+            // One spelling for the comparison: no doubled or trailing separators, the OS's own separators.
+            if (!dir.isEmpty()) dir = QDir::toNativeSeparators(QDir::cleanPath(QDir::fromNativeSeparators(dir)));
         }
         return dirs;
     }
