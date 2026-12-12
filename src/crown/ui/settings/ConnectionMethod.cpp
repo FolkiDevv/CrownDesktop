@@ -347,8 +347,10 @@ namespace Crown::Ui::ConnectionMethod {
         const bool neither = crownMethodRunning() && !settings->spmode_vpn && !settings->spmode_system_proxy;
         CrownSettings::instance()->setValue(Key, KeyOf(method));
         crownMethodSync();
-        if (method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion()) {
-            crownMethodState().keptNeither = neither;
+        const bool asks = method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion();
+        // Every choice sets it anew, so a flag of an earlier question never outlives the choice.
+        crownMethodState().keptNeither = asks && neither;
+        if (asks) {
             // Dismissed: the connection keeps the system proxy or neither, so the choice goes back to it.
             crownMethodAskPermission(inWindow, {}, [] { crownMethodKeepRunningMode(); });
         }
