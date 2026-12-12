@@ -305,6 +305,13 @@ namespace Crown::Telemetry::SnapshotLabels {
             // SmartRoute: where «Умный» was last fetched from, and when.
             {"smart_route_link", snapSkip(kSnapState)},
             {"smart_route_checked_at", snapSkip(kSnapTime)},
+            // Routing::RoutingSettings (#163): the core's list of services as last answered, the switches the user moved
+            // ("<service id>:<direction>", ids and directions only), «Свои правила» (paths of programs and domains: only
+            // how many), and the digest of the content of «Умный» Crown wrote last.
+            {"routing_services", snapSkip(kSnapState)},
+            {"routing_service_choices", snapSend()},
+            {"routing_own_rules", snapMask(SnapshotMask::List)},
+            {"routing_smart_template", snapSkip(QStringLiteral("a digest of the routing profile"))},
             // SettingsPage::AdvancedModeKey; the snapshot's ui.advanced too.
             {"advanced_mode", snapSend(false)},
             // ConnectionMethod: "tun" or "proxy".
