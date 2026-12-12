@@ -121,7 +121,8 @@ namespace {
             MW_show_log(QStringLiteral("[Crown] Services and own rules left out of the smart mode: %1").arg(fatal));
             return base;
         }
-        if (!warnings.isEmpty()) MW_show_log(QStringLiteral("[Crown] The smart mode dropped what the core cannot match: %1").arg(warnings.trimmed()));
+        // A value the core cannot match is dropped with a warning; the others only warn (a path in another letter case).
+        if (!warnings.isEmpty()) MW_show_log(QStringLiteral("[Crown] Services and own rules of the smart mode: %1").arg(warnings.trimmed()));
         profile->id = -1;
         return profile;
     }
