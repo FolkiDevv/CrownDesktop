@@ -38,10 +38,11 @@ service CrownService {
   // copy, or a newer downloaded one. The core downloads it at its start and every 12 hours.
   rpc CrownGetRoutingServices(GetRoutingServicesRequest) returns (GetRoutingServicesResponse);
 
-  // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) and reads
-  // the SHA-256 of the platform's file from that release's SHA256SUMS. The client downloads the file itself and
-  // compares its SHA-256 with sha256 before it runs anything. A failed download of the list or of SHA256SUMS is the
-  // call's error.
+  // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) in the
+  // version files of the stable and preview channels (FolkiDevv/CrownDesktop#110) and takes the SHA-256 of the
+  // platform's file from that release's version file. The client downloads the file itself and compares its SHA-256
+  // with sha256 before it runs anything. A failed download or a malformed version file is the call's error; a channel
+  // without a version file (404) has no release.
   rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
   // «Починка» (connection repair). The core holds the policy and the texts: the order of the checks and what each
   // needs, the network checks, the verdict, the report and its redaction (ReportRedactor). The client runs the steps,
@@ -342,8 +343,8 @@ message CheckUpdateResponse {
   // The release's changes, Markdown, without the download section.
   string notes = 4;
   string page_url = 5;
-  // The platform's file: its name, where to download it, its SHA-256 from the release's SHA256SUMS (lowercase hex)
-  // and its size in bytes from the release list (0 when unknown).
+  // The platform's file: its name, where to download it, and its SHA-256 (lowercase hex) and size in bytes from the
+  // release's version file.
   string file = 6;
   string file_url = 7;
   string sha256 = 8;

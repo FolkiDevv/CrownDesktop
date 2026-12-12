@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "version": "1.0.0-pre.2",
+  "tag": "v1.0.0-pre.2",
+  "channel": "preview",
+  "notes": "Предварительная\n\n## Что нового\n\n* <b>x</b> \"q\"\n",
+  "files": [
+    {
+      "name": "Crown-Setup-windows-x64.exe",
+      "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "size": 1
+    },
+    {
+      "name": "Crown-linux-x64.zip",
+      "sha256": "3b64db95cb55c763391c707108489ae18b4112d783300de38e033b4c98c3deaf",
+      "size": 2
+    },
+    {
+      "name": "Crown-macos-arm64.zip",
+      "sha256": "64daa44ad493ff28a96effab6e77f1732a3d97d83241581b37dbd70a7a4900fe",
+      "size": 3
+    }
+  ]
+}

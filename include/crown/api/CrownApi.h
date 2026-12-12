@@ -53,7 +53,7 @@ namespace Crown::API {
     crown::GetRoutingServicesResponse GetRoutingServices(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
 
     // Looks for a Crown release newer than request.current_version (FolkiDevv/CrownDesktop#9): found is false without
-    // one. A failed download of the release list or of SHA256SUMS is an error; the call can take up to 45 s.
+    // one. A failed or malformed version file is an error; the call can take up to 45 s.
     crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
                                            QString *coreError = nullptr);
     // «Починка» (crown.proto, CrownRepair*): the core holds the plan, its network checks, the verdict and the report;

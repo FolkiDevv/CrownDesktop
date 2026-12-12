@@ -8,7 +8,7 @@
 class QTimer;
 
 // Crown's updates (FolkiDevv/CrownDesktop#9): the core finds the release (core/crown/update, CrownCheckUpdate), this
-// downloads the platform's file, compares its SHA-256 with the release's SHA256SUMS and installs it. On Windows that is
+// downloads the platform's file, compares its SHA-256 with the release's version file and installs it. On Windows that is
 // the installer run silently: it closes Crown, installs and starts Crown again (script/windows_installer.iss). On Linux
 // and macOS (FolkiDevv/CrownDesktop#80) an unprivileged copy of the core puts the verified archive over the installation
 // (core/crown/update Install) and Crown restarts into it; an installation this user cannot write gets the archive in the
@@ -30,7 +30,7 @@ namespace Crown::Update {
         QString pageUrl;
         QString file;
         QString fileUrl;
-        // Lowercase hex, from the release's SHA256SUMS.
+        // Lowercase hex, from the release's version file (FolkiDevv/CrownDesktop#110).
         QString sha256;
         // 0 when unknown.
         qint64 size = 0;

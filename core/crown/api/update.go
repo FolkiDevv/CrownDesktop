@@ -6,11 +6,11 @@ import (
 	"ThroneCore/crown/update"
 )
 
-// updateSource is where CrownCheckUpdate reads releases from without a test source; tests replace it.
+// updateSource is where CrownCheckUpdate reads the version files from without a test source; tests replace it.
 var updateSource = update.GitHub
 
-// CheckUpdate answers CrownCheckUpdate. The lists download the way the apps' traffic goes, as the check configuration
-// does: a whitelist can close GitHub.
+// CheckUpdate answers CrownCheckUpdate. The version files download the way the apps' traffic goes, as the check
+// configuration does: a whitelist can close GitHub. Never directly: that would show GitHub the user's own address.
 func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdateResponse, error) {
 	checker := &update.Checker{
 		Source: updateSource,

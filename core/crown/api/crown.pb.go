@@ -1514,8 +1514,8 @@ type CheckUpdateResponse struct {
 	// The release's changes, Markdown, without the download section.
 	Notes   string `protobuf:"bytes,4,opt,name=notes,proto3" json:"notes,omitempty"`
 	PageUrl string `protobuf:"bytes,5,opt,name=page_url,json=pageUrl,proto3" json:"page_url,omitempty"`
-	// The platform's file: its name, where to download it, its SHA-256 from the release's SHA256SUMS (lowercase hex)
-	// and its size in bytes from the release list (0 when unknown).
+	// The platform's file: its name, where to download it, and its SHA-256 (lowercase hex) and size in bytes from the
+	// release's version file.
 	File          string `protobuf:"bytes,6,opt,name=file,proto3" json:"file,omitempty"`
 	FileUrl       string `protobuf:"bytes,7,opt,name=file_url,json=fileUrl,proto3" json:"file_url,omitempty"`
 	Sha256        string `protobuf:"bytes,8,opt,name=sha256,proto3" json:"sha256,omitempty"`
