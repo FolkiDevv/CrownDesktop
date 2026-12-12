@@ -478,18 +478,22 @@ func processNames(value any, label string, windows bool) ([]string, error) {
 
 // sharedHost holds the names of programs whose traffic is not one program's: interpreters, shells and loaders that run
 // many unrelated programs under one name, embedded browser hosts that many apps ship, virtual machine and WSL hosts
-// that carry a whole guest's traffic, the system's DNS resolvers and the browsers. A rule by such a name would take
-// all of it. It covers Configs::ProcessRules::IsSharedHost of the client, plus launcher, which several unrelated games
+// that carry a whole guest's traffic, the system's DNS resolvers and hosts, tunnels, a shared updater and the
+// browsers with their helpers ("Google Chrome Helper" carries all of Chrome's traffic). A rule by such a name would
+// take all of it. It covers Configs::ProcessRules::IsSharedHost of the client, plus launcher, which several unrelated games
 // ship (ADR 0007).
 var sharedHost = regexp.MustCompile(`(?i)^(?:` +
 	`python[0-9.]*w?|pythonw[0-9.]*|java|javaw|node|nodejs|bun|deno|ruby|perl|php|dotnet|pwsh|powershell|cmd|conhost|` +
 	`bash|sh|zsh|fish|dash|ksh|busybox|env|osascript|ld-linux.*|ld\.so.*|` +
-	`svchost|dllhost|rundll32|wscript|cscript|mshta|explorer|services|lsass|system|` +
+	`svchost|dllhost|rundll32|wscript|cscript|mshta|explorer|services|lsass|system|taskhostw|runtimebroker|backgroundtaskhost|` +
+	`wmiprvse|msiexec|regsvr32|update|ssh|sshd|plink|tor|` +
 	`msedgewebview2|electron|nw|cefsharp\.browsersubprocess|qtwebengineprocess|steamwebhelper|` +
 	`com\.apple\.webkit\.networking|nsurlsessiond|mdnsresponder|systemd-resolved|dnsmasq|networkmanager|` +
 	`vmmem|vmmemwsl|vmwp|vmcompute|wsl|wslhost|wslrelay|wslservice|virtualboxvm|vboxheadless|vmware-vmx|` +
-	`com\.docker\.backend|com\.docker\.vpnkit|vpnkit|qemu-system-.*|` +
-	`chrome|msedge|firefox|opera|brave|browser|safari|vivaldi|` +
+	`com\.docker\.backend|com\.docker\.vpnkit|vpnkit|qemu-.*|podman|gvproxy|slirp4netns|pasta|hyperkit|prl_vm_app|` +
+	`com\.apple\.virtualization\..*|` +
+	`(?:chrome|google chrome|msedge|microsoft edge|chromium|chromium-browser|firefox|firefox-bin|librewolf|waterfox|` +
+	`opera|brave|brave browser|vivaldi|arc|yandex|browser|safari|iexplore)(?: .*)?|` +
 	`launcher|wine|wine64|wine-preloader|wine64-preloader|wineserver)(?:\.exe)?$`)
 
 // hidden reports a character that does not show as itself: a control (Cc) or format (Cf) character, such as a
