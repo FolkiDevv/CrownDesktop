@@ -12,7 +12,9 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Installing an update on Linux and macOS (FolkiDevv/CrownDesktop#80). Windows has its installer; on Linux and macOS
@@ -65,17 +67,6 @@ type DamagedError struct {
 
 func (e *DamagedError) Error() string {
 	return fmt.Sprintf("%v; putting the old files back failed: %v; they are in %s", e.Err, e.Rollback, e.Kept)
-}
-
-// removeStage removes the folder a step unpacked into, unless the old files it holds could not be put back.
-func removeStage(stage string, err error) {
-	var damaged *DamagedError
-	if errors.As(err, &damaged) {
-		return
-	}
-	if removeErr := os.RemoveAll(stage); removeErr != nil {
-		fmt.Fprintf(os.Stderr, "update: could not remove %s: %v\n", stage, removeErr)
-	}
 }
 
 func (e *DamagedError) Unwrap() error { return e.Err }
@@ -157,7 +148,7 @@ func Install(platform, archive, sum, target string) error {
 	if layout.bundle {
 		return installBundle(entries, target)
 	}
-	return installMerge(entries, target)
+	return installMerge(entries, target, layout)
 }
 
 // checkInstallation: target is an installation of Crown, not a folder an argument named by mistake.
@@ -208,7 +199,7 @@ func readArchive(reader *zip.Reader, layout installLayout) ([]archiveEntry, erro
 		if name == "__MACOSX" || strings.HasPrefix(name, "__MACOSX/") {
 			continue
 		}
-		if strings.ContainsAny(name, "\\\x00") {
+		if strings.ContainsAny(name, "\\\x00") || strings.ContainsFunc(name, unicode.IsControl) {
 			return nil, fmt.Errorf("the name %q", name)
 		}
 		if name == layout.root || name == layout.root+"/" {
@@ -324,6 +315,7 @@ func readLink(file *zip.File) (string, error) {
 func unpack(entries []archiveEntry, dir string) error {
 	for _, entry := range entries {
 		name := filepath.Join(dir, filepath.FromSlash(entry.rel))
+		crashPoint()
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			return err
 		}
@@ -390,45 +382,66 @@ func probeWritable(dir string) error {
 }
 
 // installBundle swaps the bundle at target for the archive's: unpacked into a folder next to it, then two renames.
-func installBundle(entries []archiveEntry, target string) (err error) {
+func installBundle(entries []archiveEntry, target string) error {
 	parent := filepath.Dir(target)
-	stage, err := os.MkdirTemp(parent, ".Crown-update-")
+	stage, err := os.MkdirTemp(parent, bundleStagePrefix)
 	if err != nil {
 		return notWritable(err)
 	}
-	defer func() { removeStage(stage, err) }()
-	// Moving a folder to another parent rewrites its "..": the bundle itself must be writable too.
-	if err := probeWritable(target); err != nil {
+	unlock, err := lockStage(stage)
+	if err != nil {
+		trashStage(stage)
 		return err
 	}
-	fresh := filepath.Join(stage, "new.app")
+	defer unlock()
+	// Moving a folder to another parent rewrites its "..": the bundle itself must be writable too.
+	if err := probeWritable(target); err != nil {
+		trashStage(stage)
+		return err
+	}
+	fresh := filepath.Join(stage, stageNewBundle)
+	crashPoint()
 	if err := os.Mkdir(fresh, 0o755); err != nil {
+		trashStage(stage)
 		return err
 	}
 	if err := unpack(entries, fresh); err != nil {
+		trashStage(stage)
 		return err
 	}
-	old := filepath.Join(stage, "old.app")
+	old := filepath.Join(stage, stageOldBundle)
+	crashPoint()
 	if err := rename(target, old); err != nil {
+		trashStage(stage)
 		return notWritable(err)
 	}
+	crashPoint()
 	if err := rename(fresh, target); err != nil {
+		crashPoint()
 		if rollback := rename(old, target); rollback != nil {
 			return &DamagedError{Err: err, Rollback: rollback, Kept: stage}
 		}
+		trashStage(stage)
 		return err
 	}
+	trashStage(stage)
 	return nil
 }
 
 // installMerge puts the archive's names over the folder at target, one at a time. A name already there moves aside
-// first; if a step fails, every step done is undone in reverse.
-func installMerge(entries []archiveEntry, target string) (err error) {
-	stage, err := os.MkdirTemp(target, ".crown-update-")
+// first, and a name that was not there is written to the stage's list of added names first; if a step fails,
+// rollbackMerge undoes them, as Recover does after a kill.
+func installMerge(entries []archiveEntry, target string, layout installLayout) error {
+	stage, err := os.MkdirTemp(target, mergeStagePrefix)
 	if err != nil {
 		return notWritable(err)
 	}
-	defer func() { removeStage(stage, err) }()
+	unlock, err := lockStage(stage)
+	if err != nil {
+		trashStage(stage)
+		return err
+	}
+	defer unlock()
 	// Every folder that gets a name must be writable, before anything is written.
 	probed := map[string]bool{".": true}
 	for _, entry := range entries {
@@ -439,47 +452,59 @@ func installMerge(entries []archiveEntry, target string) (err error) {
 				continue
 			}
 			if err != nil {
+				trashStage(stage)
 				return err
 			}
 			if info.IsDir() {
 				if err := probeWritable(filepath.Join(target, filepath.FromSlash(dir))); err != nil {
+					trashStage(stage)
 					return err
 				}
 			}
 		}
 	}
-	fresh := filepath.Join(stage, "new")
-	old := filepath.Join(stage, "old")
+	fresh := filepath.Join(stage, stageNew)
+	old := filepath.Join(stage, stageOld)
+	crashPoint()
 	if err := os.Mkdir(fresh, 0o755); err != nil {
+		trashStage(stage)
 		return err
 	}
+	crashPoint()
 	if err := os.Mkdir(old, 0o700); err != nil {
+		trashStage(stage)
 		return err
 	}
 	if err := unpack(entries, fresh); err != nil {
+		trashStage(stage)
 		return err
 	}
-	merge := &merger{target: target, fresh: fresh, old: old}
+	crashPoint()
+	added, err := os.OpenFile(filepath.Join(stage, stageAdded), os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0o600)
+	if err != nil {
+		trashStage(stage)
+		return err
+	}
+	merge := &merger{target: target, fresh: fresh, old: old, added: added}
 	for _, entry := range entries {
 		if err := merge.put(entry); err != nil {
-			if rollback := merge.undo(); rollback != nil {
+			added.Close()
+			if _, rollback := rollbackMerge(target, stage, layout); rollback != nil {
 				return &DamagedError{Err: err, Rollback: rollback, Kept: stage}
 			}
+			trashStage(stage)
 			return notWritable(err)
 		}
 	}
+	added.Close()
+	trashStage(stage)
 	return nil
-}
-
-type mergeStep struct {
-	rel string
-	// movedAside: what was at rel is in old/rel.
-	movedAside bool
 }
 
 type merger struct {
 	target, fresh, old string
-	done               []mergeStep
+	// added lists the names put where there was none, one quoted name a line.
+	added *os.File
 }
 
 func (m *merger) path(root, rel string) string {
@@ -488,12 +513,16 @@ func (m *merger) path(root, rel string) string {
 
 // moveAside moves what is at rel in the installation to old/rel.
 func (m *merger) moveAside(rel string) error {
+	crashPoint()
 	if err := os.MkdirAll(filepath.Dir(m.path(m.old, rel)), 0o700); err != nil {
 		return err
 	}
+	crashPoint()
 	return rename(m.path(m.target, rel), m.path(m.old, rel))
 }
 
+// put puts one name of the archive in place. Whatever happens to it, the stage says how to undo it: what was there is
+// in old/rel, and a name that was not there is in the list of added names before it appears.
 func (m *merger) put(entry archiveEntry) error {
 	dest := m.path(m.target, entry.rel)
 	info, err := os.Lstat(dest)
@@ -501,58 +530,25 @@ func (m *merger) put(entry archiveEntry) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if entry.kind == kindDir {
-		// A folder stays and gets the archive's names; a file or link in its place moves aside.
-		if exists && info.IsDir() {
-			return nil
-		}
-		if exists {
-			if err := m.moveAside(entry.rel); err != nil {
-				return err
-			}
-		}
-		if err := os.Mkdir(dest, 0o755); err != nil {
-			if exists {
-				m.done = append(m.done, mergeStep{rel: entry.rel, movedAside: true})
-			}
-			return err
-		}
-		m.done = append(m.done, mergeStep{rel: entry.rel, movedAside: exists})
+	// A folder stays and gets the archive's names; a file or link in its place moves aside.
+	if entry.kind == kindDir && exists && info.IsDir() {
 		return nil
 	}
 	if exists {
 		if err := m.moveAside(entry.rel); err != nil {
 			return err
 		}
-	}
-	if err := rename(m.path(m.fresh, entry.rel), dest); err != nil {
-		if exists {
-			m.done = append(m.done, mergeStep{rel: entry.rel, movedAside: true})
-		}
-		return err
-	}
-	m.done = append(m.done, mergeStep{rel: entry.rel, movedAside: exists})
-	return nil
-}
-
-// undo reverses the steps done, the last first: what was put in place goes, what moved aside comes back.
-func (m *merger) undo() error {
-	var errs []error
-	for i := len(m.done) - 1; i >= 0; i-- {
-		step := m.done[i]
-		dest := m.path(m.target, step.rel)
-		// What a later step put inside a new folder is gone by now, so the folder is empty.
-		if err := os.Remove(dest); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-			continue
-		}
-		if step.movedAside {
-			if err := rename(m.path(m.old, step.rel), dest); err != nil {
-				errs = append(errs, err)
-			}
+	} else {
+		crashPoint()
+		if _, err := m.added.WriteString(strconv.Quote(entry.rel) + "\n"); err != nil {
+			return err
 		}
 	}
-	return errors.Join(errs...)
+	crashPoint()
+	if entry.kind == kindDir {
+		return os.Mkdir(dest, 0o755)
+	}
+	return rename(m.path(m.fresh, entry.rel), dest)
 }
 
 // RunInstall is ThroneCore --crown-update-install <platform> <archive> <sha256> <target>; it returns the exit code
