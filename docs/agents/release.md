@@ -91,16 +91,19 @@ RELEASE=preview
 ## Как устроен `release.yml`
 
 1. **Release plan.** `script/release_plan.sh` определяет версию, канал и тег. Если stable с этим тегом уже вышел, остальные job пропускаются.
-2. **Build.** Вызывает `crown-build.yml` с версией релиза. Это те же job, что в проверках PR (`ci.yml`): Go-проверки ядра, сборка трёх платформ и упаковка `script/pack_release.sh`.
-3. **Assemble the release.** Проверяет, что собраны ровно три файла. Затем считает `SHA256SUMS`, пишет заметки и кладёт всё в артефакт `release-<tag>` на 30 дней.
-4. **Publish.** Работает только на `main`, в environment `release`, с `contents: write`. Публикует релиз через `script/release_publish.sh`.
+2. **Telemetry build values.** Только на `main`, в environment `release` (`deployment: false`: без записи о деплое). Читает переменные телеметрии этого окружения (п. 4 «Настроек репозитория») и отдаёт их в Build как свои outputs: переменные окружения видит только job, который на него ссылается, а job с вызовом `crown-build.yml` сослаться на окружение не может. Если релиз публикуется, а `CROWN_TELEMETRY_URL` пуст, job падает с `::error::` до сборки: релиз без телеметрии не уйдёт молча.
+3. **Build.** Вызывает `crown-build.yml` с версией релиза и значениями телеметрии. Это те же job, что в проверках PR (`ci.yml`): Go-проверки ядра, сборка трёх платформ и упаковка `script/pack_release.sh`.
+4. **Assemble the release.** Проверяет, что собраны ровно три файла. Затем считает `SHA256SUMS`, пишет заметки и кладёт всё в артефакт `release-<tag>` на 30 дней.
+5. **Publish.** Работает только на `main`, в environment `release`, с `contents: write`. Публикует релиз через `script/release_publish.sh`.
+
+Пропущенный job пропускает все job после него по цепочке `needs`, если их `if` не говорит иначе. Поэтому у Build и Assemble в `if` стоят `!cancelled()` и явные проверки `needs.<job>.result`: вне `main` Telemetry build values пропускается, а сборка идёт.
 
 **Пробный прогон.** Actions → Release → Run workflow:
 
 - на любой ветке, кроме `main`;
 - или на `main` с флажком `dry-run`.
 
-Пробный прогон выполняет шаги 1–3 и ничего не публикует. Результат лежит в артефакте `release-<tag>`: `dist/` с файлами и `SHA256SUMS`, `notes.md` с заметками.
+Пробный прогон выполняет шаги 1–4 и ничего не публикует. Результат лежит в артефакте `release-<tag>`: `dist/` с файлами и `SHA256SUMS`, `notes.md` с заметками. На ветке, кроме `main`, окружение `release` недоступно: шаг 2 пропускается, и релиз собирается без телеметрии. На `main` с `dry-run` телеметрия есть, а пустой `CROWN_TELEMETRY_URL` даёт только предупреждение.
 
 `script/release_publish.sh` с `RELEASE_DRAFT=true` создаёт черновики вместо релизов и ничего не удаляет. Так скрипт проверяется на настоящем репозитории без публикации. Черновики потом удаляют вручную: `gh release delete <tag> --yes`.
 
@@ -163,6 +166,11 @@ RELEASE=preview
    - Require a pull request (Allowed merge methods: Squash, Merge — merge нужен для синхронизации с апстримом и обратного merge hotfix);
    - те же обязательные проверки.
 4. **Environment `release`.** Settings → Environments → New environment `release`. Deployment branches and tags: Selected branches → `main`. Секретов пока нет — пригодится для подписи.
+
+   Environment variables — сборочные значения телеметрии, как в Crown (#107). Это не секреты: адрес, хэши и публичные ключи попадают в каждый бинарник, а логи Actions показывают их открытым текстом.
+   - `CROWN_TELEMETRY_URL` — адрес бэкенда. Пустой — релиз собирается без телеметрии, а публикация падает до сборки.
+   - `CROWN_TELEMETRY_DOMAINS` — SHA-256 хэши своих хостов подписок через запятую, никогда не сами хосты: сборка на CI хост отклоняет. Хэш даёт `cd core && go run ./crown/telemetry/cmd/ldflags -hash host1 host2`.
+   - `CROWN_TELEMETRY_KEYS` — до двух публичных ключей удалённых изменений, `kid:base64url` (32 байта Ed25519).
 
    Если environment не создать заранее, GitHub создаст его при первом запуске Publish, но без ограничения веток.
 5. **Права Actions.** Settings → Actions → General → Workflow permissions: оставить «Read repository contents». Нужное право job Publish запрашивает сам (`permissions: contents: write`).
