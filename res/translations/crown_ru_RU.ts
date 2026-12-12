@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru_RU">
 <context>
+    <name>Crown::AutoMode</name>
+    <message>
+        <source>Whitelists</source>
+        <translation>Белые списки</translation>
+    </message>
+</context>
+<context>
     <name>Crown::AutoSelector</name>
     <message>
         <source>[Auto selector] Every profile is failing and no other one can be built — keeping the core and rechecking.</source>
@@ -125,6 +132,60 @@
     <message>
         <source>Windows did not let this account change the TUN service. Ask an administrator of this computer to enable the «%1» task in Task Scheduler.</source>
         <translation>Windows не разрешает этой учётной записи менять службу TUN. Попросите администратора этого компьютера включить задачу «%1» в Планировщике заданий.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Routing</name>
+    <message>
+        <source>Own rules: programs direct</source>
+        <translation>Свои правила: программы напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: programs through the VPN</source>
+        <translation>Свои правила: программы через VPN</translation>
+    </message>
+    <message>
+        <source>Own rules: program folders direct</source>
+        <translation>Свои правила: папки программ напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: program folders through the VPN</source>
+        <translation>Свои правила: папки программ через VPN</translation>
+    </message>
+    <message>
+        <source>Own rules: sites direct</source>
+        <translation>Свои правила: сайты напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: sites through the VPN</source>
+        <translation>Свои правила: сайты через VPN</translation>
+    </message>
+    <message>
+        <source>Service: %1</source>
+        <translation>Сервис: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Routing::RoutingSettings</name>
+    <message>
+        <source>This service is no longer in the list.</source>
+        <translation>Этого сервиса больше нет в списке.</translation>
+    </message>
+    <message>
+        <source>Choose the program&apos;s file.</source>
+        <translation>Выберите файл программы.</translation>
+    </message>
+    <message>
+        <source>There are too many own rules. Remove some first.</source>
+        <translation>Своих правил слишком много. Сначала удалите ненужные.</translation>
+    </message>
+    <message>
+        <source>Enter a site&apos;s address, such as example.com.</source>
+        <translation>Введите адрес сайта, например example.com.</translation>
+    </message>
+    <message>
+        <source>This rule is no longer in the list.</source>
+        <translation>Этого правила больше нет в списке.</translation>
     </message>
 </context>
 <context>
@@ -520,6 +581,10 @@
     <message>
         <source>The routing profile of the whitelist mode is damaged.</source>
         <translation>Профиль маршрутизации режима «Белые списки» повреждён.</translation>
+    </message>
+    <message>
+        <source>Close the routing settings of the classic interface first, then choose the mode again.</source>
+        <translation>Сначала закройте настройки маршрутизации классического интерфейса, затем снова выберите режим.</translation>
     </message>
     <message>
         <source>Smart</source>
@@ -3038,6 +3103,29 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::WhitelistZoneCard</name>
+    <message>
+        <source>You are outside the whitelist zone</source>
+        <translation>Вы вне зоны белых списков</translation>
+    </message>
+    <message>
+        <source>Turn on «Auto»</source>
+        <translation>Включить «Авто»</translation>
+    </message>
+    <message>
+        <source>Turn on «Smart»</source>
+        <translation>Включить «Умный»</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Update::Updater</name>
     <message>
         <source>Could not save the update to %1</source>
@@ -3086,36 +3174,6 @@
     <message>
         <source>Could not start the installer (error %1)</source>
         <translation>Не удалось запустить установщик (ошибка %1)</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::AutoMode</name>
-    <message>
-        <source>Whitelists</source>
-        <translation>Белые списки</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::WhitelistZoneCard</name>
-    <message>
-        <source>You are outside the whitelist zone</source>
-        <translation>Вы вне зоны белых списков</translation>
-    </message>
-    <message>
-        <source>Turn on «Auto»</source>
-        <translation>Включить «Авто»</translation>
-    </message>
-    <message>
-        <source>Turn on «Smart»</source>
-        <translation>Включить «Умный»</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
     </message>
 </context>
 </TS>
