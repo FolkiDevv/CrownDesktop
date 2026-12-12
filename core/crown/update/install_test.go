@@ -439,7 +439,7 @@ func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return InstallOK
-	case errors.As(err, &damaged):
+	case errors.As(err, &damaged), errors.Is(err, ErrStageLeft):
 		return InstallDamaged
 	case errors.Is(err, ErrNotWritable):
 		return InstallNotWritable

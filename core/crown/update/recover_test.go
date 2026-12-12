@@ -42,6 +42,12 @@ func survives(f func()) (finished bool) {
 	return true
 }
 
+// noSync skips flushing to disk in tests that run the step thousands of times: no test can see it.
+func noSync(t *testing.T) {
+	syncFile = func(*os.File) error { return nil }
+	t.Cleanup(func() { syncFile = (*os.File).Sync })
+}
+
 // withoutStages is a snapshot of the installation without the stages and probes a step leaves at its top.
 func withoutStages(tree map[string]string) map[string]string {
 	result := map[string]string{}
@@ -107,6 +113,7 @@ func killArchive(t *testing.T) (string, string) {
 // was in place.
 func TestRecoverLinuxAfterAKillAtEveryStep(t *testing.T) {
 	needSymlinks(t)
+	noSync(t)
 	archive, sum := killArchive(t)
 	install := func(target string) func() {
 		return func() { Install("linux-x64", archive, sum, target) }
@@ -181,6 +188,7 @@ func TestRecoverLinuxAfterAKillAtEveryStep(t *testing.T) {
 // comes back; the names the update added stay.
 func TestRecoverLinuxStageOfPreview1(t *testing.T) {
 	needSymlinks(t)
+	noSync(t)
 	archive, sum := killArchive(t)
 	target := killInstall(t)
 	before := snapshot(t, target)
@@ -231,6 +239,7 @@ func TestRecoverLinuxStageOfPreview1(t *testing.T) {
 // TestRecoverMacAfterAKillAtEveryStep: the same for the swap of a bundle; between its two renames the bundle is not
 // there at all.
 func TestRecoverMacAfterAKillAtEveryStep(t *testing.T) {
+	noSync(t)
 	archive, sum := macArchive(t)
 	target := macInstall(t)
 	before := snapshot(t, target)
@@ -551,6 +560,7 @@ func TestInstallRejectsControlCharacters(t *testing.T) {
 // steps; recovery finishes it.
 func TestRecoverAfterAKillWhileRollingBack(t *testing.T) {
 	needSymlinks(t)
+	noSync(t)
 	archive, sum := killArchive(t)
 	target := killInstall(t)
 	before := snapshot(t, target)
@@ -596,8 +606,10 @@ func TestInstallWaitsForRecovery(t *testing.T) {
 	}
 	rename = os.Rename
 	left := snapshot(t, target)
-	if err := Install("linux-x64", archive, sum, target); err == nil || exitCode(err) != InstallFailed {
-		t.Fatalf("installed over the stage of an earlier step: %v", err)
+	// Crown says to restart, not to unpack the archive by hand.
+	var out bytes.Buffer
+	if code := RunInstall([]string{"linux-x64", archive, sum, target}, &out); code != InstallDamaged {
+		t.Fatalf("installed over the stage of an earlier step: exit %d: %s", code, out.String())
 	}
 	sameTree(t, snapshot(t, target), left)
 	if _, err := Recover("linux-x64", target); err != nil {

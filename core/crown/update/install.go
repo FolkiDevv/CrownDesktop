@@ -42,7 +42,8 @@ const (
 	InstallFailed = 2
 	// InstallNotWritable: this user cannot write the installation; nothing changed.
 	InstallNotWritable = 3
-	// InstallDamaged: a step failed and putting the old files back failed too.
+	// InstallDamaged: a step failed and putting the old files back failed too, now or in an earlier step whose stage
+	// is still there (ErrStageLeft): Crown is to restart, and Recover puts the old files back.
 	InstallDamaged = 4
 )
 
@@ -56,6 +57,12 @@ const (
 
 // rename is os.Rename; tests make it fail.
 var rename = os.Rename
+
+// syncFile is (*os.File).Sync; the tests that run the step thousands of times skip it.
+var syncFile = (*os.File).Sync
+
+// ErrStageLeft: an earlier step left its stage, and nothing was installed.
+var ErrStageLeft = errors.New("an earlier update is not finished; restart Crown to finish it first")
 
 // ErrNotWritable: this user cannot write the installation, and it is as it was.
 var ErrNotWritable = errors.New("the installation is not writable for this user")
@@ -128,10 +135,11 @@ func Install(platform, archive, sum, target string) error {
 		return errors.New("the archive and the installation must be absolute paths")
 	}
 	target = filepath.Clean(target)
-	if err := checkInstallation(layout, target); err != nil {
+	// First: a step whose stage is left may have moved a required file aside.
+	if err := checkNoStage(layout, target); err != nil {
 		return err
 	}
-	if err := checkNoStage(layout, target); err != nil {
+	if err := checkInstallation(layout, target); err != nil {
 		return err
 	}
 	file, err := os.Open(archive)
@@ -191,7 +199,7 @@ func checkNoStage(layout installLayout, target string) error {
 	}
 	for _, entry := range entries {
 		if stageSuffix(entry.Name(), prefix) {
-			return fmt.Errorf("an earlier update left %s; restart Crown to finish it first", filepath.Join(folder, entry.Name()))
+			return fmt.Errorf("%w: %s", ErrStageLeft, filepath.Join(folder, entry.Name()))
 		}
 	}
 	return nil
@@ -380,7 +388,7 @@ func unpackFile(entry archiveEntry, name string) error {
 	// On disk before any rename puts it in place (F_FULLFSYNC on macOS): the old file it replaces is removed once every
 	// name is in place, also by Recover after a power off.
 	if err == nil {
-		err = out.Sync()
+		err = syncFile(out)
 	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
@@ -574,7 +582,7 @@ func (m *merger) put(entry archiveEntry) error {
 			return err
 		}
 		// On disk before the name appears, also after a power off; a release adds few names.
-		if err := m.added.Sync(); err != nil {
+		if err := syncFile(m.added); err != nil {
 			return err
 		}
 	}
@@ -603,7 +611,7 @@ func RunInstall(args []string, errOut io.Writer) int {
 	fmt.Fprintln(errOut, "update:", err)
 	var damaged *DamagedError
 	switch {
-	case errors.As(err, &damaged):
+	case errors.As(err, &damaged), errors.Is(err, ErrStageLeft):
 		return InstallDamaged
 	case errors.Is(err, ErrNotWritable):
 		return InstallNotWritable
