@@ -486,7 +486,7 @@ var sharedHost = regexp.MustCompile(`(?i)^(?:` +
 	`python[0-9.]*w?|pythonw[0-9.]*|java|javaw|node|nodejs|bun|deno|ruby|perl|php|dotnet|pwsh|powershell|cmd|conhost|` +
 	`bash|sh|zsh|fish|dash|ksh|busybox|env|osascript|ld-linux.*|ld\.so.*|` +
 	`svchost|dllhost|rundll32|wscript|cscript|mshta|explorer|services|lsass|system|taskhostw|runtimebroker|backgroundtaskhost|` +
-	`wmiprvse|msiexec|regsvr32|update|ssh|sshd|plink|tor|` +
+	`wmiprvse|msiexec|regsvr32|update|ssh|sshd|sshd-session|sshd-auth|autossh|plink|putty|tor|cloudflared|ngrok|` +
 	`msedgewebview2|electron|nw|cefsharp\.browsersubprocess|qtwebengineprocess|steamwebhelper|` +
 	`com\.apple\.webkit\.networking|nsurlsessiond|mdnsresponder|systemd-resolved|dnsmasq|networkmanager|` +
 	`vmmem|vmmemwsl|vmwp|vmcompute|wsl|wslhost|wslrelay|wslservice|virtualboxvm|vboxheadless|vmware-vmx|` +
