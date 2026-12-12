@@ -34,6 +34,9 @@ service CrownService {
   // Downloads the check configuration now (core/crown/checkconfig Store.Refresh); the core also does it at its start
   // and every 12 hours. A failed download is the call's error; the configuration in effect stays.
   rpc CrownRefreshCheckConfig(RefreshCheckConfigRequest) returns (RefreshCheckConfigResponse);
+  // The list of «Сервисы маршрутизации» in effect (core/crown/routing, ADR 0008) for the core's own OS: the bundled
+  // copy, or a newer downloaded one. The core downloads it at its start and every 12 hours.
+  rpc CrownGetRoutingServices(GetRoutingServicesRequest) returns (GetRoutingServicesResponse);
 
   // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) and reads
   // the SHA-256 of the platform's file from that release's SHA256SUMS. The client downloads the file itself and
@@ -258,6 +261,64 @@ message RefreshCheckConfigResponse {
   // The version of the check configuration in effect after the download: the one before when the download was not
   // newer.
   int32 version = 1;
+}
+
+message GetRoutingServicesRequest {}
+
+// A rule set of an allowed source, for a Throne route rule's rule_set: list_name when the client's built-in list
+// (srslist.h) knows it, so the rule-set mirror setting applies, else url. A list name unknown to the client would fail
+// the whole config, and a newer list can name a set added to the source after the client was built.
+message RoutingRuleSet {
+  // Such as geosite-steam; "" when the source is not in Throne's list.
+  string list_name = 1;
+  // The https URL of the .srs file.
+  string url = 2;
+}
+
+// The list as core/crown/routing List.ForOS gives it for the core's OS: a service without rules there is left out, and
+// so is a group without services. Every value passed routing.Parse: rules go only direct or through the VPN, by rule
+// sets of the allowed sources and by plain process names.
+message GetRoutingServicesResponse {
+  // The version of the list in effect (services.json).
+  int32 version = 1;
+  // In the order of the list.
+  repeated RoutingGroup groups = 2;
+  // In the order of the list, which is the order of their rules in the profile.
+  repeated RoutingService services = 3;
+}
+
+// An expandable row of «Маршрутизация», such as «Игры и лаунчеры».
+message RoutingGroup {
+  string id = 1;
+  string title = 2;
+  // "" for none.
+  string subtitle = 3;
+}
+
+// A row with a «Напрямую» / «Через VPN» switch.
+message RoutingService {
+  // Stable across versions of the list: the client keeps the user's choice under it.
+  string id = 1;
+  // The id of its group, "" for a service of its own.
+  string group = 2;
+  string title = 3;
+  // "" for none.
+  string subtitle = 4;
+  // The switch's position until the user moves it: "direct" or "vpn".
+  string default_direction = 5;
+  // In order: they go into the profile so.
+  repeated RoutingRule rules = 6;
+}
+
+// A routing rule of a service: its traffic matches any of rule_sets, or any of process_names. A rule has one kind or
+// the other, never both.
+message RoutingRule {
+  repeated RoutingRuleSet rule_sets = 1;
+  // sing-box process_name values for the core's OS.
+  repeated string process_names = 2;
+  // "" when the rule follows the service's switch; "direct" or "vpn" when it always goes there (Twitch's service
+  // addresses go through the VPN whatever the switch says).
+  string fixed_direction = 3;
 }
 
 message CheckUpdateRequest {

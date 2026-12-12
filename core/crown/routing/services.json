@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "groups": [
+    {"id": "launchers", "title": "Игры и лаунчеры", "subtitle": "магазин, вход и загрузки"},
+    {"id": "games", "title": "Популярные игры", "subtitle": "сама игра, по имени процесса"}
+  ],
+  "services": [
+    {"id": "steam", "group": "launchers", "title": "Steam", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "steam"}]}]},
+    {"id": "epic", "group": "launchers", "title": "Epic Games", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "epicgames"}]}]},
+    {"id": "battlenet", "group": "launchers", "title": "Battle.net", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "blizzard"}]}]},
+    {"id": "riot", "group": "launchers", "title": "Riot Games", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "riot"}]}]},
+    {"id": "ea", "group": "launchers", "title": "EA", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "ea"}, {"source": "metacubex", "name": "origin"}]}]},
+    {"id": "ubisoft", "group": "launchers", "title": "Ubisoft", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "ubisoft"}]}]},
+    {"id": "xbox", "group": "launchers", "title": "Xbox", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "xbox"}]}]},
+    {"id": "playstation", "group": "launchers", "title": "PlayStation", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "playstation"}]}]},
+    {"id": "minecraft", "group": "launchers", "title": "Minecraft", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "mojang"}]}]},
+    {"id": "faceit", "group": "launchers", "title": "FACEIT", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "faceit"}]}]},
+    {"id": "hoyoverse", "group": "launchers", "title": "HoYoverse", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "hoyoverse"}]}]},
+    {"id": "wargaming", "group": "launchers", "title": "Wargaming", "default": "direct",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "wargaming"}]}]},
+
+    {"id": "cs2", "group": "games", "title": "Counter-Strike 2", "default": "direct",
+     "rules": [{"processes": {"windows": ["cs2.exe"]}}]},
+    {"id": "dota2", "group": "games", "title": "Dota 2", "default": "direct",
+     "rules": [{"processes": {"windows": ["dota2.exe"]}}]},
+    {"id": "pubg", "group": "games", "title": "PUBG: Battlegrounds", "default": "direct",
+     "rules": [{"processes": {"windows": ["TslGame.exe"]}}]},
+    {"id": "apex", "group": "games", "title": "Apex Legends", "default": "direct",
+     "rules": [{"processes": {"windows": ["r5apex.exe"]}}]},
+    {"id": "valorant", "group": "games", "title": "Valorant", "default": "direct",
+     "rules": [{"processes": {"windows": ["VALORANT-Win64-Shipping.exe"]}}]},
+    {"id": "fortnite", "group": "games", "title": "Fortnite", "default": "direct",
+     "rules": [{"processes": {"windows": ["FortniteClient-Win64-Shipping.exe"]}}]},
+    {"id": "rust", "group": "games", "title": "Rust", "default": "direct",
+     "rules": [{"processes": {"windows": ["RustClient.exe"]}}]},
+    {"id": "warthunder", "group": "games", "title": "War Thunder", "default": "direct",
+     "rules": [{"processes": {"windows": ["aces.exe"]}}]},
+
+    {"id": "discord", "title": "Discord", "subtitle": "Мессенджер и голосовые каналы", "default": "vpn",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "discord"}]}]},
+    {"id": "telegram", "title": "Telegram", "subtitle": "Мессенджер", "default": "vpn",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "telegram"}]}]},
+    {"id": "twitch", "title": "Twitch", "subtitle": "Видео напрямую, служебные адреса — через VPN", "default": "direct",
+     "rules": [
+       {"ruleSets": [{"source": "roscomvpn", "name": "twitch-ads"}], "direction": "vpn"},
+       {"ruleSets": [{"source": "roscomvpn", "name": "twitch"}]}
+     ]},
+    {"id": "ai", "title": "Нейросети", "subtitle": "ChatGPT, Claude, Gemini и другие", "default": "vpn",
+     "rules": [{"ruleSets": [{"source": "metacubex", "name": "category-ai-!cn"}]}]}
+  ]
+}
