@@ -1,0 +1,23 @@
+{
+  "log": { "level": "info", "timestamp": true, "output": "C:\\testvm\\server\\sing-box.log" },
+  "dns": {
+    "servers": [
+      { "type": "https", "tag": "phys", "server": "1.1.1.1", "bind_interface": "Ethernet" }
+    ],
+    "final": "phys"
+  },
+  "inbounds": [
+    {
+      "type": "shadowsocks",
+      "tag": "ss-in",
+      "listen": "127.0.0.1",
+      "listen_port": 18388,
+      "method": "aes-128-gcm",
+      "password": "crown-test"
+    }
+  ],
+  "outbounds": [
+    { "type": "direct", "tag": "direct", "bind_interface": "Ethernet" }
+  ],
+  "route": { "default_domain_resolver": "phys" }
+}
