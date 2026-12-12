@@ -87,7 +87,9 @@ CMakeLists.txt.user*
 out
 /libs
 srslist.h
-.claude
+# Crown: the repository's agent skills are tracked, local Claude settings are not.
+.claude/*
+!.claude/skills/
 .qtcreator
 # core-patches/apply.sh: patched sing-box and the workspace that points core at it
 /core/.sing-box/
