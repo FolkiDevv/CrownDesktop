@@ -144,12 +144,23 @@ namespace {
         if (connect) connect();
     }
 
-    // The permission did not come: the waiting connect is dropped, and a connection that kept the system proxy keeps it
-    // as the choice too, as closing the dialog does.
+    // TUN was chosen while connected and did not come: the choice goes back to what the connection kept, the system proxy or
+    // neither («Только прокси», which must not turn the system proxy on).
+    void crownMethodKeepRunningMode() {
+        crownMethodStopWaiting();
+        if (!crownMethodRunning() || Configs::dataManager->settingsRepo->spmode_vpn) return;
+        const auto kept = Configs::dataManager->settingsRepo->spmode_system_proxy ? Crown::Ui::ConnectionMethod::Method::SystemProxy
+                                                                                  : Crown::Ui::ConnectionMethod::Method::ProxyOnly;
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, Crown::Ui::ConnectionMethod::KeyOf(kept));
+        crownMethodSync();
+    }
+
+    // The permission did not come: the waiting connect is dropped, and a running connection keeps its mode as the choice
+    // too, as closing the dialog does.
     void crownMethodPermissionFailed(const QString &text) {
         crownMethodStopWaiting();
         crownMethodSnack(text);
-        if (crownMethodRunning() && !Configs::dataManager->settingsRepo->spmode_vpn) crownMethodUseProxy({});
+        crownMethodKeepRunningMode();
     }
 
     void crownMethodWaitForPrivileges(int waitMs) {
@@ -330,8 +341,8 @@ namespace Crown::Ui::ConnectionMethod {
         CrownSettings::instance()->setValue(Key, KeyOf(method));
         crownMethodSync();
         if (method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion()) {
-            // Dismissed: the connection keeps the system proxy, so the choice goes back to it.
-            crownMethodAskPermission(inWindow, {}, [] { crownMethodUseProxy({}); });
+            // Dismissed: the connection keeps the system proxy or neither, so the choice goes back to it.
+            crownMethodAskPermission(inWindow, {}, [] { crownMethodKeepRunningMode(); });
         }
     }
 
