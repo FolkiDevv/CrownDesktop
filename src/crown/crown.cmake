@@ -131,20 +131,27 @@ set(CROWN_SOURCES_MODES
         src/crown/modes/SmartRoute.cpp
         src/crown/modes/TrafficModes.h
         src/crown/modes/TrafficModes.cpp
-        src/crown/ui/modes/TrafficModeDialog.h
-        src/crown/ui/modes/TrafficModeDialog.cpp
+        src/crown/ui/modes/TrafficModeOption.h
+        src/crown/ui/modes/TrafficModeOption.cpp
 )
 
 # ---- #163 «Сервисы маршрутизации» and «Свои правила» in the profile of «Умный» ----
-# RoutingModel is pure (Qt Core): crown_routing_test builds it alone.
+# RoutingModel and RuleInput are pure (Qt Core): crown_routing_test builds them alone.
 set(CROWN_SOURCES_ROUTING_PURE
         src/crown/routing/RoutingModel.h
         src/crown/routing/RoutingModel.cpp
+        src/crown/routing/RuleInput.h
+        src/crown/routing/RuleInput.cpp
 )
 set(CROWN_SOURCES_ROUTING
         ${CROWN_SOURCES_ROUTING_PURE}
         src/crown/routing/RoutingSettings.h
         src/crown/routing/RoutingSettings.cpp
+        # #164 the section «Маршрутизация» of the simple interface
+        src/crown/ui/routing/RoutingPage.h
+        src/crown/ui/routing/RoutingPage.cpp
+        src/crown/ui/routing/RoutingDialogs.h
+        src/crown/ui/routing/RoutingDialogs.cpp
 )
 
 # ---- #33 «Авто» through the core: the session, the overlay, the state, the hint outside the whitelist zone ----

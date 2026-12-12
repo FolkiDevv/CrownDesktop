@@ -28,7 +28,6 @@ namespace {
         }
     };
 
-    constexpr int crownDialogMaxWidth = 480;
     constexpr int crownOverlayMargin = 16;
 
 }
@@ -82,6 +81,17 @@ namespace Crown::Ui {
         return button;
     }
 
+    TextButton *InWindowDialog::addCheckedButton(const QString &text, const std::function<bool()> &accept, TextButton::Style style) {
+        auto *button = new TextButton(text, style, m_card);
+        m_actions->addWidget(button);
+        m_buttons << button;
+        connect(button, &TextButton::clicked, this, [this, accept] {
+            if (m_finished || m_armed) return;
+            if (!accept || accept()) finish({});
+        });
+        return button;
+    }
+
     void InWindowDialog::open(QWidget *focus) {
         // The name argument keeps this building on Qt 6.2: the options-only overload is 6.3+.
         for (auto *other : m_host->findChildren<InWindowDialog *>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -125,7 +135,7 @@ namespace Crown::Ui {
 
     void InWindowDialog::place() {
         setGeometry(m_host->rect());
-        const int width = qMax(200, qMin(crownDialogMaxWidth, m_host->width() - 2 * crownOverlayMargin));
+        const int width = qMax(200, qMin(m_maxWidth, m_host->width() - 2 * crownOverlayMargin));
         auto *layout = m_card->layout();
         layout->activate();
         int height = layout->hasHeightForWidth() ? layout->totalHeightForWidth(width) : layout->totalSizeHint().height();

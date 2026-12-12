@@ -32,6 +32,12 @@ namespace Crown::Ui {
         // Buttons line up on the right in the order added. Clicking one closes the dialog, then runs `action`.
         TextButton *addButton(const QString &text, const std::function<void()> &action = {},
                               TextButton::Style style = TextButton::Style::Text);
+        // A button that closes the dialog only when `accept` returns true; otherwise the dialog stays with what was
+        // entered (a field that did not pass its check).
+        TextButton *addCheckedButton(const QString &text, const std::function<bool()> &accept,
+                                     TextButton::Style style = TextButton::Style::Filled);
+        // The card is at most 480 px wide; a dialog with a list (the mockup's .dlg.wide) takes more.
+        void setMaxWidth(int width) { m_maxWidth = width; }
         // What Esc and a click on the dimmed area do besides closing; nothing more by default.
         void setDismissAction(const std::function<void()> &action) { m_onDismiss = action; }
         // What closing it because another dialog opened does instead; the dismiss action when unset.
@@ -69,6 +75,7 @@ namespace Crown::Ui {
         std::function<void()> m_onDismiss;
         std::function<void()> m_onReplaced;
         int m_armMs = 0;
+        int m_maxWidth = 480;
         bool m_armed = false;
         bool m_finished = false;
         // Focus goes back here when the dialog closes.

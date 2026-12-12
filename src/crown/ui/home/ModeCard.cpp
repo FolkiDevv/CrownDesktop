@@ -3,12 +3,14 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
-#include "src/crown/ui/modes/TrafficModeDialog.h"
+#include "src/crown/ui/SimpleWindow.h"
 
 namespace Crown::Ui {
 
     ModeCard::ModeCard(QWidget *parent) : Card(parent) {
-        connect(this, &Card::clicked, this, [this] { TrafficModeDialog::Open(this); });
+        connect(this, &Card::clicked, this, [this] {
+            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Routing);
+        });
         connect(TrafficModes::instance(), &TrafficModes::changed, this, &ModeCard::refresh);
         connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &ModeCard::refresh);
         connect(AutoMode::instance(), &AutoMode::stateChanged, this, &ModeCard::refresh);

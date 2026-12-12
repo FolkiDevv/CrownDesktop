@@ -9,7 +9,6 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
-#include "src/crown/ui/modes/TrafficModeDialog.h"  // #41
 #include "src/crown/ui/repair/RepairEntry.h"  // #88
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
 #include "src/crown/ui/settings/TelemetrySettings.h"  // #106
@@ -52,7 +51,6 @@ namespace Crown::Ui {
         column()->addWidget(m_repairSlot);
 
         m_connection = new SettingsSection(tr("Connection"), this);
-        m_trafficModeAnchor = crownSettingsAnchor(m_connection);
         m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
         column()->addWidget(m_connection);
 
@@ -116,8 +114,6 @@ namespace Crown::Ui {
     void SettingsPage::fillSlots() {
         // #88 «Что-то не работает?»: Slot::Repair.
         addRow(Slot::Repair, new RepairEntry(this));
-        // #41 «Режим трафика»: Slot::TrafficMode.
-        addRow(Slot::TrafficMode, new TrafficModeRow(this));
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
         ConnectionSettings::AddRows(this);
         // #38 «Перенос на другой компьютер»: Slot::Transfer.
@@ -138,7 +134,6 @@ namespace Crown::Ui {
                 m_repairSlot->layout()->addWidget(row);
                 m_repairSlot->show();
                 break;
-            case Slot::TrafficMode: m_connection->insertRow(row, m_trafficModeAnchor); break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
             case Slot::Updates: m_updates->insertRow(row, m_updatesAnchor); break;
@@ -174,7 +169,6 @@ namespace Crown::Ui {
         QWidget *group = nullptr;
         switch (slot) {
             case Slot::Repair: group = m_repairSlot; break;
-            case Slot::TrafficMode:
             case Slot::ConnectionMethod: group = m_connection; break;
             case Slot::Transfer: group = m_general; break;
             case Slot::Updates: group = m_updates; break;

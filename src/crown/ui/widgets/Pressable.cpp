@@ -9,7 +9,7 @@
 namespace Crown::Ui {
 
     QLabel *MakeText(const QString &text, TextRole role, QWidget *parent) {
-        static const char *const names[] = {"page", "section", "title", "body", "sub", "label", "dialogTitle", "dialogBody", "mono"};
+        static const char *const names[] = {"page", "section", "title", "body", "sub", "label", "dialogTitle", "dialogBody", "mono", "path", "error"};
         auto *label = new QLabel(text, parent);
         label->setProperty("crownText", QString::fromLatin1(names[static_cast<int>(role)]));
         label->setTextFormat(Qt::PlainText);

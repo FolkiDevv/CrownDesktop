@@ -1,0 +1,462 @@
+#include "src/crown/ui/routing/RoutingPage.h"
+
+#include <QFileInfo>
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include "include/ui/utils/ProcessIcon.h"
+#include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/modes/AutoMode.h"
+#include "src/crown/modes/TrafficModes.h"
+#include "src/crown/routing/RoutingSettings.h"
+#include "src/crown/routing/RuleInput.h"
+#include "src/crown/ui/modes/TrafficModeOption.h"
+#include "src/crown/ui/routing/RoutingDialogs.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Buttons.h"
+#include "src/crown/ui/widgets/Card.h"
+#include "src/crown/ui/widgets/Icons.h"
+#include "src/crown/ui/widgets/Overlays.h"
+#include "src/crown/ui/widgets/SettingsRow.h"
+#include "src/crown/ui/widgets/Switch.h"
+
+namespace {
+
+    using Crown::Routing::Direction;
+    using Crown::Routing::OwnRule;
+    using Crown::Routing::RoutingSettings;
+
+    // The mockup's .appico: a program's own icon, or the globe of a site, on a rounded square.
+    class CrownRuleIcon : public QWidget {
+    public:
+        CrownRuleIcon(const QString &programPath, QWidget *parent) : QWidget(parent), m_path(programPath) { setFixedSize(32, 32); }
+
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            const auto &c = Crown::Ui::Colors();
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.containerHighest);
+            p.drawRoundedRect(QRectF(rect()), 8, 8);
+            if (m_path.isEmpty()) Crown::Ui::Icons::Paint(p, QRectF(rect()).adjusted(7, 7, -7, -7), QStringLiteral("globe"), c.onSurface);
+            else ProcessIcon::ForPath(m_path).paint(&p, rect().adjusted(4, 4, -4, -4));
+        }
+
+    private:
+        QString m_path;
+    };
+
+    // The mockup's .badge.warn: «Файл не найден».
+    class CrownWarnBadge : public QWidget {
+    public:
+        CrownWarnBadge(const QString &text, QWidget *parent) : QWidget(parent), m_text(text) {
+            setAccessibleName(text);
+            setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        }
+
+        QSize sizeHint() const override {
+            const QFontMetrics fm(badgeFont());
+            return {fm.horizontalAdvance(m_text) + 16, fm.height() + 4};
+        }
+
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            const auto &c = Crown::Ui::Colors();
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.warningContainer);
+            p.drawRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
+            p.setFont(badgeFont());
+            p.setPen(c.onWarningContainer);
+            p.drawText(rect(), Qt::AlignCenter, m_text);
+        }
+
+    private:
+        QFont badgeFont() const {
+            QFont f = font();
+            f.setPixelSize(11);
+            f.setWeight(QFont::DemiBold);
+            return f;
+        }
+
+        QString m_text;
+    };
+
+    // A section header of the page (the mockup's .sec-h h3) and the hint under it (.hint2).
+    QLabel *crownRoutingHeader(const QString &text, QWidget *parent) {
+        auto *label = Crown::Ui::MakeText(text, Crown::Ui::TextRole::Section, parent);
+        label->setContentsMargins(4, 20, 4, 8);
+        return label;
+    }
+
+    QLabel *crownRoutingHint(const QString &text, QWidget *parent) {
+        auto *label = Crown::Ui::MakeText(text, Crown::Ui::TextRole::Sub, parent);
+        label->setContentsMargins(4, 0, 4, 8);
+        return label;
+    }
+
+    // A program rule whose file is gone: the rule matches nothing any more. A rule on a folder that changes with updates
+    // is gone with the folder, not with the version it was added for. Network paths are not looked up: that may hang.
+    bool crownProgramMissing(const QString &path) {
+        if (path.startsWith(QLatin1String("\\\\"))) return false;
+        const QString folder = RoutingSettings::CoveredFolder(path);
+        return !QFileInfo::exists(folder.isEmpty() ? path : folder);
+    }
+
+} // namespace
+
+namespace Crown::Ui {
+
+    RoutingPage::RoutingPage(QWidget *parent) : Page(tr("Routing"), Placement::Left, parent) {
+        column()->setSpacing(0);
+        auto *intro = MakeText(tr("What goes through the VPN and what goes direct."), TextRole::Sub, this);
+        intro->setContentsMargins(4, 4, 4, 0);
+        column()->addWidget(intro);
+
+        // The mockup's .banner with the note that services and own rules do not apply now.
+        m_noticeSlot = new QWidget(this);
+        auto *noticeLayout = new QVBoxLayout(m_noticeSlot);
+        noticeLayout->setContentsMargins(0, 12, 0, 0);
+        auto *notice = new Card(m_noticeSlot);
+        notice->setClickable(false);
+        notice->setRadius(16);
+        notice->setTone(Card::Tone::Warning);
+        notice->contentLayout()->setContentsMargins(14, 12, 14, 12);
+        notice->contentLayout()->setSpacing(12);
+        notice->contentLayout()->addWidget(new LineIcon(QStringLiteral("info"), 22, notice), 0, Qt::AlignTop);
+        m_noticeText = MakeText({}, TextRole::Body, notice);
+        notice->contentLayout()->addWidget(m_noticeText, 1);
+        noticeLayout->addWidget(notice);
+        m_noticeSlot->hide();
+        column()->addWidget(m_noticeSlot);
+
+        column()->addWidget(crownRoutingHeader(tr("Traffic mode"), this));
+        auto *modeList = new QWidget(this);
+        modeList->setAccessibleName(tr("Traffic mode"));
+        auto *modeRows = new QVBoxLayout(modeList);
+        modeRows->setContentsMargins(0, 0, 0, 0);
+        modeRows->setSpacing(2);
+        const auto options = TrafficModes::instance()->options();
+        for (qsizetype i = 0; i < options.size(); ++i) {
+            auto *option = new TrafficModeOption(options[i], false, modeList);
+            option->setRoundedCorners(i == 0, i == options.size() - 1);
+            modeRows->addWidget(option);
+            m_modes << option;
+            connect(option, &Pressable::clicked, this, [this, mode = options[i].mode] {
+                auto *modes = TrafficModes::instance();
+                if (modes->current() == mode) return;
+                QString error;
+                if (!modes->select(mode, &error)) Snackbar::Show(this, error);
+                else Snackbar::Show(this, tr("«%1» mode is on").arg(TrafficModes::title(mode)));
+            });
+        }
+        column()->addWidget(modeList);
+
+        // Services and own rules: dimmed while they do not apply, as the mockup's .dim.
+        m_rules = new QWidget(this);
+        auto *rules = new QVBoxLayout(m_rules);
+        rules->setContentsMargins(0, 0, 0, 0);
+        rules->setSpacing(0);
+        rules->addWidget(crownRoutingHeader(tr("Services"), m_rules));
+        rules->addWidget(crownRoutingHint(tr("Ready-made rules for popular services and games. The list updates by itself."), m_rules));
+        m_servicesHost = new QVBoxLayout;
+        m_servicesHost->setContentsMargins(0, 0, 0, 0);
+        rules->addLayout(m_servicesHost);
+
+        rules->addWidget(crownRoutingHeader(tr("Own rules"), m_rules));
+        rules->addWidget(crownRoutingHint(tr("For a program or a site that is not in the list. Own rules come before services."), m_rules));
+        auto *actions = new QHBoxLayout;
+        actions->setContentsMargins(4, 0, 4, 4);
+        actions->setSpacing(8);
+        auto *addProgram = new TextButton(tr("Add a program"), TextButton::Style::Tonal, m_rules);
+        addProgram->setIconName(QStringLiteral("plus"));
+        connect(addProgram, &Pressable::clicked, this, [this] { RoutingDialogs::AddProgram(this); });
+        auto *addSite = new TextButton(tr("Add a site"), TextButton::Style::Tonal, m_rules);
+        addSite->setIconName(QStringLiteral("plus"));
+        connect(addSite, &Pressable::clicked, this, [this] { RoutingDialogs::AddSite(this); });
+        actions->addWidget(addProgram);
+        actions->addWidget(addSite);
+        actions->addStretch(1);
+        rules->addLayout(actions);
+        m_ownHost = new QVBoxLayout;
+        m_ownHost->setContentsMargins(0, 0, 0, 0);
+        rules->addLayout(m_ownHost);
+        column()->addWidget(m_rules);
+        column()->addStretch(1);
+
+        m_dim = new QGraphicsOpacityEffect(m_rules);
+        m_dim->setOpacity(0.5);
+        m_dim->setEnabled(false);
+        m_rules->setGraphicsEffect(m_dim);
+
+        auto *settings = RoutingSettings::instance();
+        connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::rebuildServices);
+        connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshServices);
+        connect(settings, &RoutingSettings::ownRulesChanged, this, &RoutingPage::rebuildOwnRules);
+        connect(TrafficModes::instance(), &TrafficModes::changed, this, [this] {
+            refreshModes();
+            refreshNotice();
+        });
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &RoutingPage::refreshNotice);
+        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &RoutingPage::refreshNotice);
+
+        refreshModes();
+        refreshNotice();
+        rebuildServices();
+        rebuildOwnRules();
+    }
+
+    void RoutingPage::showEvent(QShowEvent *event) {
+        Page::showEvent(event);
+        TrafficModes::instance()->refresh();
+        rebuildOwnRules();
+    }
+
+    void RoutingPage::refreshModes() {
+        const auto current = TrafficModes::instance()->current();
+        for (auto *option : std::as_const(m_modes)) option->setChecked(option->mode() == current);
+    }
+
+    void RoutingPage::refreshNotice() {
+        const auto mode = TrafficModes::instance()->current();
+        const auto phase = ConnectionModel::instance()->phase();
+        const bool live = phase == ConnectionModel::Phase::Protected || phase == ConnectionModel::Phase::Reconnecting;
+        QString text;
+        switch (mode) {
+            case TrafficModes::Mode::Whitelist:
+                text = tr("In «Whitelists» mode all traffic goes through the VPN. Services and own rules do not apply.");
+                break;
+            case TrafficModes::Mode::Auto:
+                if (live && AutoMode::instance()->finding() == AutoMode::Finding::Whitelist) {
+                    text = tr("This network has whitelists: all traffic goes through the VPN. Services and own rules apply again in an "
+                              "ordinary network.");
+                }
+                break;
+            case TrafficModes::Mode::Custom:
+                text = tr("Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode "
+                          "above.");
+                break;
+            case TrafficModes::Mode::Smart: break;
+        }
+        m_noticeText->setText(text);
+        m_noticeSlot->setVisible(!text.isEmpty());
+        m_dim->setEnabled(!text.isEmpty());
+    }
+
+    void RoutingPage::rebuildServices() {
+        // Later, not now: this may run from a click inside the old rows.
+        if (m_services != nullptr) {
+            m_services->hide();
+            m_services->deleteLater();
+        }
+        m_groups.clear();
+        m_serviceViews.clear();
+        m_list = RoutingSettings::instance()->services();
+        auto *group = new SettingsGroup(m_rules);
+        m_servicesHost->addWidget(group);
+        m_services = group;
+        if (m_list.services.isEmpty()) {
+            const QString text = tr("The list appears once Crown's core has started.");
+            auto *row = new SettingsRow({}, text, group);
+            row->setAccessibleName(text);
+            group->addRow(row);
+            return;
+        }
+
+        const auto addSwitch = [this](SettingsRow *row, const QString &id, const QString &name) {
+            auto *button = RoutingDialogs::DirectionSwitch(row, name, Direction::Vpn);
+            connect(button, &SegmentedButton::currentChanged, this, [this, id](const QString &key) {
+                if (const auto direction = Routing::ParseDirection(key)) setDirections({{id, *direction}});
+            });
+            row->setTrailing(button);
+            m_serviceViews << ServiceView{id, button};
+        };
+
+        QSet<QString> grouped;
+        for (const auto &groupInfo : std::as_const(m_list.groups)) {
+            const QStringList ids = m_list.servicesOf(groupInfo.id);
+            if (ids.isEmpty()) continue;
+            GroupView view;
+            view.id = groupInfo.id;
+            view.about = groupInfo.subtitle;
+            QStringList titles;
+            for (const auto &id : ids.mid(0, 3)) titles << m_list.service(id)->title;
+            view.names = titles.join(QStringLiteral(", "));
+            if (ids.size() > 3) view.names = tr("%1 and %2 more").arg(view.names).arg(ids.size() - 3);
+
+            view.row = new SettingsRow(groupInfo.title, view.names, group);
+            auto *trailing = new QWidget(view.row);
+            auto *trailingLayout = new QHBoxLayout(trailing);
+            trailingLayout->setContentsMargins(0, 0, 0, 0);
+            trailingLayout->setSpacing(4);
+            view.button = RoutingDialogs::DirectionSwitch(trailing, groupInfo.title, Direction::Vpn);
+            connect(view.button, &SegmentedButton::currentChanged, this, [this, ids](const QString &key) {
+                const auto direction = Routing::ParseDirection(key);
+                if (!direction) return;
+                Routing::Choices changes;
+                for (const auto &id : ids) changes.insert(id, *direction);
+                setDirections(changes);
+            });
+            view.toggle = new IconButton(QStringLiteral("chevD"), {}, IconButton::Style::Standard, trailing);
+            connect(view.toggle, &Pressable::clicked, this, [this, id = groupInfo.id] { toggleGroup(id); });
+            trailingLayout->addWidget(view.button);
+            trailingLayout->addWidget(view.toggle);
+            view.row->setTrailing(trailing);
+            // The row opens the group, as its arrow does.
+            view.row->setClickable(true);
+            connect(view.row, &SettingsRow::clicked, this, [this, id = groupInfo.id] { toggleGroup(id); });
+            group->addRow(view.row);
+
+            const bool open = m_expanded.contains(groupInfo.id);
+            for (const auto &id : ids) {
+                const auto *service = m_list.service(id);
+                QStringList processes;
+                for (const auto &rule : service->rules) processes << rule.processNames;
+                // A game shows its process name, as the mockup's third field.
+                auto *child = new SettingsRow(service->title, processes.isEmpty() ? service->subtitle : processes.join(QStringLiteral(", ")), group);
+                child->setNested(true);
+                if (!processes.isEmpty()) child->setSubtitleRole(TextRole::Path);
+                addSwitch(child, id, service->title);
+                child->setVisible(open);
+                group->addRow(child);
+                view.children << child;
+                grouped.insert(id);
+            }
+            m_groups << view;
+            // Its arrow and accessible name.
+            toggleGroup(QString());
+        }
+        for (const auto &service : std::as_const(m_list.services)) {
+            if (grouped.contains(service.id)) continue;
+            auto *row = new SettingsRow(service.title, service.subtitle, group);
+            addSwitch(row, service.id, service.title);
+            group->addRow(row);
+        }
+        refreshServices();
+    }
+
+    void RoutingPage::refreshServices() {
+        const auto choices = RoutingSettings::instance()->choices();
+        for (const auto &view : std::as_const(m_serviceViews)) {
+            if (const auto *service = m_list.service(view.id)) view.button->setCurrent(Routing::DirectionKey(Routing::DirectionOf(*service, choices)));
+        }
+        for (const auto &view : std::as_const(m_groups)) {
+            const auto direction = Routing::GroupDirection(m_list, view.id, choices);
+            view.button->setCurrent(direction ? Routing::DirectionKey(*direction) : QString());
+            QString subtitle = view.names;
+            const QString about = direction ? view.about : tr("set individually");
+            if (!about.isEmpty()) subtitle += QStringLiteral(" · ") + about;
+            view.row->setSubtitle(subtitle);
+        }
+    }
+
+    void RoutingPage::toggleGroup(const QString &groupId) {
+        if (!groupId.isEmpty()) {
+            if (m_expanded.contains(groupId)) m_expanded.remove(groupId);
+            else m_expanded.insert(groupId);
+        }
+        for (const auto &view : std::as_const(m_groups)) {
+            const bool open = m_expanded.contains(view.id);
+            if (view.id == groupId) {
+                for (auto *child : view.children) child->setVisible(open);
+            }
+            view.toggle->setIconName(open ? QStringLiteral("chevU") : QStringLiteral("chevD"));
+            const QString title = view.row->accessibleName();
+            view.toggle->setAccessibleName(open ? tr("Hide the list: %1").arg(title) : tr("Show the list: %1").arg(title));
+        }
+    }
+
+    void RoutingPage::setDirections(const Routing::Choices &changes) {
+        QString error;
+        const bool stored = RoutingSettings::instance()->setDirections(changes, &error);
+        RoutingDialogs::Report(this, stored, error);
+        // A refused change puts the switches back.
+        if (!stored) refreshServices();
+    }
+
+    void RoutingPage::rebuildOwnRules() {
+        if (m_own != nullptr) {
+            m_own->hide();
+            m_own->deleteLater();
+        }
+        auto *own = new QWidget(m_rules);
+        auto *layout = new QVBoxLayout(own);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        const auto rules = RoutingSettings::instance()->ownRules();
+        const struct {
+            Direction direction;
+            QString title;
+            QString hint;
+        } lists[] = {
+            {Direction::Direct, tr("Direct"), tr("past the VPN")},
+            {Direction::Vpn, tr("Through VPN"), tr("always through it")},
+        };
+        for (const auto &list : lists) {
+            // The mockup's .subh: «Напрямую · мимо VPN».
+            auto *header = MakeText({}, TextRole::Sub, own);
+            header->setTextFormat(Qt::RichText);
+            header->setText(QStringLiteral("<b>%1</b> · %2").arg(list.title.toHtmlEscaped(), list.hint.toHtmlEscaped()));
+            header->setAccessibleName(list.title);
+            header->setContentsMargins(4, 12, 4, 6);
+            layout->addWidget(header);
+            auto *group = new SettingsGroup(own);
+            for (const auto &rule : rules) {
+                if (rule.direction == list.direction) group->addRow(ownRuleRow(rule, group));
+            }
+            if (group->findChildren<SettingsRow *>(QString(), Qt::FindDirectChildrenOnly).isEmpty()) {
+                const QString empty = tr("Nothing here yet");
+                auto *row = new SettingsRow({}, empty, group);
+                row->setAccessibleName(QStringLiteral("%1: %2").arg(list.title, empty));
+                group->addRow(row);
+            }
+            layout->addWidget(group);
+        }
+        m_ownHost->addWidget(own);
+        m_own = own;
+    }
+
+    QWidget *RoutingPage::ownRuleRow(const Routing::OwnRule &rule, QWidget *parent) {
+        const bool program = rule.kind == OwnRule::Kind::Program;
+        QString title, subtitle;
+        if (program) {
+            title = Routing::ProgramTitle(rule.value);
+            const QString folder = RoutingSettings::CoveredFolder(rule.value);
+            subtitle = folder.isEmpty() ? RoutingDialogs::Breakable(rule.value) : tr("The whole folder %1").arg(RoutingDialogs::Breakable(folder));
+        } else {
+            title = QUrl::fromAce(rule.value.toLatin1());
+            subtitle = tr("The site and its subdomains");
+        }
+        auto *row = new SettingsRow(title, subtitle, parent);
+        if (program) row->setSubtitleRole(TextRole::Path);
+        row->setLeading(new CrownRuleIcon(program ? rule.value : QString(), row));
+
+        auto *trailing = new QWidget(row);
+        auto *layout = new QHBoxLayout(trailing);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(8);
+        if (program && crownProgramMissing(rule.value)) {
+            layout->addWidget(new CrownWarnBadge(tr("File not found"), trailing), 0, Qt::AlignVCenter);
+            auto *again = new TextButton(tr("Choose again"), TextButton::Style::Text, trailing);
+            again->setAccessibleName(tr("Choose again: %1").arg(title));
+            connect(again, &Pressable::clicked, this, [this, rule] { RoutingDialogs::ChooseAgain(this, rule); });
+            layout->addWidget(again);
+        }
+        auto *remove = new IconButton(QStringLiteral("x"), tr("Delete the rule: %1").arg(title), IconButton::Style::Standard, trailing);
+        connect(remove, &Pressable::clicked, this, [this, rule] {
+            QString error;
+            const bool stored = RoutingSettings::instance()->removeOwnRule(rule, &error);
+            RoutingDialogs::Report(this, stored, error, tr("Rule deleted"));
+        });
+        layout->addWidget(remove);
+        row->setTrailing(trailing);
+        return row;
+    }
+
+}
