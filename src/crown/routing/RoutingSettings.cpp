@@ -50,7 +50,6 @@ namespace {
         return ServiceListFromJson(ServiceListToJson(list));
     }
 
-    // Asks the core on a worker thread (the call blocks) and stores the answer on the main thread.
     // Folders that hold the programs of many apps: a folder rule there would catch all of them.
     QStringList crownBroadFolders() {
         QStringList dirs;
@@ -75,6 +74,7 @@ namespace {
         return pattern.isEmpty() ? path : pattern;
     }
 
+    // Asks the core on a worker thread (the call blocks) and stores the answer on the main thread.
     void crownFetchRoutingServices() {
         runOnNewThread([] {
             bool rpcOK = false;
