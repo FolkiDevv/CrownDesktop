@@ -112,8 +112,10 @@ namespace Crown::Ui {
         // Once the engine is up (Engine::host()->init runs after Install): the subscription defaults of #43, once per profile.
         QTimer::singleShot(0, qApp, [] { Crown::Subscriptions::Defaults::ApplyOnce(); });
         Crown::Telemetry::TelemetryClient::instance()->install(s.simple);
-        // #33: «Авто» through the core: the mode and the session go to the core, its state is polled.
-        Crown::AutoMode::instance();
+        // #33: «Авто» through the core: the mode and the session go to the core, its state is polled. The whitelist rules
+        // run through the core's copy of «Авто», whose pick is then the server shown.
+        QObject::connect(Crown::AutoMode::instance(), &Crown::AutoMode::stateChanged, Crown::Servers::ServerChoice::instance(),
+                         &Crown::Servers::ServerChoice::refreshRunningPick);
     }
 
     void ApplyTrays() {

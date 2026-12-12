@@ -103,7 +103,7 @@ type session struct {
 	retryGen int
 	retries  int
 
-	// hintsInRow counts the hint checks in this network since the result changed.
+	// hintsInRow counts the hint checks in this network since the result changed or «Авто» moved to the other tier.
 	hintsInRow int
 	lastTier   *regime.TierSeen[netwatch.Handle]
 	// returned is when «Авто» last came back to an ordinary server in returnedNetwork.

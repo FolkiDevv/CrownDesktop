@@ -41,6 +41,10 @@ type Params struct {
 
 	// InitialMode is the clash mode the core starts in; empty is ModeDefault.
 	InitialMode string
+
+	// AutoSelector is the tag of the managed «Авто» selector, "" when the config has none. When it is Proxy itself, the
+	// whitelist rules and their remote DNS go through its copy with the servers for whitelists first (selector.go).
+	AutoSelector string
 }
 
 // Apply puts the overlay on options; boxmain.Create's adjust step. An index out of range is an error, so the core does
@@ -69,7 +73,11 @@ func Apply(options *option.Options, p Params) error {
 		options.DNS = &option.DNSOptions{}
 	}
 	route, dns := options.Route, options.DNS
-	overlay, err := overlayRouteRules(p)
+	proxy := p.Proxy
+	if selector := addWhitelistSelector(options, p); selector != "" {
+		proxy = selector
+	}
+	overlay, err := overlayRouteRules(p, proxy)
 	if err != nil {
 		return err
 	}
@@ -78,6 +86,9 @@ func Apply(options *option.Options, p Params) error {
 		var dnsRules []option.DNSRule
 		// A raw DNS object replaces the generator's servers: without the remote DNS it keeps its own rules, as in Kotlin.
 		if members := remoteMembers(dns, p.DNSRemote); len(members) > 0 {
+			if proxy != p.Proxy {
+				members = remoteThrough(dns, members, p.Proxy, proxy)
+			}
 			dnsRules, err = overlayDNSRules(dns, p, members)
 			if err != nil {
 				return err
@@ -135,11 +146,11 @@ func carriesOverlay(rules []option.Rule, index int, overlay []option.Rule) bool 
 }
 
 // overlayRouteRules are the whitelist rules beyond the generator's head rules: private networks direct, everything
-// else through the proxy (AutoRegime.overlay with its catch-all).
-func overlayRouteRules(p Params) ([]option.Rule, error) {
+// else through proxy: the proxy, or the copy of «Авто» (AutoRegime.overlay with its catch-all).
+func overlayRouteRules(p Params, proxy string) ([]option.Rule, error) {
 	return decode[option.Rule](
 		map[string]any{"clash_mode": ModeWhitelist, "ip_is_private": true, "action": "route", "outbound": p.Direct},
-		map[string]any{"clash_mode": ModeWhitelist, "action": "route", "outbound": p.Proxy},
+		map[string]any{"clash_mode": ModeWhitelist, "action": "route", "outbound": proxy},
 	)
 }
 
@@ -159,7 +170,7 @@ func overlayDNSRules(dns *option.DNSOptions, p Params, members []string) ([]opti
 		rules = append(rules, conditions(map[string]any{"query_type": []string{"AAAA"}, "action": "predefined"}))
 	}
 	if len(members) < 2 {
-		rules = append(rules, conditions(map[string]any{"action": "route", "server": p.DNSRemote}))
+		rules = append(rules, conditions(map[string]any{"action": "route", "server": members[0]}))
 		return decode[option.DNSRule](rules...)
 	}
 	// Evaluates precede the race rules: an armed race rule would hold back each later non-speculative evaluate.

@@ -90,6 +90,9 @@ namespace Crown {
         quint64 zoneNetwork() const;
         // The core answered the last poll of this connection.
         bool hasState() const { return m_hasState; }
+        // While the core routes by the whitelist rules through its copy of «Авто» with the servers for whitelists first
+        // (core/crown/overlay), the copy's tag: its selected member is the server then. Empty otherwise.
+        QString whitelistSelector() const;
 
         // Main thread: the user chose a traffic mode or a server. The core gets the new inputs now, and a check when the
         // choice is «Авто» (chooseAuto) or a configuration for whitelists. Calls on one turn of the event loop are one.

@@ -383,6 +383,46 @@ func TestReturnToOrdinaryServerChecksOnce(t *testing.T) {
 	})
 }
 
+// The user's report «сеть перешла в БС, сервер БС выбран, роутинг остался Smart»: an ordinary server that failed
+// for a while in an ordinary network moved «Авто» to a server for whitelists, and its 3 hint checks, all ordinary, used
+// up the count of the network. When whitelists came later and «Авто» fell back again, no check ran and the rules of
+// the routing profile stayed. Each fall back now gets its checks.
+func TestEveryFallBackToTheWhitelistTierGetsItsCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.prober.set(netA, answer{result: normalNet, delay: 2 * time.Second})
+		h.w.StartSession()
+		synctest.Wait()
+		core := h.attach()
+		onTier := func(priority int) group.AutoSelectorStatus {
+			return group.AutoSelectorStatus{
+				Tag: "auto", Phase: "ready", RoundsCompleted: 2, MembersTotal: 2, MembersProbed: 2, MembersAlive: 1,
+				Selected: "member", Members: []group.AutoSelectorMemberStatus{{Tag: "member", Selected: true, Priority: priority}},
+			}
+		}
+		core.setSelectors(onTier(0))
+		h.step(5 * time.Minute)
+
+		// An ordinary server fails for a while: «Авто» on a server for whitelists, the checks find an ordinary network.
+		core.setSelectors(onTier(1))
+		h.step(2 * time.Minute)
+		core.setSelectors(onTier(0))
+		h.step(2 * time.Minute)
+		h.expectLogged("hint 3/3")
+		h.expectSwitches(core)
+
+		// Whitelists come: «Авто» falls back again, a check finds them and the whitelist rules follow.
+		h.prober.set(netA, answer{result: whitelistNet, delay: 2 * time.Second})
+		checks := h.prober.count(netA)
+		core.setSelectors(onTier(1))
+		h.step(10 * time.Second)
+		if got := h.prober.count(netA); got != checks+1 {
+			t.Fatalf("A checked %d times after the fall back, want one check more than %d", got, checks)
+		}
+		h.expectSwitches(core, wl)
+	})
+}
+
 // FolkiDevv/Crown#143: the end of the session (a disconnect or a failed start) cancels the check in flight.
 func TestSessionEndCancelsTheCheck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

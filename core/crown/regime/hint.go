@@ -3,9 +3,10 @@ package regime
 // Whether the running managed auto-selector hints that the network turned whitelists on, or off, without a network
 // change (traffic-modes «Моменты проверки белых списков»), so the «Авто» watcher checks the network now instead of at
 // the next timer (in Wi-Fi: instead of never). The core learns it first: in a mobile network none of its servers
-// answers any more, or «Авто» fell back to its second tier, the servers for whitelists; in any network, with
-// whitelists found there, «Авто» went back to an ordinary server of its first tier by itself. Ports
-// S/regime/SelectorHint.kt.
+// answers any more; in any network «Авто» fell back to its second tier, the servers for whitelists, or, with
+// whitelists found there, went back to an ordinary server of its first tier by itself. Ports
+// S/regime/SelectorHint.kt, except that the fall back hints in any network, not only in a mobile one: whitelists reach
+// a Wi-Fi network too (a router or a phone that shares a mobile network).
 
 const (
 	// HintMinIntervalMs: one check on a hint at most this often after the last check of any reason.
@@ -15,7 +16,8 @@ const (
 	// its servers for them.
 	HintMinIntervalAfterNormalMs int64 = 15_000
 	// HintMaxInRow is how many hint checks in one network may end with the same result in a row, so a dead server
-	// cannot loop them.
+	// cannot loop them. A move of «Авто» to the other tier starts the count again (HintTierChanged): ordinary servers
+	// that keep failing and coming back get a check on each fall back, still no more often than the intervals above.
 	HintMaxInRow = 3
 )
 
@@ -132,6 +134,14 @@ func HintReturned[N comparable](last *TierSeen[N], now TierSeen[N]) bool {
 	return *last == up
 }
 
+// HintTierChanged reports whether «Авто» moved to the other tier: the last tier signal seen (last, nil = none) was the
+// other one, of the same selector in the same network. A move is a new event, and the hint checks it asks for do not
+// count those of the tier before (HintMaxInRow): one fall back in an ordinary network, which its checks find ordinary,
+// must not leave the whitelists that come later without a check.
+func HintTierChanged[N comparable](last *TierSeen[N], now TierSeen[N]) bool {
+	return last != nil && last.Network == now.Network && last.SelectorTag == now.SelectorTag && last.Reason != now.Reason
+}
+
 // HintAnswered reports whether the result of this run in force in this network (regime, nil = none known) already
 // answers reason, so the watcher drops it: whitelists are found already, or an ordinary network is.
 func HintAnswered(reason HintReason, regime *Regime) bool {
@@ -167,8 +177,9 @@ func HintDecide(in HintInput) HintReason {
 			reason = HintNoneAlive
 		}
 	case HintWhitelistTier:
-		// Only «Авто» has the servers for whitelists in its second tier («Авто · белые списки» the ordinary ones).
-		if in.Cellular && tag == in.AutoTag && !in.WhitelistsDetected {
+		// Only «Авто» has the servers for whitelists in its second tier («Авто · белые списки» the ordinary ones). In any
+		// network: whitelists in a Wi-Fi network would otherwise keep the routing profile's rules on a server for them.
+		if tag == in.AutoTag && !in.WhitelistsDetected {
 			reason = HintWhitelistTier
 		}
 	case HintOrdinaryTier:

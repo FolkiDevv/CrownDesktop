@@ -200,11 +200,44 @@ func TestWayBackWaitsAMinuteAndStopsAfterTheLimit(t *testing.T) {
 	assertHint(t, "", change(base, func(in *HintInput) { in.HintsInRow = HintMaxInRow }))
 }
 
-func TestTheOtherHintsStayMobileOnly(t *testing.T) {
+// No server answering stays a hint of a mobile network only.
+func TestNoneAliveStaysMobileOnly(t *testing.T) {
 	ordinary := change(liftInput(healthy), func(in *HintInput) { in.WhitelistsDetected = false })
-	assertHint(t, "", change(ordinary, func(in *HintInput) { in.Status = secondTier }))
 	assertHint(t, "", change(ordinary, func(in *HintInput) { in.Status = noneAlive }))
-	assertHint(t, HintWhitelistTier, change(ordinary, func(in *HintInput) { in.Status, in.Cellular = secondTier, true }))
+	assertHint(t, HintNoneAlive, change(ordinary, func(in *HintInput) { in.Status, in.Cellular = noneAlive, true }))
+}
+
+// The user's report of Crown 1.0.0-pre.16 on Wi-Fi: «Авто» fell back to a server for whitelists 3–7 s after whitelists
+// came, and the routing stayed «Умный», since only a mobile network asked for a check on it. The fall back hints in
+// any network.
+func TestFallBackToTheWhitelistTierHintsInWiFi(t *testing.T) {
+	wifi := change(liftInput(healthy), func(in *HintInput) { in.WhitelistsDetected, in.Status = false, secondTier })
+	assertHint(t, HintWhitelistTier, wifi)
+	assertHint(t, HintWhitelistTier, change(wifi, func(in *HintInput) { in.Cellular = true }))
+	// Found already, nothing to check.
+	assertHint(t, "", change(wifi, func(in *HintInput) { in.WhitelistsDetected = true }))
+}
+
+func TestTierChanged(t *testing.T) {
+	seen := func(network int, tag string, reason HintReason) *TierSeen[int] {
+		return &TierSeen[int]{Network: network, SelectorTag: tag, Reason: reason}
+	}
+	for _, c := range []struct {
+		last *TierSeen[int]
+		now  TierSeen[int]
+		want bool
+	}{
+		{nil, *seen(1, autoTag, HintWhitelistTier), false},
+		{seen(1, autoTag, HintOrdinaryTier), *seen(1, autoTag, HintWhitelistTier), true},
+		{seen(1, autoTag, HintWhitelistTier), *seen(1, autoTag, HintOrdinaryTier), true},
+		{seen(1, autoTag, HintWhitelistTier), *seen(1, autoTag, HintWhitelistTier), false},
+		{seen(2, autoTag, HintOrdinaryTier), *seen(1, autoTag, HintWhitelistTier), false},
+		{seen(1, autoWhitelistTag, HintOrdinaryTier), *seen(1, autoTag, HintWhitelistTier), false},
+	} {
+		if got := HintTierChanged(c.last, c.now); got != c.want {
+			t.Errorf("HintTierChanged(%v, %+v) = %v, want %v", deref(c.last), c.now, got, c.want)
+		}
+	}
 }
 
 func TestAfterAnOrdinaryNetworkAHintAtWhitelistsWaitsFifteenSeconds(t *testing.T) {

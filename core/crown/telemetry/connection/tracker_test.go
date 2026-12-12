@@ -320,6 +320,36 @@ func TestAutoSwitchesAndTheProbesOfOwnMembers(t *testing.T) {
 	assertNoForeign(t, r.all())
 }
 
+// The copy of «Авто» the whitelist rules run counts its own probes and switches: reading it after «Авто» is no switch
+// and its counters no probes, only its next reading is.
+func TestAnotherSelectorStartsOver(t *testing.T) {
+	tr, r := testTracker(t)
+	plan := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
+	tr.Starting(plan)
+	tr.Connected(nil)
+	s := tr.session
+	ctx := context.Background()
+	at := tr.now()
+	reading := func(tag, selected string, probesA, probesB int, ok time.Time) group.AutoSelectorStatus {
+		a, b := member("m-a", "ok", probesA, 120), member("m-b", "ok", probesB, 90)
+		a.LastOK, b.LastOK = ok, ok
+		st := status(selected, "initial", a, b)
+		st.Tag = tag
+		return st
+	}
+	tr.sample(ctx, s, reading("Авто", "m-a", 10, 2, at))
+	tr.sample(ctx, s, reading("Авто-whitelist", "m-b", 30, 40, at.Add(time.Second)))
+	if n := closeAll(tr); n != 0 {
+		t.Fatalf("%d latency events from the counters of another selector", n)
+	}
+	assertTypes(t, r, ConnectAttemptType)
+	tr.sample(ctx, s, reading("Авто-whitelist", "m-b", 30, 41, at.Add(2*time.Second)))
+	if n := closeAll(tr); n != 1 {
+		t.Fatal(n)
+	}
+	assertTypes(t, r, ConnectAttemptType, ServerLatencyType)
+}
+
 // closeAll turns every window into events, the running one too.
 func closeAll(tr *Tracker) int {
 	tr.access.Lock()

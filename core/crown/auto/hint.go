@@ -33,6 +33,9 @@ func (w *Watcher) onSelectorPoll(s *session) {
 		if regime.HintReturned(s.lastTier, seen) {
 			s.returned, s.returnedNetwork = &now, h
 		}
+		if regime.HintTierChanged(s.lastTier, seen) {
+			s.hintsInRow = 0
+		}
 		s.lastTier = &seen
 	}
 	if signal == "" {
