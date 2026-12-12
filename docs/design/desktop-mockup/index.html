@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crown Desktop макет</title>
-<meta name="claude:search" content="Кликабельный макет простого интерфейса Crown для компьютера: окно с боковой навигацией «Главная», «Серверы», «Настройки» на условном рабочем столе с панелью задач и значком в трее. Можно подключаться, выбирать серверы и режимы трафика, добавлять подписки, открывать меню трея и переключать темы. Похоже на прототип настольного VPN-клиента в стиле Material 3.">
+<meta name="claude:search" content="Кликабельный макет простого интерфейса Crown для компьютера: окно с боковой навигацией «Главная», «Серверы», «Маршрутизация», «Настройки» на условном рабочем столе с панелью задач и значком в трее. Можно подключаться, выбирать серверы и режимы трафика, добавлять подписки, открывать меню трея и переключать темы. Похоже на прототип настольного VPN-клиента в стиле Material 3.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* VOICE work: прототип продукта на утверждение
@@ -73,7 +73,7 @@ button{font:inherit;color:inherit}
 .dot.on{background:var(--pri)}
 .dot.warn{background:var(--warn)}
 .main{flex:1;min-width:0;overflow:auto;padding:22px 28px 28px;position:relative}
-@media(max-width:720px){.nav{width:72px;padding:12px 8px;align-items:center}.addbtn{padding:0;width:48px;justify-content:center;align-self:center}.addbtn span,.navfoot span{display:none}.navi{flex-direction:column;justify-content:center;gap:2px;height:56px;width:60px;padding:0;border-radius:16px;font-size:11px}.main{padding:16px}}
+@media(max-width:720px){.nav{width:96px;padding:12px 6px;align-items:center}.addbtn{padding:0;width:48px;justify-content:center;align-self:center}.addbtn span,.navfoot span{display:none}.navi{flex-direction:column;justify-content:center;gap:2px;height:56px;width:84px;padding:0;border-radius:16px;font-size:11px}.main{padding:16px}}
 
 /* общие элементы */
 .ic{flex:none;display:block}
@@ -188,6 +188,39 @@ button.srow:hover{background:var(--c2)}
 .badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--c4);color:var(--on-sv);white-space:nowrap}
 .foot{font-size:12px;color:var(--on-sv);margin:18px 4px 0}
 
+/* маршрутизация */
+.seg.sm button{padding:5px 11px}
+.srow.child{background:var(--c0);min-height:48px;padding-left:32px}
+.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12px;color:var(--on-sv);overflow-wrap:anywhere}
+.appico{width:32px;height:32px;border-radius:8px;background:var(--c4);color:var(--on);display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}
+.badge.warn{background:var(--warn-c);color:var(--on-warn)}
+.badge.vpn,.badge.rec{background:var(--pri-c);color:var(--on-pri-c)}
+.ruleacts{display:flex;gap:8px;flex-wrap:wrap;margin:0 4px 4px}
+.subh{margin:12px 4px 6px;font-size:13px;font-weight:600}
+.subh span{font-weight:400;color:var(--on-sv)}
+.dim{opacity:.5}
+.mrow .val{font-size:12px;color:var(--on-sv);white-space:nowrap;text-align:right}
+.dlg.wide{width:min(620px,100%)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* онбординг */
+.onb{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.onb.narrow{max-width:640px}
+.onb h2{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}
+.onb>p{margin:0}
+.mcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}
+@media(max-width:900px){.mcards{grid-template-columns:minmax(0,1fr)}}
+.mcard{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:18px;background:var(--c2);border:2px solid transparent;text-align:left;cursor:pointer}
+.mcard:hover{background:var(--c3)}
+.mcard[aria-checked=true]{border-color:var(--pri);background:var(--c1)}
+.mhead{display:flex;align-items:center;gap:10px}
+.pc{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.pc>span{display:flex;gap:8px;align-items:flex-start}
+.pc .ic{margin-top:2px}
+.pc .pro .ic{color:var(--good)}
+.pc .con .ic{color:var(--warn)}
+.onbacts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap}
+
 /* диалоги и всплывающие сообщения */
 .scrim{position:absolute;inset:36px 0 0 0;background:var(--scrim);display:grid;place-items:center;padding:16px;z-index:5}
 .dlg{width:min(480px,100%);max-height:100%;overflow:auto;background:var(--c3);color:var(--on);border-radius:24px;padding:22px 22px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
@@ -293,7 +326,7 @@ button.tico:hover{background:var(--menu-hover)}
   <header class="top">
     <div>
       <h1>Crown для компьютера: макет простого интерфейса</h1>
-      <p>Одно окно с боковой навигацией, трей как основной способ управления. Всё кликается: подключение, серверы, режимы, импорт, меню трея. Данные в макете вымышленные.</p>
+      <p>Одно окно с боковой навигацией, трей как основной способ управления. Всё кликается: подключение, серверы, маршрутизация, импорт, онбординг, меню трея. Данные в макете вымышленные.</p>
     </div>
   </header>
 
@@ -324,6 +357,8 @@ button.tico:hover{background:var(--menu-hover)}
         <button class="chip" data-act="copy" data-arg="sub">Скопировать подписку</button>
         <button class="chip" data-act="copy" data-arg="vless">Скопировать vless://</button>
         <button class="chip" data-act="copy" data-arg="junk">Скопировать текст</button>
+        <button class="chip" data-act="onbDemo" data-arg="new">Онбординг новой установки</button>
+        <button class="chip" data-act="onbDemo" data-arg="upd">Экран о маршрутизации после обновления</button>
         <button class="chip" data-act="trayMenu">Меню трея</button>
         <button class="chip" data-act="osTheme" id="osThemeBtn">Тема системы</button>
       </div>
@@ -385,8 +420,16 @@ button.tico:hover{background:var(--menu-hover)}
       <h3>&nbsp;</h3>
       <ul>
         <li>Подписка: остаток трафика, срок, сообщения, лимит устройств, HWID и User-Agent.</li>
-        <li>Настройки: режимы, TUN или системный прокси, темы, «Расширенный режим» и классический интерфейс.</li>
+        <li>Настройки: способ подключения, темы, «Расширенный режим» и классический интерфейс.</li>
         <li>Трей: подключение, выбор сервера и режима.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>На обсуждении, не утверждено</h3>
+      <ul>
+        <li>Раздел «Маршрутизация»: режим трафика, сервисы, свои правила для программ и сайтов. Состав списка сервисов уточняется.</li>
+        <li>Третий способ подключения «Только прокси».</li>
+        <li>Онбординг: выбор способа подключения и экран о маршрутизации (кнопки в «Событиях»).</li>
       </ul>
     </div>
   </div>
@@ -422,8 +465,11 @@ const P={
   grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
-  x:'<path d="M6 6l12 12M18 6 6 18"/>'
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  minus:'<path d="M5 12h14"/>',
+  plug:'<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>'
 };
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ic=(n,s=20,fill)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="${fill||'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 const $=s=>document.querySelector(s);
 const pl=(n,f)=>{const a=n%10,b=n%100;return n+' '+(a===1&&b!==11?f[0]:a>=2&&a<=4&&(b<12||b>14)?f[1]:f[2])};
@@ -455,6 +501,37 @@ const NOTICES={
   expired:{c:'err',t:'Подписка MyVPN закончилась',x:'Срок закончился 9 декабря. Продлите её — когда вернётесь в Crown, подписка проверится сама.',a:[['cabinet','Продлить']]}
 };
 const MY0=()=>[{id:'m1',name:'Домашний VPS',cc:'FI',ping:66}];
+const PORT='127.0.0.1:2080';
+/* способ подключения: ключ, значок, название, суть, плюсы, минусы */
+const METHODS=[
+  ['tun','monitor','Весь компьютер (TUN)','Через VPN идёт весь трафик компьютера.',['Работают все программы: браузеры, мессенджеры, игры','Ничего не нужно настраивать'],['Один раз понадобится разрешение администратора','Игры и загрузки тоже могут пойти через VPN — это правится в «Маршрутизации»']],
+  ['proxy','globe','Системный прокси','Через VPN идут программы, которые учитывают настройку прокси в системе.',['Не нужны права администратора','Игры идут напрямую: пинг не растёт'],['Работает в браузерах, но не во всех программах','Голос в Discord и игры идут мимо VPN']],
+  ['port','plug','Только прокси','Crown ждёт подключений на '+PORT+' и ничего не меняет в системе.',['Crown ничего не меняет в системе','Вы сами решаете, какая программа идёт через VPN'],['Каждую программу нужно настроить вручную: указать в ней адрес прокси']]
+];
+const METHOD_CHIP={tun:'Весь компьютер · TUN',proxy:'Системный прокси',port:'Только прокси · '+PORT};
+/* сервисы маршрутизации: группы раскрываются, у игр третьим полем имя процесса */
+const GROUPS={
+  launchers:{t:'Игры и лаунчеры',d:'магазин, вход и загрузки',items:[['steam','Steam'],['epic','Epic Games'],['battlenet','Battle.net'],['riot','Riot Games'],['ea','EA'],['ubisoft','Ubisoft'],['xbox','Xbox'],['playstation','PlayStation'],['minecraft','Minecraft'],['faceit','FACEIT'],['hoyoverse','HoYoverse'],['wargaming','Wargaming']]},
+  games:{t:'Популярные игры',d:'сама игра, по имени процесса',items:[['cs2','Counter-Strike 2','cs2.exe'],['dota2','Dota 2','dota2.exe'],['pubg','PUBG: Battlegrounds','TslGame.exe'],['apex','Apex Legends','r5apex.exe'],['valorant','Valorant','VALORANT-Win64-Shipping.exe'],['fortnite','Fortnite','FortniteClient-Win64-Shipping.exe'],['rust','Rust','RustClient.exe'],['warthunder','War Thunder','aces.exe']]}
+};
+const SVC=[['discord','Discord','Мессенджер и голосовые каналы'],['roblox','Roblox','Игра и её лаунчер'],['telegram','Telegram','Мессенджер'],['twitch','Twitch','Стримы'],['ai','Нейросети','ChatGPT, Claude, Gemini и другие']];
+const SVC0=()=>{const o={};Object.values(GROUPS).forEach(g=>g.items.forEach(i=>o[i[0]]='direct'));SVC.forEach(s=>o[s[0]]='vpn');return o};
+/* программы для выбора: название, процесс, путь, трафик через VPN, состояние, папка (если она меняется при обновлении) */
+const APPS=[
+  ['Deadlock','deadlock.exe','D:\\SteamLibrary\\steamapps\\common\\Deadlock\\game\\bin\\win64\\deadlock.exe','1,8 ГБ через VPN','Запущена'],
+  ['qBittorrent','qbittorrent.exe','C:\\Program Files\\qBittorrent\\qbittorrent.exe','940 МБ через VPN','Запущена'],
+  ['Zoom','Zoom.exe','C:\\Users\\anna\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe','210 МБ через VPN',''],
+  ['Discord','Discord.exe','C:\\Users\\anna\\AppData\\Local\\Discord\\app-1.0.9175\\Discord.exe','96 МБ через VPN','Запущена','C:\\Users\\anna\\AppData\\Local\\Discord'],
+  ['Яндекс Музыка','Яндекс Музыка.exe','C:\\Users\\anna\\AppData\\Local\\Programs\\YandexMusic\\Яндекс Музыка.exe','12 МБ через VPN',''],
+  ['Мир танков','WorldOfTanks.exe','E:\\Games\\Tanki\\win64\\WorldOfTanks.exe','4 МБ через VPN','']
+];
+const RULES0=()=>[
+  {id:'r1',kind:'app',to:'direct',name:'qBittorrent',path:'C:\\Program Files\\qBittorrent\\qbittorrent.exe'},
+  {id:'r2',kind:'app',to:'direct',name:'Мир танков',path:'D:\\Games\\Tanki\\win64\\WorldOfTanks.exe',missing:true},
+  {id:'r3',kind:'site',to:'direct',name:'portal.rabota.example'},
+  {id:'r4',kind:'site',to:'vpn',name:'forum.example'}
+];
+const toTxt=to=>to==='direct'?'напрямую':'через VPN';
 const root=document.documentElement,mq=matchMedia('(prefers-color-scheme: dark)');
 const sysDark=()=>root.dataset.theme?root.dataset.theme==='dark':mq.matches;
 
@@ -462,6 +539,7 @@ const S={scn:'normal',running:true,win:'open',classic:false,classicMenu:false,se
   conn:'off',since:0,server:'auto',mode:'auto',net:'normal',problem:false,notice:'',method:'tun',theme:'system',osDark:sysDark(),
   advanced:false,subAll:false,expanded:{},pings:'cold',clip:null,clipSeen:null,firstClose:true,autostart:true,autoconnect:false,
   autoupdate:true,updDaily:true,updBeta:true,updated:{myvpn:'Обновлено 12 минут назад',reserve:'Обновлено только что'},
+  svc:SVC0(),rt:{},rules:RULES0(),onb:null,onbNew:false,
   dlg:null,snack:'',toast:null,tray:false,traySub:'',browser:false};
 const T={};
 let clipN=0,lastDlg=null;
@@ -532,7 +610,7 @@ function navHTML(){
   const ft={off:'VPN выключен',connecting:'Подключение…',on:'Защищено',reconnecting:'Переподключение…'}[S.conn];
   return `<nav class="nav" aria-label="Разделы">
     <button class="addbtn" data-act="add" aria-label="Добавить сервер">${ic('plus',22)}<span>Добавить</span></button>
-    ${it('home','home','Главная')}${it('servers','globe','Серверы')}${it('settings','sliders','Настройки')}
+    ${it('home','home','Главная')}${it('servers','globe','Серверы')}${it('routing','route','Маршрутизация')}${it('settings','sliders','Настройки')}
     <div class="navfoot"><i class="dot ${dc}"></i><span>${ft}</span></div></nav>`;
 }
 function noticeHTML(){
@@ -551,13 +629,13 @@ function homeHTML(){
       <div class="status" role="status"><p class="st ${S.conn==='on'?'ok':''}">${st[0]}</p><p class="ss">${st[1]}</p></div>
       <div class="chiprow">
         ${S.conn==='on'?`<span class="ochip">${ic('down',16)}<span id="spdD">${s[0]}</span></span><span class="ochip">${ic('up',16)}<span id="spdU">${s[1]}</span></span>`:''}
-        <button class="ochip" data-act="nav" data-arg="settings" title="Способ подключения">${ic(S.method==='tun'?'monitor':'globe',16)}${S.method==='tun'?'Весь компьютер · TUN':'Системный прокси'}</button>
+        <button class="ochip" data-act="nav" data-arg="settings" title="Способ подключения">${ic(METHODS.find(m=>m[0]===S.method)[1],16)}${METHOD_CHIP[S.method]}</button>
       </div>
     </section>
     ${problem}${noticeHTML()}
     <div class="cards">
       <button class="card" data-act="nav" data-arg="servers"><span class="av">${ic('spark',22)}</span><span class="rt"><span class="lbl">Сервер</span><span class="ttl">${sn}</span><span class="sub">${ss}</span></span>${ic('chevR',22)}</button>
-      <button class="card ${mv.w?'warn':''}" data-act="modes"><span class="av">${ic('route',22)}</span><span class="rt"><span class="lbl">Что идёт через VPN</span><span class="ttl">${mv.t}</span><span class="sub">${mv.s}</span></span>${ic('chevR',22)}</button>
+      <button class="card ${mv.w?'warn':''}" data-act="nav" data-arg="routing"><span class="av">${ic('route',22)}</span><span class="rt"><span class="lbl">Что идёт через VPN</span><span class="ttl">${mv.t}</span><span class="sub">${mv.s}</span></span>${ic('chevR',22)}</button>
     </div>
   </div>`;
 }
@@ -569,12 +647,12 @@ function welcomeHTML(){
     <div class="whereis"><b>Где взять ссылку?</b><p>Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её — Crown сам предложит добавить. Файл или картинку с QR-кодом можно перетащить в это окно.</p></div></div>`;
 }
 function rowSel(v){return S.server===v?' sel':''}
-const chk=v=>S.server===v?ic('check',18):'';
+const rad=v=>`<button class="iconbtn" tabindex="-1" aria-hidden="true" data-act="pick" data-arg="${v}"><span class="radio${S.server===v?' on':''}"></span></button>`;
 function serversHTML(){
   const head=`<div class="pagehead"><h2>Серверы</h2><div class="ph-acts">${S.pings==='warming'?'<span class="muted">Проверяем задержку…</span>':''}<button class="btn tonal" data-act="add">${ic('plus',18)}Добавить</button></div></div>`;
   if(!anyServer())return head+`<div class="empty"><p>Серверов пока нет.</p><button class="btn" data-act="add">Добавить сервер</button></div>`;
   const now=S.conn==='on'?'Сейчас: '+serverShort().replace('Авто · ',''):'Лучший рабочий сервер выбирается сам';
-  let h=head+`<div class="list" style="margin-top:10px"><div class="row${rowSel('auto')}"><button class="rowmain" data-act="pick" data-arg="auto"><span class="cc pri">${ic('spark',18)}</span><span class="rt"><span class="ttl">Авто</span><span class="sub">${S.server==='auto'?now:'Лучший рабочий сервер выбирается сам'}</span></span>${chk('auto')}</button></div></div>`;
+  let h=head+`<div class="list" style="margin-top:10px"><div class="row${rowSel('auto')}"><button class="rowmain" role="radio" aria-checked="${S.server==='auto'}" data-act="pick" data-arg="auto"><span class="cc pri">${ic('spark',18)}</span><span class="rt"><span class="ttl">Авто</span><span class="sub">${S.server==='auto'?now:'Лучший рабочий сервер выбирается сам'}</span></span></button><span style="width:40px"></span>${rad('auto')}</div></div>`;
   S.subs.forEach(id=>{
     const s=SUBS[id];
     const traffic=s.total?`<div class="meter" role="img" aria-label="Осталось ${s.left} из ${s.total} ГБ"><span style="width:${Math.round(s.left/s.total*100)}%"></span></div><span class="sub">Осталось ${s.left} из ${s.total} ГБ · действует до ${s.until}</span>`:`<span class="sub">Трафик без ограничений · действует до ${s.until}</span>`;
@@ -585,20 +663,20 @@ function serversHTML(){
       ${id==='myvpn'?noticeHTML():''}</div><div class="list">`;
     s.countries.forEach(c=>{
       const key=id+':'+c.cc,open=!!S.expanded[key],cv='c:'+key;
-      h+=`<div class="row${rowSel(cv)}"><button class="rowmain" data-act="pick" data-arg="${cv}"><span class="cc">${c.cc}</span><span class="rt"><span class="ttl">${c.name}</span><span class="sub">${S.server===cv?'Лучший сервер страны':pl(c.srv.length,SRV)}</span></span>${chk(cv)}${pingHTML(bestOf(c))}</button><button class="iconbtn" data-act="expand" data-arg="${key}" aria-expanded="${open}" aria-label="${open?'Скрыть серверы':'Показать серверы'}: ${c.name}">${ic(open?'chevU':'chevD',20)}</button></div>`;
-      if(open)c.srv.forEach((sv,i)=>{const v='s:'+key+':'+i;h+=`<div class="row child${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="rt"><span>${sv[0]}</span></span>${chk(v)}${pingHTML(sv[1])}</button><span style="width:40px"></span></div>`});
+      h+=`<div class="row${rowSel(cv)}"><button class="rowmain" role="radio" aria-checked="${S.server===cv}" data-act="pick" data-arg="${cv}"><span class="cc">${c.cc}</span><span class="rt"><span class="ttl">${c.name}</span><span class="sub">${S.server===cv?'Лучший сервер страны':pl(c.srv.length,SRV)}</span></span>${pingHTML(bestOf(c))}</button><button class="iconbtn" data-act="expand" data-arg="${key}" aria-expanded="${open}" aria-label="${open?'Скрыть серверы':'Показать серверы'}: ${c.name}">${ic(open?'chevU':'chevD',20)}</button>${rad(cv)}</div>`;
+      if(open)c.srv.forEach((sv,i)=>{const v='s:'+key+':'+i;h+=`<div class="row child${rowSel(v)}"><button class="rowmain" role="radio" aria-checked="${S.server===v}" data-act="pick" data-arg="${v}"><span class="rt"><span>${sv[0]}</span></span>${pingHTML(sv[1])}</button><span style="width:40px"></span>${rad(v)}</div>`});
     });
     h+='</div>';
   });
   if(S.my.length){
     h+=`<div class="sec-h"><h3>Мои серверы</h3><span class="sub">Добавлены по ссылке</span></div><div class="list">`;
-    [...S.my].sort((a,b)=>a.name.localeCompare(b.name,'ru')).forEach(m=>{const v='m:'+m.id;h+=`<div class="row${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="cc">${m.cc}</span><span class="rt"><span class="ttl">${m.name}</span></span>${chk(v)}${pingHTML(m.ping)}</button></div>`});
+    [...S.my].sort((a,b)=>a.name.localeCompare(b.name,'ru')).forEach(m=>{const v='m:'+m.id;h+=`<div class="row${rowSel(v)}"><button class="rowmain" role="radio" aria-checked="${S.server===v}" data-act="pick" data-arg="${v}"><span class="cc">${m.cc}</span><span class="rt"><span class="ttl">${m.name}</span></span>${pingHTML(m.ping)}</button><span style="width:40px"></span>${rad(v)}</div>`});
     h+='</div>';
   }
   const wl=wlAll();
   if(wl.length){
     h+=`<div class="sec-h"><h3>Для белых списков</h3></div><p class="hint2">Работают, когда сеть пропускает только сайты из белых списков — например, мобильный интернет через модем или телефон. «Авто» включит их сам.</p><div class="list">`;
-    wl.forEach(w=>{const v='w:'+w.id+':'+w.i;h+=`<div class="row${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="cc">RU</span><span class="rt"><span class="ttl">${w.name}</span><span class="sub">${SUBS[w.id].name}</span></span>${chk(v)}${pingHTML(w.ping)}</button></div>`});
+    wl.forEach(w=>{const v='w:'+w.id+':'+w.i;h+=`<div class="row${rowSel(v)}"><button class="rowmain" role="radio" aria-checked="${S.server===v}" data-act="pick" data-arg="${v}"><span class="cc">RU</span><span class="rt"><span class="ttl">${w.name}</span><span class="sub">${SUBS[w.id].name}</span></span>${pingHTML(w.ping)}</button><span style="width:40px"></span>${rad(v)}</div>`});
     h+='</div>';
   }
   return h;
@@ -606,14 +684,14 @@ function serversHTML(){
 const sw=(k,t,s)=>`<button class="srow" role="switch" aria-checked="${!!S[k]}" data-act="toggle" data-arg="${k}"><span class="rt"><span class="ttl">${t}</span><span class="sub">${s}</span></span><span class="sw ${S[k]?'on':''}"></span></button>`;
 const segBtn=(act,arg,cur,label,icon)=>`<button data-act="${act}" data-arg="${arg}" aria-pressed="${cur===arg}">${icon?ic(icon,16):''}${label}</button>`;
 function settingsHTML(){
-  const mt=S.method==='tun'?'Через VPN идёт весь трафик компьютера. Работает через службу Crown, права администратора при подключении не нужны.':'Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.';
+  const mt={tun:'Через VPN идёт весь трафик компьютера. Работает через службу Crown, права администратора при подключении не нужны.',proxy:'Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.',port:'Crown ничего не меняет в системе. Через VPN идут только программы, в которых вы сами указали адрес прокси.'}[S.method];
   return `<div class="settings"><div class="pagehead"><h2>Настройки</h2></div>
   <button class="repair" data-act="repair">${ic('wrench',24)}<span class="rt"><span class="ttl">Что-то не работает?</span><span class="sub">«Починка» найдёт причину и исправит, что сможет</span></span>${ic('chevR',22)}</button>
   <div class="sec-h"><h3>Подключение</h3></div>
   <div class="group">
-    <button class="srow" data-act="modes"><span class="rt"><span class="ttl">Режим трафика</span><span class="sub">${MODES.find(m=>m[0]===S.mode)[2]}</span></span><span class="val">${modeName()}</span>${ic('chevR',20)}</button>
     <div class="srow col"><span class="rt" style="flex-basis:260px"><span class="ttl">Способ подключения</span><span class="sub">${mt}</span></span>
-      <div class="seg" role="group" aria-label="Способ подключения">${segBtn('method','tun',S.method,'Весь компьютер (TUN)','monitor')}${segBtn('method','proxy',S.method,'Системный прокси','globe')}</div></div>
+      <div class="seg" role="group" aria-label="Способ подключения">${METHODS.map(m=>segBtn('method',m[0],S.method,m[2],m[1])).join('')}</div></div>
+    ${S.method==='port'?`<div class="srow col"><span class="rt" style="flex-basis:220px"><span class="ttl">Адрес прокси</span><span class="sub">HTTP и SOCKS5. Укажите его в настройках нужной программы</span></span><span class="mono" style="font-size:14px">${PORT}</span><button class="btn text" data-act="copyAddr">Скопировать</button></div>`:''}
     ${sw('autostart','Запускать Crown при входе в систему','Окно не откроется: Crown появится в трее')}
     ${sw('autoconnect','Подключаться при запуске Crown','VPN включится сам, как только Crown запустится')}
     ${sw('autoupdate','Автообновление подписок','Как просит провайдер, иначе раз в сутки')}
@@ -635,6 +713,55 @@ function settingsHTML(){
     ${S.advanced?ADV.map(a=>`<button class="srow" data-act="say" data-arg="Откроется классический экран «${a[0]}»"><span class="rt"><span class="ttl">${a[0]}</span><span class="sub">${a[1]}</span></span>${ic('chevR',20)}</button>`).join('')+`<button class="srow" data-act="classicAsk"><span class="rt"><span class="ttl">Классический интерфейс</span><span class="sub">Только по указанию поддержки. При следующем запуске снова откроется новый интерфейс.</span></span>${ic('chevR',20)}</button>`:''}
   </div>
   <p class="foot">Crown 1.0.0-pre.3 · канал preview</p></div>`;
+}
+
+/* ---------- маршрутизация ---------- */
+const dirSeg=(act,key,cur,label)=>`<div class="seg sm" role="group" aria-label="${label}">${segBtn(act,key+':direct',key+':'+cur,'Напрямую')}${segBtn(act,key+':vpn',key+':'+cur,'Через VPN')}</div>`;
+function groupHTML(k){
+  const g=GROUPS[k],open=!!S.rt[k],vals=new Set(g.items.map(i=>S.svc[i[0]])),cur=vals.size===1?[...vals][0]:'';
+  const names=g.items.slice(0,3).map(i=>i[1]).join(', ')+' и ещё '+(g.items.length-3);
+  let h=`<div class="srow col"><span class="rt" style="flex-basis:220px"><span class="ttl">${g.t}</span><span class="sub">${names} · ${cur?g.d:'настроены по отдельности'}</span></span>${dirSeg('svcGroup',k,cur,g.t)}<button class="iconbtn" data-act="rtOpen" data-arg="${k}" aria-expanded="${open}" aria-label="${open?'Скрыть список':'Показать список'}: ${g.t}">${ic(open?'chevU':'chevD',20)}</button></div>`;
+  if(open)g.items.forEach(i=>{h+=`<div class="srow col child"><span class="rt" style="flex-basis:180px"><span>${i[1]}</span>${i[2]?`<span class="mono">${i[2]}</span>`:''}</span>${dirSeg('svc',i[0],S.svc[i[0]],i[1])}</div>`});
+  return h;
+}
+function ruleRow(r){
+  const sub=r.kind==='site'?'<span class="sub">Сайт и его поддомены</span>':`<span class="mono">${r.path}</span>`;
+  const miss=r.missing?`<span class="badge warn">Файл не найден</span><button class="btn text" data-act="pickApp" data-arg="${r.id}">Выбрать заново</button>`:'';
+  return `<div class="srow col"><span class="appico">${r.kind==='site'?ic('globe',18):r.name[0]}</span><span class="rt" style="flex-basis:200px"><span class="ttl">${r.name}</span>${sub}</span>${miss}<button class="iconbtn" data-act="ruleDel" data-arg="${r.id}" aria-label="Удалить правило: ${r.name}">${ic('x',18)}</button></div>`;
+}
+function ruleList(to,title,hint){
+  const L=S.rules.filter(r=>r.to===to);
+  return `<h4 class="subh">${title} <span>· ${hint}</span></h4><div class="group">${L.length?L.map(ruleRow).join(''):'<div class="srow"><span class="sub">Пока пусто</span></div>'}</div>`;
+}
+function routingHTML(){
+  const live=S.conn==='on'||S.conn==='reconnecting',wlNet=S.mode==='auto'&&S.net==='whitelist'&&live,off=S.mode==='whitelist'||wlNet;
+  const note=S.mode==='whitelist'?'В режиме «Белые списки» весь трафик идёт через VPN. Сервисы и свои правила не действуют.':wlNet?'Сейчас сеть с белыми списками: весь трафик идёт через VPN. Сервисы и свои правила снова начнут действовать в обычной сети.':'';
+  return `<div class="settings"><div class="pagehead"><h2>Маршрутизация</h2></div>
+  <p class="hint2" style="margin:0 4px">Что идёт через VPN, а что напрямую.</p>
+  ${note?`<div class="banner" role="status" style="margin-top:12px">${ic('info',22)}<div class="bx">${note}</div></div>`:''}
+  <div class="sec-h"><h3>Режим трафика</h3></div>
+  <div class="mlist" style="margin:0" role="radiogroup" aria-label="Режим трафика">${MODES.map(m=>`<button class="mrow" role="radio" aria-checked="${S.mode===m[0]}" data-act="setMode" data-arg="${m[0]}"><span class="radio ${S.mode===m[0]?'on':''}"></span><span class="rt"><span class="ttl">${m[1]}</span><span class="sub">${m[2]}</span></span></button>`).join('')}</div>
+  <div class="${off?'dim':''}">
+  <div class="sec-h"><h3>Сервисы</h3></div>
+  <p class="hint2">Готовые правила для популярных сервисов и игр. Список обновляется сам.</p>
+  <div class="group">${groupHTML('launchers')}${groupHTML('games')}${SVC.map(s=>`<div class="srow col"><span class="rt" style="flex-basis:220px"><span class="ttl">${s[1]}</span><span class="sub">${s[2]}</span></span>${dirSeg('svc',s[0],S.svc[s[0]],s[1])}</div>`).join('')}</div>
+  <div class="sec-h"><h3>Свои правила</h3></div>
+  <p class="hint2">Для программы или сайта, которых нет в списке. Свои правила важнее сервисов.</p>
+  <div class="ruleacts"><button class="btn tonal" data-act="pickApp">${ic('plus',18)}Добавить программу</button><button class="btn tonal" data-act="addSite">${ic('plus',18)}Добавить сайт</button></div>
+  ${ruleList('direct','Напрямую','мимо VPN')}${ruleList('vpn','Через VPN','всегда через него')}
+  </div></div>`;
+}
+
+/* ---------- онбординг ---------- */
+function onbHTML(){
+  if(S.onb==='method')return `<div class="onb"><p class="lbl">Шаг 1 из 2</p><h2>Как подключаться?</h2><p class="muted">Выберите способ. Его можно поменять в настройках в любой момент.</p>
+    <div class="mcards" role="radiogroup" aria-label="Способ подключения">${METHODS.map(m=>`<button class="mcard" role="radio" aria-checked="${S.method===m[0]}" data-act="onbMethod" data-arg="${m[0]}"><span class="mhead"><span class="radio ${S.method===m[0]?'on':''}"></span><span class="ttl">${m[2]}</span></span>${m[0]==='tun'?'<span class="badge rec">Подходит большинству</span>':''}<span class="sub">${m[3]}</span><span class="pc">${m[4].map(x=>`<span class="pro">${ic('check',16)}<span><span class="sr">Плюс: </span>${x}</span></span>`).join('')}${m[5].map(x=>`<span class="con">${ic('minus',16)}<span><span class="sr">Минус: </span>${x}</span></span>`).join('')}</span></button>`).join('')}</div>
+    <div class="onbacts"><button class="btn" data-act="onbNext">Далее</button></div></div>`;
+  const flow=[['Российские сайты','Банки, госуслуги, маркетплейсы открываются как обычно','direct'],['Игры и лаунчеры','Steam, Epic Games, CS2, Dota 2 и другие: пинг не растёт, трафик подписки не тратится','direct'],['Всё остальное','Сайты и программы, которым нужен VPN','vpn']];
+  return `<div class="onb narrow"><p class="lbl">${S.onbNew?'Шаг 2 из 2':'Новое в Crown'}</p><h2>${S.onbNew?'Что идёт через VPN':'Новый раздел «Маршрутизация»'}</h2><p class="muted">Crown сам делит трафик. Сейчас он настроен так:</p>
+    <div class="group" style="margin-top:8px">${flow.map(f=>`<div class="srow"><span class="rt"><span class="ttl">${f[0]}</span><span class="sub">${f[1]}</span></span><span class="badge ${f[2]==='vpn'?'vpn':''}">${f[2]==='vpn'?'Через VPN':'Напрямую'}</span></div>`).join('')}</div>
+    <div class="whereis" style="margin-top:8px"><b>Игра лагает или сайт не открывается?</b><p>Откройте раздел «Маршрутизация» и добавьте программу или сайт в свои правила: «Напрямую» — мимо VPN, «Через VPN» — всегда через него. Программу можно выбрать из списка запущенных: сверху те, что больше всего ходят через VPN.</p></div>
+    <div class="onbacts">${S.onbNew?'<button class="btn text" data-act="onbBack">Назад</button>':''}<button class="btn tonal" data-act="onbDone" data-arg="routing">Открыть «Маршрутизацию»</button><button class="btn" data-act="onbDone" data-arg="home">Готово</button></div></div>`;
 }
 function classicHTML(){
   let rows='';
@@ -658,13 +785,21 @@ function dialogHTML(d){
   if(d.k==='summary'){
     const s=SUBS[d.id];
     const on=d.first?`<p style="margin-top:12px"><b>Мы включили:</b></p><ul class="done"><li>${ic('check',18)}«Авто»: лучший сервер выбирается сам</li>${S.autoupdate?`<li>${ic('check',18)}Обновление подписки каждые ${pl(s.interval,['час','часа','часов'])}</li>`:''}<li>${ic('check',18)}Режим трафика «Авто»</li></ul>`:'<p style="margin-top:12px">Серверы подписки появились в разделе «Серверы». Остальные настройки не менялись.</p>';
-    return `<h2>Подписка добавлена</h2><dl class="kv"><dt>Подписка</dt><dd>${s.name}</dd><dt>Серверы</dt><dd>${subCounts(d.id)}</dd><dt>Трафик</dt><dd>${s.total?'Осталось '+s.left+' ГБ':'Без ограничений'}</dd><dt>Срок</dt><dd>Действует до ${s.until}</dd></dl>${on}${acts(tb('summaryDone','Готово',null,'filled'))}`;
+    return `<h2>Подписка добавлена</h2><dl class="kv"><dt>Подписка</dt><dd>${s.name}</dd><dt>Серверы</dt><dd>${subCounts(d.id)}</dd><dt>Трафик</dt><dd>${s.total?'Осталось '+s.left+' ГБ':'Без ограничений'}</dd><dt>Срок</dt><dd>Действует до ${s.until}</dd></dl>${on}${acts(tb('summaryDone',d.first?'Далее':'Готово',null,'filled'))}`;
   }
   if(d.k==='unknown')return `<h2>Это не ссылка VPN-сервиса</h2><p>Это не похоже на ссылку VPN-сервиса, поэтому ничего не добавлено. Скопируйте ссылку на подписку или сервер, которую дал ваш VPN-сервис.</p>${acts(tb('closeDlg','ОК'))}`;
   if(d.k==='link')return `<form id="linkForm"><h2>Ввести ссылку</h2><p>Ссылка на подписку или на сервер от вашего VPN-сервиса.</p><div class="field"><label for="linkField">Ссылка</label><input id="linkField" autocomplete="off" spellcheck="false" placeholder="https://… или vless://…"></div><div class="acts">${tb('closeDlg','Отмена')}<button class="btn" type="submit">Добавить</button></div></form>`;
   if(d.k==='confirm'){const s=SUBS[d.id];return `<h2>Добавить подписку?</h2><p>Браузер просит добавить подписку «${s.name}» с сайта <b>${s.host}</b>.</p><p>Добавляйте, только если доверяете её источнику. До вашего ответа Crown ничего не скачивает.</p>${acts(tb('closeDlg','Отмена'),tb('importSub','Добавить',d.id,'filled'))}`}
   if(d.k==='offer'){const t=d.id?`В буфере обмена ссылка на подписку (${SUBS[d.id].host}).`:'В буфере обмена 1 сервер.';return `<h2>Добавить из буфера обмена?</h2><p>${t}</p>${acts(tb('closeDlg','Не сейчас'),tb('paste','Добавить',null,'filled'))}`}
-  if(d.k==='modes')return `<h2>Режим трафика</h2><div class="mlist" role="radiogroup" aria-label="Режим трафика">${MODES.map(m=>`<button class="mrow" role="radio" aria-checked="${S.mode===m[0]}" data-act="setMode" data-arg="${m[0]}"><span class="radio ${S.mode===m[0]?'on':''}"></span><span class="rt"><span class="ttl">${m[1]}</span><span class="sub">${m[2]}</span></span></button>`).join('')}</div><p>Режим применяется сразу, переподключаться не нужно.</p>${acts(tb('closeDlg','Готово'))}`;
+  if(d.k==='pickApp'){
+    const fix=d.fix&&S.rules.find(r=>r.id===d.fix);
+    return `<h2>${fix?'Где теперь «'+fix.name+'»?':'Добавить программу'}</h2><p>Запущенные программы и те, что уже выходили в сеть при включённом Crown. Сверху те, что больше всего ходят через VPN.</p>
+    ${fix?'':`<div style="margin:6px 0 4px">${dirSeg('dlgTo','to',d.to,'Куда направить программу')}</div>`}
+    <div class="field"><label for="appSearch">Поиск</label><input id="appSearch" autocomplete="off" spellcheck="false" placeholder="Название или имя файла" value="${esc(d.q||'')}"></div>
+    <div class="mlist" id="appList">${APPS.map((a,i)=>`<button class="mrow" data-act="appAdd" data-arg="${i}" data-q="${esc((a[0]+' '+a[1]).toLowerCase())}"><span class="appico">${a[0][0]}</span><span class="rt"><span class="ttl">${a[0]}</span><span class="mono">${a[2]}</span>${a[5]?'<span class="sub">Папка меняется при обновлении, поэтому правило — на всю папку программы</span>':''}</span><span class="val">${a[3]}${a[4]?'<br>'+a[4]:''}</span></button>`).join('')}</div>
+    ${acts(tb('browse','Выбрать файл…'),tb('closeDlg','Отмена'))}`;
+  }
+  if(d.k==='addSite')return `<form id="siteForm"><h2>Добавить сайт</h2><p>Правило действует на сайт и все его поддомены.</p><div style="margin:6px 0 4px">${dirSeg('dlgTo','to',d.to,'Куда направить сайт')}</div><div class="field"><label for="siteField">Сайт</label><input id="siteField" autocomplete="off" spellcheck="false" placeholder="example.com" value="${esc(d.val||'')}"></div><div class="acts">${tb('closeDlg','Отмена')}<button class="btn" type="submit">Добавить</button></div></form>`;
   if(d.k==='classic')return `<h2>Открыть классический интерфейс?</h2><p>Пользуйтесь классическим интерфейсом, только если об этом прямо попросила поддержка. Изменение настроек в нём может окончательно сломать новый интерфейс: подключение, режимы и серверы перестанут работать как надо.</p><p>Выбор не запоминается: при следующем запуске откроется новый интерфейс.</p>${acts(tb('closeDlg','Отмена'),tb('classicGo','Всё равно открыть'))}`;
   if(d.k==='sub'){
     const s=SUBS[d.id];
@@ -711,7 +846,8 @@ const narrow=()=>$('#stage').clientWidth<640;
 /* ---------- отрисовка ---------- */
 function render(){
   validSel();
-  if(S.dlg&&S.dlg!==lastDlg)S.snack='';
+  const fresh=S.dlg&&S.dlg!==lastDlg;
+  if(fresh)S.snack='';
   lastDlg=S.dlg;
   if(S.tray)S.toast=null;
   const win=$('#win'),stage=$('#stage');
@@ -722,9 +858,11 @@ function render(){
   win.hidden=!S.running||S.win!=='open';
   $('#ttText').textContent=S.classic?'Crown — классический интерфейс':'Crown';
   $('#ttIco').innerHTML=ic('crown',16,'currentColor');
-  $('#appBody').innerHTML=S.classic?classicHTML():navHTML()+`<main class="main" id="main" data-sec="${S.section}">${S.section==='home'?homeHTML():S.section==='servers'?serversHTML():settingsHTML()}</main>`;
-  const nm=$('#main');if(nm&&prevSec===S.section)nm.scrollTop=scroll;
-  const dlg=$('#dlg');dlg.hidden=!S.dlg;dlg.innerHTML=S.dlg?`<div class="dlg" role="dialog" aria-modal="true">${dialogHTML(S.dlg)}</div>`:'';
+  const sec=S.onb?'onb-'+S.onb:S.section;
+  $('#appBody').innerHTML=S.classic?classicHTML():S.onb?`<main class="main" id="main" data-sec="${sec}">${onbHTML()}</main>`:navHTML()+`<main class="main" id="main" data-sec="${sec}">${S.section==='home'?homeHTML():S.section==='servers'?serversHTML():S.section==='routing'?routingHTML():settingsHTML()}</main>`;
+  const nm=$('#main');if(nm&&prevSec===sec)nm.scrollTop=scroll;
+  const dlg=$('#dlg');dlg.hidden=!S.dlg;dlg.innerHTML=S.dlg?`<div class="dlg${S.dlg.k==='pickApp'?' wide':''}" role="dialog" aria-modal="true">${dialogHTML(S.dlg)}</div>`:'';
+  appFilter();
   const sn=$('#snack');sn.hidden=!S.snack;sn.textContent=S.snack;
   const to=$('#toast');to.hidden=!S.toast;to.innerHTML=S.toast?`<span class="tile">${ic('crown',18,'currentColor')}</span><div><b>${S.toast.t}</b><p>${S.toast.x}</p></div><button class="x" data-act="toastX" aria-label="Закрыть уведомление">${ic('x',16)}</button>`:'';
   const tm=$('#traymenu');tm.hidden=!S.tray;
@@ -743,6 +881,12 @@ function render(){
   $('#osThemeBtn').textContent=S.osDark?'Система: тёмная тема':'Система: светлая тема';
   if(fk){const sel=`[data-act="${fk[0]}"]`+(fk[1]!=null?`[data-arg="${fk[1]}"]`:'');const el=document.querySelector(sel);if(el&&el!==document.activeElement&&!el.closest('[hidden]'))el.focus({preventScroll:true})}
   if(S.dlg&&S.dlg.k==='link'){const f=$('#linkField');if(f&&document.activeElement!==f)f.focus()}
+  if(fresh){const f=$('#siteField')||$('#appSearch');if(f)f.focus({preventScroll:true})}
+}
+function appFilter(){
+  const f=$('#appSearch');if(!f)return;
+  const q=f.value.trim().toLowerCase();
+  document.querySelectorAll('#appList .mrow').forEach(b=>{b.hidden=!!q&&!b.dataset.q.includes(q)});
 }
 function browserHTML(){
   const id=nextSub(),s=id?SUBS[id]:SUBS.myvpn;
@@ -770,7 +914,7 @@ function connect(){
 function showWindow(){S.running=true;S.win='open';checkOffer()}
 function checkOffer(){
   const c=S.clip;
-  if(!c||c===S.clipSeen||S.dlg||S.classic)return;
+  if(!c||c===S.clipSeen||S.dlg||S.classic||S.onb)return;
   S.clipSeen=c;
   if(c.kind==='junk')return;
   if(c.kind==='sub'){if(!c.sub||S.subs.includes(c.sub))return;S.dlg={k:'offer',id:c.sub}}
@@ -802,8 +946,8 @@ function paste(){
 }
 function scenario(k){
   ['c','i','w','r'].forEach(x=>clearTimeout(T[x]));
-  Object.assign(S,{scn:k,dlg:null,tray:false,traySub:'',classic:false,classicMenu:false,running:true,win:'open',problem:false,net:'normal',pings:'cold',section:'home',browser:false});
-  if(k==='empty'){S.subs=[];S.my=[];S.conn='off';S.server='auto';return}
+  Object.assign(S,{scn:k,dlg:null,tray:false,traySub:'',classic:false,classicMenu:false,running:true,win:'open',problem:false,net:'normal',pings:'cold',section:'home',browser:false,onb:null});
+  if(k==='empty'){S.subs=[];S.my=[];S.conn='off';S.server='auto';S.method='tun';S.svc=SVC0();S.rules=[];return}
   if(!S.subs.length)S.subs=['myvpn'];
   if(!S.my.length)S.my=MY0();
   if(k==='normal'){S.conn='off'}
@@ -826,10 +970,30 @@ const A={
   link:()=>{S.dlg={k:'link'}},
   file:()=>{S.dlg=null;snack('Откроется окно выбора файла: конфигурация, WireGuard .conf или резервная копия')},
   closeDlg:()=>{S.dlg=null;S.subAll=false},
-  summaryDone:()=>{S.dlg=null;S.section='home'},
+  summaryDone:()=>{const first=S.dlg&&S.dlg.first;S.dlg=null;S.section='home';if(first){S.onb='method';S.onbNew=true}},
   importSub:a=>importSub(a),
-  modes:()=>{S.dlg={k:'modes'}},
-  setMode:a=>{S.mode=a;S.dlg=null;snack('Режим «'+modeName()+'» включён')},
+  setMode:a=>{if(S.mode===a)return;S.mode=a;snack('Режим «'+modeName()+'» включён')},
+  svc:a=>{const [k,v]=a.split(':');S.svc[k]=v},
+  svcGroup:a=>{const [k,v]=a.split(':');GROUPS[k].items.forEach(i=>{S.svc[i[0]]=v})},
+  rtOpen:a=>{S.rt[a]=!S.rt[a]},
+  pickApp:a=>{S.dlg={k:'pickApp',to:'direct',fix:a||null}},
+  addSite:()=>{S.dlg={k:'addSite',to:'direct'}},
+  dlgTo:a=>{S.dlg.to=a.split(':')[1]},
+  appAdd:a=>{
+    const p=APPS[+a],d=S.dlg,path=p[5]?'Вся папка '+p[5]:p[2],fix=d.fix&&S.rules.find(r=>r.id===d.fix);
+    S.dlg=null;
+    if(fix){Object.assign(fix,{name:p[0],path,missing:false});snack('Правило обновлено: '+p[0]);return}
+    if(S.rules.some(r=>r.kind==='app'&&r.name===p[0])){snack('«'+p[0]+'» уже есть в своих правилах');return}
+    S.rules.push({id:'r'+Date.now(),kind:'app',to:d.to,name:p[0],path});snack(p[0]+': '+toTxt(d.to));
+  },
+  browse:()=>{S.dlg=null;snack('Откроется окно выбора файла программы')},
+  ruleDel:a=>{S.rules=S.rules.filter(r=>r.id!==a);snack('Правило удалено')},
+  copyAddr:()=>snack('Адрес '+PORT+' скопирован'),
+  onbDemo:a=>{Object.assign(S,{running:true,win:'open',classic:false,classicMenu:false,dlg:null,tray:false,traySub:'',browser:false,onb:a==='new'?'method':'routing',onbNew:a==='new'})},
+  onbMethod:a=>{S.method=a},
+  onbNext:()=>{S.onb='routing'},
+  onbBack:()=>{S.onb='method'},
+  onbDone:a=>{S.onb=null;S.section=a},
   pick:a=>{S.server=a;if(S.conn==='on')snack('Переключаемся: '+(a==='auto'?'Авто':selInfo(a).name))},
   expand:a=>{S.expanded[a]=!S.expanded[a]},
   subRefresh:a=>{S.dlg=null;S.updated[a]='Обновляем…';clearTimeout(T.r);T.r=setTimeout(()=>{S.updated[a]='Обновлено только что';render()},900)},
@@ -843,7 +1007,7 @@ const A={
   repair:()=>snack('«Починка» — этап 3 эпика, в этом макете её экрана нет'),
   say:a=>{S.dlg=null;snack(a)},
   toggle:a=>{S[a]=!S[a];if(a==='advanced'&&!S[a])S.subAll=false},
-  method:a=>{if(S.method===a)return;S.method=a;if(S.conn==='on'){startConnect();snack(a==='tun'?'Переподключаемся через TUN':'Переподключаемся через системный прокси')}},
+  method:a=>{if(S.method===a)return;S.method=a;if(S.conn==='on'){startConnect();snack({tun:'Переподключаемся через TUN',proxy:'Переподключаемся через системный прокси',port:'Переподключаемся: только прокси'}[a])}},
   theme:a=>{S.theme=a},
   classicAsk:()=>{S.dlg={k:'classic'}},
   classicGo:()=>{S.dlg=null;S.classic=true;S.classicMenu=false},
@@ -901,7 +1065,21 @@ document.addEventListener('keydown',e=>{
   if(S.dlg&&S.dlg.k!=='busy'){S.dlg=null;S.subAll=false;render()}
 });
 $('#trayIcon').addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();if(S.running){S.tray=true;render()}}});
+document.addEventListener('input',e=>{
+  if(!S.dlg)return;
+  if(e.target.id==='siteField')S.dlg.val=e.target.value;
+  if(e.target.id==='appSearch'){S.dlg.q=e.target.value;appFilter()}
+});
 document.addEventListener('submit',e=>{
+  if(e.target.id==='siteForm'){
+    e.preventDefault();
+    const v=$('#siteField').value.trim().toLowerCase().replace(/^[a-z]+:\/\//,'').replace(/[\/?#].*$/,'').replace(/^www\./,'');
+    if(!/^[a-z0-9а-яё-]+(\.[a-z0-9а-яё-]+)+$/.test(v)){snack('Это не похоже на адрес сайта. Пример: example.com');render();$('#siteField').focus();return}
+    const to=S.dlg.to;S.dlg=null;
+    if(S.rules.some(r=>r.kind==='site'&&r.name===v))snack('Такое правило уже есть');
+    else{S.rules.push({id:'r'+Date.now(),kind:'site',to,name:v});snack(v+': '+toTxt(to))}
+    render();return;
+  }
   if(e.target.id!=='linkForm')return;
   e.preventDefault();
   const v=$('#linkField').value.trim();if(!v)return;
