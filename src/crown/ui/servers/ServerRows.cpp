@@ -20,6 +20,9 @@
 namespace {
 
     constexpr qreal crownServerRowRadius = 16;
+    // Below this window width the rows are tighter, as the mockup's @media(max-width:560px): the radio stays in view at
+    // the window's minimum width.
+    constexpr int crownServerRowCompactWidth = 560;
 
     QPainterPath crownServerRowShape(const QRectF &r, bool top, bool bottom) {
         const qreal t = top ? crownServerRowRadius : 0, b = bottom ? crownServerRowRadius : 0;
@@ -77,6 +80,14 @@ namespace Crown::Ui {
         update();
     }
 
+    void ServerBadge::setCompact(bool compact) {
+        if (compact == m_compact) return;
+        m_compact = compact;
+        setFixedSize(compact ? 30 : 36, compact ? 30 : 36);
+        m_flagImage = {};
+        update();
+    }
+
     void ServerBadge::paintEvent(QPaintEvent *) {
         const auto &c = Colors();
         QPainter p(this);
@@ -85,7 +96,7 @@ namespace Crown::Ui {
         p.setBrush(m_primary ? c.primary : c.containerHighest);
         p.drawEllipse(QRectF(rect()));
         if (!m_icon.isEmpty()) {
-            const QRectF box(9, 9, 18, 18);
+            const QRectF box((width() - 18) / 2.0, (height() - 18) / 2.0, 18, 18);
             Icons::Paint(p, box, m_icon, m_primary ? c.onPrimary : c.onSurfaceVariant);
         } else if (!m_flag.isEmpty()) {
             paintFlag(p);
@@ -103,7 +114,7 @@ namespace Crown::Ui {
             {
                 QPainter ip(&image);
                 QFont font = this->font();
-                font.setPixelSize(19);
+                font.setPixelSize(m_compact ? 16 : 19);
                 ip.setFont(font);
                 ip.setPen(Colors().onSurface);
                 ip.drawText(QRectF(QPointF(0, 0), canvas), Qt::AlignCenter, m_flag);
@@ -165,8 +176,6 @@ namespace Crown::Ui {
     }
 
     ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)), m_trailing(new QHBoxLayout) {
-        m_layout->setContentsMargins(14, 8, 6, 8);
-        m_layout->setSpacing(12);
         setMinimumHeight(56);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
@@ -180,6 +189,9 @@ namespace Crown::Ui {
         m_subtitle = MakeText({}, TextRole::Sub, this);
         m_subtitle->setTextFormat(Qt::PlainText);
         m_subtitle->hide();
+        // Narrower than their longest word if need be (the mockup's .rt{min-width:0}): the ping and the radio stay in view.
+        m_title->setMinimumWidth(1);
+        m_subtitle->setMinimumWidth(1);
         texts->addWidget(m_title);
         texts->addWidget(m_subtitle);
         m_layout->addLayout(texts, 1);
@@ -187,7 +199,7 @@ namespace Crown::Ui {
         m_ping = new QLabel(this);
         m_ping->setTextFormat(Qt::PlainText);
         m_ping->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_ping->setMinimumWidth(QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4);
+        m_pingWidth = QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4;
         m_layout->addWidget(m_ping, 0, Qt::AlignVCenter);
 
         m_trailing->setContentsMargins(0, 0, 0, 0);
@@ -196,6 +208,7 @@ namespace Crown::Ui {
         m_trailing->addWidget(m_radio, 0, Qt::AlignVCenter);
         m_layout->addLayout(m_trailing);
 
+        applyMetrics();
         applyPingStyle();
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
             applyPingStyle();
@@ -238,11 +251,38 @@ namespace Crown::Ui {
     void ServerRow::setChild(bool child) {
         m_child = child;
         m_badge->setVisible(!child);
-        m_layout->setContentsMargins(child ? 62 : 14, 8, 6, 8);
+        applyMetrics();
         setMinimumHeight(child ? 46 : 56);
         m_title->setProperty("crownText", child ? QStringLiteral("body") : QStringLiteral("title"));
         crownServerRowRepolish(this);
         update();
+    }
+
+    void ServerRow::applyMetrics() {
+        const int left = m_child ? (m_compact ? 16 : 62) : (m_compact ? 10 : 14);
+        m_layout->setContentsMargins(left, 8, 6, 8);
+        m_layout->setSpacing(m_compact ? 8 : 12);
+        m_ping->setMinimumWidth(m_compact ? 0 : m_pingWidth);
+        m_badge->setCompact(m_compact);
+    }
+
+    void ServerRow::updateCompact() {
+        // The window's width, not the row's own: the row's width follows from these metrics.
+        const QWidget *top = window();
+        const bool compact = top != nullptr && top->width() < crownServerRowCompactWidth;
+        if (compact == m_compact) return;
+        m_compact = compact;
+        applyMetrics();
+    }
+
+    void ServerRow::resizeEvent(QResizeEvent *event) {
+        Pressable::resizeEvent(event);
+        updateCompact();
+    }
+
+    void ServerRow::showEvent(QShowEvent *event) {
+        Pressable::showEvent(event);
+        updateCompact();
     }
 
     void ServerRow::setPing(const Ping &ping) {

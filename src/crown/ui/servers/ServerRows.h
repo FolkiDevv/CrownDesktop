@@ -24,6 +24,8 @@ namespace Crown::Ui {
         void setFlag(const QString &flag);
         // A line icon; primary: on the primary colour («Авто»).
         void setIcon(const QString &icon, bool primary);
+        // 30 px instead of 36 in a narrow window (the mockup's .cc at max-width 560px).
+        void setCompact(bool compact);
 
     protected:
         void paintEvent(QPaintEvent *event) override;
@@ -34,6 +36,7 @@ namespace Crown::Ui {
         QString m_flag;
         QString m_icon;
         bool m_primary = false;
+        bool m_compact = false;
         // The flag's glyph cut to its ink: emoji fonts (Noto Color Emoji, Twemoji) place the glyph off the centre of
         // their line box, so AlignCenter text sits low and to the right; the ink box is centred instead.
         QImage m_flagImage;
@@ -91,8 +94,13 @@ namespace Crown::Ui {
 
     protected:
         void paintEvent(QPaintEvent *event) override;
+        void resizeEvent(QResizeEvent *event) override;
+        void showEvent(QShowEvent *event) override;
 
     private:
+        // Margins, gaps, the ping's width and the badge, for the window's width (the mockup's max-width 560px rule).
+        void applyMetrics();
+        void updateCompact();
         void applyPingStyle();
         // For screen readers: «chosen» and the ping, which only the radio and the colour show.
         void updateDescription();
@@ -106,8 +114,11 @@ namespace Crown::Ui {
         ServerRadio *m_radio;
         QLabel *m_ping;
         Ping m_pingValue;
+        // The ping's place in a wide window: «0000 ms», so the pings of all rows line up.
+        int m_pingWidth = 0;
         bool m_selected = false;
         bool m_child = false;
+        bool m_compact = false;
         bool m_roundTop = true;
         bool m_roundBottom = true;
     };
