@@ -184,14 +184,14 @@ namespace Crown::Ui {
 
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
-        m_title = MakeText({}, TextRole::Title, this);
-        m_title->setTextFormat(Qt::PlainText);
-        m_subtitle = MakeText({}, TextRole::Sub, this);
-        m_subtitle->setTextFormat(Qt::PlainText);
+        // One line each, cut with «…» (ChoiceRow's maxLines = 1); as narrow as need be (the mockup's .rt{min-width:0}), so
+        // the ping and the radio stay in view in a narrow window.
+        m_title = new ElidedLabel(this);
+        m_title->setProperty("crownText", QStringLiteral("title"));
+        m_title->setToolTipOnlyWhenCut(true);
+        m_subtitle = new ElidedLabel(this);
+        m_subtitle->setToolTipOnlyWhenCut(true);
         m_subtitle->hide();
-        // Narrower than their longest word if need be (the mockup's .rt{min-width:0}): the ping and the radio stay in view.
-        m_title->setMinimumWidth(1);
-        m_subtitle->setMinimumWidth(1);
         texts->addWidget(m_title);
         texts->addWidget(m_subtitle);
         m_layout->addLayout(texts, 1);
@@ -218,8 +218,8 @@ namespace Crown::Ui {
     }
 
     void ServerRow::setTexts(const QString &title, const QString &subtitle) {
-        m_title->setText(title);
-        m_subtitle->setText(subtitle);
+        m_title->setFullText(title);
+        m_subtitle->setFullText(subtitle);
         m_subtitle->setVisible(!subtitle.isEmpty());
         setAccessibleName(subtitle.isEmpty() ? title : title + QStringLiteral(", ") + subtitle);
     }
@@ -409,9 +409,12 @@ namespace Crown::Ui {
 
     void ElidedLabel::setFullText(const QString &text) {
         m_full = text;
-        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
-        setToolTip(text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
         setAccessibleName(text);
+        elide();
+    }
+
+    void ElidedLabel::setToolTipOnlyWhenCut(bool onlyWhenCut) {
+        m_tipOnlyWhenCut = onlyWhenCut;
         elide();
     }
 
@@ -424,9 +427,18 @@ namespace Crown::Ui {
         elide();
     }
 
+    void ElidedLabel::changeEvent(QEvent *event) {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange) elide();
+    }
+
     void ElidedLabel::elide() {
         const QString shown = fontMetrics().elidedText(m_full, Qt::ElideRight, std::max(0, contentsRect().width()));
         if (shown != text()) setText(shown);
+        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
+        const bool tip = !m_full.isEmpty() && (!m_tipOnlyWhenCut || shown != m_full);
+        const QString toolTip = tip ? Qt::convertFromPlainText(m_full, Qt::WhiteSpaceNormal) : QString();
+        if (toolTip != this->toolTip()) setToolTip(toolTip);
     }
 
     SubscriptionMeter::SubscriptionMeter(QWidget *parent) : QWidget(parent) {
