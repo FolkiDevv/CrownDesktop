@@ -425,7 +425,7 @@ button.tico:hover{background:var(--menu-hover)}
       </ul>
     </div>
     <div>
-      <h3>На обсуждении, не утверждено</h3>
+      <h3>Маршрутизация и онбординг</h3>
       <ul>
         <li>Раздел «Маршрутизация»: режим трафика, сервисы, свои правила для программ и сайтов. Состав списка сервисов уточняется.</li>
         <li>Третий способ подключения «Только прокси».</li>
@@ -514,8 +514,8 @@ const GROUPS={
   launchers:{t:'Игры и лаунчеры',d:'магазин, вход и загрузки',items:[['steam','Steam'],['epic','Epic Games'],['battlenet','Battle.net'],['riot','Riot Games'],['ea','EA'],['ubisoft','Ubisoft'],['xbox','Xbox'],['playstation','PlayStation'],['minecraft','Minecraft'],['faceit','FACEIT'],['hoyoverse','HoYoverse'],['wargaming','Wargaming']]},
   games:{t:'Популярные игры',d:'сама игра, по имени процесса',items:[['cs2','Counter-Strike 2','cs2.exe'],['dota2','Dota 2','dota2.exe'],['pubg','PUBG: Battlegrounds','TslGame.exe'],['apex','Apex Legends','r5apex.exe'],['valorant','Valorant','VALORANT-Win64-Shipping.exe'],['fortnite','Fortnite','FortniteClient-Win64-Shipping.exe'],['rust','Rust','RustClient.exe'],['warthunder','War Thunder','aces.exe']]}
 };
-const SVC=[['discord','Discord','Мессенджер и голосовые каналы'],['roblox','Roblox','Игра и её лаунчер'],['telegram','Telegram','Мессенджер'],['twitch','Twitch','Стримы'],['ai','Нейросети','ChatGPT, Claude, Gemini и другие']];
-const SVC0=()=>{const o={};Object.values(GROUPS).forEach(g=>g.items.forEach(i=>o[i[0]]='direct'));SVC.forEach(s=>o[s[0]]='vpn');return o};
+const SVC=[['discord','Discord','Мессенджер и голосовые каналы'],['telegram','Telegram','Мессенджер'],['twitch','Twitch','Видео напрямую, служебные адреса — через VPN'],['ai','Нейросети','ChatGPT, Claude, Gemini и другие']];
+const SVC0=()=>{const o={};Object.values(GROUPS).forEach(g=>g.items.forEach(i=>o[i[0]]='direct'));SVC.forEach(s=>o[s[0]]=s[0]==='twitch'?'direct':'vpn');return o};
 /* программы для выбора: название, процесс, путь, трафик через VPN, состояние, папка (если она меняется при обновлении) */
 const APPS=[
   ['Deadlock','deadlock.exe','D:\\SteamLibrary\\steamapps\\common\\Deadlock\\game\\bin\\win64\\deadlock.exe','1,8 ГБ через VPN','Запущена'],
