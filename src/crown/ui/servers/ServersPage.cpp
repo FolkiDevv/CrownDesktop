@@ -332,6 +332,8 @@ namespace Crown::Ui {
         auto *group = new ServerListGroup(host);
         m_autoRow = new ServerRow(group);
         m_autoRow->badge()->setIcon(QStringLiteral("spark"), true);
+        // Its radio stands in one column with those of the rows that have a button.
+        m_autoRow->addTrailingSpace();
         connect(m_autoRow, &ServerRow::clicked, this, [this] { choose(Choice::Auto()); });
         group->addRow(m_autoRow);
         layout->addWidget(group);
@@ -387,7 +389,8 @@ namespace Crown::Ui {
                                                 (open ? tr("Hide the servers: %1") : tr("Show the servers: %1")).arg(name));
             connect(ref.expand, &IconButton::clicked, this, [this, key] { toggleCountry(key); });
             if (country.code.isEmpty()) {
-                // Servers of no known country cannot be chosen as a whole: the row opens them.
+                // Servers of no known country cannot be chosen as a whole: the row opens them, and has no radio.
+                row->setSelectable(false);
                 connect(row, &ServerRow::clicked, this, [this, key] { toggleCountry(key); });
             } else {
                 const auto choice = Choice::Country(country.groupId, country.code);

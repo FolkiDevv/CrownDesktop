@@ -130,7 +130,41 @@ namespace Crown::Ui {
         p.drawImage(QPointF(x, y), m_flagImage);
     }
 
-    ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)) {
+    ServerRadio::ServerRadio(QWidget *parent) : QWidget(parent) {
+        // As wide as an icon button, as low as the ring: a child row keeps its height.
+        setFixedSize(40, 24);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void ServerRadio::setChecked(bool checked) {
+        if (checked == m_checked) return;
+        m_checked = checked;
+        update();
+    }
+
+    void ServerRadio::setShown(bool shown) {
+        if (shown == m_shown) return;
+        m_shown = shown;
+        update();
+    }
+
+    void ServerRadio::paintEvent(QPaintEvent *) {
+        if (!m_shown) return;
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPointF centre(width() / 2.0, height() / 2.0);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_checked ? c.primary : c.outline, 2));
+        p.drawEllipse(centre, 9, 9);
+        if (!m_checked) return;
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.primary);
+        p.drawEllipse(centre, 5, 5);
+    }
+
+    ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)), m_trailing(new QHBoxLayout) {
         m_layout->setContentsMargins(14, 8, 6, 8);
         m_layout->setSpacing(12);
         setMinimumHeight(56);
@@ -150,15 +184,17 @@ namespace Crown::Ui {
         texts->addWidget(m_subtitle);
         m_layout->addLayout(texts, 1);
 
-        m_check = new LineIcon(QStringLiteral("check"), 18, this);
-        m_check->hide();
-        m_layout->addWidget(m_check, 0, Qt::AlignVCenter);
-
         m_ping = new QLabel(this);
         m_ping->setTextFormat(Qt::PlainText);
         m_ping->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_ping->setMinimumWidth(QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4);
         m_layout->addWidget(m_ping, 0, Qt::AlignVCenter);
+
+        m_trailing->setContentsMargins(0, 0, 0, 0);
+        m_trailing->setSpacing(0);
+        m_radio = new ServerRadio(this);
+        m_trailing->addWidget(m_radio, 0, Qt::AlignVCenter);
+        m_layout->addLayout(m_trailing);
 
         applyPingStyle();
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
@@ -178,8 +214,7 @@ namespace Crown::Ui {
     void ServerRow::setSelected(bool selected) {
         const bool changed = selected != m_selected;
         m_selected = selected;
-        m_check->setVisible(selected);
-        m_check->setColor(Colors().onSecondaryContainer);
+        m_radio->setChecked(selected);
         if (changed) {
             setProperty("crownTone", selected ? QStringLiteral("selected") : QString());
             crownServerRowRepolish(this);
@@ -187,6 +222,10 @@ namespace Crown::Ui {
             updateDescription();
         }
         update();
+    }
+
+    void ServerRow::setSelectable(bool selectable) {
+        m_radio->setShown(selectable);
     }
 
     void ServerRow::updateDescription() {
@@ -237,7 +276,7 @@ namespace Crown::Ui {
 
     IconButton *ServerRow::addTrailingButton(const QString &icon, const QString &accessibleText) {
         auto *button = new IconButton(icon, accessibleText, IconButton::Style::Standard, this);
-        m_layout->addWidget(button, 0, Qt::AlignVCenter);
+        m_trailing->insertWidget(m_trailing->indexOf(m_radio), button, 0, Qt::AlignVCenter);
         return button;
     }
 
@@ -246,7 +285,7 @@ namespace Crown::Ui {
         auto *space = new QWidget(this);
         space->setFixedSize(40, 1);
         space->setAttribute(Qt::WA_TransparentForMouseEvents);
-        m_layout->addWidget(space, 0, Qt::AlignVCenter);
+        m_trailing->insertWidget(m_trailing->indexOf(m_radio), space, 0, Qt::AlignVCenter);
     }
 
     void ServerRow::setRoundedCorners(bool top, bool bottom) {
