@@ -1,0 +1,19 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4b02",
+  "seq": 122,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90063000,
+  "process": "core",
+  "net": {"type": "wifi"},
+  "exit_process": "core",
+  "exit_t": 1796212780000,
+  "vc": 10000003,
+  "core": "abc1234",
+  "abi": "amd64",
+  "kind": "go_panic",
+  "vpn_state": "connected",
+  "panic": "runtime error: invalid memory address or nil pointer dereference",
+  "fault_rel_pc": "0x7a1b2c",
+  "build_id": "TestBuildIdAction000/TestBuildIdContent00/TestBuildIdLink00000/TestBuildIdFinal0000"
+}

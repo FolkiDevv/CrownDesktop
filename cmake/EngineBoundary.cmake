@@ -209,6 +209,8 @@ list(SORT engine_files)
 file(GLOB_RECURSE other_files LIST_DIRECTORIES false RELATIVE "${ROOT}" "${ROOT}/include/*" "${ROOT}/src/*")
 list(FILTER other_files INCLUDE REGEX "${SOURCE_EXT_REGEX}")
 list(FILTER other_files EXCLUDE REGEX "^(include|src)/(ui|engine)/")
+# The simple interface is UI code too (ADR 0001, ADR 0004).
+list(FILTER other_files EXCLUDE REGEX "^src/crown/ui/")
 list(FILTER other_files EXCLUDE REGEX "^src/main\\.cpp$")
 list(SORT other_files)
 

@@ -48,6 +48,10 @@ namespace Sys::CoreElevation {
     void NoteCoreReport(bool throughGrant, bool privileged);
     // The grant is current, yet the last core started through it is not privileged: granting again cannot help.
     bool GrantIneffective();
+    // The grant's scheduled task for this install and user, in the Task Scheduler root folder ("Throne Core <key>"), and the
+    // protected core copy it runs (empty when Program Files is unknown). Any thread.
+    QString TaskName();
+    QString GrantedCorePath();
     // UAC, then the elevated helper; blocks until the helper exits. A HelperExit, or -1 when UAC was declined.
     int Grant();
     int Revoke();

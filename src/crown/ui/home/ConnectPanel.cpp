@@ -1,0 +1,360 @@
+#include "src/crown/ui/home/ConnectPanel.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QVariantAnimation>
+
+#include "include/database/DatabaseManager.h"
+#include "include/database/SettingsRepo.h"
+#include "include/database/entities/Profile.h"
+#include "include/engine/EngineEvents.h"
+#include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/servers/ServerChoice.h"
+#include "src/crown/ui/NavRail.h"
+#include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/pages/SettingsPage.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Icons.h"
+
+namespace {
+
+    QColor crownHomeMix(const QColor &base, const QColor &over, qreal amount) {
+        return QColor::fromRgbF(base.redF() + (over.redF() - base.redF()) * amount,
+                                base.greenF() + (over.greenF() - base.greenF()) * amount,
+                                base.blueF() + (over.blueF() - base.blueF()) * amount);
+    }
+
+    QColor crownHomeAlpha(QColor color, qreal alpha) {
+        color.setAlphaF(alpha);
+        return color;
+    }
+
+    Crown::Ui::SimpleWindow *crownHomeWindow(QWidget *widget) {
+        return qobject_cast<Crown::Ui::SimpleWindow *>(widget->window());
+    }
+
+}
+
+namespace Crown::Ui {
+
+    // ---- ConnectButton ----
+
+    ConnectButton::ConnectButton(QWidget *parent) : Pressable(parent), m_spin(new QVariantAnimation(this)) {
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_spin->setStartValue(0.0);
+        m_spin->setEndValue(360.0);
+        m_spin->setDuration(1000);
+        m_spin->setLoopCount(-1);
+        connect(m_spin, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            m_angle = value.toReal();
+            update();
+        });
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void ConnectButton::setLook(Look look, const QString &text) {
+        m_look = look;
+        m_text = text;
+        setAccessibleName(text);
+        if (look == Look::Busy) {
+            if (m_spin->state() != QAbstractAnimation::Running) m_spin->start();
+        } else {
+            m_spin->stop();
+        }
+        update();
+    }
+
+    void ConnectButton::setWaiting(bool waiting) {
+        if (waiting == m_waiting) return;
+        m_waiting = waiting;
+        update();
+    }
+
+    void ConnectButton::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QColor bg, fg;
+        switch (m_look) {
+            case Look::Off: bg = c.containerHighest; fg = c.onSurfaceVariant; break;
+            case Look::Busy: bg = c.primaryContainer; fg = c.onPrimaryContainer; break;
+            case Look::On: bg = c.primary; fg = c.onPrimary; break;
+        }
+        if (!m_waiting && isPressed()) bg = crownHomeMix(bg, fg, 0.12);
+        else if (!m_waiting && isHovered()) bg = crownHomeMix(bg, fg, 0.06);
+
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPointF centre(width() / 2.0, height() / 2.0);
+        const qreal r = kDisc / 2.0;
+
+        if (m_look == Look::On) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(crownHomeAlpha(c.primary, 0.16));
+            p.drawEllipse(centre, r + 12, r + 12);
+        }
+        if (m_look == Look::Busy) {
+            // The ring 9 px outside the disc, 4 px wide: a faint track and a quarter that turns once a second.
+            const qreal ring = r + 7;
+            const QRectF box(centre.x() - ring, centre.y() - ring, ring * 2, ring * 2);
+            QPen track(crownHomeAlpha(c.primary, 0.18), 4);
+            p.setPen(track);
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(box);
+            QPen arc(c.primary, 4);
+            arc.setCapStyle(Qt::FlatCap);
+            p.setPen(arc);
+            p.drawArc(box, qRound((90 - m_angle) * 16), -90 * 16);
+        }
+
+        if (m_waiting) p.setOpacity(0.6);
+        p.setPen(Qt::NoPen);
+        p.setBrush(bg);
+        p.drawEllipse(centre, r, r);
+
+        QFont font = this->font();
+        font.setPixelSize(15);
+        font.setWeight(QFont::DemiBold);
+        const QFontMetricsF fm(font);
+        const qreal iconSide = 44;
+        const qreal gap = 8;
+        const qreal top = centre.y() - (iconSide + gap + fm.height()) / 2;
+        Icons::Paint(p, QRectF(centre.x() - iconSide / 2, top, iconSide, iconSide), QStringLiteral("power"), fg);
+        p.setFont(font);
+        p.setPen(fg);
+        p.drawText(QRectF(centre.x() - r + 12, top + iconSide + gap, kDisc - 24, fm.height()), Qt::AlignHCenter | Qt::AlignTop, m_text);
+        p.setOpacity(1);
+        // Outside the disc (a primary disc would hide it), and outside the spinner while busy.
+        const qreal focus = (m_look == Look::Busy ? r + 12 : r + 3) + 1;
+        paintFocusRing(p, QRectF(centre.x() - focus, centre.y() - focus, focus * 2, focus * 2), focus - 1);
+    }
+
+    // ---- HomeChip ----
+
+    HomeChip::HomeChip(const QString &icon, QWidget *parent) : Pressable(parent), m_icon(icon) {
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void HomeChip::setIconName(const QString &icon) {
+        m_icon = icon;
+        update();
+    }
+
+    void HomeChip::setText(const QString &text) {
+        if (text == m_text) return;
+        m_text = text;
+        setAccessibleName(text);
+        updateGeometry();
+        update();
+    }
+
+    QFont HomeChip::chipFont() const {
+        QFont font = this->font();
+        font.setPixelSize(13);
+        return font;
+    }
+
+    QSize HomeChip::sizeHint() const {
+        const QFontMetrics fm(chipFont());
+        return {12 + 16 + 6 + fm.horizontalAdvance(m_text) + 12, 32};
+    }
+
+    void HomeChip::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        p.setPen(QPen(c.outlineVariant, 1));
+        p.setBrush(isClickable() && (isHovered() || isPressed()) ? c.containerHigh : QColor(Qt::transparent));
+        p.drawRoundedRect(r, 8, 8);
+        Icons::Paint(p, QRectF(12, (height() - 16) / 2.0, 16, 16), m_icon, c.onSurface);
+        p.setFont(chipFont());
+        p.setPen(c.onSurface);
+        p.drawText(QRect(12 + 16 + 6, 0, width() - 12 - 16 - 6 - 11, height()), Qt::AlignVCenter | Qt::AlignLeft, m_text);
+        paintFocusRing(p, rect(), 8);
+    }
+
+    // ---- ConnectPanel ----
+
+    ConnectPanel::ConnectPanel(QWidget *parent)
+        : QWidget(parent),
+          m_button(new ConnectButton(this)),
+          m_title(MakeText({}, TextRole::Page, this)),
+          m_subtitle(MakeText({}, TextRole::Sub, this)),
+          m_down(new HomeChip(QStringLiteral("down"), this)),
+          m_up(new HomeChip(QStringLiteral("up"), this)),
+          m_method(new HomeChip(QStringLiteral("monitor"), this)),
+          m_clock(new QTimer(this)) {
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 12, 0, 8);
+        layout->setSpacing(0);
+        layout->addWidget(m_button, 0, Qt::AlignHCenter);
+        layout->addSpacing(16 - 14);
+        m_title->setAlignment(Qt::AlignHCenter);
+        m_subtitle->setAlignment(Qt::AlignHCenter);
+        m_title->setWordWrap(true);
+        m_subtitle->setWordWrap(true);
+        layout->addWidget(m_title);
+        layout->addSpacing(2);
+        layout->addWidget(m_subtitle);
+        layout->addSpacing(16);
+        auto *chips = new QHBoxLayout;
+        chips->setSpacing(8);
+        chips->addStretch(1);
+        chips->addWidget(m_down);
+        chips->addWidget(m_up);
+        chips->addWidget(m_method);
+        chips->addStretch(1);
+        layout->addLayout(chips);
+
+        m_down->setClickable(false);
+        m_up->setClickable(false);
+        m_down->setToolTip(tr("Download"));
+        m_up->setToolTip(tr("Upload"));
+        m_method->setToolTip(tr("Connection method"));
+        connect(m_method, &HomeChip::clicked, this, &ConnectPanel::openMethodSettings);
+        connect(m_button, &ConnectButton::clicked, this, &ConnectPanel::onClicked);
+
+        m_clock->setInterval(1000);
+        connect(m_clock, &QTimer::timeout, this, &ConnectPanel::refresh);
+
+        auto *model = ConnectionModel::instance();
+        connect(model, &ConnectionModel::phaseChanged, this, &ConnectPanel::refresh);
+        connect(model, &ConnectionModel::targetChanged, this, &ConnectPanel::refresh);
+        connect(model, &ConnectionModel::ratesChanged, this, &ConnectPanel::refreshRates);
+        // The method changes through a settings commit or through the engine's own mode switches (its statusChanged
+        // reaches refresh() as the model's targetChanged).
+        connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &ConnectPanel::refreshMethod);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &ConnectPanel::refresh);
+
+        refresh();
+    }
+
+    void ConnectPanel::showEvent(QShowEvent *event) {
+        QWidget::showEvent(event);
+        ConnectionModel::instance()->setHomeVisible(true);
+        refresh();
+    }
+
+    void ConnectPanel::hideEvent(QHideEvent *event) {
+        QWidget::hideEvent(event);
+        // Off screen (another section, the tray): no clock ticks; showEvent's refresh() starts it again.
+        m_clock->stop();
+        ConnectionModel::instance()->setHomeVisible(false);
+    }
+
+    void ConnectPanel::onClicked() {
+        auto *model = ConnectionModel::instance();
+        if (!model->hasServers() && model->phase() == ConnectionModel::Phase::Off) {
+            if (auto *window = crownHomeWindow(this)) window->showSection(SimpleWindow::Section::Add);
+            return;
+        }
+        model->toggle();
+    }
+
+    void ConnectPanel::refresh() {
+        auto *model = ConnectionModel::instance();
+        const auto phase = model->phase();
+        QString title, subtitle, action;
+        auto look = ConnectButton::Look::Off;
+        auto navTone = NavRail::StatusTone::Off;
+        switch (phase) {
+            case ConnectionModel::Phase::Off:
+                title = tr("VPN is off");
+                if (model->hasServers()) {
+                    subtitle = tr("Press the button to connect");
+                    action = tr("Connect");
+                } else {
+                    subtitle = tr("Add a server to connect");
+                    action = tr("Add");
+                }
+                break;
+            case ConnectionModel::Phase::Connecting: {
+                title = tr("Connecting…");
+                const auto target = model->targetProfile();
+                subtitle = target != nullptr ? tr("Server: %1").arg(Servers::ServerChoice::instance()->displayName(target)) : QString();
+                action = tr("Cancel");
+                look = ConnectButton::Look::Busy;
+                navTone = NavRail::StatusTone::Warning;
+                break;
+            }
+            case ConnectionModel::Phase::Protected:
+                title = tr("Protected");
+                subtitle = tr("Connected %1").arg(ConnectionModel::formatDuration(model->connectedMs()));
+                action = tr("Disconnect");
+                look = ConnectButton::Look::On;
+                navTone = NavRail::StatusTone::On;
+                break;
+            case ConnectionModel::Phase::Reconnecting:
+                title = tr("Reconnecting…");
+                subtitle = tr("Restoring the connection");
+                action = tr("Disconnect");
+                look = ConnectButton::Look::Busy;
+                navTone = NavRail::StatusTone::Warning;
+                break;
+            case ConnectionModel::Phase::Disconnecting:
+                title = tr("Disconnecting…");
+                subtitle = tr("Stopping the connection");
+                action = tr("Disconnect");
+                look = ConnectButton::Look::Busy;
+                navTone = NavRail::StatusTone::Warning;
+                break;
+        }
+        m_button->setLook(look, action);
+        // Dimmed, not disabled: a disabled button would pass its keyboard focus (and its focus ring) to the chip below.
+        m_button->setWaiting(phase == ConnectionModel::Phase::Disconnecting);
+        m_title->setText(title);
+        // Crimson only when protected; set only on a change, as the clock refreshes every second.
+        const QString titleStyle = phase == ConnectionModel::Phase::Protected
+                                       ? QStringLiteral("color: %1;").arg(Colors().primary.name())
+                                       : QString();
+        if (m_title->styleSheet() != titleStyle) m_title->setStyleSheet(titleStyle);
+        m_subtitle->setText(subtitle);
+        m_subtitle->setVisible(!subtitle.isEmpty());
+
+        const bool ticking = phase == ConnectionModel::Phase::Protected && isVisible();
+        if (ticking && !m_clock->isActive()) m_clock->start();
+        else if (!ticking) m_clock->stop();
+
+        if (auto *window = crownHomeWindow(this); window != nullptr && window->navRail() != nullptr) {
+            window->navRail()->setStatus(title, navTone);
+        }
+        refreshRates();
+        refreshMethod();
+    }
+
+    void ConnectPanel::refreshRates() {
+        auto *model = ConnectionModel::instance();
+        const bool show = model->phase() == ConnectionModel::Phase::Protected && model->hasRates();
+        if (show) {
+            m_down->setText(ConnectionModel::formatRate(model->downRate()));
+            m_up->setText(ConnectionModel::formatRate(model->upRate()));
+        }
+        m_down->setVisible(show);
+        m_up->setVisible(show);
+    }
+
+    void ConnectPanel::refreshMethod() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->spmode_vpn) {
+            m_method->setIconName(QStringLiteral("monitor"));
+            m_method->setText(tr("Whole computer (TUN)"));
+        } else if (settings->spmode_system_proxy) {
+            m_method->setIconName(QStringLiteral("globe"));
+            m_method->setText(tr("System proxy"));
+        } else {
+            m_method->setIconName(QStringLiteral("link"));
+            m_method->setText(tr("Local proxy only"));
+        }
+    }
+
+    void ConnectPanel::openMethodSettings() {
+        auto *window = crownHomeWindow(this);
+        if (window == nullptr) return;
+        window->showSection(SimpleWindow::Section::Settings);
+        window->settingsPage()->reveal(SettingsPage::Slot::ConnectionMethod);
+    }
+
+}

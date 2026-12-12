@@ -93,6 +93,15 @@ set(PROJECT_SOURCES
         ${PLATFORM_SOURCES}
 
         src/main.cpp
+        src/crown/brand/Brand.h
+        src/crown/brand/Brand.cpp
+        src/crown/autoselector/PollPacer.h
+        src/crown/autoselector/PollPacer.cpp
+        include/crown/api/CrownApi.h
+        src/crown/api/CrownApi.cpp
+        src/crown/api/CrownCall.h
+        include/crown/api/CrownTelemetryApi.h
+        src/crown/api/CrownTelemetryApi.cpp
         src/global/Configs.cpp
         src/global/Utils.cpp
         include/global/LogBuffer.hpp
@@ -903,16 +912,18 @@ set_property(TARGET Throne PROPERTY AUTORCC ON)
 
 # Target Source macOS
 
-set(MACOSX_ICON ${CMAKE_SOURCE_DIR}/res/Throne.icns)
+set(MACOSX_ICON ${CMAKE_SOURCE_DIR}/res/crown/Crown.icns)
 if (APPLE)
     target_sources(Throne PRIVATE ${MACOSX_ICON})
 endif ()
 
 set_target_properties(Throne PROPERTIES
-        MACOSX_BUNDLE_ICON_FILE "Throne.icns"
+        MACOSX_BUNDLE_ICON_FILE "Crown.icns"
         RESOURCE ${MACOSX_ICON}
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/res/MacOSXBundleInfo.plist
-        MACOSX_BUNDLE_GUI_IDENTIFIER moe.Throne.macosx
+        MACOSX_BUNDLE_GUI_IDENTIFIER dev.folki.crown
+        MACOSX_BUNDLE_BUNDLE_NAME Crown
+        OUTPUT_NAME Crown
         MACOSX_BUNDLE TRUE
         WIN32_EXECUTABLE TRUE
 )
@@ -964,6 +975,7 @@ qt_add_lrelease(Throne TS_FILES ${TS_FILES} QM_FILES_OUTPUT_VARIABLE QM_FILES)
 
 configure_file(res/translations/translations.qrc ${CMAKE_BINARY_DIR} COPYONLY)
 target_sources(Throne PRIVATE ${CMAKE_BINARY_DIR}/translations.qrc)
+include(src/crown/crown.cmake)  # Crown, ADR 0001: its sources, resources and translation
 
 # Target Link
 

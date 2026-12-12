@@ -25,6 +25,10 @@ namespace Configs
         QString support_url;
         QString announce;
         int server_interval = 0;
+        // Crown (#44): the last fetch carried the panel's device limit header (x-hwid-max-devices-reached, x-hwid-limit).
+        bool device_limit = false;
+        // Crown (#44): the last fetch brought no server, so the group kept those of an earlier one.
+        bool no_servers = false;
 
         [[nodiscard]] qint64 used() const { return upload + download; }
         [[nodiscard]] qint64 remaining() const { return (total > used()) ? (total - used()) : 0; }

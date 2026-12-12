@@ -1,0 +1,338 @@
+#include "src/crown/ui/settings/ConnectionMethod.h"
+
+#include <QCoreApplication>
+#include <QPointer>
+#include <QTimer>
+
+#include "include/engine/EngineHost.h"
+#include "include/engine/connection/ConnectionManager.h"
+#include "include/engine/supervisor/CoreSupervisor.h"
+#include "include/global/Configs.hpp"
+#include "include/global/Utils.hpp"
+#include "include/sys/CoreElevation.hpp"
+#include "include/sys/HostPresence.hpp"
+#include "src/crown/CrownSettings.h"
+#include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/widgets/Overlays.h"
+
+namespace {
+
+    // After a grant the core restarts elevated; past this the grant did not take, and the waiting connect is dropped.
+    constexpr int kCrownMethodGrantWaitMs = 20000;
+    // Linux and macOS ask for the password in their own window or terminal.
+    constexpr int kCrownMethodPasswordWaitMs = 120000;
+
+    struct CrownMethodState {
+        bool installed = false;
+        // TUN is chosen but not applied: the core lacks the right. Applied once a core reports it (a grant, an update).
+        bool tunWanted = false;
+        // The rights of the last core report: only a gain applies TUN again, so a TUN that fails for another reason
+        // (the core's capabilities on Linux) is not retried on every status change.
+        bool wasPrivileged = false;
+        // Runs once TUN is applied after a permission the user gave, or once the core reports the rights it has.
+        std::function<void()> afterTun;
+        // Runs while such a permission is awaited; its timeout is the failure.
+        QTimer *permissionTimeout = nullptr;
+        bool syncQueued = false;
+    };
+
+    CrownMethodState &crownMethodState() {
+        static CrownMethodState state;
+        return state;
+    }
+
+    Engine::ConnectionManager *crownMethodConnection() {
+        return Engine::host()->connection();
+    }
+
+    bool crownMethodRunning() {
+        const auto state = crownMethodConnection()->connectionState();
+        return state != Engine::ConnectionState::Idle || crownMethodConnection()->runningSnapshot() != nullptr;
+    }
+
+    QWidget *crownMethodWindow(QWidget *inWindow) {
+        QWidget *window = inWindow != nullptr ? inWindow->window() : Crown::Ui::Window();
+        // A question at launch in the tray, or from Throne's tray: the dialog needs the window on screen.
+        if (window != nullptr && !window->isVisible()) ActivateWindow(window);
+        return window;
+    }
+
+    void crownMethodSnack(const QString &text) {
+        if (auto *window = Crown::Ui::Window()) Crown::Ui::Snackbar::Show(window, text);
+    }
+
+    void crownMethodStopWaiting() {
+        auto &s = crownMethodState();
+        s.afterTun = {};
+        if (s.permissionTimeout != nullptr) s.permissionTimeout->stop();
+    }
+
+    void crownMethodRunAfterTun() {
+        const auto then = std::exchange(crownMethodState().afterTun, {});
+        crownMethodStopWaiting();
+        if (then) then();
+    }
+
+    // Brings Throne's modes in line with the choice. Never prompts: without the right TUN stays wanted, and a running
+    // connection keeps the system proxy it had.
+    void crownMethodSync() {
+        auto &s = crownMethodState();
+        auto *connection = crownMethodConnection();
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (Crown::Ui::ConnectionMethod::Current() == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
+            s.tunWanted = false;
+            crownMethodStopWaiting();
+            // The proxy first: a running connection is never left with neither.
+            if (!settings->spmode_system_proxy) connection->setSystemProxy(true, Engine::ModeChange{.interactive = false});
+            if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
+            return;
+        }
+        if (settings->spmode_vpn) {
+            s.tunWanted = false;
+            if (settings->spmode_system_proxy) {
+                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+            }
+            crownMethodRunAfterTun();
+            return;
+        }
+        s.tunWanted = true;
+        if (!connection->tunPrivileged() || !connection->tunBlockedReason().isEmpty()) {
+            // Nothing runs, so the next connect asks (BeforeConnect) instead of quietly using the proxy.
+            if (!crownMethodRunning() && settings->spmode_system_proxy) {
+                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+            }
+            return;
+        }
+        if (settings->spmode_system_proxy) {
+            connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+        }
+        connection->setTun(true, Engine::ModeChange{.interactive = false});
+        if (settings->spmode_vpn) {
+            s.tunWanted = false;
+            crownMethodRunAfterTun();
+        }
+    }
+
+    // Queued: statusChanged arrives from inside setTun and setSystemProxy.
+    void crownMethodQueueSync() {
+        auto &s = crownMethodState();
+        if (s.syncQueued) return;
+        s.syncQueued = true;
+        QTimer::singleShot(0, Crown::Ui::Window(), [] {
+            crownMethodState().syncQueued = false;
+            crownMethodSync();
+        });
+    }
+
+    void crownMethodUseProxy(const std::function<void()> &connect) {
+        crownMethodStopWaiting();
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("proxy"));
+        crownMethodSync();
+        if (connect) connect();
+    }
+
+    // The permission did not come: the waiting connect is dropped, and a connection that kept the system proxy keeps it
+    // as the choice too, as closing the dialog does.
+    void crownMethodPermissionFailed(const QString &text) {
+        crownMethodStopWaiting();
+        crownMethodSnack(text);
+        if (crownMethodRunning() && !Configs::dataManager->settingsRepo->spmode_vpn) crownMethodUseProxy({});
+    }
+
+    void crownMethodWaitForPrivileges(int waitMs) {
+        auto &s = crownMethodState();
+        s.tunWanted = true;
+        if (s.permissionTimeout == nullptr) {
+            s.permissionTimeout = new QTimer(Crown::Ui::Window());
+            s.permissionTimeout->setSingleShot(true);
+            QObject::connect(s.permissionTimeout, &QTimer::timeout, s.permissionTimeout, [] {
+                crownMethodPermissionFailed(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                                        "Crown did not get administrator rights. The log shows why."));
+            });
+        }
+        s.permissionTimeout->start(waitMs);
+    }
+
+    void crownMethodGrant(const std::function<void()> &connect) {
+        auto &s = crownMethodState();
+        s.afterTun = connect;
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("tun"));
+#ifdef Q_OS_WIN
+        Sys::CoreElevation::GrantAsync(Crown::Ui::Window(), [](int code) {
+            if (code != Sys::CoreElevation::HelperOk) {
+                crownMethodPermissionFailed(code == -1 ? QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                                                     "Permission was not given. You can connect through the system proxy.")
+                                                       : Sys::CoreElevation::ResultText(code));
+                return;
+            }
+            Sys::CoreElevation::Invalidate();
+            crownMethodWaitForPrivileges(kCrownMethodGrantWaitMs);
+            // The core restarts through the new grant and resumes a running profile; its report applies TUN.
+            Engine::host()->supervisor()->killForPrivilegeChange();
+        });
+#else
+        crownMethodWaitForPrivileges(kCrownMethodPasswordWaitMs);
+        // Confirmed, so Throne's own way to give the core root runs without asking again (pkexec, the terminal's sudo).
+        if (crownMethodConnection()->ensureTunPrivileges(true, true)) crownMethodQueueSync();
+#endif
+    }
+
+    // «Нужно разрешение администратора один раз». connect runs after either answer; onDismiss when the user closed it.
+    void crownMethodAskPermission(QWidget *inWindow, const std::function<void()> &connect, const std::function<void()> &onDismiss) {
+        QWidget *window = crownMethodWindow(inWindow);
+        if (window == nullptr) return;
+        auto *dialog = new Crown::Ui::InWindowDialog(window);
+        const auto useProxy = [connect] { crownMethodUseProxy(connect); };
+        if (const auto holder = Sys::HostPresence::OtherHeadless()) {
+            dialog->setTitle(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "TUN is busy"));
+            dialog->addParagraph(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                             "A background Crown (PID %1) already uses TUN on this computer. "
+                                                             "Stop it, or connect through the system proxy.")
+                                     .arg(holder->pid));
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Close"), onDismiss);
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Use the system proxy"), useProxy,
+                              Crown::Ui::TextButton::Style::Filled);
+            dialog->setDismissAction(onDismiss);
+            dialog->open();
+            return;
+        }
+        bool canGrant = true;
+        QString why;
+#ifdef Q_OS_WIN
+        if (Sys::CoreElevation::GrantIneffective()) {
+            canGrant = false;
+            why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                              "The permission was given, but the VPN core still did not get administrator rights. "
+                                              "The log shows why.");
+        } else if (!Sys::CoreElevation::CanGrant()) {
+            canGrant = false;
+            why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                              "TUN needs administrator rights, and this Windows account cannot give them. Sign in as "
+                                              "an administrator, or connect through the system proxy.");
+        } else {
+            why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                              "To send all of the computer's traffic through the VPN, Crown needs administrator rights "
+                                              "once. Windows will ask to confirm; later connections will not ask.");
+        }
+#else
+        why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                          "To send all of the computer's traffic through the VPN, the VPN core needs administrator "
+                                          "rights. The system will ask for your password.");
+#endif
+        dialog->setTitle(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Administrator permission needed once"));
+        dialog->addParagraph(why);
+        dialog->addParagraph(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                         "The system proxy needs no rights, but games and some programs will bypass the VPN."));
+        dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Use the system proxy"), useProxy);
+        if (canGrant) {
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Allow"), [connect] { crownMethodGrant(connect); },
+                              Crown::Ui::TextButton::Style::Filled);
+        }
+        dialog->setDismissAction(onDismiss);
+        dialog->open();
+    }
+
+    // TUN is chosen and cannot run without a question: neither mode would be on for the connection.
+    bool crownMethodNeedsQuestion() {
+        if (Crown::Ui::ConnectionMethod::Current() != Crown::Ui::ConnectionMethod::Method::Tun) return false;
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->spmode_vpn) return false;
+        return !Crown::Ui::ConnectionMethod::ServiceAvailable() || !crownMethodConnection()->tunBlockedReason().isEmpty();
+    }
+
+}
+
+namespace Crown::Ui::ConnectionMethod {
+
+    const QString Key = QStringLiteral("connection_method");
+
+    Method Current() {
+        return CrownSettings::instance()->stringValue(Key, QStringLiteral("tun")) == QLatin1String("proxy") ? Method::SystemProxy
+                                                                                                         : Method::Tun;
+    }
+
+    bool ServiceAvailable() {
+        if (crownMethodConnection()->tunPrivileged()) return true;
+#ifdef Q_OS_WIN
+        return Sys::CoreElevation::CurrentStatus() == Sys::CoreElevation::Status::Granted && !Sys::CoreElevation::GrantIneffective();
+#else
+        return false;
+#endif
+    }
+
+    void Install() {
+        auto &s = crownMethodState();
+        if (s.installed || Window() == nullptr) return;
+        s.installed = true;
+        // A clean profile: TUN, as ADR 0005 says; written so the choice is visible in crown.json.
+        if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, QStringLiteral("tun"));
+
+        auto *connection = crownMethodConnection();
+        // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
+        QObject::connect(connection, &Engine::ConnectionManager::statusChanged, Window(), [] {
+            auto &state = crownMethodState();
+            const bool privileged = crownMethodConnection()->tunPrivileged();
+            const bool gained = privileged && !state.wasPrivileged;
+            state.wasPrivileged = privileged;
+            if (gained && state.tunWanted) crownMethodQueueSync();
+        });
+        // A start that bypassed BeforeConnect (Throne's tray, a hotkey, connect at launch) with TUN chosen but off. Emitted
+        // before the config is built, so a mode set here is the one this start runs with.
+        QObject::connect(connection, &Engine::ConnectionManager::startDispatching, Window(), [](quint64, int profileId) {
+            const auto &settings = Configs::dataManager->settingsRepo;
+            if (!SimpleActive() || Current() != Method::Tun || settings->spmode_vpn) return;
+            auto *manager = crownMethodConnection();
+            if (manager->tunPrivileged() && manager->tunBlockedReason().isEmpty()) {
+                // TUN was blocked when chosen, or Throne turned it off: this start takes it.
+                if (settings->spmode_system_proxy) manager->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+                manager->setTun(true, Engine::ModeChange{.interactive = false, .restart = false});
+                return;
+            }
+            // The system proxy Throne kept is a mode; without it the start would run with neither.
+            if (settings->spmode_system_proxy) return;
+            QTimer::singleShot(0, Window(), [profileId] {
+                crownMethodConnection()->stop(Engine::StopOptions{.manual = true});
+                crownMethodAskPermission(nullptr, [profileId] { crownMethodConnection()->start(Engine::StartRequest{profileId}); }, {});
+            });
+        }, Qt::DirectConnection);
+        crownMethodQueueSync();
+    }
+
+    void Choose(Method method, QWidget *inWindow) {
+        CrownSettings::instance()->setValue(Key, method == Method::Tun ? QStringLiteral("tun") : QStringLiteral("proxy"));
+        crownMethodSync();
+        if (method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion()) {
+            // Dismissed: the connection keeps the system proxy, so the choice goes back to it.
+            crownMethodAskPermission(inWindow, {}, [] { crownMethodUseProxy({}); });
+        }
+    }
+
+    void BeforeConnect(QWidget *inWindow, const std::function<void()> &connect) {
+        if (!crownMethodNeedsQuestion()) {
+            crownMethodSync();
+            if (Current() == Method::Tun && !Configs::dataManager->settingsRepo->spmode_vpn && !crownMethodConnection()->tunPrivileged()) {
+                // The TUN service is there, but the core has not reported its rights yet (just launched, or restarting).
+                crownMethodState().afterTun = connect;
+                crownMethodWaitForPrivileges(kCrownMethodGrantWaitMs);
+                // Or it reported none: it was started before the grant (the installer's, say), so it restarts through it.
+                if (Configs::KnownAdmin().has_value()) Engine::host()->supervisor()->killForPrivilegeChange();
+                return;
+            }
+            if (connect) connect();
+            return;
+        }
+        crownMethodAskPermission(inWindow, connect, {});
+    }
+
+    void InstallService(QWidget *inWindow) {
+        crownMethodAskPermission(inWindow, {}, {});
+    }
+
+    bool AskCorePrivileges() {
+        if (!SimpleActive()) return false;
+        crownMethodAskPermission(nullptr, {}, {});
+        return true;
+    }
+
+}

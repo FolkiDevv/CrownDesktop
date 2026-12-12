@@ -12,6 +12,7 @@
 #include "include/ui/utils/ProcessIcon.h"
 #include "include/ui/widget/TrayOtpCodes.hpp"
 #include "include/ui/widget/TrayProfileSelector.hpp"
+#include "src/crown/ui/CrownUi.h"
 
 #ifdef Q_OS_MACOS
 #include "include/sys/macos/MacOS.h"
@@ -29,6 +30,7 @@ namespace {
 }
 
 void MainWindow::trayClickEvent() {
+    if (Crown::Ui::HandleTrayClick()) return;
     constexpr qint64 recentlyActiveMs = 350;
     const bool wasRecentlyActive = isActiveWindow() ||
         (sinceWindowDeactivated.isValid() && sinceWindowDeactivated.elapsed() <= recentlyActiveMs);

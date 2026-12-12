@@ -67,6 +67,9 @@ inline std::function<void(QString)> MW_handle_deeplink;
 // Set by MainWindow; marshals to the UI thread.
 inline std::function<void(QStringList)> MW_import_files;
 
+// Crown: a throne:// or crown:// link (src/crown/import/CrownLinks.h reads the crown:// ones).
+bool Deeplink_IsLink(const QString &text);
+
 // The pending buffer covers URLs arriving before the main window exists.
 QString Deeplink_ExtractFromArgs(const QStringList &args);
 void Deeplink_Submit(const QString &url);

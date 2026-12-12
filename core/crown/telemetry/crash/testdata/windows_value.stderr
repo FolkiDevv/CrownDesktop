@@ -1,0 +1,65 @@
+panic: dial tcp 203.0.113.7:443 via https://secret.example/sub?token=1 profile 3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b at C:\Users\alice\AppData\Roaming\Crown\config.json ptr 0xc000123456 host vpn.secret.example xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+goroutine 1 gp=0xaf03cdba000 m=0 mp=0x7ff7c9b41f60 [running]:
+panic({0x7ff7c9b228a0?, 0xaf03ce0c120?})
+	runtime/panic.go:878 +0x159 fp=0xaf03cdc1d60 sp=0xaf03cdc1cb8 pc=0x7ff7c9a28739
+main.badValue()
+	crown.example/throne/main.go:22 +0xd4 fp=0xaf03cdc1de0 sp=0xaf03cdc1d60 pc=0x7ff7c9a57474
+main.main()
+	crown.example/throne/main.go:76 +0x2da fp=0xaf03cdc1eb8 sp=0xaf03cdc1de0 pc=0x7ff7c9a57a1a
+runtime.main()
+	runtime/proc.go:302 +0x3fb fp=0xaf03cdc1fe0 sp=0xaf03cdc1eb8 pc=0x7ff7c99f82db
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0xaf03cdc1fe8 sp=0xaf03cdc1fe0 pc=0x7ff7c9a2e6c1
+
+goroutine 2 gp=0xaf03cdba780 m=nil [force gc (idle)]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0xaf03cdbdfa8 sp=0xaf03cdbdf88 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.forcegchelper()
+	runtime/proc.go:387 +0xb8 fp=0xaf03cdbdfe0 sp=0xaf03cdbdfa8 pc=0x7ff7c99f8578
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0xaf03cdbdfe8 sp=0xaf03cdbdfe0 pc=0x7ff7c9a2e6c1
+created by runtime.init.7 in goroutine 1
+	runtime/proc.go:375 +0x1a
+
+goroutine 18 gp=0xaf03ce081e0 m=nil [GC sweep wait]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0xaf03ce13f88 sp=0xaf03ce13f68 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.bgsweep(0xaf03ce0a000)
+	runtime/mgcsweep.go:279 +0x94 fp=0xaf03ce13fc8 sp=0xaf03ce13f88 pc=0x7ff7c99e2a74
+runtime.gcenable.gowrap1()
+	runtime/mgc.go:214 +0x17 fp=0xaf03ce13fe0 sp=0xaf03ce13fc8 pc=0x7ff7c9a20bb7
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0xaf03ce13fe8 sp=0xaf03ce13fe0 pc=0x7ff7c9a2e6c1
+created by runtime.gcenable in goroutine 1
+	runtime/mgc.go:214 +0x66
+
+goroutine 19 gp=0xaf03ce083c0 m=nil [GC scavenge wait]:
+runtime.gopark(0xaf03ce0a000?, 0x7ff7c9a62d88?, 0x1?, 0x0?, 0xaf03ce083c0?)
+	runtime/proc.go:474 +0xca fp=0xaf03ce15f78 sp=0xaf03ce15f58 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.(*scavengerState).park(0x7ff7c9b40f60)
+	runtime/mgcscavenge.go:425 +0x49 fp=0xaf03ce15fa8 sp=0xaf03ce15f78 pc=0x7ff7c99e0649
+runtime.bgscavenge(0xaf03ce0a000)
+	runtime/mgcscavenge.go:653 +0x3c fp=0xaf03ce15fc8 sp=0xaf03ce15fa8 pc=0x7ff7c99e0b9c
+runtime.gcenable.gowrap2()
+	runtime/mgc.go:215 +0x17 fp=0xaf03ce15fe0 sp=0xaf03ce15fc8 pc=0x7ff7c9a20b77
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0xaf03ce15fe8 sp=0xaf03ce15fe0 pc=0x7ff7c9a2e6c1
+created by runtime.gcenable in goroutine 1
+	runtime/mgc.go:215 +0xa5
+
+goroutine 20 gp=0xaf03ce085a0 m=nil [finalizer wait]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0xaf03ce0fe20 sp=0xaf03ce0fe00 pc=0x7ff7c9a28b2a
+runtime.runFinalizers()
+	runtime/mfinal.go:210 +0x107 fp=0xaf03ce0ffe0 sp=0xaf03ce0fe20 pc=0x7ff7c99d3dc7
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0xaf03ce0ffe8 sp=0xaf03ce0ffe0 pc=0x7ff7c9a2e6c1
+created by runtime.createfing in goroutine 1
+	runtime/mfinal.go:172 +0x3d

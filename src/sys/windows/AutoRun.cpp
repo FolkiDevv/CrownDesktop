@@ -119,6 +119,8 @@ static QString autoRunTaskXml(bool elevated, const QString &exePath = QCoreAppli
         "  <Actions Context=\"Author\">\n"
         "    <Exec>\n"
         "      <Command>\"%4\"</Command>\n"
+        // The Run-key entry this task replaced passed it too: a sign-in starts Crown in the tray, without a window.
+        "      <Arguments>-tray</Arguments>\n"
         "    </Exec>\n"
         "  </Actions>\n"
         "</Task>"
@@ -142,6 +144,26 @@ static bool taskStartsAtLogon(IRegisteredTask *task) {
     return false;
 }
 
+// Tasks registered before -tray was passed open the window at sign-in. A task whose actions cannot be read is left alone.
+static bool taskStartsInTray(IRegisteredTask *task) {
+    TaskPtr<ITaskDefinition> definition;
+    TaskPtr<IActionCollection> actions;
+    LONG count = 0;
+    if (FAILED(task->get_Definition(definition.put())) || FAILED(definition->get_Actions(actions.put()))
+        || FAILED(actions->get_Count(&count))) return true;
+    for (LONG i = 1; i <= count; ++i) {
+        TaskPtr<IAction> action;
+        TaskPtr<IExecAction> exec;
+        if (FAILED(actions->get_Item(i, action.put())) || FAILED(action->QueryInterface(IID_PPV_ARGS(exec.put())))) continue;
+        BSTR arguments = nullptr;
+        if (FAILED(exec->get_Arguments(&arguments))) return true;
+        const QString text = arguments ? QString::fromWCharArray(arguments, SysStringLen(arguments)) : QString();
+        SysFreeString(arguments);
+        return text.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("-tray"));
+    }
+    return true;
+}
+
 // Older tasks carry priority 7, and a missing element means the same; a deliberate bump to a higher priority is left alone.
 static bool taskIsStale(IRegisteredTask *task, bool elevated) {
     TaskPtr<ITaskDefinition> definition;
@@ -152,7 +174,7 @@ static bool taskIsStale(IRegisteredTask *task, bool elevated) {
     if (FAILED(task->get_Definition(definition.put())) || FAILED(definition->get_Principal(principal.put()))
         || FAILED(definition->get_Settings(settings.put())) || FAILED(principal->get_RunLevel(&runLevel))
         || FAILED(settings->get_Priority(&priority))) return false;
-    return (runLevel == TASK_RUNLEVEL_HIGHEST) != elevated || priority > 6;
+    return (runLevel == TASK_RUNLEVEL_HIGHEST) != elevated || priority > 6 || !taskStartsInTray(task);
 }
 
 static QString taskAuthor(IRegisteredTask *task) {
@@ -225,7 +247,8 @@ void AutoRun_FixTaskIfNeeded() {
     }
 
     const auto task = root.find(name);
-    if (!task || !taskIsStale(task.get(), elevated)) return;
+    // A task the user switched off stays off: refreshing it would enable it again.
+    if (!task || !taskStartsAtLogon(task.get()) || !taskIsStale(task.get(), elevated)) return;
     if (const HRESULT hr = root.put(name, autoRunTaskXml(elevated)); FAILED(hr)) {
         LOG_WARN(QString("autorun: refreshing %1 failed: %2").arg(name, hresultText(hr)));
     }

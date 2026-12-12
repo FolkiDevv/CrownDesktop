@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	crownapi "ThroneCore/crown/api"
 	"ThroneCore/gen"
 	"ThroneCore/internal/netmon"
 	"ThroneCore/internal/probe"
@@ -54,9 +55,13 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 			Error:       To(errStr),
 		}
 		res = append(res, result)
-		if errStr != "" && !errors.Is(data.Error, probe.ErrTestAborted) && !errors.Is(data.Error, context.Canceled) &&
-			outage.Overlaps(data.Started, data.Finished) {
+		aborted := errors.Is(data.Error, probe.ErrTestAborted) || errors.Is(data.Error, context.Canceled)
+		if errStr != "" && !aborted && outage.Overlaps(data.Started, data.Finished) {
 			result.Inconclusive = To(true)
+		}
+		// Crown: a test of the running connection is its first good check and a delay for telemetry (#101).
+		if in.GetTestCurrent() && !aborted && !result.GetInconclusive() {
+			crownapi.CurrentTested(env.Tags[idx], int(data.Duration.Milliseconds()), errStr)
 		}
 	}
 

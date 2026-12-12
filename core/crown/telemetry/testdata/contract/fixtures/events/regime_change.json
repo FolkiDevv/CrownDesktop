@@ -1,0 +1,12 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a14",
+  "seq": 114,
+  "type": "regime_change",
+  "t": 1796212800000,
+  "mono": 90074000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "cellular", "mcc_mnc": "001-01"},
+  "from": "normal",
+  "to": "whitelist"
+}

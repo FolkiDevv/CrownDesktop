@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	crownapi "ThroneCore/crown/api"
+	"ThroneCore/crown/checkcache"
 	"ThroneCore/gen"
 	"ThroneCore/internal/boxmain"
 	"ThroneCore/internal/probe"
@@ -24,6 +26,13 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
 
+	// Crown: what CrownPrepareStart asked of this Start (core/crown/api), used up even by a refused Start; nil runs the
+	// config as it is.
+	crownStart := crownapi.TakeStart()
+	// Crown: the support log is cleaned of the servers of every config a Start was given, also one that fails: its
+	// errors are in the log.
+	crownapi.CoreConfigs(in.GetCoreConfig(), in.GetXrayConfig(), in.GetXrayFullConfigs())
+
 	// Ahead of the cleanup below, which would orphan the running box and the system DNS it owns.
 	if currentBox() != nil {
 		return &gen.ErrorResp{Error: To("instance already started")}, nil
@@ -37,6 +46,8 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 			out.Error = To(err.Error())
 			setBoxInstance(nil, nil, nil)
 			autoRedirectMark.Store(0)
+			// Crown: a failed start ends the «Авто» session; telemetry takes its kind.
+			crownapi.StartFailed(err)
 		}
 	}()
 
@@ -116,7 +127,7 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 
 	var routeRules []option.Rule
 	var probeRoutes probe.XrayProbeRoutes
-	box, cancel, err := boxmain.Create([]byte(*in.CoreConfig), stack.PublishBoxContext, func(options *option.Options) {
+	box, cancel, err := boxmain.Create([]byte(*in.CoreConfig), stack.PublishBoxContext, crownStart.Adjust, func(options *option.Options) {
 		if options.Route != nil {
 			routeRules = options.Route.Rules
 		}
@@ -127,6 +138,13 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	})
 	if err != nil {
 		stopSidecars()
+		return
+	}
+	// Crown: an overlay or a tuning that failed left an empty core, which goes down with this Start.
+	if e := crownStart.Started(box.Context()); e != nil {
+		box.CloseWithTimeout(cancel, time.Second*2, log.Println, true)
+		stopSidecars()
+		err = e
 		return
 	}
 	probeRoutes.Register(box.Context())
@@ -145,6 +163,9 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 	if in.GetTunIpv4Cidr() != "" {
 		stopEgressForwardingWatch = watchEgressForwarding(box.Network())
 	}
+
+	// Crown: the «Авто» watcher follows the core that runs now.
+	crownapi.CoreStarted(box.Context(), autoRedirectMark.Load(), crownStart)
 
 	return
 }
@@ -165,6 +186,10 @@ func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (out *gen.ErrorResp
 	// Before the box closes, so the system resolver never points at a listener that is already gone; also without a box,
 	// so no lost instance can keep the system DNS.
 	sysdns.Release()
+
+	// Crown: the «Авто» watcher lets the core go before it closes, and the session ends; also without a box, for a
+	// session whose Start never came.
+	crownapi.CoreStopping()
 
 	box, cancel := currentInstance()
 	if box == nil {
@@ -203,15 +228,24 @@ func (s *server) CheckConfig(ctx context.Context, in *gen.LoadConfigReq) (out *g
 			out.Error = To(fmt.Sprintf("CheckConfig panic: %v", r))
 		}
 	}()
+	// Crown: the verdicts are kept (core/crown/checkcache); a panic is not.
+	kind, config := checkcache.KindSingBox, in.GetCoreConfig()
 	if in.GetNeedXray() {
-		if err := xray.CheckXrayConfig(in.GetXrayConfig()); err != nil {
-			out.Error = To(err.Error())
-		}
-		return
+		kind, config = checkcache.KindXray, in.GetXrayConfig()
 	}
-	err := boxmain.Check([]byte(*in.CoreConfig))
-	if err != nil {
-		out.Error = To(err.Error())
+	if verdict := checkcache.Default.Verdict(kind, config, func() string {
+		if in.GetNeedXray() {
+			if err := xray.CheckXrayConfig(in.GetXrayConfig()); err != nil {
+				return err.Error()
+			}
+			return ""
+		}
+		if err := boxmain.Check([]byte(*in.CoreConfig)); err != nil {
+			return err.Error()
+		}
+		return ""
+	}); verdict != "" {
+		out.Error = To(verdict)
 	}
 	return
 }

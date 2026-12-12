@@ -1,0 +1,471 @@
+syntax = "proto3";
+
+package crown;
+option go_package = "ThroneCore/crown/api;api";
+
+// The Crown API of the core: methods named Crown<rpc> on the core's framed RPC socket, next to libcore.proto's,
+// which stays as upstream has it (ADR 0001). The Go code is generated into crown.pb.go (see api.go for the command);
+// the C++ code by cmake/myproto.cmake. The service is documentation only: the core answers the methods by name
+// (core/crown/api Handlers), not over gRPC.
+//
+// New fields take new numbers; a number once used is never reused, so an older client and a newer core keep talking.
+service CrownService {
+  // Sets what the next Start does on top of the client's config. Applies to that one Start only; a Start without a
+  // CrownPrepareStart before it runs the config as it is, as in Throne. A second call replaces the first.
+  rpc CrownPrepareStart(PrepareStartRequest) returns (PrepareStartResponse);
+  // The check configuration in effect, with what the client derives from it.
+  rpc CrownGetCheckConfig(GetCheckConfigRequest) returns (GetCheckConfigResponse);
+
+  // Starts or ends the «Авто» session (core/crown/auto): true when the client goes to «Подключение», before it builds
+  // the config (FolkiDevv/Crown#143); false on the disconnect or a failed start. Only a session checks the network.
+  // Stop and a failed Start end the session too, so a reload (Stop, then Start) starts it again first. A session
+  // already in the state asked for stays as it is.
+  rpc CrownSetSession(SetSessionRequest) returns (SetSessionResponse);
+  // The traffic mode the user chose. The running core takes the clash mode it asks for at once, without a restart.
+  // The mode alone checks nothing: CrownCheckNetwork asks for a check.
+  rpc CrownSetTrafficMode(SetTrafficModeRequest) returns (SetTrafficModeResponse);
+  // Checks the physical network now (the user chose «Авто», or a configuration for whitelists). Without a session
+  // nothing is checked: the next session checks at its start.
+  rpc CrownCheckNetwork(CheckNetworkRequest) returns (CheckNetworkResponse);
+  // A snapshot of the «Авто» watcher for the interface. With wait_ms it answers when the state changes (a long poll):
+  // the client can poll it as AutoSelectorMonitor polls QueryAutoSelectors, or follow every change from a thread of its
+  // own without a fast poll.
+  rpc CrownQueryAutoState(QueryAutoStateRequest) returns (AutoState);
+  // Downloads the check configuration now (core/crown/checkconfig Store.Refresh); the core also does it at its start
+  // and every 12 hours. A failed download is the call's error; the configuration in effect stays.
+  rpc CrownRefreshCheckConfig(RefreshCheckConfigRequest) returns (RefreshCheckConfigResponse);
+
+  // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) and reads
+  // the SHA-256 of the platform's file from that release's SHA256SUMS. The client downloads the file itself and
+  // compares its SHA-256 with sha256 before it runs anything. A failed download of the list or of SHA256SUMS is the
+  // call's error.
+  rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
+  // «Починка» (connection repair). The core holds the policy and the texts: the order of the checks and what each
+  // needs, the network checks, the verdict, the report and its redaction (ReportRedactor). The client runs the steps,
+  // keeps the rollback journal and applies the fixes: they change the settings of the client and the OS, and the
+  // core's RPC goes one way, client to core. The core writes no report file: it may run as a system service.
+  //
+  // The keys below are the vocabulary of stage 3 (snake_case strings); the handlers and the client use these and no
+  // others.
+  //
+  // Steps, in order (owner in brackets):
+  //   internet      Интернет без VPN (core)
+  //   whitelists    Белые списки в сети (core)
+  //   clock         Время на устройстве (core)
+  //   other_vpn     Другие VPN и прокси-клиенты (client)
+  //   service       Служба TUN (client)
+  //   proxy_port    Системный прокси и порт (client)
+  //   firewall      Брандмауэр (client)
+  //   dns_direct    DNS напрямую (core)
+  //   subscription  Подписка (client)
+  //   servers       Доступность серверов (client)
+  //   dns_vpn       DNS через VPN (core)
+  //   sites_vpn     Сайты через VPN (client: the URL test of the running connection)
+  //   ru_direct     Российские сайты напрямую (core)
+  //
+  // Statuses: ok, warn, fail, skipped, fixed; and client, only in a CrownRepairCheck answer: the client runs the step.
+  //
+  // Skip reasons (Kotlin SkipReason without the Android ones no_vpn_permission, unsupported_android,
+  // app_bypasses_vpn, headless): no_internet, no_working_server, other_vpn, vpn_off, vpn_start_failed,
+  // no_subscription, unsupported_dns, no_time_source, tests_busy, timed_out, error, stopped; and the desktop's:
+  //   not_applicable  the step does not apply to the chosen connection method
+  //   unsupported_os
+  //   service_down    the TUN service does not run: our VPN cannot be raised
+  //   port_busy       the port is taken by another process
+  //
+  // Findings (Kotlin Finding without private_dns, battery_optimized, background_restricted): no_network,
+  // nothing_answers, whitelists_found, no_whitelists, clock_off, other_vpn, dns_no_answer, subscription_expired,
+  // traffic_exhausted, subscription_empty, subscription_ends_soon, traffic_low, no_servers, no_server_answers,
+  // current_server_down, vpn_dns_no_answer, vpn_sites_down, ru_sites_down; and the desktop's:
+  //   other_tun        another TUN or VPN adapter is active
+  //   other_client     Throne or another Crown runs
+  //   foreign_proxy    the system proxy is another application's
+  //   stale_proxy      the system proxy points to a local port nobody listens on
+  //   service_missing, service_stopped
+  //   port_busy
+  //   firewall_block   a firewall rule blocks the Crown core
+  //
+  // Fixes: switched_server, direct_dns_whitelisted, vpn_dns_alternative, subscription_updated, mtu_lowered (TUN); and
+  // the desktop's:
+  //   service_started      the installed but stopped Crown service was started
+  //   stale_proxy_cleared
+  //   port_changed         our own port moved to a free one
+  // routes_updated is not ported: the desktop has no routing profiles of Android.
+  //
+  // Verdict kinds: fixed, cause_found, unknown. The causes are the model's (core/crown/repair).
+
+  // The steps in order and who runs each.
+  rpc CrownRepairPlan(RepairPlanRequest) returns (RepairPlanResponse);
+  // One step. The core answers skipped by the plan when a prerequisite in done did not pass, runs its own network
+  // check, or answers status client: the client runs the step itself. servers, dns_vpn and sites_vpn take up to 150 s.
+  rpc CrownRepairCheck(RepairCheckRequest) returns (RepairStepResult);
+  // The verdict over the results of a run.
+  rpc CrownRepairVerdict(RepairVerdictRequest) returns (RepairVerdict);
+  // The redacted report archive, as bytes: the client saves it.
+  rpc CrownRepairExport(RepairExportRequest) returns (RepairExportResponse);
+  // Queues the telemetry event repair_run of a run that ended, finished or stopped (#109; Crown RepairRunEvent.kt):
+  // the core takes the verdict over the results itself and keeps only enums, numbers and the names of own servers.
+  // While telemetry is off nothing is queued: queued says so.
+  rpc CrownRepairRecordRun(RepairRecordRunRequest) returns (RepairRecordRunResponse);
+}
+
+message PrepareStartRequest {
+  // Put the whitelist overlay (core/crown/overlay) on the config. The core starts in the clash mode of the «Авто»
+  // session, Rule while there is none.
+  bool overlay = 1;
+  // The position in route.rules of the routing profile's first rule, after the generator's head rules.
+  int32 overlay_route_index = 2;
+  // The position in dns.rules the overlay's DNS rules go to.
+  int32 overlay_dns_index = 3;
+  // The tags of the managed auto-selectors («Авто», «Авто · белые списки») the Start tunes (core/crown/autotune).
+  // Empty tunes none. A tag missing from the config is skipped.
+  repeated string managed_selector_tags = 4;
+  // The routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer AAAA queries empty.
+  bool overlay_remote_dns_disable_ipv6 = 5;
+  // The config's own tags the overlay names; required with overlay.
+  OverlayTags overlay_tags = 6;
+  // The tags of the managed «Авто» and «Авто · белые списки» selectors in the config, "" for none: the «Авто» watcher
+  // reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
+  string auto_selector_tag = 7;
+  string auto_whitelist_selector_tag = 8;
+
+  // Telemetry (core/crown/telemetry/connection, FolkiDevv/CrownDesktop#101). The events name a server only when it is
+  // an own server (a server of an own subscription, CrownTelemetryIsOwn); every other one is foreign.
+  // The outbounds of the own servers in the config, by tag, with the name the subscription gave the server. An «Авто»
+  // selector's members go by their own tags.
+  repeated OwnServer own_servers = 9;
+  // The outbound the connection runs: its server, or a managed «Авто» selector (auto_selector_tag,
+  // auto_whitelist_selector_tag), whose running member is then the server. "" for none.
+  string server_tag = 10;
+  // This Start brings back the connection the Stop before it took down (an «Авто» rebuild, a change of settings): the
+  // session goes on and no connect_attempt is made. It holds only within 30 s of that Stop.
+  bool restart = 11;
+  // The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
+  // pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
+  string auto_rebuild = 12;
+}
+
+// An own server of the config.
+message OwnServer {
+  string tag = 1;
+  // At most 200 characters are kept.
+  string name = 2;
+}
+
+// The tags of the client's generator (the desktop's are in include/configs/generate_internal.h).
+message OverlayTags {
+  string direct = 1;
+  string proxy = 2;
+  string dns_remote = 3;
+  string dns_local = 4;
+  string dns_direct = 5;
+}
+
+message PrepareStartResponse {}
+
+message GetCheckConfigRequest {}
+
+message GetCheckConfigResponse {
+  // The version of the configuration in effect (config.json).
+  int32 version = 1;
+  // The keywords that mark a server for whitelists.
+  repeated string wl_keywords = 2;
+  // The tier filter of the servers for whitelists: found in exactly their names (core/crown/keywords Pattern). A
+  // Java-style regular expression; compile it with QRegularExpression::CaseInsensitiveOption and search with match().
+  string whitelist_tier_pattern = 3;
+  // The tier filter of the ordinary servers: found in exactly the other names (keywords NotPattern).
+  string ordinary_tier_pattern = 4;
+  // The network check of the managed auto-selectors (core/crown/autotune ConnectivityURL).
+  string connectivity_url = 5;
+}
+
+message SetSessionRequest {
+  bool active = 1;
+}
+
+message SetSessionResponse {}
+
+message SetTrafficModeRequest {
+  // "auto", "smart" or "whitelist"; "" while the user never chose one. Another value is refused.
+  string mode = 1;
+  // Grows with every choice of the user: a check that started under another mode or revision is discarded.
+  int64 revision = 2;
+  // A plain server for whitelists (not an auto-selector) is selected by hand: in any mode the network is then checked
+  // for the hint outside the whitelist zone.
+  bool whitelist_server_selected = 3;
+}
+
+message SetTrafficModeResponse {}
+
+message CheckNetworkRequest {
+  // Why, for the journal and AutoState.last_check_reason: the core keeps at most 128 bytes of it, escaped.
+  string reason = 1;
+}
+
+message CheckNetworkResponse {}
+
+message QueryAutoStateRequest {
+  // With wait_ms > 0 the core answers once the state's revision differs from known_revision, or after wait_ms,
+  // whichever comes first; 0 answers at once. The core caps wait_ms at 20000, under the client's 30-second call
+  // timeout.
+  int64 known_revision = 1;
+  int32 wait_ms = 2;
+}
+
+// The «Авто» watcher's snapshot (core/crown/auto State). Times are unix ms, 0 for none.
+message AutoState {
+  // Changes whenever another field does. Compare it for a difference, not for order: a new core process starts from
+  // another number.
+  int64 revision = 1;
+  // A session runs, from «Подключение» to the disconnect.
+  bool session = 2;
+  // The physical network the session sees, 0 for none; an id lives as long as the core process.
+  uint64 network = 3;
+  // netwatch's word on the network, for the journal only: on the desktop every network may be mobile.
+  bool cellular = 4;
+  // What this session's checks last found in network: "normal", "whitelist" or "no_internet"; "" when nothing yet.
+  string verdict = 5;
+  int64 verdict_at_ms = 6;
+  // The rules in force are held over a network change.
+  bool held = 7;
+  // The running core routes by the whitelist rules now.
+  bool whitelist_rules = 8;
+  // The clash mode the state asks for: "Rule", or "whitelist" while «Авто» found whitelists.
+  string wanted_mode = 9;
+  // A check runs now; the last check started in this session and why.
+  bool checking = 10;
+  int64 last_check_at_ms = 11;
+  string last_check_reason = 12;
+  // When the session saw network arrive.
+  int64 network_since_ms = 13;
+  // What of the configuration is for whitelists: "mode", "server" or "" for nothing.
+  string zone_use = 14;
+  // Show the hint outside the whitelist zone: a configuration for whitelists in a network the last check found without
+  // them, while a core runs.
+  bool warn = 15;
+  // No internet was found in network a short while ago: a rebuild of an exhausted auto-selector cannot help.
+  bool network_unusable = 16;
+  // The version of the check configuration in effect.
+  int32 config_version = 17;
+  // The running core's copy of «Авто» with the servers for whitelists first, which the whitelist rules route through:
+  // while they run, its selected member is the server. "" when they route through the server itself.
+  string whitelist_selector = 18;
+}
+
+message RefreshCheckConfigRequest {}
+
+message RefreshCheckConfigResponse {
+  // The version of the check configuration in effect after the download: the one before when the download was not
+  // newer.
+  int32 version = 1;
+}
+
+message CheckUpdateRequest {
+  // The running version, NKR_VERSION: 1.0.0-pre.3 or 1.0.0.
+  string current_version = 1;
+  // Previews too; otherwise stable releases only.
+  bool allow_preview = 2;
+  // "windows-x64", "linux-x64" or "macos-arm64": which file of the release (docs/agents/release.md).
+  string platform = 3;
+  // Empty for FolkiDevv/CrownDesktop on GitHub. A test build sets a local server here, http://<loopback>:<port>
+  // (core/crown/update TestSource); any other address is refused.
+  string source = 4;
+}
+
+message CheckUpdateResponse {
+  // A newer release was found; the other fields are empty without one.
+  bool found = 1;
+  // The version without the v: 1.0.0-pre.4 or 1.0.0.
+  string version = 2;
+  bool preview = 3;
+  // The release's changes, Markdown, without the download section.
+  string notes = 4;
+  string page_url = 5;
+  // The platform's file: its name, where to download it, its SHA-256 from the release's SHA256SUMS (lowercase hex)
+  // and its size in bytes from the release list (0 when unknown).
+  string file = 6;
+  string file_url = 7;
+  string sha256 = 8;
+  int64 size = 9;
+}
+
+message RepairPlanRequest {}
+
+message RepairPlanResponse {
+  // In the order of the run.
+  repeated RepairPlanStep steps = 1;
+}
+
+message RepairPlanStep {
+  // A step key (see CrownService).
+  string step = 1;
+  // "core" or "client".
+  string owner = 2;
+}
+
+message RepairCheckRequest {
+  // The step to check.
+  string step = 1;
+  // The results of the steps run before it in this run, in order.
+  repeated RepairStepResult done = 2;
+  RepairInputs inputs = 3;
+}
+
+// What the core's checks need from the client's settings.
+message RepairInputs {
+  // The direct and the remote DNS addresses of the client's settings.
+  string direct_dns = 1;
+  string remote_dns = 2;
+  // "tun" or "system_proxy".
+  string connection_method = 3;
+  // The client's connection is up.
+  bool vpn_connected = 4;
+}
+
+// One step's result, as Kotlin StepResult.
+message RepairStepResult {
+  // A step key.
+  string step = 1;
+  // A status key; client only in a CrownRepairCheck answer.
+  string status = 2;
+  // Finding keys.
+  repeated string findings = 3;
+  // A skip reason key when skipped, else "".
+  string skip = 4;
+  // The fix that helped (status fixed), else "".
+  string fix = 5;
+  // A fix that had helped, put back because the user stopped «Починка»; the status is the one before the fix.
+  string undone_fix = 6;
+  // The setting fix (or undone_fix) changed; for the report.
+  RepairFixChange fix_change = 7;
+  // Fixes tried for this step that did not help and were put back.
+  repeated string rolled_back = 8;
+  // The numbers the explanation shows: clock_offset_s, reached, asked, days_left, latency_ms…
+  map<string, int64> values = 9;
+  // What servers found.
+  RepairServers servers = 10;
+  // Free text for the report only (an error message); never shown as the explanation.
+  string note = 11;
+  // Epoch ms.
+  int64 started_at_ms = 12;
+  int64 elapsed_ms = 13;
+}
+
+message RepairFixChange {
+  string setting = 1;
+  string before = 2;
+  string after = 3;
+}
+
+// What «Доступность серверов» found (Kotlin ServersSummary); the verdict tells the whitelist cases apart by it.
+message RepairServers {
+  int32 total = 1;
+  int32 answering = 2;
+  // Servers for whitelists (the check configuration's keywords).
+  int32 whitelist_total = 3;
+  int32 whitelist_answering = 4;
+  // The profile id of the server for the checks through the VPN; 0 for none.
+  int64 chosen_id = 5;
+  // The current server answered (for «Авто»: any of its servers did).
+  bool current_answers = 6;
+  // Each tested server's delay in ms by profile id; -1 when it did not answer.
+  map<int64, int32> delays = 7;
+}
+
+message RepairVerdictRequest {
+  repeated RepairStepResult results = 1;
+}
+
+message RepairVerdict {
+  // A verdict kind key: fixed, cause_found, unknown.
+  string kind = 1;
+  // A cause key of the model (core/crown/repair) with cause_found, else "".
+  string cause = 2;
+  // The fixes that helped.
+  repeated RepairVerdictFix fixes = 3;
+  // No check that ran found a problem (fail or warn) and nothing was fixed; skipped steps do not count (see
+  // not_checked).
+  bool nothing_found = 4;
+  // The step keys left «не проверено».
+  repeated string not_checked = 5;
+}
+
+message RepairVerdictFix {
+  string step = 1;
+  string fix = 2;
+}
+
+message RepairExportRequest {
+  repeated RepairStepResult results = 1;
+  RepairVerdict verdict = 2;
+  RepairDevice device = 3;
+  // The client's log and its config; the core redacts both.
+  string log = 4;
+  string config = 5;
+  // Server addresses, subscription URLs and other secrets that must not stay in the archive.
+  repeated string servers = 6;
+  repeated string subscriptions = 7;
+  repeated string secrets = 8;
+  // When the run ended, epoch ms; names the archive.
+  int64 created_at_ms = 9;
+  // Every profile of the user: the core takes their server names (redact.ServerNames) and secret values
+  // (redact.SecretValues: passwords, UUIDs, keys, service_name…) and hides them with servers and secrets, as
+  // RepairReportExport.redactor of FolkiDevv/Crown does.
+  repeated RepairProfile profiles = 10;
+  // The configs of the earlier Starts whose time is within the log: their servers and credentials are hidden too (a
+  // profile deleted since may still be named in the log). Not put in the archive.
+  repeated string earlier_configs = 11;
+}
+
+message RepairProfile {
+  // The profile's server address as the client keeps it.
+  string server = 1;
+  // The profile's outbound as the client stores it (JSON).
+  string outbound = 2;
+}
+
+message RepairDevice {
+  string os = 1;
+  string os_version = 2;
+  string app = 3;
+  string build = 4;
+  string core = 5;
+  string network = 6;
+  // Other state for the report (connection method, port, mode…).
+  map<string, string> state = 7;
+}
+
+message RepairRecordRunRequest {
+  // "user" (the «Починка» screen) or "remote" (the remote change run_repair).
+  string trigger = 1;
+  // The results of the steps done, in order.
+  repeated RepairStepResult results = 2;
+  // The run was stopped before its end: it has no verdict.
+  bool stopped = 3;
+  // The URLs of all the client's subscriptions: days_left goes only when there is one and every one is own (the
+  // build's hosts). Never logged.
+  repeated string subscriptions = 4;
+  // The servers the results name by profile id (servers.delays, the server a fix switched): an own one (of an own
+  // subscription) goes by its name, the others only in the counters.
+  repeated RepairRunServer servers = 5;
+}
+
+message RepairRunServer {
+  int64 id = 1;
+  // The name as its subscription gave it.
+  string name = 2;
+  // The URL of the subscription it came from, "" for a server added by hand. Never logged.
+  string subscription = 3;
+}
+
+message RepairRecordRunResponse {
+  // The event went to the queue: telemetry is on.
+  bool queued = 1;
+}
+
+message RepairExportResponse {
+  // The archive (zip) to save.
+  bytes archive = 1;
+  // The archive's suggested file name.
+  string file_name = 2;
+}

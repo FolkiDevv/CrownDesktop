@@ -1,6 +1,7 @@
 #include "include/sys/windows/MiniDump.h"
 #include "include/global/Logger.hpp"
 #include "NkrVersion.h"
+#include "src/crown/telemetry/CrashRecord.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -258,6 +259,13 @@ static void WriteCrashArtifacts(EXCEPTION_POINTERS *pException) {
     }
 
     WriteSidecar(sidecarPath, pException, dumpWritten);
+    // Crown (#102): the crash record for telemetry, next to the dump; only the GUI prepares one.
+    if (g_crashDirReady) {
+        const DWORD code = pException != nullptr && pException->ExceptionRecord != nullptr ? pException->ExceptionRecord->ExceptionCode : 0;
+        // An uncaught C++ exception (0xE06D7363) is std::terminate's case on POSIX: abort there too.
+        Crown::CrashRecord::WriteWindows(g_dumpPathTemplate, pException,
+                                         code == THRONE_EXC_TERMINATE || code == THRONE_EXC_ABORT || code == 0xE06D7363);
+    }
 
     if (!g_interactive) {
         // Nobody may be there to dismiss a box (a service, a headless run), and it would hold the process forever.
@@ -278,13 +286,13 @@ static void WriteCrashArtifacts(EXCEPTION_POINTERS *pException) {
     wchar_t addrHex[17];
     HexPtrW(addrHex, record != nullptr ? record->ExceptionAddress : nullptr);
     wsprintfW(msg,
-              L"Throne %s (%s) crashed.\n\nException: 0x%08X\nAddress: 0x%s\n\n"
+              L"Crown %s (%s) crashed.\n\nException: 0x%08X\nAddress: 0x%s\n\n"
               L"A crash report was saved to:\n%s\n\nPlease attach the .txt file (and the .dmp if you can) to a bug report.",
               L"" NKR_VERSION, THRONE_ARCH,
               record != nullptr ? record->ExceptionCode : 0,
               addrHex,
               dumpDir);
-    MessageBoxW(nullptr, msg, L"Throne crashed", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    MessageBoxW(nullptr, msg, L"Crown crashed", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 
 LONG __stdcall CreateCrashHandler(EXCEPTION_POINTERS *pException) {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenerates res/schema/sing-box.json from the sing-box version pinned in core/go.mod.
+# Regenerates res/schema/sing-box.json from the sing-box version pinned in core/go.mod, with core-patches/ applied.
 # Run it after bumping that pin, otherwise the JSON editors validate against a stale schema.
 set -e
 
@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 OUT="$PWD/res/schema/sing-box.json"
 
 pushd core
+bash ../core-patches/apply.sh
 go run -ldflags=-checklinkname=0 -tags "$TAGS" ./cmd/schemagen -o "$OUT"
 popd
 

@@ -1,0 +1,81 @@
+name: CI
+# Pull request checks (CrownDesktop#6): the Go checks of the core, the app built for Windows x64, Linux x64 and macOS
+# arm64 and packed as release assets (crown-build.yml, which release.yml runs too), and the release plan. Features reach
+# dev through pull requests, dev reaches main through release pull requests (docs/agents/release.md).
+# Pushes to dev run it too, which also fills the caches pull requests start from. No step needs a secret, so pull
+# requests from forks run it unchanged.
+on:
+  push:
+    branches:
+      - dev
+  pull_request:
+    branches:
+      - dev
+      - main
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request replaces its run; runs on dev all finish, each one fills the caches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  # The Go checks of the core and the app builds of the three platforms, packed as release assets (crown-build.yml).
+  build:
+    name: Build
+    uses: ./.github/workflows/crown-build.yml
+
+  # What merging into main publishes (script/release_plan.sh) and the changelog entry of the pull request
+  # (script/changelog_check.sh). Into main only dev and hotfix/* are merged, and the plan must be publishable; into dev
+  # the plan only warns, and a change to the app needs an entry under "Unreleased" in CROWN_CHANGELOG.md.
+  release-plan:
+    name: Release plan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # The no-changelog label, read when the job runs: a rerun after labelling sees it.
+      pull-requests: read
+    steps:
+      # The merge commit and its first parent, the base: the pull request's change is HEAD^1..HEAD.
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Release plan
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE" = main ]; then
+            # A fork's branch may be named dev too.
+            if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+              echo "::error::main takes pull requests from this repository's dev and hotfix/* only: retarget this one to dev"
+              exit 1
+            fi
+            case "$HEAD" in
+              dev | hotfix/*) ;;
+              *)
+                echo "::error::main takes pull requests from dev (releases) and hotfix/* only: retarget this one to dev"
+                exit 1
+                ;;
+            esac
+            bash script/release_plan.sh --check
+          else
+            bash script/release_plan.sh --check --warn
+          fi
+      - name: Changelog entry
+        if: github.base_ref == 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
+          if grep -qxF no-changelog <<< "$labels"; then
+            echo "The pull request is labelled no-changelog: no entry needed"
+            exit 0
+          fi
+          bash script/changelog_check.sh HEAD^1 HEAD

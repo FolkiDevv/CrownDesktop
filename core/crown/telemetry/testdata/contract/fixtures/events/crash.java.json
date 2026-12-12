@@ -1,0 +1,27 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a01",
+  "seq": 101,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90061000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "wifi"},
+  "exit_process": "ui",
+  "exit_t": 1796212795000,
+  "vc": 20400999,
+  "core": "abc1234",
+  "uptime_s": 3600,
+  "abi": "arm64-v8a",
+  "kind": "java",
+  "vpn_state": "connected",
+  "exception": "java.lang.IllegalStateException",
+  "thread": "main",
+  "frames": [
+    {"class": "a.b.c", "method": "a", "file": "SourceFile", "line": 12},
+    {"class": "io.nekohasekai.sagernet.simple.SimpleActivity", "method": "onCreate", "line": 88}
+  ],
+  "causes": [
+    {"exception": "java.lang.NullPointerException", "frames": [{"class": "a.b.d", "method": "b", "line": 3}]}
+  ]
+}

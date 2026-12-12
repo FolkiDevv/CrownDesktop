@@ -246,9 +246,9 @@ namespace Engine::Preflight {
             if (::kill(static_cast<pid_t>(pid), 0) != 0 && errno != EPERM) return false;
             // kill() already proved it alive; a name this OS or user cannot read does not undo that.
             const QString name = Bootstrap::ProcessName(pid);
-            return name.isEmpty() || name.contains(QLatin1String("throne"), Qt::CaseInsensitive);
+            return name.isEmpty() || name.contains(QLatin1String("crown"), Qt::CaseInsensitive);
 #else
-            return Bootstrap::ProcessName(pid).contains(QLatin1String("throne"), Qt::CaseInsensitive);
+            return Bootstrap::ProcessName(pid).contains(QLatin1String("crown"), Qt::CaseInsensitive);
 #endif
         }
 
@@ -526,7 +526,7 @@ namespace Engine::Preflight {
         Configs::SettingsValues preflightSettings(PreflightReport &report, const Bootstrap::DataDir &dataDir,
                                                   const PreflightInstance &instance) {
             Configs::SettingsValues settings;
-            const QString dbFile = QDir(dataDir.configDir).absoluteFilePath(QStringLiteral("throne.db"));
+            const QString dbFile = QDir(dataDir.configDir).absoluteFilePath(QStringLiteral("crown.db"));
             const QString shown = preflightNative(dbFile);
             const QString advice = QStringLiteral("make %1 and its -wal and -shm files readable and writable by the user Throne runs as").arg(shown);
             const QFileInfo info(dbFile);

@@ -23,6 +23,8 @@
 #include "include/global/RunningProfiles.hpp"
 #include "include/global/Utils.hpp"
 #include "include/sys/KillSwitch.hpp"
+#include "src/crown/repair/RepairReport.h"
+#include "src/crown/connection/StartPrepare.h"  // Crown hook: the «Авто» session and CrownPrepareStart before every Start
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -167,11 +169,11 @@ namespace Engine {
 
         // Before the rank and the build, so a refused start does neither.
         if (startInFlight()) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         if (m_stopInFlight) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -189,18 +191,18 @@ namespace Engine {
         if (m_autoSelector->rankBeforeStart(ent, resolved.interactive, wanted, resume)) return;
 
         if (m_startInFlight.exchange(true)) {
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         // The previous start's body has ended, but its end has still to run on this thread.
         if (m_state->connecting) {
             m_startInFlight = false;
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is starting..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is starting..."));
             return;
         }
         if (m_stopInFlight) {
             m_startInFlight = false;
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -211,6 +213,8 @@ namespace Engine {
         syncState();
         emit busyChanged();
         runOnNewThread([=, this] {
+            // Crown hook (#33): the «Авто» session starts with the start, so its network check runs while the config builds.
+            Crown::Connection::BeginStart();
             const auto result = Configs::BuildSingBoxConfig(ent);
             QMetaObject::invokeMethod(this, [=, this] { startBuilt(resolved, ent, intent, hintEpoch, result); }, Qt::QueuedConnection);
         });
@@ -236,7 +240,8 @@ namespace Engine {
             if (!resolved.interactive && !error.isEmpty()) MW_show_log(error);
             runOnUiThread([=, this] { emit startFinished(resolved.serial, resolved.profileId, outcome, error); });
         };
-        auto profile_start_stage2 = [=, this](const Engine::SlowOperation &slowStart) {
+        // switching: this start stops the running profile itself first (below).
+        auto profile_start_stage2 = [=, this](const Engine::SlowOperation &slowStart, bool switching) {
             libcore::LoadConfigReq req;
             req.core_config = QJsonObject2QString(result->coreConfig, true).toStdString();
             req.tun_ipv4_cidr = result->tunIPv4CIDR.toStdString();
@@ -277,6 +282,10 @@ namespace Engine {
                 req.extra_process_conf = result->extraCoreData->config.toStdString();
                 req.extra_no_out = result->extraCoreData->noLog;
             }
+            // Crown hook (#32, #33, #139): what the core does on top of this config at this Start (CrownPrepareStart): the
+            // tuning of the managed «Авто», the whitelist overlay of «Авто» (it names the overlay in routeRuleOrigins); a
+            // switch is a restart of the connection for its telemetry.
+            Crown::Connection::PrepareStart(*result, ent, switching, resolved.autoRebuild);
             bool rpcOK;
             const QString error = API::defaultClient->Start(&rpcOK, req);
             // Queued ahead of every dialog below, so none of them can be shown over the prompt.
@@ -328,6 +337,8 @@ namespace Engine {
                 }
                 return false;
             }
+            // Crown: the config of the last Start goes into the «Починка» report (#95).
+            Crown::Repair::Report::NoteStartConfig(QString::fromStdString(req.core_config.value_or(std::string())));
             m_stats->beginRun(result->chainGroups);
             m_autoSelector->noteBuilt(ent, result->autoSelectors);
 
@@ -366,7 +377,7 @@ namespace Engine {
         if (m_stopInFlight) {
             m_startInFlight = false;
             endStart(false);
-            failStart(resolved, StartOutcome::Busy, QStringLiteral("Throne"), MainWindowTr::tr("Another profile is stopping..."));
+            failStart(resolved, StartOutcome::Busy, software_name, MainWindowTr::tr("Another profile is stopping..."));
             return;
         }
 
@@ -382,7 +393,7 @@ namespace Engine {
             m_startInFlight = false;
             endStart(false);
             if (!m_core->canStartCore()) {
-                failStart(resolved, StartOutcome::CoreUnavailable, QStringLiteral("Throne"), m_core->lastFailure());
+                failStart(resolved, StartOutcome::CoreUnavailable, software_name, m_core->lastFailure());
                 return;
             }
             // A core that is still coming up takes the start instead of being restarted under it.
@@ -404,7 +415,7 @@ namespace Engine {
 
         startCoordinatorQueue([=, this] {
             MW_show_log(">>>>>>>> " + MainWindowTr::tr("Starting profile %1").arg(ent->outbound->DisplayTypeAndName()));
-            const bool started = profile_start_stage2(slowStart);
+            const bool started = profile_start_stage2(slowStart, switching);
             if (!started) {
                 MW_show_log("<<<<<<<< " + MainWindowTr::tr("Failed to start profile %1").arg(ent->outbound->DisplayTypeAndName()));
             }

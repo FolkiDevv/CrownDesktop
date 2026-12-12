@@ -184,6 +184,11 @@ namespace Configs {
                 bridgeCount += bridges.count();
                 planned.append({member, hopIDs, bridges});
             }
+            for (int id : plan.build)
+            {
+                if (std::none_of(planned.cbegin(), planned.cend(), [id](const plannedMember &p) { return p.ent->id == id; }))
+                    info.rejected << id;
+            }
             if (unfitForUpstream > 0)
                 MW_show_log(QObject::tr("[Auto selector] Left out %n profile(s) that cannot be reached through the hops in front of the selector "
                                         "(custom Xray configs, or too many switches between %1 and Xray).", nullptr, unfitForUpstream)

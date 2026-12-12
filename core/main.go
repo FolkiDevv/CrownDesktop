@@ -15,6 +15,9 @@ import (
 
 	"github.com/xtls/xray-core/core"
 
+	crownapi "ThroneCore/crown/api"
+	"ThroneCore/crown/telemetry"
+	crownupdate "ThroneCore/crown/update"
 	"ThroneCore/internal/boxmain"
 	"ThroneCore/internal/capcheck"
 	"ThroneCore/internal/elevation"
@@ -160,7 +163,11 @@ func RunCore(attached *elevation.Attached) {
 		}
 	}
 
-	fmt.Println("Core Has Successfully Connected to Throne!")
+	fmt.Println("Core Has Successfully Connected to Crown!")
+	// Crown: the check configuration lives in the client's data directory and refreshes in the background.
+	crownapi.Setup(os.Getenv("XRAY_LOCATION_ASSET"))
+	// Crown: the telemetry build values; the state lives in the client (CrownTelemetryExportState).
+	telemetry.Setup()
 	rpc.Serve(conn, debug)
 	sysdns.Release()
 	log.Fatal("IPC connection dropped, exiting")
@@ -222,6 +229,9 @@ func main() {
 		case "--version":
 			printVersions()
 			os.Exit(0)
+		case "--crown-update-install":
+			// Crown on Linux and macOS: an unprivileged copy of the core puts a verified release over the installation.
+			os.Exit(crownupdate.RunInstall(os.Args[2:], os.Stderr))
 		}
 	}
 

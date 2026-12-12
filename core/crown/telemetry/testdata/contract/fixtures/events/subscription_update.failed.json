@@ -1,0 +1,15 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a25",
+  "seq": 125,
+  "type": "subscription_update",
+  "t": 1796212800000,
+  "mono": 90085000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "wifi"},
+  "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "trigger": "manual",
+  "outcome": "fetch_failed",
+  "duration_ms": 30000,
+  "error_kind": "http_503"
+}

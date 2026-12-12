@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="res/public/Throne.png" width="128" alt="Throne logo">
+<img src="res/crown/Crown.png" width="128" alt="Crown logo">
 
 # Throne
 

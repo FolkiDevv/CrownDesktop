@@ -1,0 +1,14 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a27",
+  "seq": 127,
+  "type": "remote_change_result",
+  "t": 1796212800000,
+  "mono": 90087000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "change_id": "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
+  "kid": "k9",
+  "status": "rejected",
+  "reasons": ["bad_signature"]
+}

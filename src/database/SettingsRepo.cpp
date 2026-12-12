@@ -138,11 +138,19 @@ namespace Configs {
 
     QString SettingsRepo::GetUserAgent(bool isDefault) const {
         if (user_agent.isEmpty() || isDefault) {
+            // Crown (#43): Crown/<Windows|Linux|macOS>/<version>, as Crown for Android names itself to the panels.
+#if defined(Q_OS_WIN)
+            const QString prefix = QStringLiteral("Crown/Windows/");
+#elif defined(Q_OS_MACOS)
+            const QString prefix = QStringLiteral("Crown/macOS/");
+#else
+            const QString prefix = QStringLiteral("Crown/Linux/");
+#endif
             const QStringView version = SubStrBefore(QStringLiteral(NKR_VERSION), u"-");
             if (version.contains(u'.')) {
-                return QStringLiteral("Throne/") + version.toString();
+                return prefix + version.toString();
             }
-            return QStringLiteral("Throne/1.0.0");
+            return prefix + QStringLiteral("1.0.0");
         }
         return user_agent;
     }

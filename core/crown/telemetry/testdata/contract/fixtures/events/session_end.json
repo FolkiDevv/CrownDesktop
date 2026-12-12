@@ -1,0 +1,13 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a10",
+  "seq": 110,
+  "type": "session_end",
+  "t": 1796212800000,
+  "mono": 90070000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "duration_s": 5400,
+  "reason": "user",
+  "restarts": 2
+}

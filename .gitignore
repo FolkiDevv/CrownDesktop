@@ -89,3 +89,7 @@ out
 srslist.h
 .claude
 .qtcreator
+# core-patches/apply.sh: patched sing-box and the workspace that points core at it
+/core/.sing-box/
+/core/go.work
+/core/go.work.sum

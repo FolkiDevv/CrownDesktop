@@ -1,0 +1,21 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a03",
+  "seq": 103,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90063000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "exit_process": "bg",
+  "exit_t": 1796212780000,
+  "vc": 20400999,
+  "core": "abc1234",
+  "abi": "arm64-v8a",
+  "kind": "go_panic",
+  "vpn_state": "connected",
+  "panic": "runtime error: index out of range [3] with length 2",
+  "fault_rel_pc": "0x1c2d40",
+  "build_id": "8899aabbccddeeff0011",
+  "fault": null
+}

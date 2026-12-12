@@ -10,6 +10,7 @@ import (
 	runtimeDebug "runtime/debug"
 	"sync"
 
+	crownapi "ThroneCore/crown/api"
 	"ThroneCore/gen"
 
 	"google.golang.org/protobuf/proto"
@@ -155,6 +156,16 @@ var handlers = map[string]handlerFn{
 	"ServiceTest":          handle(globalServer.ServiceTest),
 	"QueryServiceTest":     handle(globalServer.QueryServiceTest),
 	"ParseServiceChecks":   handle(globalServer.ParseServiceChecks),
+}
+
+// Crown: the Crown* methods of core/crown/api/crown.proto answer on the same socket; Throne's table above stays as it is.
+func init() {
+	for name, fn := range crownapi.Handlers() {
+		if _, taken := handlers[name]; taken {
+			panic("crown method " + name + " shadows a Throne method")
+		}
+		handlers[name] = fn
+	}
 }
 
 func dispatch(methodName string, payload []byte) ([]byte, error) {

@@ -26,6 +26,8 @@ namespace Configs
         if (!support_url.isEmpty()) json["support_url"] = support_url;
         if (!announce.isEmpty()) json["announce"] = announce;
         if (server_interval > 0) json["server_interval"] = server_interval;
+        if (device_limit) json["device_limit"] = true;
+        if (no_servers) json["no_servers"] = true;
         return json;
     }
 
@@ -43,6 +45,8 @@ namespace Configs
         res.support_url = json["support_url"].toString();
         res.announce = json["announce"].toString();
         res.server_interval = json["server_interval"].toInt(0);
+        res.device_limit = json["device_limit"].toBool(false);
+        res.no_servers = json["no_servers"].toBool(false);
         return res;
     }
 

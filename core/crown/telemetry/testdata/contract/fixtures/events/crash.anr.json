@@ -1,0 +1,23 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a05",
+  "seq": 105,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90065000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "none"},
+  "exit_process": "ui",
+  "exit_t": 1796212760000,
+  "vc": 20400101,
+  "core": "abc1234",
+  "uptime_s": 45,
+  "abi": "arm64-v8a",
+  "kind": "anr",
+  "anr_type": "input",
+  "main_state": "Blocked",
+  "blocked_by": "binder",
+  "frames": [
+    {"class": "io.nekohasekai.sagernet.simple.SimpleViewModel", "method": "load", "line": 40}
+  ]
+}

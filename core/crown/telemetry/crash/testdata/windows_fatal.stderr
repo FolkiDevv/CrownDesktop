@@ -1,0 +1,81 @@
+fatal error: concurrent map writes
+
+goroutine 1 gp=0x3db883ee8000 m=4 mp=0x3db883f00008 [running]:
+runtime.fatal({0x7ff7c9a5ba0c, 0x15})
+	runtime/panic.go:1269 +0x79 fp=0x3db883eefd28 sp=0x3db883eefce8 pc=0x7ff7c99f4b39
+internal/runtime/maps.fatal({0x7ff7c9a5ba0c?, 0x3db883eefd80?})
+	runtime/panic.go:1197 +0x18 fp=0x3db883eefd48 sp=0x3db883eefd28 pc=0x7ff7c9a28958
+runtime.mapassign_fast64(0x7ff7c9b1a9f0, 0x3db883f8c6f0, 0x0)
+	internal/runtime/maps/runtime_fast64.go:192 +0x45 fp=0x3db883eefdb0 sp=0x3db883eefd48 pc=0x7ff7c99b74e5
+main.mapWriter(0x3db883f8c6f0)
+	crown.example/throne/main.go:36 +0x57 fp=0x3db883eefde0 sp=0x3db883eefdb0 pc=0x7ff7c9a574d7
+main.main()
+	crown.example/throne/main.go:80 +0x2c5 fp=0x3db883eefeb8 sp=0x3db883eefde0 pc=0x7ff7c9a57a05
+runtime.main()
+	runtime/proc.go:302 +0x3fb fp=0x3db883eeffe0 sp=0x3db883eefeb8 pc=0x7ff7c99f82db
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883eeffe8 sp=0x3db883eeffe0 pc=0x7ff7c9a2e6c1
+
+goroutine 2 gp=0x3db883ee8780 m=nil [force gc (idle)]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0x3db883eebfa8 sp=0x3db883eebf88 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.forcegchelper()
+	runtime/proc.go:387 +0xb8 fp=0x3db883eebfe0 sp=0x3db883eebfa8 pc=0x7ff7c99f8578
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883eebfe8 sp=0x3db883eebfe0 pc=0x7ff7c9a2e6c1
+created by runtime.init.7 in goroutine 1
+	runtime/proc.go:375 +0x1a
+
+goroutine 18 gp=0x3db883f081e0 m=nil [GC sweep wait]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0x3db883f13f88 sp=0x3db883f13f68 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.bgsweep(0x3db883f0a000)
+	runtime/mgcsweep.go:279 +0x94 fp=0x3db883f13fc8 sp=0x3db883f13f88 pc=0x7ff7c99e2a74
+runtime.gcenable.gowrap1()
+	runtime/mgc.go:214 +0x17 fp=0x3db883f13fe0 sp=0x3db883f13fc8 pc=0x7ff7c9a20bb7
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883f13fe8 sp=0x3db883f13fe0 pc=0x7ff7c9a2e6c1
+created by runtime.gcenable in goroutine 1
+	runtime/mgc.go:214 +0x66
+
+goroutine 19 gp=0x3db883f083c0 m=nil [GC scavenge wait]:
+runtime.gopark(0x3db883f0a000?, 0x7ff7c9a62d88?, 0x1?, 0x0?, 0x3db883f083c0?)
+	runtime/proc.go:474 +0xca fp=0x3db883f15f78 sp=0x3db883f15f58 pc=0x7ff7c9a28b2a
+runtime.goparkunlock(...)
+	runtime/proc.go:480
+runtime.(*scavengerState).park(0x7ff7c9b40f60)
+	runtime/mgcscavenge.go:425 +0x49 fp=0x3db883f15fa8 sp=0x3db883f15f78 pc=0x7ff7c99e0649
+runtime.bgscavenge(0x3db883f0a000)
+	runtime/mgcscavenge.go:653 +0x3c fp=0x3db883f15fc8 sp=0x3db883f15fa8 pc=0x7ff7c99e0b9c
+runtime.gcenable.gowrap2()
+	runtime/mgc.go:215 +0x17 fp=0x3db883f15fe0 sp=0x3db883f15fc8 pc=0x7ff7c9a20b77
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883f15fe8 sp=0x3db883f15fe0 pc=0x7ff7c9a2e6c1
+created by runtime.gcenable in goroutine 1
+	runtime/mgc.go:215 +0xa5
+
+goroutine 34 gp=0x3db883f881e0 m=nil [finalizer wait]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	runtime/proc.go:474 +0xca fp=0x3db883f0fe20 sp=0x3db883f0fe00 pc=0x7ff7c9a28b2a
+runtime.runFinalizers()
+	runtime/mfinal.go:210 +0x107 fp=0x3db883f0ffe0 sp=0x3db883f0fe20 pc=0x7ff7c99d3dc7
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883f0ffe8 sp=0x3db883f0ffe0 pc=0x7ff7c9a2e6c1
+created by runtime.createfing in goroutine 1
+	runtime/mfinal.go:172 +0x3d
+
+goroutine 36 gp=0x3db883f883c0 m=nil [runnable]:
+runtime.mapassign_fast64(0x7ff7c9b1a9f0?, 0x3db883f8c6f0?, 0x9?)
+	internal/runtime/maps/runtime_fast64.go:182 +0x3c5 fp=0x3db883f11f98 sp=0x3db883f11f90 pc=0x7ff7c99b7865
+main.mapWriter(0x3db883f8c6f0)
+	crown.example/throne/main.go:36 +0x57 fp=0x3db883f11fc8 sp=0x3db883f11f98 pc=0x7ff7c9a574d7
+main.main.gowrap1()
+	crown.example/throne/main.go:79 +0x17 fp=0x3db883f11fe0 sp=0x3db883f11fc8 pc=0x7ff7c9a57bb7
+runtime.goexit({})
+	runtime/asm_amd64.s:1264 +0x1 fp=0x3db883f11fe8 sp=0x3db883f11fe0 pc=0x7ff7c9a2e6c1
+created by main.main in goroutine 1
+	crown.example/throne/main.go:79 +0x2b6

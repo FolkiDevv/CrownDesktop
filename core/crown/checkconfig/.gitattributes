@@ -1,0 +1,2 @@
+# The bundled config.json is a byte-for-byte copy of the Crown file and is embedded as is: no CRLF on Windows.
+config.json -text

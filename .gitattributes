@@ -1,0 +1,3 @@
+# Core patches apply byte for byte, and their script runs in Git Bash and on Linux: CRLF breaks both.
+core-patches/**/*.patch -text
+*.sh text eol=lf

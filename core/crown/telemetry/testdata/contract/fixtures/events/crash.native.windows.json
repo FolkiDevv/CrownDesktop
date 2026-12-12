@@ -1,0 +1,23 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4b01",
+  "seq": 121,
+  "type": "crash",
+  "t": 1796212800000,
+  "mono": 90062000,
+  "process": "ui",
+  "net": {"type": "ethernet"},
+  "exit_process": "ui",
+  "exit_t": 1796212790000,
+  "vc": 10000003,
+  "core": "abc1234",
+  "uptime_s": 3600,
+  "abi": "amd64",
+  "kind": "native",
+  "vpn_state": "connected",
+  "win_exception": "0xC0000005",
+  "frames": [
+    {"module": "C:\\Windows\\System32\\ntdll.dll", "rel_pc": "0x9f2a4"},
+    {"module": "Qt6Core.dll", "rel_pc": "0x1a2b3c"},
+    {"module": "Crown.exe", "rel_pc": "0x4d5e6f"}
+  ]
+}

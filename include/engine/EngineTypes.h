@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFlags>
+#include <QString>
 #include <QtGlobal>
 
 namespace Engine {
@@ -33,6 +34,8 @@ namespace Engine {
         // Unattended callers get every failure through startFinished and the log, never a dialog.
         bool interactive = true;
         quint64 serial = 0;
+        // Crown (#139): the trigger of the auto-selector rebuild this start is (Crown::Connection kRebuild*), "" for none.
+        QString autoRebuild;
     };
 
     struct StopOptions {

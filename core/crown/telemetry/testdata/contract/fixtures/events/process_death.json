@@ -1,0 +1,23 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a06",
+  "seq": 106,
+  "type": "process_death",
+  "t": 1796212800000,
+  "mono": 90066000,
+  "boot": 42,
+  "process": "ui",
+  "net": {"type": "wifi"},
+  "exit_process": "bg",
+  "exit_t": 1796212750000,
+  "vc": 20400999,
+  "core": "abc1234",
+  "uptime_s": 7200,
+  "abi": "arm64-v8a",
+  "reason": "low_memory",
+  "status": 0,
+  "importance": 125,
+  "rss_mb": 212,
+  "pss_mb": 180,
+  "vpn_state": "connected",
+  "description": "lmk"
+}
