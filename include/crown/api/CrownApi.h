@@ -46,6 +46,11 @@ namespace Crown::API {
     // error, and the configuration in effect stays.
     int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
 
+    // The list of «Сервисы маршрутизации» in effect for this OS (core/crown/routing): groups and services in order,
+    // each service's rules as rule_set entries and process names of Throne's route rules. The core downloads newer
+    // copies by itself; the bundled one answers without network. Empty when the core did not answer.
+    crown::GetRoutingServicesResponse GetRoutingServices(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
     // Looks for a Crown release newer than request.current_version (FolkiDevv/CrownDesktop#9): found is false without
     // one. A failed download of the release list or of SHA256SUMS is an error; the call can take up to 45 s.
     crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
