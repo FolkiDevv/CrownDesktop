@@ -1,0 +1,25 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a24",
+  "seq": 124,
+  "type": "repair_run",
+  "t": 1796212800000,
+  "mono": 90084000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "cellular", "mcc_mnc": "001-01"},
+  "trigger": "remote",
+  "verdict": "unknown",
+  "steps": [
+    {"step": "PRIVATE_DNS_VPN", "status": "fail", "findings": ["private_dns"]},
+    {"step": "DNS_VPN", "status": "fail", "findings": ["vpn_dns_no_answer"], "fix": "vpn_dns_alternative", "fix_undone": true,
+     "fix_change": {"setting": "remote DNS", "before": {"set": true}, "after": {"scheme": "https", "host": "dns.example.net"}},
+     "fixes_rolled_back": ["vpn_dns_alternative"], "elapsed_ms": 4100},
+    {"step": "SITES_VPN", "status": "warn", "findings": ["vpn_sites_down"], "fix": "mtu_lowered",
+     "fix_change": {"setting": "MTU", "before": "9000", "after": "1400"}},
+    {"step": "SERVERS", "status": "ok", "fix": "switched_server",
+     "fix_change": {"setting": "server", "before": {"foreign": true}, "after": {"name": "Test Server A"}},
+     "counts": {"total": 4, "answering": 1, "whitelist_total": 0, "whitelist_answering": 0, "current_answers": 0, "chosen": 1}},
+    {"step": "BACKGROUND", "status": "skipped", "skip_reason": "stopped"}
+  ],
+  "fixes": ["mtu_lowered", "switched_server"]
+}

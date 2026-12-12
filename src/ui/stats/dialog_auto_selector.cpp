@@ -2,6 +2,8 @@
 
 #include "include/ui/utils/GuiUtils.hpp"
 #include "include/ui/utils/ItemViewFit.h"
+#include "src/crown/autoselector/ExhaustedPool.h"
+#include "src/crown/autoselector/PollPacer.h"
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -154,6 +156,7 @@ namespace
 DialogAutoSelector::DialogAutoSelector(QWidget *parent) : QDialog(parent)
 {
     setWindowTitle(tr("Auto Selector Stats"));
+    Crown::AutoSelector::Pacer()->Watch(this);
 
     auto *layout = new QVBoxLayout(this);
 
@@ -321,9 +324,12 @@ void DialogAutoSelector::refresh()
     if (!view.lastSwitchReason.isEmpty() && view.lastSwitchMs > 0) {
         footer << tr("Last switch %1 (%2).").arg(agoText(view.lastSwitchMs), view.lastSwitchReason);
     }
-    if (view.exhaustedSinceMs > 0) {
-        footer << tr("Nothing is working right now — if this holds, the selector will rebuild from the "
-                     "next best profiles.");
+    // Crown (#34): a rebuild happens only when it can run other profiles.
+    if (Crown::AutoSelector::KeptExhausted(view.profileID)) {
+        footer << tr("No server answers — the connection stays up while they are checked again.");
+    } else if (view.exhaustedSinceMs > 0) {
+        footer << tr("Nothing is working right now — the selector keeps checking these profiles and switches to the "
+                     "first one that answers; it rebuilds only when other profiles can run.");
     }
     m_footer->setText(footer.join(" "));
 

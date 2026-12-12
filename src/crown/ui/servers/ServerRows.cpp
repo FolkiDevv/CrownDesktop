@@ -1,0 +1,447 @@
+#include "src/crown/ui/servers/ServerRows.h"
+
+#include <algorithm>
+
+#include <QEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStyle>
+#include <QTextDocument>
+#include <QVBoxLayout>
+
+#include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Buttons.h"
+#include "src/crown/ui/widgets/Card.h"
+#include "src/crown/ui/widgets/Icons.h"
+
+namespace {
+
+    constexpr qreal crownServerRowRadius = 16;
+
+    QPainterPath crownServerRowShape(const QRectF &r, bool top, bool bottom) {
+        const qreal t = top ? crownServerRowRadius : 0, b = bottom ? crownServerRowRadius : 0;
+        QPainterPath path;
+        path.moveTo(r.left() + t, r.top());
+        path.lineTo(r.right() - t, r.top());
+        if (t > 0) path.arcTo(QRectF(r.right() - 2 * t, r.top(), 2 * t, 2 * t), 90, -90);
+        path.lineTo(r.right(), r.bottom() - b);
+        if (b > 0) path.arcTo(QRectF(r.right() - 2 * b, r.bottom() - 2 * b, 2 * b, 2 * b), 0, -90);
+        path.lineTo(r.left() + b, r.bottom());
+        if (b > 0) path.arcTo(QRectF(r.left(), r.bottom() - 2 * b, 2 * b, 2 * b), 270, -90);
+        path.lineTo(r.left(), r.top() + t);
+        if (t > 0) path.arcTo(QRectF(r.left(), r.top(), 2 * t, 2 * t), 180, -90);
+        path.closeSubpath();
+        return path;
+    }
+
+    QColor crownServerRowMix(const QColor &base, const QColor &over, qreal amount) {
+        return QColor::fromRgbF(base.redF() + (over.redF() - base.redF()) * amount, base.greenF() + (over.greenF() - base.greenF()) * amount,
+                                base.blueF() + (over.blueF() - base.blueF()) * amount);
+    }
+
+    void crownServerRowRepolish(QWidget *root) {
+        for (auto *w : root->findChildren<QWidget *>()) {
+            w->style()->unpolish(w);
+            w->style()->polish(w);
+        }
+    }
+
+}
+
+namespace Crown::Ui {
+
+    ServerBadge::ServerBadge(QWidget *parent) : QWidget(parent) {
+        setFixedSize(36, 36);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void ServerBadge::setFlag(const QString &flag) {
+        m_flag = flag;
+        m_icon.clear();
+        m_primary = false;
+        update();
+    }
+
+    void ServerBadge::setIcon(const QString &icon, bool primary) {
+        m_icon = icon;
+        m_flag.clear();
+        m_primary = primary;
+        update();
+    }
+
+    void ServerBadge::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_primary ? c.primary : c.containerHighest);
+        p.drawEllipse(QRectF(rect()));
+        if (!m_icon.isEmpty()) {
+            const QRectF box(9, 9, 18, 18);
+            Icons::Paint(p, box, m_icon, m_primary ? c.onPrimary : c.onSurfaceVariant);
+        } else if (!m_flag.isEmpty()) {
+            QFont font = p.font();
+            font.setPixelSize(19);
+            p.setFont(font);
+            p.setPen(c.onSurface);
+            p.drawText(QRectF(rect()), Qt::AlignCenter, m_flag);
+        }
+    }
+
+    ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)) {
+        m_layout->setContentsMargins(14, 8, 6, 8);
+        m_layout->setSpacing(12);
+        setMinimumHeight(56);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+        m_badge = new ServerBadge(this);
+        m_layout->addWidget(m_badge, 0, Qt::AlignVCenter);
+
+        auto *texts = new QVBoxLayout;
+        texts->setSpacing(1);
+        m_title = MakeText({}, TextRole::Title, this);
+        m_title->setTextFormat(Qt::PlainText);
+        m_subtitle = MakeText({}, TextRole::Sub, this);
+        m_subtitle->setTextFormat(Qt::PlainText);
+        m_subtitle->hide();
+        texts->addWidget(m_title);
+        texts->addWidget(m_subtitle);
+        m_layout->addLayout(texts, 1);
+
+        m_check = new LineIcon(QStringLiteral("check"), 18, this);
+        m_check->hide();
+        m_layout->addWidget(m_check, 0, Qt::AlignVCenter);
+
+        m_ping = new QLabel(this);
+        m_ping->setTextFormat(Qt::PlainText);
+        m_ping->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_ping->setMinimumWidth(QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4);
+        m_layout->addWidget(m_ping, 0, Qt::AlignVCenter);
+
+        applyPingStyle();
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
+            applyPingStyle();
+            setSelected(m_selected);
+            update();
+        });
+    }
+
+    void ServerRow::setTexts(const QString &title, const QString &subtitle) {
+        m_title->setText(title);
+        m_subtitle->setText(subtitle);
+        m_subtitle->setVisible(!subtitle.isEmpty());
+        setAccessibleName(subtitle.isEmpty() ? title : title + QStringLiteral(", ") + subtitle);
+    }
+
+    void ServerRow::setSelected(bool selected) {
+        const bool changed = selected != m_selected;
+        m_selected = selected;
+        m_check->setVisible(selected);
+        m_check->setColor(Colors().onSecondaryContainer);
+        if (changed) {
+            setProperty("crownTone", selected ? QStringLiteral("selected") : QString());
+            crownServerRowRepolish(this);
+            applyPingStyle();
+            updateDescription();
+        }
+        update();
+    }
+
+    void ServerRow::updateDescription() {
+        QStringList parts;
+        if (m_selected) parts << tr("Chosen");
+        if (!m_ping->text().isEmpty() && m_pingValue.kind != Ping::Kind::Testing) parts << m_ping->text();
+        setAccessibleDescription(parts.join(QStringLiteral(", ")));
+    }
+
+    void ServerRow::setChild(bool child) {
+        m_child = child;
+        m_badge->setVisible(!child);
+        m_layout->setContentsMargins(child ? 62 : 14, 8, 6, 8);
+        setMinimumHeight(child ? 46 : 56);
+        m_title->setProperty("crownText", child ? QStringLiteral("body") : QStringLiteral("title"));
+        crownServerRowRepolish(this);
+        update();
+    }
+
+    void ServerRow::setPing(const Ping &ping) {
+        m_pingValue = ping;
+        switch (ping.kind) {
+            case Ping::Kind::None: m_ping->clear(); break;
+            case Ping::Kind::Testing: m_ping->setText(QStringLiteral("…")); break;
+            case Ping::Kind::Ms: m_ping->setText(tr("%1 ms").arg(ping.ms)); break;
+            case Ping::Kind::NoAnswer: m_ping->setText(tr("No answer")); break;
+            case Ping::Kind::ConnectOnly: m_ping->setText(tr("Connects")); break;
+        }
+        applyPingStyle();
+        updateDescription();
+    }
+
+    void ServerRow::applyPingStyle() {
+        const auto &c = Colors();
+        QColor color = m_selected ? c.onSecondaryContainer : c.onSurfaceVariant;
+        bool bold = false;
+        if (m_pingValue.kind == Ping::Kind::Ms) {
+            // The mockup's .ping.g / .ping.m.
+            color = m_pingValue.ms < 100 ? c.good : c.warning;
+            bold = true;
+        } else if (m_pingValue.kind == Ping::Kind::ConnectOnly) {
+            color = c.good;
+            bold = true;
+        }
+        // Its own sheet outranks the window's label rules.
+        m_ping->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 13px; font-weight: %2; }").arg(color.name(), bold ? "600" : "400"));
+    }
+
+    IconButton *ServerRow::addTrailingButton(const QString &icon, const QString &accessibleText) {
+        auto *button = new IconButton(icon, accessibleText, IconButton::Style::Standard, this);
+        m_layout->addWidget(button, 0, Qt::AlignVCenter);
+        return button;
+    }
+
+    void ServerRow::addTrailingSpace() {
+        // A widget, not addSpacing(): a spacer gets no layout spacing before it, and the ping would stand off the buttons'.
+        auto *space = new QWidget(this);
+        space->setFixedSize(40, 1);
+        space->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_layout->addWidget(space, 0, Qt::AlignVCenter);
+    }
+
+    void ServerRow::setRoundedCorners(bool top, bool bottom) {
+        if (top == m_roundTop && bottom == m_roundBottom) return;
+        m_roundTop = top;
+        m_roundBottom = bottom;
+        update();
+    }
+
+    void ServerRow::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QColor bg = m_selected ? c.secondaryContainer : (m_child ? c.containerLowest : c.containerLow);
+        const bool hot = isClickable() && isEnabled() && (isHovered() || isPressed());
+        if (hot) bg = crownServerRowMix(bg, m_selected ? c.onSecondaryContainer : c.onSurface, isPressed() ? 0.10 : 0.05);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(bg);
+        p.drawPath(crownServerRowShape(QRectF(rect()), m_roundTop, m_roundBottom));
+        if (isKeyboardFocused()) {
+            p.setPen(QPen(c.primary, 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(crownServerRowShape(QRectF(rect()).adjusted(1, 1, -1, -1), m_roundTop, m_roundBottom));
+        }
+    }
+
+    ServerListGroup::ServerListGroup(QWidget *parent) : QWidget(parent), m_layout(new QVBoxLayout(this)) {
+        m_layout->setContentsMargins(0, 0, 0, 0);
+        m_layout->setSpacing(2);
+    }
+
+    void ServerListGroup::addRow(ServerRow *row) {
+        insertAfter(row, nullptr);
+    }
+
+    void ServerListGroup::insertAfter(ServerRow *row, QWidget *after) {
+        const int at = after != nullptr ? m_layout->indexOf(after) : -1;
+        m_layout->insertWidget(at >= 0 ? at + 1 : -1, row);
+        row->installEventFilter(this);
+        updateCorners();
+    }
+
+    bool ServerListGroup::eventFilter(QObject *watched, QEvent *event) {
+        if (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent) updateCorners();
+        return QWidget::eventFilter(watched, event);
+    }
+
+    void ServerListGroup::updateCorners() {
+        QList<ServerRow *> rows;
+        for (int i = 0; i < m_layout->count(); ++i) {
+            auto *w = m_layout->itemAt(i)->widget();
+            if (w == nullptr || w->isHidden()) continue;
+            if (auto *row = qobject_cast<ServerRow *>(w)) rows << row;
+        }
+        for (int i = 0; i < rows.size(); ++i) rows[i]->setRoundedCorners(i == 0, i == rows.size() - 1);
+    }
+
+    ServerSectionHeader::ServerSectionHeader(const QString &title, const QString &note, QWidget *parent) : QWidget(parent) {
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(4, 12, 4, 0);
+        layout->setSpacing(12);
+        layout->addWidget(MakeText(title, TextRole::Section, this), 0, Qt::AlignBottom);
+        layout->addStretch(1);
+        m_note = MakeText({}, TextRole::Sub, this);
+        m_note->setWordWrap(false);
+        layout->addWidget(m_note, 0, Qt::AlignBottom);
+        setNote(note);
+    }
+
+    void ServerSectionHeader::setNote(const QString &note) {
+        m_note->setText(note);
+        m_note->setVisible(!note.isEmpty());
+    }
+
+    ElidedLabel::ElidedLabel(QWidget *parent) : QLabel(parent) {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(false);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setProperty("crownText", QStringLiteral("sub"));
+    }
+
+    void ElidedLabel::setFullText(const QString &text) {
+        m_full = text;
+        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
+        setToolTip(text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
+        setAccessibleName(text);
+        elide();
+    }
+
+    QSize ElidedLabel::minimumSizeHint() const {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
+
+    void ElidedLabel::resizeEvent(QResizeEvent *event) {
+        QLabel::resizeEvent(event);
+        elide();
+    }
+
+    void ElidedLabel::elide() {
+        const QString shown = fontMetrics().elidedText(m_full, Qt::ElideRight, std::max(0, contentsRect().width()));
+        if (shown != text()) setText(shown);
+    }
+
+    SubscriptionMeter::SubscriptionMeter(QWidget *parent) : QWidget(parent) {
+        setFixedHeight(6);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void SubscriptionMeter::setShare(double share) {
+        m_share = std::clamp(share, 0.0, 1.0);
+        update();
+    }
+
+    void SubscriptionMeter::paintEvent(QPaintEvent *) {
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const QRectF track(rect());
+        p.setBrush(c.containerHighest);
+        p.drawRoundedRect(track, 3, 3);
+        if (m_share <= 0) return;
+        p.setBrush(c.primary);
+        p.drawRoundedRect(QRectF(track.left(), track.top(), std::max(track.height(), track.width() * m_share), track.height()), 3, 3);
+    }
+
+    SubscriptionCard::SubscriptionCard(const QString &name, const QString &counts, QWidget *parent) : QWidget(parent) {
+        auto *column = new QVBoxLayout(this);
+        m_column = column;
+        column->setContentsMargins(16, 14, 10, 14);
+        column->setSpacing(8);
+        auto *top = new QHBoxLayout;
+        top->setContentsMargins(0, 0, 0, 0);
+        top->setSpacing(4);
+        auto *texts = new QVBoxLayout;
+        texts->setSpacing(1);
+        auto *title = MakeText(name, TextRole::Title, this);
+        title->setTextFormat(Qt::PlainText);
+        texts->addWidget(title);
+        texts->addWidget(MakeText(counts, TextRole::Sub, this));
+        top->addLayout(texts, 1);
+        m_refresh = new IconButton(QStringLiteral("refresh"), tr("Update the subscription"), IconButton::Style::Standard, this);
+        m_more = new IconButton(QStringLiteral("more"), tr("Manage the subscription"), IconButton::Style::Standard, this);
+        top->addWidget(m_refresh, 0, Qt::AlignVCenter);
+        top->addWidget(m_more, 0, Qt::AlignVCenter);
+        column->addLayout(top);
+
+        // The meter keeps clear of the buttons' column on the right, as in the mockup.
+        m_meter = new SubscriptionMeter(this);
+        m_meter->hide();
+        auto *meterRow = new QHBoxLayout;
+        meterRow->setContentsMargins(0, 0, 6, 0);
+        meterRow->addWidget(m_meter);
+        column->addLayout(meterRow);
+        m_line = MakeText({}, TextRole::Sub, this);
+        m_line->setTextFormat(Qt::PlainText);
+        m_line->setWordWrap(true);
+        m_line->hide();
+        column->addWidget(m_line);
+
+        m_announceRow = new Pressable(this);
+        m_announceRow->setFocusPolicy(Qt::NoFocus);
+        connect(m_announceRow, &Pressable::clicked, this, &SubscriptionCard::announceClicked);
+        auto *announceLayout = new QHBoxLayout(m_announceRow);
+        announceLayout->setContentsMargins(0, 0, 6, 0);
+        announceLayout->setSpacing(8);
+        announceLayout->addWidget(new LineIcon(QStringLiteral("info"), 16, m_announceRow), 0, Qt::AlignVCenter);
+        m_announce = new ElidedLabel(m_announceRow);
+        announceLayout->addWidget(m_announce, 1);
+        m_announceRow->hide();
+        column->addWidget(m_announceRow);
+
+        setAccessibleName(tr("Your subscription %1").arg(name));
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &SubscriptionCard::applyAccent);
+    }
+
+    void SubscriptionCard::setAccent(Accent accent) {
+        if (accent == m_accent) return;
+        m_accent = accent;
+        applyAccent();
+    }
+
+    void SubscriptionCard::applyAccent() {
+        const auto &c = Colors();
+        // The amber readable on the surface (Crown for Android's warningColor); the red one stays in its part below.
+        if (m_accent == Accent::Warning) m_line->setStyleSheet(QStringLiteral("color: %1;").arg(c.warning.name()));
+        else m_line->setStyleSheet({});
+        update();
+    }
+
+    void SubscriptionCard::setNoticePart(QWidget *part) {
+        if (m_noticePart != nullptr) {
+            // Deleted later: a click on one of its buttons may be what replaced it.
+            m_noticePart->hide();
+            m_noticePart->deleteLater();
+        }
+        m_noticePart = part;
+        if (part != nullptr) {
+            part->setParent(this);
+            m_column->addWidget(part);
+            part->show();
+        }
+    }
+
+    void SubscriptionCard::setDetails(const Details &details) {
+        m_meter->setVisible(details.leftShare >= 0);
+        if (details.leftShare >= 0) {
+            m_meter->setShare(details.leftShare);
+            m_meter->setAccessibleName(details.line);
+        }
+        m_line->setText(details.line);
+        m_line->setVisible(!details.line.isEmpty());
+        m_announce->setFullText(details.announce);
+        m_announceRow->setVisible(!details.announce.isEmpty());
+        QStringList description;
+        if (!details.line.isEmpty()) description << details.line;
+        if (!details.announce.isEmpty()) description << details.announce;
+        setAccessibleDescription(description.join(QStringLiteral(". ")));
+    }
+
+    void SubscriptionCard::paintEvent(QPaintEvent *) {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &c = Colors();
+        if (m_accent == Accent::None) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.container);
+            p.drawRoundedRect(QRectF(rect()), 16, 16);
+            return;
+        }
+        p.setPen(QPen(m_accent == Accent::Error ? c.error : c.warning, 2));
+        p.setBrush(c.container);
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 15, 15);
+    }
+
+}

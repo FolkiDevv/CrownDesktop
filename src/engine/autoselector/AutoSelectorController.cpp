@@ -10,6 +10,8 @@
 #include "include/engine/tests/TestRunner.h"
 #include "include/global/Utils.hpp"
 #include "include/stats/autoselector/AutoSelectorMonitor.hpp"
+#include "src/crown/autoselector/ExhaustedPool.h"
+#include "src/crown/connection/StartPrepare.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -56,7 +58,7 @@ namespace Engine {
         : QObject(parent), control_(control), tests_(tests) {
         // The selector monitor emits from its own poll thread.
         connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::poolExhausted, this,
-                [this](int profileID) { onPoolExhausted(profileID); }, Qt::QueuedConnection);
+                [this](int profileID, int pauseSecs) { onPoolExhausted(profileID, pauseSecs); }, Qt::QueuedConnection);
         connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this,
                 &AutoSelectorController::statusChanged, Qt::QueuedConnection);
         connect(EngineEvents::instance(), &EngineEvents::subscriptionGroupChanged, this,
@@ -125,6 +127,7 @@ namespace Engine {
                     names.insert(member->id, member->outbound ? member->outbound->DisplayName() : member->name);
                 }
                 const auto now = QDateTime::currentSecsSinceEpoch();
+                Crown::AutoSelector::NoteBuilt(selectorEnt->id, info.rejected);
                 selector->lastBuilt = builtIDs;
                 selector->lastBuiltAt = now;
                 selector->RecordHistory(builtIDs, names, now);
@@ -236,7 +239,9 @@ namespace Engine {
                 if (const auto running = control_->runningSnapshot(); running == nullptr || running->id != ent->id) return;
                 MW_show_log(MainWindowTr::tr("[Auto selector] Every profile is measured and the best ones changed — rebuilding "
                                              "with the full ranking."));
-                startRanked(ent->id, [=, this] { control_->start(StartRequest{ent->id, false}); });
+                startRanked(ent->id, [=, this] {
+                    control_->start(StartRequest{ent->id, false, 0, Crown::Connection::kRebuildFinishEarly});
+                });
             });
         });
     }
@@ -277,10 +282,10 @@ namespace Engine {
 
         if (restartID < 0) return;
         MW_show_log(MainWindowTr::tr("[Auto selector] The subscription replaced profiles it was running on — rebuilding."));
-        control_->start(StartRequest{restartID, false});
+        control_->start(StartRequest{restartID, false, 0, Crown::Connection::kRebuildGroupChanged});
     }
 
-    void AutoSelectorController::onPoolExhausted(int profileID) {
+    void AutoSelectorController::onPoolExhausted(int profileID, int pauseSecs) {
         auto ent = Configs::dataManager->profilesRepo->GetProfile(profileID);
         const auto running = control_->runningSnapshot();
         const auto runningSelector = Configs::RunningSelectorOf(running);
@@ -298,28 +303,46 @@ namespace Engine {
                     if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
                     MW_show_log(MainWindowTr::tr("[Auto selector] Every running profile stopped working through the hops in front "
                                                  "of it — rebuilding with the next candidates."));
-                    control_->start(StartRequest{runningID, false});
+                    control_->start(StartRequest{runningID, false, 0, Crown::Connection::kRebuildExhausted});
                 }, Qt::QueuedConnection);
             });
             return;
         }
 
-        MW_show_log(MainWindowTr::tr("[Auto selector] Every running profile stopped working — rebuilding from the "
-                                     "next best candidates."));
-        ++rankingInFlight_;
-        const auto restart = [=, this] {
+        // Crown (#34): no restart that cannot run other members, and no new test of a failure found in this pause.
+        const auto keep = [=, this] {
             if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
-            startRanked(runningID, [=, this] { control_->start(StartRequest{runningID, false}); });
+            runOnNewThread([profileID] { Crown::AutoSelector::KeepExhausted(profileID); });
         };
-        runOnNewThread([=, this] {
-            QList<int> stale;
-            if (auto selector = ent->AutoSelector(); selector != nullptr) stale = selector->lastBuilt;
-            const bool startedEarly = rank(ent, false, stale, restart);
-            runOnUiThread([=, this] {
-                --rankingInFlight_;
-                if (startedEarly) finishEarlySweep(running);
-                else restart();
-            });
+        autoSelectorQueue([=, this] {
+            const auto rebuild = Crown::AutoSelector::PlanRebuild(ent, pauseSecs);
+            QMetaObject::invokeMethod(this, [=, this] {
+                if (!rebuild.canChange) {
+                    keep();
+                    return;
+                }
+                if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
+                MW_show_log(MainWindowTr::tr("[Auto selector] Every running profile stopped working — rebuilding from the "
+                                             "next best candidates."));
+                ++rankingInFlight_;
+                const auto restart = [=, this] {
+                    if (const auto current = control_->runningSnapshot(); current == nullptr || current->id != runningID) return;
+                    startRanked(runningID, [=, this] {
+                        control_->start(StartRequest{runningID, false, 0, Crown::Connection::kRebuildExhausted});
+                    });
+                };
+                runOnNewThread([=, this] {
+                    const bool startedEarly = rank(ent, false, rebuild.retested, restart);
+                    // Crown (#34): reranked into the members that ran, the restart would change nothing.
+                    const bool same = !startedEarly && Crown::AutoSelector::RerankedSame(ent);
+                    runOnUiThread([=, this] {
+                        --rankingInFlight_;
+                        if (startedEarly) finishEarlySweep(running);
+                        else if (same) keep();
+                        else restart();
+                    });
+                });
+            }, Qt::QueuedConnection);
         });
     }
 } // namespace Engine

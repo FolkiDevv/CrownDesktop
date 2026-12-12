@@ -1,0 +1,271 @@
+P	(?<!\p{L})(?:\QБС\E|\Qбелые списки\E|\Qбелый список\E|\Qбелых списков\E|\Qwhitelist\E|\Qwhite list\E|\QWL\E|\QLTE\E|\QОбход\E)(?!\p{L})
+N	(?s)^(?!.*(?<!\p{L})(?:\QБС\E|\Qбелые списки\E|\Qбелый список\E|\Qбелых списков\E|\Qwhitelist\E|\Qwhite list\E|\QWL\E|\QLTE\E|\QОбход\E)(?!\p{L}))
+P	(?!)
+N	(?s)^(?!.*(?!))
+P	(?!)
+N	(?s)^(?!.*(?!))
+P	(?<!\p{L})(?:\Qa.b\E|\Qc+\E|\Q[x]\E|\Q\E\\E\Q(\E)(?!\p{L})
+N	(?s)^(?!.*(?<!\p{L})(?:\Qa.b\E|\Qc+\E|\Q[x]\E|\Q\E\\E\Q(\E)(?!\p{L}))
+P	(?<!\p{L})(?:\QLTE\E|\QWL\E|\Qx\E\\E\Qy\E\\E\Q\E)(?!\p{L})
+N	(?s)^(?!.*(?<!\p{L})(?:\QLTE\E|\QWL\E|\Qx\E\\E\Qy\E\\E\Q\E)(?!\p{L}))
+M	true	RU LTE обход БС
+M	true	ru lte
+M	true	обход бс
+M	true	Сервер Бс
+M	true	БЕЛЫЕ СПИСКИ · Москва
+M	true	Germany wl
+M	true	Mts WHITE LIST
+M	true	🇷🇺 Москва [БС]
+M	true	БС-2
+M	true	Москва БС2
+M	false	ОБСЕРВАТОРИЯ
+M	false	Обслуживание
+M	false	сервер РБС
+M	false	SPLTEST 1
+M	false	Delta Netherlands
+M	false	Bowling
+M	false	WLAN Finland
+M	false	Germany 2
+M	false	
+M	true	LTE1
+M	true	RU-LTE-1
+M	true	(WL) Kazan
+M	true	ru_lte
+M	true	ru lte\nline two
+M	false	обходной
+M	true	ОБХОД
+M	false	whitelisted
+M	true	Whitelist🇩🇪
+M	true	lté
+M	false	Ltе
+M	true	wl x
+M	false	𝐋TE
+M	false	белые  списки
+M	true	БелЫй СпИсОк
+M	true	БЕЛЫХ СПИСКОВ!
+M	true	x wlte wl
+F	true	ı	ı
+F	true	ı	I
+F	true	ı	i
+F	true	ı	İ
+F	false	ı	K
+F	false	ı	k
+F	false	ı	K
+F	false	ı	ß
+F	false	ı	ẞ
+F	false	ı	ς
+F	false	ı	σ
+F	false	ı	Σ
+F	false	ı	ǅ
+F	false	ı	ǆ
+F	false	ı	Ǆ
+F	true	I	ı
+F	true	I	I
+F	true	I	i
+F	true	I	İ
+F	false	I	K
+F	false	I	k
+F	false	I	K
+F	false	I	ß
+F	false	I	ẞ
+F	false	I	ς
+F	false	I	σ
+F	false	I	Σ
+F	false	I	ǅ
+F	false	I	ǆ
+F	false	I	Ǆ
+F	true	i	ı
+F	true	i	I
+F	true	i	i
+F	true	i	İ
+F	false	i	K
+F	false	i	k
+F	false	i	K
+F	false	i	ß
+F	false	i	ẞ
+F	false	i	ς
+F	false	i	σ
+F	false	i	Σ
+F	false	i	ǅ
+F	false	i	ǆ
+F	false	i	Ǆ
+F	true	İ	ı
+F	true	İ	I
+F	true	İ	i
+F	true	İ	İ
+F	false	İ	K
+F	false	İ	k
+F	false	İ	K
+F	false	İ	ß
+F	false	İ	ẞ
+F	false	İ	ς
+F	false	İ	σ
+F	false	İ	Σ
+F	false	İ	ǅ
+F	false	İ	ǆ
+F	false	İ	Ǆ
+F	false	K	ı
+F	false	K	I
+F	false	K	i
+F	false	K	İ
+F	true	K	K
+F	true	K	k
+F	true	K	K
+F	false	K	ß
+F	false	K	ẞ
+F	false	K	ς
+F	false	K	σ
+F	false	K	Σ
+F	false	K	ǅ
+F	false	K	ǆ
+F	false	K	Ǆ
+F	false	k	ı
+F	false	k	I
+F	false	k	i
+F	false	k	İ
+F	true	k	K
+F	true	k	k
+F	true	k	K
+F	false	k	ß
+F	false	k	ẞ
+F	false	k	ς
+F	false	k	σ
+F	false	k	Σ
+F	false	k	ǅ
+F	false	k	ǆ
+F	false	k	Ǆ
+F	false	K	ı
+F	false	K	I
+F	false	K	i
+F	false	K	İ
+F	true	K	K
+F	true	K	k
+F	true	K	K
+F	false	K	ß
+F	false	K	ẞ
+F	false	K	ς
+F	false	K	σ
+F	false	K	Σ
+F	false	K	ǅ
+F	false	K	ǆ
+F	false	K	Ǆ
+F	false	ß	ı
+F	false	ß	I
+F	false	ß	i
+F	false	ß	İ
+F	false	ß	K
+F	false	ß	k
+F	false	ß	K
+F	true	ß	ß
+F	true	ß	ẞ
+F	false	ß	ς
+F	false	ß	σ
+F	false	ß	Σ
+F	false	ß	ǅ
+F	false	ß	ǆ
+F	false	ß	Ǆ
+F	false	ẞ	ı
+F	false	ẞ	I
+F	false	ẞ	i
+F	false	ẞ	İ
+F	false	ẞ	K
+F	false	ẞ	k
+F	false	ẞ	K
+F	true	ẞ	ß
+F	true	ẞ	ẞ
+F	false	ẞ	ς
+F	false	ẞ	σ
+F	false	ẞ	Σ
+F	false	ẞ	ǅ
+F	false	ẞ	ǆ
+F	false	ẞ	Ǆ
+F	false	ς	ı
+F	false	ς	I
+F	false	ς	i
+F	false	ς	İ
+F	false	ς	K
+F	false	ς	k
+F	false	ς	K
+F	false	ς	ß
+F	false	ς	ẞ
+F	true	ς	ς
+F	true	ς	σ
+F	true	ς	Σ
+F	false	ς	ǅ
+F	false	ς	ǆ
+F	false	ς	Ǆ
+F	false	σ	ı
+F	false	σ	I
+F	false	σ	i
+F	false	σ	İ
+F	false	σ	K
+F	false	σ	k
+F	false	σ	K
+F	false	σ	ß
+F	false	σ	ẞ
+F	true	σ	ς
+F	true	σ	σ
+F	true	σ	Σ
+F	false	σ	ǅ
+F	false	σ	ǆ
+F	false	σ	Ǆ
+F	false	Σ	ı
+F	false	Σ	I
+F	false	Σ	i
+F	false	Σ	İ
+F	false	Σ	K
+F	false	Σ	k
+F	false	Σ	K
+F	false	Σ	ß
+F	false	Σ	ẞ
+F	true	Σ	ς
+F	true	Σ	σ
+F	true	Σ	Σ
+F	false	Σ	ǅ
+F	false	Σ	ǆ
+F	false	Σ	Ǆ
+F	false	ǅ	ı
+F	false	ǅ	I
+F	false	ǅ	i
+F	false	ǅ	İ
+F	false	ǅ	K
+F	false	ǅ	k
+F	false	ǅ	K
+F	false	ǅ	ß
+F	false	ǅ	ẞ
+F	false	ǅ	ς
+F	false	ǅ	σ
+F	false	ǅ	Σ
+F	true	ǅ	ǅ
+F	true	ǅ	ǆ
+F	true	ǅ	Ǆ
+F	false	ǆ	ı
+F	false	ǆ	I
+F	false	ǆ	i
+F	false	ǆ	İ
+F	false	ǆ	K
+F	false	ǆ	k
+F	false	ǆ	K
+F	false	ǆ	ß
+F	false	ǆ	ẞ
+F	false	ǆ	ς
+F	false	ǆ	σ
+F	false	ǆ	Σ
+F	true	ǆ	ǅ
+F	true	ǆ	ǆ
+F	true	ǆ	Ǆ
+F	false	Ǆ	ı
+F	false	Ǆ	I
+F	false	Ǆ	i
+F	false	Ǆ	İ
+F	false	Ǆ	K
+F	false	Ǆ	k
+F	false	Ǆ	K
+F	false	Ǆ	ß
+F	false	Ǆ	ẞ
+F	false	Ǆ	ς
+F	false	Ǆ	σ
+F	false	Ǆ	Σ
+F	true	Ǆ	ǅ
+F	true	Ǆ	ǆ
+F	true	Ǆ	Ǆ

@@ -1,0 +1,39 @@
+# Crown, as .coderabbit.yaml in FolkiDevv/Crown: features are reviewed in pull requests into dev (the default branch),
+# releases and hotfixes in pull requests into main.
+language: ru-RU
+reviews:
+  auto_review:
+    enabled: false
+    base_branches:
+      - main
+      - dev
+  # Unlike Crown: no approvals from the bot, a pull request (also from a fork) must not talk it into one.
+  auto_approvals:
+    enabled: false
+  path_filters:
+    - "!res/translations/**"
+  path_instructions:
+    - path: "src/crown/**"
+      instructions: >-
+        Код Crown (простой интерфейс и интеграция с ОС) на C++ и Qt Widgets, без QML. Он живёт изолированно от кода
+        Throne: в общий код Throne добавляются только точки подключения. Проверь владение QObject и время жизни
+        объектов, работу только из GUI-потока с виджетами и сигналы между потоками.
+    - path: "{src,include}/**"
+      instructions: >-
+        Общий код Throne (C++/Qt). Правки здесь должны быть точечными точками подключения кода Crown: каждая лишняя
+        строка — конфликт при следующем слиянии апстрима (docs/agents/upstream-sync.md). Внутренние имена Throne*
+        не переименовываются.
+    - path: "core/crown/**"
+      instructions: >-
+        Общая Go-логика Crown для десктопа и Android (ADR 0002, 0003): политики и решения, без UI и без интеграции с
+        ОС. У логики должны быть unit-тесты, они идут в CI.
+    - path: "core/**"
+      instructions: >-
+        Ядро ThroneCore (Go, sing-box), общее для десктопа и Crown Android. Правки в коде апстрима держать минимальными.
+    - path: "core-patches/**"
+      instructions: >-
+        Патчи sing-box накладываются core-patches/apply.sh побайтно через git apply. Новый патч описан в таблице
+        core-patches/README.md, у изменения поведения есть тест.
+    - path: ".github/**"
+      instructions: >-
+        CI без секретов: pull request из форка проходит те же проверки. Версии actions закреплены.

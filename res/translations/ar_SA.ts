@@ -236,20 +236,16 @@ Outbound: %4</source>
 <context>
     <name>DialogAbout</name>
     <message>
-        <source>About Throne</source>
-        <translation>حول Throne</translation>
+        <source>About %1</source>
+        <translation>حول %1</translation>
     </message>
     <message>
         <source>Version:</source>
         <translation>الإصدار:</translation>
     </message>
     <message>
-        <source>Open-source and cross platform Desktop Proxy management utility developed as a successor to Nekoray.</source>
-        <translation>أداة مفتوحة المصدر ومتعددة المنصات لإدارة الوكلاء على سطح المكتب، طُوِّرت لتكون خلفًا لـ Nekoray.</translation>
-    </message>
-    <message>
-        <source>Support Throne</source>
-        <translation>دعم Throne</translation>
+        <source>%1 is a desktop VPN client based on %2. It is distributed under the %3 license.</source>
+        <translation>%1 عميل VPN لسطح المكتب مبني على %2، ويُوزَّع بموجب رخصة %3.</translation>
     </message>
     <message>
         <source>Unknown</source>
@@ -359,8 +355,12 @@ Outbound: %4</source>
         <translation>آخر تغيير: %1 (%2).</translation>
     </message>
     <message>
-        <source>Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</source>
-        <translation>لا يعمل أي شيء حاليًا — إن استمر هذا الوضع، فسيعيد المحدِّد بناء الترتيب انطلاقًا من أفضل ملفات التعريف التالية.</translation>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>لا يستجيب أي خادم — يبقى الاتصال قائمًا بينما يُعاد فحص الخوادم.</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>لا يعمل أي شيء حاليًا — يواصل المحدِّد فحص ملفات التعريف هذه وينتقل إلى أول ملف يستجيب؛ ولا يعيد البناء إلا إذا أمكن تشغيل ملفات تعريف أخرى.</translation>
     </message>
     <message>
         <source>%1 ms</source>

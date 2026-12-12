@@ -28,6 +28,8 @@
 #include "include/engine/app/ExitCodes.h"
 #include "include/engine/app/InstanceServer.h"
 #include "include/engine/headless/HeadlessMain.h"
+#include "src/crown/telemetry/Crashes.h"
+#include "src/crown/ui/CrownUi.h"
 #include "include/sys/Process.hpp"
 #include "include/sys/ServiceManager.hpp"
 #include "include/ui/app/GuiStartup.h"
@@ -145,7 +147,7 @@ int main(int argc, char* argv[]) {
         const QString text = pid > 0 ? QObject::tr("Throne is running in the background (PID %1). Stop the service or use thronectl.").arg(pid)
                                      : QObject::tr("Throne is running in the background. Stop the service or use thronectl.");
         std::fputs(qPrintable(QString("%1 Data directory: %2\n").arg(text, QDir::toNativeSeparators(wd.absolutePath()))), stderr);
-        if (!arguments.contains("-tray")) QMessageBox::information(nullptr, "Throne", text);
+        if (!arguments.contains("-tray")) QMessageBox::information(nullptr, software_name, text);
         return 0;
     }
     if (claim.outcome == Engine::Bootstrap::ClaimOutcome::HeldByOther) {
@@ -153,7 +155,7 @@ int main(int argc, char* argv[]) {
         // An autostart must not leave a box behind.
         if (!arguments.contains("-tray")) {
             const QString who = pid > 0 ? QObject::tr("Another Throne instance (PID %1)").arg(pid) : QObject::tr("Another Throne instance");
-            QMessageBox::warning(nullptr, "Throne", QObject::tr("%1 is using this data directory:\n%2").arg(who, QDir::toNativeSeparators(wd.absolutePath())));
+            QMessageBox::warning(nullptr, software_name, QObject::tr("%1 is using this data directory:\n%2").arg(who, QDir::toNativeSeparators(wd.absolutePath())));
         }
         return 0;
     }
@@ -165,7 +167,7 @@ int main(int argc, char* argv[]) {
         const QString error = QString("Failed to start the instance server %1: %2").arg(serverName, server.errorString());
         std::fputs(qPrintable(error + '\n'), stderr);
         Engine::Bootstrap::WarnDroppedPayload(launchPayload);
-        QMessageBox::critical(nullptr, "Throne", error);
+        QMessageBox::critical(nullptr, software_name, error);
         return 1;
     }
     // Not before this point: until the data dir is ours there is nothing to tear down, and the default action ends the waits above.
@@ -193,6 +195,8 @@ int main(int argc, char* argv[]) {
 
     // Must follow the single-instance check: opening the log earlier truncates the running instance's file and fakes a crash marker.
     Engine::Bootstrap::StartLogging(dataDir);
+    // Crown (#102): the crash record of this process and the crash files waiting for telemetry.
+    Crown::Telemetry::Crashes::Start(Logging::CrashDir(), arguments);
     GuiStartup::InstallSessionEndHooks(a, signal_handler);
 
     API::defaultClient = new API::Client();
@@ -200,6 +204,7 @@ int main(int argc, char* argv[]) {
     Configs_sys::SetIsolatedChildren(true);
     Engine::EngineHost::create();
     auto *window = UI_InitMainWindow();
+    Crown::Ui::Install(window);
     Engine::host()->init(window, window);
     GuiStartup::WarnAboutHeadless();
 

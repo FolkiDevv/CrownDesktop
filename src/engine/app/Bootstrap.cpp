@@ -22,6 +22,7 @@
 #include "include/global/DeviceDetailsHelper.hpp"
 #include "include/global/Logger.hpp"
 #include "include/stats/traffic/TrafficStatsManager.hpp"
+#include "src/crown/brand/Brand.h"
 
 #ifdef Q_OS_WIN
 #include "include/sys/windows/MiniDump.h"
@@ -66,7 +67,7 @@ namespace Engine::Bootstrap {
 
         bool ConfigDirIsUsable(const QDir &configDir) {
             if (!DirIsWritable(configDir)) return false;
-            const QString db = configDir.absoluteFilePath("throne.db");
+            const QString db = configDir.absoluteFilePath("crown.db");
             if (!QFile::exists(db)) return true;
             QFile file(db);
             return file.open(QIODevice::ReadWrite);
@@ -97,7 +98,7 @@ namespace Engine::Bootstrap {
 
             const QString userConfig = userWd.absoluteFilePath("config");
             QDir().mkpath(userConfig);
-            if (!QFile::exists(userConfig + "/throne.db") && QFile::exists(installConfig + "/throne.db")) {
+            if (!QFile::exists(userConfig + "/crown.db") && QFile::exists(installConfig + "/crown.db")) {
                 CopyDirContents(installConfig, userConfig);
                 LOG_WARN(QString("copied existing config from %1").arg(installConfig));
             }
@@ -201,7 +202,7 @@ namespace Engine::Bootstrap {
     }
 
     void SetSoftwareNames() {
-        software_name = "Throne";
+        Crown::Brand::Install();
         software_core_name = "sing-box";
     }
 
@@ -218,7 +219,7 @@ namespace Engine::Bootstrap {
 #ifdef NKR_CPP_USE_APPDATA
         res.useAppdata = true;
 #endif
-        QCoreApplication::setApplicationName("Throne");
+        QCoreApplication::setApplicationName("Crown");
         if (res.useAppdata) {
             if (!res.appdataDir.isEmpty()) {
                 res.wd.setPath(relativeBase.absoluteFilePath(res.appdataDir));
@@ -379,7 +380,7 @@ namespace Engine::Bootstrap {
 
         appStartEpoch = QDateTime::currentSecsSinceEpoch();
 
-        Configs::initDB(QString(QDir::currentPath() + QDir::separator() + "throne.db").toStdString());
+        Configs::initDB(QString(QDir::currentPath() + QDir::separator() + "crown.db").toStdString());
         bootstrapRemoveTorPsiphonLeftovers();
 
         Logging::SetLevel(Logging::LevelFromString(Configs::dataManager->settingsRepo->log_file_level));

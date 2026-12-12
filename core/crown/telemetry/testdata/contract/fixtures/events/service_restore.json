@@ -1,0 +1,14 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a07",
+  "seq": 107,
+  "type": "service_restore",
+  "t": 1796212800000,
+  "mono": 90067000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "trigger": "watchdog",
+  "outcome": "restarting",
+  "restores": 1,
+  "unconnected": 0
+}

@@ -236,20 +236,16 @@ Outbound: %4</translation>
 <context>
     <name>DialogAbout</name>
     <message>
-        <source>About Throne</source>
-        <translation>О Throne</translation>
+        <source>About %1</source>
+        <translation>О программе «%1»</translation>
     </message>
     <message>
         <source>Version:</source>
         <translation>Версия:</translation>
     </message>
     <message>
-        <source>Open-source and cross platform Desktop Proxy management utility developed as a successor to Nekoray.</source>
-        <translation>Кроссплатформенная утилита с открытым исходным кодом для управления прокси на компьютере, созданная как преемник Nekoray.</translation>
-    </message>
-    <message>
-        <source>Support Throne</source>
-        <translation>Поддержать Throne</translation>
+        <source>%1 is a desktop VPN client based on %2. It is distributed under the %3 license.</source>
+        <translation>%1 — VPN-клиент для компьютера на основе %2. Распространяется по лицензии %3.</translation>
     </message>
     <message>
         <source>Unknown</source>
@@ -395,8 +391,12 @@ Outbound: %4</translation>
         <translation>Последнее переключение %1 (%2).</translation>
     </message>
     <message>
-        <source>Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</source>
-        <translation>Сейчас ничего не работает — если так и останется, автовыбор пересоберет пул из следующих по качеству профилей.</translation>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>Все серверы недоступны — соединение не прерывается, серверы проверяются снова.</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>Сейчас ничего не работает — автовыбор продолжает проверять эти профили и перейдёт на первый ответивший; пересобирается он, только если можно запустить другие профили.</translation>
     </message>
     <message>
         <source>%1 ms</source>
@@ -10089,6 +10089,18 @@ Error: %2</source>
         <translation>Размер ответа превышает %1 МБ</translation>
     </message>
     <message>
+        <source>Unsupported redirect</source>
+        <translation>Перенаправление на неподдерживаемый адрес</translation>
+    </message>
+    <message>
+        <source>Insecure redirect</source>
+        <translation>Небезопасное перенаправление</translation>
+    </message>
+    <message>
+        <source>Too many redirects</source>
+        <translation>Слишком много перенаправлений</translation>
+    </message>
+    <message>
         <source>Download failed: server returned HTTP status %1.</source>
         <translation>Загрузка не удалась: сервер вернул HTTP-статус %1.</translation>
     </message>
@@ -10099,6 +10111,10 @@ Error: %2</source>
     <message>
         <source>Download failed: the file arrived incomplete.</source>
         <translation>Загрузка не удалась: файл получен не полностью.</translation>
+    </message>
+    <message>
+        <source>Download failed: the file is larger than %1 bytes.</source>
+        <translation>Загрузка не удалась: файл больше %1 байт.</translation>
     </message>
     <message>
         <source>Could not open file.</source>

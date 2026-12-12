@@ -1,140 +1,65 @@
 #!/bin/bash
+# Crown: the release asset of one platform, packed from its deployed folder (deployment/<target>, as the deploy_*.sh
+# scripts lay it out). .github/workflows/crown-build.yml runs it after each app build; release.yml publishes what it
+# writes.
+#
+#   pack_release.sh windows <version>   Crown-Setup-windows-x64.exe: the installer of <version>
+#                                       (script/build_windows_installer.sh); Git Bash on Windows with Inno Setup 6
+#   pack_release.sh linux               Crown-linux-x64.zip: a Crown/ folder with Crown, ThroneCore and the bundled Qt;
+#                                       needs zip
+#   pack_release.sh macos               Crown-macos-arm64.zip: Crown.app at the root, ad-hoc signed only (the release
+#                                       notes tell how to lift the quarantine); macOS only, needs ditto
+#
+# The asset names carry no version, so that releases/latest/download/<name> and releases/download/preview/<name> are
+# fixed download links, and the updater (CrownDesktop#9) finds its asset by them: they are a contract. The version is in
+# the release tag, the app (NKR_VERSION) and the installer's version info. <version> is the tag without the v
+# (1.0.0-pre.3, 1.0.0). The asset goes to $OUT (default dist/ under the repository root). Debug symbols (Crown.pdb,
+# Crown.debug, Crown.dSYM) stay out of every asset.
 set -euo pipefail
 
-USAGE="usage: pack_release.sh <windows|linux-amd64|linux-arm64|macos|debug> <tag>"
+USAGE="usage: pack_release.sh <windows <version>|linux|macos>"
 TARGET="${1:?$USAGE}"
-export TAG="${2:?$USAGE}"
-export ROOT="$PWD"
-export DEPLOY="$ROOT/deployment"
-export WORK="$ROOT/.pack"
-JOBS="${PACK_JOBS:-$(nproc)}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEPLOY="$ROOT/deployment"
+OUT="${OUT:-$ROOT/dist}"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 
-rm -rf "$WORK"
-mkdir -p "$WORK/logs" "$DEPLOY"
-
-# Common tarballs are skipped: every build tarball already carries its core.
-untar() {
-    local glob="$1"
-    shift
-    find download-artifact -path "*/Throne-*-$glob/artifacts.tgz" -not -path '*-Common-*' -print0 |
-        xargs -0 -r -I{} -P "$JOBS" tar xzf {} "$@"
+need() {
+    [[ -e "$1" ]] || {
+        echo "$1 not found: build and deploy the app first" >&2
+        exit 1
+    }
 }
-
-build_installer() {
-    local version="${TAG#v}"
-    version="${version#V}"
-    local parts
-    IFS='.' read -r -a parts <<<"${version%%-*}"
-    local iscc="${ISCC:-$(command -v iscc.exe || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')}"
-    # ISCC is a native Windows program: stop MSYS from rewriting its /-switches as paths.
-    MSYS_NO_PATHCONV=1 "$iscc" /Q \
-        "/DAppVersion=$version" \
-        "/DAppVersionMajor=${parts[0]:-0}" \
-        "/DAppVersionMinor=${parts[1]:-0}" \
-        "/DAppVersionPatch=${parts[2]:-0}" \
-        "/DAppVersionBuild=${parts[3]:-0}" \
-        "/O$(cygpath -w "$DEPLOY")" \
-        "/FThrone-$TAG-windows-universal-installer" \
-        "$(cygpath -w "$ROOT/script/windows_installer.iss")"
-}
-
-# Hard links give the archive its Throne/ root without moving a dir other tasks still read.
-zip_dir() {
-    mkdir -p "$WORK/$2"
-    cp -al "$DEPLOY/$1" "$WORK/$2/Throne"
-    cd "$WORK/$2"
-    if command -v zip >/dev/null; then
-        zip -q -r "$DEPLOY/Throne-$TAG-$2.zip" Throne
-    else
-        # Windows runners ship 7-Zip but not Info-ZIP.
-        7z a -tzip -mx=5 -bd -bso0 "$DEPLOY/Throne-$TAG-$2.zip" Throne
-    fi
-}
-
-zip_app() {
-    mkdir -p "$WORK/$2/Throne"
-    mv "$DEPLOY/$1/Throne.app" "$WORK/$2/Throne/"
-    cd "$WORK/$2"
-    zip -q --symlinks -r "$DEPLOY/Throne-$TAG-$2.zip" Throne
-}
-
-zip_debug() {
-    cd "$DEPLOY"
-    zip -q -r debug-symbols.zip debug
-}
-
-pack_deb() {
-    cd "$DEPLOY"
-    bash "$ROOT/script/pack_debian.sh" "$TAG" "$@"
-}
-
-pack_rpm() {
-    cd "$DEPLOY"
-    bash "$ROOT/script/pack_rpm.sh" "$TAG" "$@"
-}
-
-run_task() {
-    local name="$1"
-    shift
-    # No `|| rc=$?` here: errexit is ignored for any command on the left of || or inside an if test.
-    (set -eo pipefail; "$@") >"$WORK/logs/$name.log" 2>&1
-    local rc=$?
-    printf '%4ds  %s%s\n' "$SECONDS" "$name" "$([[ $rc == 0 ]] || echo ' FAILED')" >>"$WORK/logs/times"
-    return $rc
-}
-
-export -f build_installer zip_dir zip_app zip_debug pack_deb pack_rpm run_task
 
 case "$TARGET" in
 windows)
-    untar 'windows*' --exclude='*.pdb'
-    TASKS=(
-        "installer build_installer"
-        "zip-windows64 zip_dir windows-amd64 windows64"
-        "zip-windows-arm64 zip_dir windows-arm64 windows-arm64"
-        "zip-windows32 zip_dir windowslegacy-386 windows32"
-        "zip-windowslegacy64 zip_dir windowslegacy-amd64 windowslegacy64"
-    )
+    VERSION="${2:?$USAGE}"
+    VERSION="${VERSION#v}"
+    ASSET="$OUT/Crown-Setup-windows-x64.exe"
+    # build_windows_installer.sh names its output with the version; the installer leaves *.pdb out itself.
+    built="$(bash "$ROOT/script/build_windows_installer.sh" "$VERSION" "$DEPLOY/windows-amd64" "$OUT" | tail -n 1)"
+    mv -f "$built" "$ASSET"
     ;;
-linux-amd64 | linux-arm64)
-    arch="${TARGET#linux-}"
-    untar "linux-$arch*" --exclude=Throne.debug
-    # The zip and both package variants carry thronectl next to Throne; the packages link it into /usr/bin.
-    for dir in "linux-$arch" "linux-$arch-system-qt"; do
-        install -m 0755 "${THRONECTL:?set THRONECTL to a linux/$arch thronectl}" "$DEPLOY/$dir/thronectl"
-    done
-    TASKS=(
-        "deb-$arch pack_deb $arch"
-        "rpm-$arch pack_rpm $arch"
-        "deb-$arch-system-qt pack_deb $arch systemqt"
-        "rpm-$arch-system-qt pack_rpm $arch systemqt"
-        "zip-linux-$arch zip_dir linux-$arch linux-$arch"
-    )
+linux)
+    need "$DEPLOY/linux-amd64/Crown"
+    need "$DEPLOY/linux-amd64/ThroneCore"
+    ASSET="$OUT/Crown-linux-x64.zip"
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    # A copy under the Crown/ root, without the debug symbols; -a keeps the executable bits and symlinks.
+    cp -a "$DEPLOY/linux-amd64" "$work/Crown"
+    rm -f "$work/Crown/Crown.debug"
+    rm -f "$ASSET"
+    (cd "$work" && zip -q -r -y "$ASSET" Crown)
     ;;
 macos)
-    untar 'darwin*' --exclude=Throne.dSYM
-    TASKS=(
-        "zip-macos-arm64 zip_app darwin-arm64 macos-arm64"
-        "zip-macos-amd64 zip_app darwin-amd64 macos-amd64"
-        "zip-macoslegacy-amd64 zip_app darwinlegacy-amd64 macoslegacy-amd64"
-    )
-    ;;
-debug)
-    untar linux-amd64 --wildcards '*/Throne.debug'
-    untar linux-arm64 --wildcards '*/Throne.debug'
-    untar 'windows*' --wildcards '*/Throne.pdb'
-    untar 'darwin*' --wildcards '*/Throne.dSYM/*'
-    cd "$DEPLOY"
-    mkdir -p debug
-    mv linux-amd64/Throne.debug "debug/Throne-$TAG-linux-amd64.debug"
-    mv linux-arm64/Throne.debug "debug/Throne-$TAG-linux-arm64.debug"
-    for dir in windows-amd64 windows-arm64 windowslegacy-386 windowslegacy-amd64; do
-        mv "$dir/Throne.pdb" "debug/Throne-$TAG-$dir.pdb"
-    done
-    mv darwin-arm64/Throne.dSYM "debug/Throne-$TAG-macos-arm64.dSYM"
-    mv darwin-amd64/Throne.dSYM "debug/Throne-$TAG-macos-amd64.dSYM"
-    mv darwinlegacy-amd64/Throne.dSYM "debug/Throne-$TAG-macoslegacy-amd64.dSYM"
-    TASKS=("debug-symbols zip_debug")
+    need "$DEPLOY/darwin-arm64/Crown.app/Contents/MacOS/Crown"
+    need "$DEPLOY/darwin-arm64/Crown.app/Contents/MacOS/ThroneCore"
+    ASSET="$OUT/Crown-macos-arm64.zip"
+    rm -f "$ASSET"
+    # ditto keeps the bundle's symlinks, modes and ad-hoc signature as Archive Utility expects them.
+    ditto -c -k --sequesterRsrc --keepParent "$DEPLOY/darwin-arm64/Crown.app" "$ASSET"
     ;;
 *)
     echo "$USAGE" >&2
@@ -142,15 +67,5 @@ debug)
     ;;
 esac
 
-rc=0
-printf '%s\n' "${TASKS[@]}" | xargs -L1 -P "$JOBS" bash -c 'run_task "$@"' _ || rc=$?
-
-for log in "$WORK"/logs/*.log; do
-    echo "::group::$(basename "$log" .log)"
-    cat "$log"
-    echo "::endgroup::"
-done
-echo "Pack task durations:"
-sort -rn "$WORK/logs/times"
-rm -rf "$WORK"
-exit "$rc"
+need "$ASSET"
+echo "$ASSET"

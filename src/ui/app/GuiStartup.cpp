@@ -16,8 +16,11 @@
 #include "include/global/Logger.hpp"
 #include "include/global/Notice.hpp"
 #include "include/sys/HostPresence.hpp"
+#include "src/crown/brand/Brand.h"
+#include "src/crown/ui/CrownUi.h"
 
 #ifdef Q_OS_WIN
+#include <QWindow>
 #include <3rdparty/WinCommander.hpp>
 #include "include/sys/CoreElevation.hpp"
 #include "include/sys/windows/eventHandler.h"
@@ -40,7 +43,7 @@ namespace {
             if (event->type() == QEvent::FileOpen) {
                 const auto openEvent = static_cast<QFileOpenEvent *>(event);
                 const QString url = openEvent->url().toString();
-                if (url.startsWith("throne://")) {
+                if (Deeplink_IsLink(url)) {
                     Deeplink_Submit(url);
                     return true;
                 }
@@ -131,6 +134,9 @@ namespace {
         if (loadOK) {
             QCoreApplication::installTranslator(guiStartupTranslator);
         }
+        Crown::Brand::Install(loadOK ? guiStartupTranslator : nullptr, loadOK ? locale : QString());
+        // After the brand translator, so it sits on top: Crown's own strings are found here, Throne's fall through.
+        Crown::Ui::LoadTranslator(locale);
     }
 
 #ifdef Q_OS_WIN
@@ -177,7 +183,7 @@ namespace GuiStartup {
     }
 
     void HandleLaunchLine([[maybe_unused]] QLocalSocket *socket, const QString &line) {
-        if (line.startsWith("throne://")) {
+        if (Deeplink_IsLink(line)) {
             Deeplink_Submit(line);
         } else if (line.startsWith("file://")) {
             LaunchFiles_Submit({QUrl(line).toLocalFile()});
@@ -282,6 +288,10 @@ namespace GuiStartup {
 #ifdef Q_OS_WIN
         auto eventFilter = new PowerOffTaskkillFilter(onSessionEnd);
         app.installNativeEventFilter(eventFilter);
+        // Windows sends sign-out (and the installer its close request) to top-level windows, and Qt's own tray and observer
+        // windows bypass native event filters: started in the tray, Throne would have no window that reaches the filter.
+        auto *sessionWindow = new QWindow;
+        sessionWindow->create();
 #endif
 
 #ifdef Q_OS_MACOS

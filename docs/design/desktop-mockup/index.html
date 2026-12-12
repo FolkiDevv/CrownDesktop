@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crown Desktop макет</title>
+<meta name="claude:search" content="Кликабельный макет простого интерфейса Crown для компьютера: окно с боковой навигацией «Главная», «Серверы», «Настройки» на условном рабочем столе с панелью задач и значком в трее. Можно подключаться, выбирать серверы и режимы трафика, добавлять подписки, открывать меню трея и переключать темы. Похоже на прототип настольного VPN-клиента в стиле Material 3.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work: прототип продукта на утверждение
+   IDEA настоящий рабочий стол с запущенным Crown: окно, панель задач, трей
+   PICTURE само окно Crown, живое, на рабочем столе с треем
+   COLOUR малиновая палитра Material 3 из SimpleTheme.kt внутри приложения; нейтральная обвязка страницы
+   TYPE системный шрифт (Segoe UI на Windows), как его нарисует Qt Widgets
+   LAYOUT ноутбук: панель сценариев, под ней рабочий стол; телефон: окно на всю ширину, навигация иконками */
+:root{color-scheme:light dark;--p-bg:light-dark(#f3eff1,#141113);--p-ink:light-dark(#1d1a1b,#ece6e8);--p-mut:light-dark(#5b5357,#b8adb1);--p-line:light-dark(#d9cfd3,#3b3336);--p-card:light-dark(#ffffff,#1f1a1c);--p-acc:light-dark(#b0285a,#ffb1c6);--p-on-acc:light-dark(#ffffff,#3e001a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--p-bg);color:var(--p-ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-block:20px 40px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:6px 24px;margin-bottom:14px}
+.top h1{font-size:clamp(24px,3vw,34px);line-height:1.1;letter-spacing:-.02em;margin:0}
+.top p{margin:6px 0 0;color:var(--p-mut);max-width:72ch}
+.panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);gap:12px 24px;background:var(--p-card);border:1px solid var(--p-line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.pg h2{font-size:13px;font-weight:600;color:var(--p-mut);margin:0 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:5px 11px;border-radius:999px;border:1px solid var(--p-line);background:transparent;cursor:pointer;line-height:1.4}
+.chip:hover{border-color:var(--p-acc)}
+.chip[aria-pressed=true]{background:var(--p-acc);border-color:var(--p-acc);color:var(--p-on-acc)}
+.chip:focus-visible,.stage button:focus-visible,.stage input:focus-visible{outline:2px solid var(--p-acc);outline-offset:2px}
+@media(max-width:900px){.panel{grid-template-columns:minmax(0,1fr)}}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:10px 28px;margin-top:18px;color:var(--p-mut);font-size:14px}
+.legend h3{font-size:14px;color:var(--p-ink);margin:0 0 4px}
+.legend ul{margin:0;padding-left:18px}
+.legend li{margin:2px 0}
+
+/* рабочий стол */
+.stage{position:relative;height:740px;border-radius:14px;overflow:hidden;isolation:isolate;--wall1:#eadde2;--wall2:#cbd5e3;--tb:rgba(244,240,242,.94);--tb-ink:#1d1a1b;--tb-line:rgba(0,0,0,.08);--menu:#fbf9fa;--menu-ink:#1d1a1b;--menu-mut:#5f575a;--menu-hover:rgba(0,0,0,.06);--menu-line:rgba(0,0,0,.1);--tray-on:#b0285a;--tray-warn:#b06d00}
+.stage.osdark{--wall1:#2b2226;--wall2:#161d27;--tb:rgba(30,28,29,.95);--tb-ink:#f1ecee;--tb-line:rgba(255,255,255,.08);--menu:#2b2829;--menu-ink:#f1ecee;--menu-mut:#bdb3b7;--menu-hover:rgba(255,255,255,.08);--menu-line:rgba(255,255,255,.1);--tray-on:#ffb1c6;--tray-warn:#ffc966}
+.wall{position:absolute;inset:0;background:linear-gradient(155deg,var(--wall1),var(--wall2));z-index:-1}
+.desk{position:absolute;left:14px;top:14px;width:76px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border:none;border-radius:6px;background:transparent;color:var(--tb-ink);font-size:12px;cursor:pointer;text-shadow:0 1px 2px rgba(0,0,0,.15)}
+.desk:hover{background:var(--menu-hover)}
+.desk .dtile{width:44px;height:44px;border-radius:12px;background:#b0285a;color:#fff;display:grid;place-items:center}
+
+/* токены приложения — SimpleTheme.kt */
+.m3{--pri:#B0285A;--on-pri:#FFFFFF;--pri-c:#FFD9E2;--on-pri-c:#3E001A;--sec-c:#FFD9E2;--on-sec-c:#2B151C;--bg:#FFF8F8;--on:#22191C;--sv:#F2DDE1;--on-sv:#514347;--outline:#837377;--ol-v:#D5C2C6;--c0:#FFFFFF;--c1:#FFF0F2;--c2:#FBEAEC;--c3:#F5E4E6;--c4:#EFDFE1;--warn-c:#FFE6A6;--on-warn:#3A2A00;--warn:#8A5A00;--err-c:#FFDAD6;--on-err-c:#410002;--err:#BA1A1A;--good:#1E6B3A;--inv:#372E30;--on-inv:#FDEDEF;--scrim:rgba(34,25,28,.4)}
+.m3.dark{--pri:#FFB1C6;--on-pri:#65002E;--pri-c:#8E0D43;--on-pri-c:#FFD9E2;--sec-c:#5A3F47;--on-sec-c:#FFD9E2;--bg:#191113;--on:#EFDFE1;--sv:#514347;--on-sv:#D5C2C6;--outline:#9E8C90;--ol-v:#514347;--c0:#140C0E;--c1:#22191C;--c2:#261D20;--c3:#31282A;--c4:#3C3235;--warn-c:#4A3800;--on-warn:#FFE08F;--warn:#FFC966;--err-c:#93000A;--on-err-c:#FFDAD6;--err:#FFB4AB;--good:#8FD8A4;--inv:#EFDFE1;--on-inv:#372E30;--scrim:rgba(0,0,0,.55)}
+
+.win{position:absolute;left:50%;top:22px;transform:translateX(-50%);width:min(980px,calc(100% - 28px));height:calc(100% - 48px - 40px);display:flex;flex-direction:column;background:var(--bg);color:var(--on);border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.14);overflow:hidden;z-index:2}
+.win.drag::after{content:"Отпустите, чтобы добавить";position:absolute;inset:36px 0 0;display:grid;place-items:center;background:color-mix(in srgb,var(--pri-c) 85%,transparent);color:var(--on-pri-c);font-size:20px;font-weight:600;border:3px dashed var(--pri);border-radius:0 0 10px 10px}
+.titlebar{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding-left:12px;background:var(--c1);font-size:13px;user-select:none}
+.titlebar .tt{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ttico{color:var(--pri);display:flex}
+.wbtn{width:46px;height:36px;border:none;background:transparent;display:grid;place-items:center;cursor:pointer}
+.wbtn:hover{background:var(--c4)}
+.wbtn.close:hover{background:#c42b1c;color:#fff}
+.wbtn:disabled{opacity:.4;cursor:default;background:transparent}
+.appbody{flex:1;min-height:0;display:flex}
+
+/* боковая навигация */
+.nav{width:212px;flex:none;display:flex;flex-direction:column;gap:4px;padding:14px 12px;background:var(--c1)}
+.addbtn{display:flex;align-items:center;gap:10px;height:48px;padding:0 18px 0 14px;margin-bottom:14px;border:none;border-radius:16px;background:var(--pri-c);color:var(--on-pri-c);font-weight:600;cursor:pointer;align-self:flex-start}
+.addbtn:hover{filter:brightness(.97)}
+.navi{display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;border:none;border-radius:22px;background:transparent;color:var(--on-sv);font-weight:500;cursor:pointer;text-align:left}
+.navi:hover{background:var(--c3)}
+.navi[aria-current=page]{background:var(--sec-c);color:var(--on-sec-c);font-weight:700}
+.navfoot{margin-top:auto;padding:0 8px;font-size:12px;color:var(--on-sv);display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--outline);flex:none}
+.dot.on{background:var(--pri)}
+.dot.warn{background:var(--warn)}
+.main{flex:1;min-width:0;overflow:auto;padding:22px 28px 28px;position:relative}
+@media(max-width:720px){.nav{width:72px;padding:12px 8px;align-items:center}.addbtn{padding:0;width:48px;justify-content:center;align-self:center}.addbtn span,.navfoot span{display:none}.navi{flex-direction:column;justify-content:center;gap:2px;height:56px;width:60px;padding:0;border-radius:16px;font-size:11px}.main{padding:16px}}
+
+/* общие элементы */
+.ic{flex:none;display:block}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ttl{font-size:15px;font-weight:600}
+.sub{font-size:13px;color:var(--on-sv)}
+.lbl{font-size:12px;color:var(--on-sv)}
+.muted{color:var(--on-sv);font-size:13px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border:none;border-radius:20px;background:var(--pri);color:var(--on-pri);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.tonal{background:var(--pri-c);color:var(--on-pri-c)}
+.btn.text{background:transparent;color:var(--pri);padding:0 12px}
+.btn.text:hover{background:color-mix(in srgb,var(--pri) 10%,transparent)}
+.btn:disabled{opacity:.45;cursor:default}
+.iconbtn{width:40px;height:40px;border:none;border-radius:20px;background:transparent;color:var(--on-sv);display:grid;place-items:center;cursor:pointer;flex:none}
+.iconbtn:hover{background:var(--c4)}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.pagehead h2{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}
+.ph-acts{display:flex;align-items:center;gap:12px}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:20px 4px 8px}
+.sec-h h3{margin:0;font-size:14px;font-weight:600;color:var(--on-sv)}
+.hint2{margin:-2px 4px 8px;font-size:13px;color:var(--on-sv)}
+
+/* главная */
+.home{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.hero{display:flex;flex-direction:column;align-items:center;gap:16px;padding:12px 0 8px}
+.cwrap{position:relative;width:168px;height:168px;display:grid;place-items:center}
+.cbtn{position:relative;width:168px;height:168px;border-radius:50%;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:600;background:var(--c4);color:var(--on-sv);transition:background .25s,color .25s,box-shadow .25s}
+.cbtn:hover{filter:brightness(.97)}
+.cbtn.on{background:var(--pri);color:var(--on-pri);box-shadow:0 0 0 12px color-mix(in srgb,var(--pri) 16%,transparent)}
+.cbtn.busy{background:var(--pri-c);color:var(--on-pri-c)}
+.ring{position:absolute;inset:-9px;border-radius:50%;border:4px solid color-mix(in srgb,var(--pri) 18%,transparent);border-top-color:var(--pri);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status{text-align:center}
+.status .st{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}
+.status .st.ok{color:var(--pri)}
+.status .ss{margin:2px 0 0;font-size:14px;color:var(--on-sv);font-variant-numeric:tabular-nums}
+.chiprow{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.ochip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ol-v);background:transparent;font-size:13px;color:var(--on);font-variant-numeric:tabular-nums;white-space:nowrap}
+button.ochip{cursor:pointer}
+button.ochip:hover{background:var(--c3)}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:860px){.cards{grid-template-columns:minmax(0,1fr)}}
+.card{display:flex;align-items:center;gap:14px;padding:14px 10px 14px 16px;border-radius:18px;background:var(--c2);border:none;text-align:left;cursor:pointer;width:100%}
+.card:hover{background:var(--c3)}
+.card .av{width:42px;height:42px;border-radius:21px;background:var(--pri-c);color:var(--on-pri-c);display:grid;place-items:center;flex:none}
+.card.warn{background:var(--warn-c);color:var(--on-warn)}
+.card.warn .sub,.card.warn .lbl{color:var(--on-warn)}
+.card.warn .av{background:var(--on-warn);color:var(--warn-c)}
+.banner{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:var(--warn-c);color:var(--on-warn);font-size:14px}
+.banner.err{background:var(--err-c);color:var(--on-err-c)}
+.banner.info{background:var(--sec-c);color:var(--on-sec-c)}
+.banner .bx{flex:1;min-width:0}
+.banner .bt{font-weight:700;font-size:15px}
+.banner .bacts{display:flex;gap:4px;margin:6px 0 -4px -10px;flex-wrap:wrap}
+.tbtn{border:none;background:transparent;color:inherit;font-weight:700;padding:6px 10px;border-radius:16px;cursor:pointer;font-size:14px}
+.tbtn:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+.welcome{max-width:620px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding-top:6px}
+.welcome .wico{width:72px;height:72px;border-radius:24px;background:var(--pri-c);color:var(--on-pri-c);display:grid;place-items:center}
+.welcome h2{margin:6px 0 0;font-size:28px;letter-spacing:-.01em}
+.welcome>p{margin:0;color:var(--on-sv);max-width:46ch}
+.addgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;margin-top:10px}
+@media(max-width:560px){.addgrid{grid-template-columns:minmax(0,1fr)}}
+.tile{display:flex;align-items:center;gap:12px;padding:14px;border-radius:16px;background:var(--c2);border:none;text-align:left;cursor:pointer}
+.tile:hover{background:var(--c3)}
+.tile .av{width:40px;height:40px;border-radius:12px;background:var(--pri-c);color:var(--on-pri-c);display:grid;place-items:center;flex:none}
+.whereis{width:100%;text-align:left;padding:14px 16px;border-radius:16px;border:1px solid var(--ol-v);font-size:14px}
+.whereis p{margin:4px 0 0;color:var(--on-sv)}
+
+/* серверы */
+.list{display:flex;flex-direction:column;gap:2px;border-radius:16px;overflow:hidden}
+.row{display:flex;align-items:center;background:var(--c1);padding-right:6px}
+.row.child{background:var(--c0)}
+.row.sel{background:var(--sec-c);color:var(--on-sec-c)}
+.row.sel .sub{color:var(--on-sec-c)}
+.rowmain{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 8px 8px 14px;border:none;background:transparent;text-align:left;cursor:pointer}
+.row:hover{filter:brightness(.985)}
+.row.child .rowmain{padding-left:62px;min-height:46px}
+.cc{width:36px;height:36px;border-radius:18px;background:var(--c4);font-size:12px;font-weight:700;display:grid;place-items:center;flex:none;letter-spacing:.03em}
+.cc.pri{background:var(--pri);color:var(--on-pri)}
+.ping{font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:4.5em;text-align:right}
+.ping.g{color:var(--good)}
+.ping.m{color:var(--warn)}
+.ping.n{color:var(--on-sv);font-weight:400}
+.row.sel .ping.n{color:var(--on-sec-c)}
+.ping.w{color:var(--on-sv);font-weight:400;animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+.subcard{display:flex;flex-direction:column;gap:8px;padding:14px 10px 14px 16px;border-radius:16px;background:var(--c2);margin-bottom:8px}
+.subtop{display:flex;align-items:center;gap:4px}
+.meter{height:6px;border-radius:3px;background:var(--c4);overflow:hidden;margin-right:6px}
+.meter span{display:block;height:100%;background:var(--pri);border-radius:3px}
+.empty{padding:40px 16px;text-align:center;color:var(--on-sv);display:flex;flex-direction:column;align-items:center;gap:12px}
+
+/* настройки */
+.settings{max-width:720px;display:flex;flex-direction:column}
+.repair{display:flex;align-items:center;gap:14px;padding:16px;border:none;border-radius:18px;background:var(--pri);color:var(--on-pri);text-align:left;cursor:pointer;margin-top:10px}
+.repair .sub{color:var(--on-pri);opacity:.9}
+.group{border-radius:16px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.srow{display:flex;align-items:center;gap:14px;padding:12px 14px 12px 16px;background:var(--c1);min-height:60px;border:none;text-align:left;width:100%}
+button.srow{cursor:pointer}
+button.srow:hover{background:var(--c2)}
+.srow.col{flex-wrap:wrap}
+.srow.col .seg{margin-left:auto}
+.srow .val{font-size:13px;color:var(--on-sv);white-space:nowrap}
+.sw{width:52px;height:32px;border-radius:16px;background:var(--c4);border:2px solid var(--outline);position:relative;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--outline);transition:all .2s}
+.sw.on{background:var(--pri);border-color:var(--pri)}
+.sw.on::after{left:22px;top:2px;width:24px;height:24px;background:var(--on-pri)}
+.seg{display:inline-flex;border:1px solid var(--outline);border-radius:20px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:none;background:transparent;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--outline)}
+.seg button[aria-pressed=true]{background:var(--sec-c);color:var(--on-sec-c)}
+.badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--c4);color:var(--on-sv);white-space:nowrap}
+.foot{font-size:12px;color:var(--on-sv);margin:18px 4px 0}
+
+/* диалоги и всплывающие сообщения */
+.scrim{position:absolute;inset:36px 0 0 0;background:var(--scrim);display:grid;place-items:center;padding:16px;z-index:5}
+.dlg{width:min(480px,100%);max-height:100%;overflow:auto;background:var(--c3);color:var(--on);border-radius:24px;padding:22px 22px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.dlg h2{font-size:22px;font-weight:600;margin:0 0 10px;letter-spacing:-.01em}
+.dlg p{margin:0 0 8px;color:var(--on-sv);font-size:14px}
+.dlg .acts{display:flex;justify-content:flex-end;gap:4px;margin-top:14px;flex-wrap:wrap}
+.mlist{display:flex;flex-direction:column;gap:2px;border-radius:14px;overflow:hidden;margin:8px 0 4px}
+.mrow{display:flex;align-items:center;gap:12px;padding:12px 14px;border:none;background:var(--c1);text-align:left;cursor:pointer;width:100%}
+.mrow:hover{background:var(--c2)}
+.mrow.danger{color:var(--err)}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--outline);flex:none;display:grid;place-items:center}
+.radio.on{border-color:var(--pri)}
+.radio.on::after{content:"";width:10px;height:10px;border-radius:5px;background:var(--pri)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:4px 0 10px;font-size:14px}
+.kv dt{color:var(--on-sv)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.done{display:flex;flex-direction:column;gap:6px;margin:6px 0 0;padding:0;list-style:none;font-size:14px}
+.done li{display:flex;gap:8px;align-items:center}
+.done .ic{color:var(--pri)}
+.busy{display:flex;align-items:center;gap:16px;padding:6px 0 10px}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--c4);border-top-color:var(--pri);animation:spin .9s linear infinite;flex:none}
+.field{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.field label{font-size:12px;color:var(--on-sv)}
+.field input{font:inherit;font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid var(--outline);background:var(--c1);color:var(--on)}
+.snack{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:var(--inv);color:var(--on-inv);padding:12px 16px;border-radius:8px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.25);z-index:6}
+
+/* классический интерфейс (заглушка) */
+.classic{flex:1;min-height:0;display:flex;flex-direction:column;background:#f0f0f0;color:#111;font-size:12px;position:relative}
+.m3.dark .classic{background:#262626;color:#eee}
+.cl-note{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--warn-c);color:var(--on-warn);flex-wrap:wrap}
+.cl-note span{flex:1}
+.cl-bar{display:flex;gap:2px;padding:2px 4px;border-bottom:1px solid rgba(128,128,128,.35)}
+.cl-bar button,.cl-bar span{border:none;background:transparent;padding:4px 8px;font-size:12px}
+.cl-bar button{cursor:pointer;border-radius:3px}
+.cl-bar button:hover,.cl-bar button[aria-expanded=true]{background:rgba(128,128,128,.25)}
+.cl-drop{position:absolute;left:6px;top:58px;min-width:200px;background:inherit;border:1px solid rgba(128,128,128,.5);box-shadow:0 4px 12px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:3px;z-index:3}
+.cl-drop button{border:none;background:transparent;text-align:left;padding:6px 12px;font-size:12px;cursor:pointer}
+.cl-drop button:hover{background:#2b6cc4;color:#fff}
+.cl-tabs{display:flex;gap:2px;padding:6px 6px 0}
+.cl-tabs span{padding:4px 12px;border:1px solid rgba(128,128,128,.4);border-bottom:none;background:rgba(128,128,128,.12)}
+.cl-tabs span.on{background:transparent;font-weight:600}
+.cl-tw{flex:1;min-height:0;overflow:auto;margin:0 6px;border:1px solid rgba(128,128,128,.4)}
+.cl-t{width:100%;border-collapse:collapse;font-size:12px}
+.cl-t th,.cl-t td{padding:3px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid rgba(128,128,128,.18)}
+.cl-t th{background:rgba(128,128,128,.12);font-weight:600}
+.cl-status{padding:4px 8px;border-top:1px solid rgba(128,128,128,.35);margin-top:6px}
+
+/* панель задач, трей, уведомления */
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--tb);color:var(--tb-ink);border-top:1px solid var(--tb-line);display:flex;align-items:center;justify-content:space-between;padding:0 6px;z-index:8}
+.tb-c{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:4px}
+.tapp{width:40px;height:40px;border:none;border-radius:6px;background:transparent;color:var(--tb-ink);display:grid;place-items:center;cursor:pointer;position:relative}
+.tapp:hover{background:var(--menu-hover)}
+.tapp:disabled{cursor:default}
+.tapp.run::after{content:"";position:absolute;bottom:2px;left:50%;transform:translateX(-50%);width:6px;height:3px;border-radius:2px;background:var(--menu-mut)}
+.tapp.act::after{width:16px;background:var(--tray-on)}
+.tapp .crownapp{width:26px;height:26px;border-radius:7px;background:#b0285a;color:#fff;display:grid;place-items:center}
+.tb-r{margin-left:auto;display:flex;align-items:center;gap:2px}
+.tico{width:30px;height:40px;border:none;border-radius:6px;background:transparent;color:var(--tb-ink);display:grid;place-items:center;position:relative}
+button.tico{cursor:pointer}
+button.tico:hover{background:var(--menu-hover)}
+.tico.off{color:var(--menu-mut)}
+.tico.on{color:var(--tray-on)}
+.tico.busy .ic{animation:blink 1s ease-in-out infinite}
+.tico.warn::after{content:"";position:absolute;right:4px;bottom:9px;width:8px;height:8px;border-radius:4px;background:var(--tray-warn);border:1.5px solid var(--tb)}
+.clock{font-size:12px;line-height:1.25;text-align:right;padding:0 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.traymenu{position:absolute;right:8px;bottom:54px;display:flex;align-items:flex-end;gap:4px;z-index:9}
+.tmenu{width:272px;background:var(--menu);color:var(--menu-ink);border:1px solid var(--menu-line);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.28);padding:4px;font-size:13px;max-height:600px;overflow:auto}
+.tmenu hr{border:none;border-top:1px solid var(--menu-line);margin:4px 2px}
+.tm{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:4px 10px;border:none;border-radius:4px;background:transparent;color:var(--menu-ink);text-align:left;cursor:pointer;font-size:13px}
+.tm:hover,.tm[aria-expanded=true]{background:var(--menu-hover)}
+.tm:disabled{color:var(--menu-mut);cursor:default;background:transparent}
+.tm .tv{margin-left:auto;color:var(--menu-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.tm .ck{width:16px;flex:none;display:flex}
+.tm-st{display:flex;align-items:center;gap:8px;padding:8px 10px 6px;font-weight:600}
+.tm-st.on{color:var(--tray-on)}
+.tm-h{padding:6px 10px 2px;font-size:12px;color:var(--menu-mut)}
+.toast{position:absolute;right:10px;bottom:58px;width:min(360px,calc(100% - 20px));background:var(--menu);color:var(--menu-ink);border:1px solid var(--menu-line);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.28);padding:12px 14px;z-index:9;display:flex;gap:12px;font-size:13px}
+.toast .tile{width:32px;height:32px;border-radius:8px;background:#b0285a;color:#fff;display:grid;place-items:center;padding:0;flex:none}
+.toast b{display:block;font-size:14px}
+.toast p{margin:2px 0 0;color:var(--menu-mut)}
+.toast .x{margin-left:auto;border:none;background:transparent;color:var(--menu-mut);cursor:pointer;align-self:flex-start;padding:0 2px}
+
+/* браузер с кнопкой crown:// */
+.browser{position:absolute;left:max(4%,12px);top:60px;width:min(560px,calc(100% - 24px));height:380px;background:#fff;color:#1a1a1a;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.14);overflow:hidden;z-index:7;display:flex;flex-direction:column}
+.stage.osdark .browser{background:#232323;color:#eee}
+.br-top{display:flex;align-items:center;gap:8px;height:36px;padding-left:12px;background:rgba(128,128,128,.14);font-size:12px}
+.br-top span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br-url{margin:6px 10px;padding:6px 12px;border-radius:16px;background:rgba(128,128,128,.14);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br-body{flex:1;padding:18px 24px;overflow:auto}
+.br-body h3{margin:0 0 4px;font-size:22px}
+.br-body p{margin:0 0 14px;color:#666;font-size:14px}
+.stage.osdark .br-body p{color:#aaa}
+.br-card{border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.br-btn{align-self:flex-start;border:none;border-radius:8px;background:#2f5fd0;color:#fff;padding:10px 16px;font-weight:600;cursor:pointer}
+.br-small{font-size:12px;color:#777;overflow-wrap:anywhere}
+@media(max-width:600px){.stage{height:700px}.win{width:calc(100% - 12px);top:8px;height:calc(100% - 48px - 16px)}.clock,#icUp,#icWifi,#icVol{display:none}.tb-c{left:6px;transform:none}}
+@media(max-width:560px){.rowmain{gap:8px;padding-left:10px}.row.child .rowmain{padding-left:16px}.ping{min-width:0}.cc{width:30px;height:30px;font-size:11px}.card{padding:12px;gap:10px}.card>.ic{display:none}.subcard{padding:12px 6px 12px 12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Crown для компьютера: макет простого интерфейса</h1>
+      <p>Одно окно с боковой навигацией, трей как основной способ управления. Всё кликается: подключение, серверы, режимы, импорт, меню трея. Данные в макете вымышленные.</p>
+    </div>
+  </header>
+
+  <section class="panel" aria-label="Сценарии макета">
+    <div class="pg">
+      <h2>Состояние</h2>
+      <div class="chips">
+        <button class="chip" data-act="scn" data-arg="normal">Обычное</button>
+        <button class="chip" data-act="scn" data-arg="empty">Первый запуск</button>
+        <button class="chip" data-act="scn" data-arg="problem">Сервер не отвечает</button>
+        <button class="chip" data-act="scn" data-arg="wl">Белые списки в сети</button>
+      </div>
+    </div>
+    <div class="pg">
+      <h2>Сообщение подписки</h2>
+      <div class="chips">
+        <button class="chip" data-act="notice" data-arg="">Нет</button>
+        <button class="chip" data-act="notice" data-arg="limit">Лимит устройств</button>
+        <button class="chip" data-act="notice" data-arg="expiring">Заканчивается</button>
+        <button class="chip" data-act="notice" data-arg="announce">Объявление</button>
+        <button class="chip" data-act="notice" data-arg="expired">Закончилась</button>
+      </div>
+    </div>
+    <div class="pg">
+      <h2>События</h2>
+      <div class="chips">
+        <button class="chip" data-act="browser">Кнопка crown:// на сайте</button>
+        <button class="chip" data-act="copy" data-arg="sub">Скопировать подписку</button>
+        <button class="chip" data-act="copy" data-arg="vless">Скопировать vless://</button>
+        <button class="chip" data-act="copy" data-arg="junk">Скопировать текст</button>
+        <button class="chip" data-act="trayMenu">Меню трея</button>
+        <button class="chip" data-act="osTheme" id="osThemeBtn">Тема системы</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="stage" id="stage">
+    <div class="wall"></div>
+    <button class="desk" data-act="launch"><span class="dtile" id="deskIco"></span>Crown</button>
+
+    <section class="win m3" id="win" aria-label="Окно Crown">
+      <div class="titlebar">
+        <span class="ttico" id="ttIco"></span>
+        <span class="tt" id="ttText">Crown</span>
+        <button class="wbtn" data-act="min" aria-label="Свернуть"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+        <button class="wbtn" aria-label="Развернуть" disabled><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
+        <button class="wbtn close" data-act="close" aria-label="Закрыть: свернуть в трей"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor"/></svg></button>
+      </div>
+      <div class="appbody" id="appBody"></div>
+      <div class="scrim" id="dlg" hidden></div>
+      <div class="snack" id="snack" role="status" hidden></div>
+    </section>
+
+    <div class="browser" id="browser" hidden></div>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="traymenu" id="traymenu" hidden></div>
+
+    <div class="taskbar">
+      <div class="tb-c" id="tbApps"></div>
+      <div class="tb-r">
+        <span class="tico" aria-hidden="true" id="icUp"></span>
+        <button class="tico" id="trayIcon" data-act="trayClick" aria-haspopup="menu"></button>
+        <span class="tico" aria-hidden="true" id="icWifi"></span>
+        <span class="tico" aria-hidden="true" id="icVol"></span>
+        <span class="clock" id="clock"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div>
+      <h3>Как пользоваться</h3>
+      <ul>
+        <li>Крестик окна сворачивает Crown в трей, VPN продолжает работать.</li>
+        <li>Значок в трее: левый клик открывает окно, правый — меню.</li>
+        <li>«Выход» в меню трея закрывает Crown; значок на рабочем столе запускает снова.</li>
+        <li>Файл можно перетащить в окно.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Что покрыто</h3>
+      <ul>
+        <li>Главная: кнопка, карточки сервера и режима, баннеры проблем и подписки.</li>
+        <li>Серверы: «Авто» сверху, страны, «Мои серверы», «Для белых списков», пинги.</li>
+        <li>Импорт: буфер обмена, QR с экрана, ссылка, файл; подтверждение <code>crown://</code>.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>&nbsp;</h3>
+      <ul>
+        <li>Подписка: остаток трафика, срок, сообщения, лимит устройств, HWID и User-Agent.</li>
+        <li>Настройки: режимы, TUN или системный прокси, темы, «Расширенный режим» и классический интерфейс.</li>
+        <li>Трей: подключение, выбор сервера и режима.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const P={
+  home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
+  sliders:'<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  spark:'<path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15v4M17 17h4"/>',
+  route:'<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>',
+  chevR:'<path d="m9 6 6 6-6 6"/>',
+  chevD:'<path d="m6 9 6 6 6-6"/>',
+  chevU:'<path d="m18 15-6-6-6 6"/>',
+  warn:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  refresh:'<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+  more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  clip:'<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>',
+  qr:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17 21h4v-4"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1 1"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1-1"/>',
+  file:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
+  vol:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
+  grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
+  up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>'
+};
+const ic=(n,s=20,fill)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="${fill||'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const $=s=>document.querySelector(s);
+const pl=(n,f)=>{const a=n%10,b=n%100;return n+' '+(a===1&&b!==11?f[0]:a>=2&&a<=4&&(b<12||b>14)?f[1]:f[2])};
+const SRV=['сервер','сервера','серверов'],CTR=['страна','страны','стран'];
+
+const SUBS={
+  myvpn:{name:'MyVPN',host:'sub.myvpn.example',site:'myvpn.example',left:86,total:120,until:'15 января 2027',interval:12,
+    countries:[
+      {cc:'NL',name:'Нидерланды',loc:'в Нидерландах',acc:'Нидерланды',gen:'Нидерландов',srv:[['Амстердам 1',34],['Амстердам 2',48],['Амстердам 3',null]]},
+      {cc:'DE',name:'Германия',loc:'в Германии',acc:'Германию',gen:'Германии',srv:[['Франкфурт 1',61],['Франкфурт 2',75]]},
+      {cc:'FI',name:'Финляндия',loc:'в Финляндии',acc:'Финляндию',gen:'Финляндии',srv:[['Хельсинки',92]]},
+      {cc:'TR',name:'Турция',loc:'в Турции',acc:'Турцию',gen:'Турции',srv:[['Стамбул',140]]},
+      {cc:'US',name:'США',loc:'в США',acc:'США',gen:'США',srv:[['Нью-Йорк',210],['Лос-Анджелес',238]]},
+      {cc:'KZ',name:'Казахстан',loc:'в Казахстане',acc:'Казахстан',gen:'Казахстана',srv:[['Алматы',null]]}],
+    wl:[['Москва БС',72],['Санкт-Петербург БС',85],['Казань БС',null]]},
+  reserve:{name:'Запасной VPN',host:'sub.reserve.example',site:'reserve.example',left:null,total:null,until:'3 марта 2027',interval:24,
+    countries:[
+      {cc:'PL',name:'Польша',loc:'в Польше',acc:'Польшу',gen:'Польши',srv:[['Варшава',55]]},
+      {cc:'SE',name:'Швеция',loc:'в Швеции',acc:'Швецию',gen:'Швеции',srv:[['Стокгольм 1',70],['Стокгольм 2',null]]}],
+    wl:[]}
+};
+const MODES=[['auto','Авто','«Умный» в обычной сети, «Белые списки» там, где они обнаружены. Переключается сам.'],['smart','Умный','Российские сайты — напрямую, остальные — через VPN.'],['whitelist','Белые списки','Всё через VPN, кроме локальной сети. Для сетей, где открываются только разрешённые сайты.']];
+const ADD=[['paste','clip','Вставить из буфера обмена','Скопированная ссылка на подписку или сервер'],['qr','qr','QR-код с экрана','Найдём QR-код на экране или на картинке'],['link','link','Ввести ссылку','Набрать или вставить самому'],['file','file','Открыть файл','Конфигурация, WireGuard .conf или резервная копия']];
+const ADV=[['Маршруты и правила','Маршрутные профили и их правила'],['DNS','DNS-серверы, FakeIP, кэш'],['Сеть и TUN','Стек, MTU, IPv6, системный прокси'],['Ядро','Журналирование, статистика, Clash API, NTP'],['Журнал','Записи приложения и ядра'],['Соединения и графики','Трафик и соединения в реальном времени'],['Горячие клавиши','Подключение и окно с клавиатуры'],['Все настройки классического интерфейса','Входящие подключения, подписки и всё остальное']];
+const NOTICES={
+  limit:{c:'',t:'Лимит устройств в MyVPN',x:'Все устройства, которые разрешает подписка, заняты, поэтому она не обновилась. Серверы из прошлого обновления пока работают.',a:[['recheck','Проверить снова'],['cabinet','Личный кабинет']]},
+  expiring:{c:'',t:'Подписка MyVPN заканчивается',x:'Осталось 2 дня, до 12 декабря. Продлите её, чтобы VPN не отключился.',a:[['cabinet','Продлить'],['hideNotice','Позже']]},
+  announce:{c:'info',t:'Сообщение от MyVPN',x:'Плановые работы 14 декабря с 02:00 до 04:00 по Москве. Возможны короткие перерывы.',a:[['hideNotice','Понятно']]},
+  expired:{c:'err',t:'Подписка MyVPN закончилась',x:'Срок закончился 9 декабря. Продлите её — когда вернётесь в Crown, подписка проверится сама.',a:[['cabinet','Продлить']]}
+};
+const MY0=()=>[{id:'m1',name:'Домашний VPS',cc:'FI',ping:66}];
+const root=document.documentElement,mq=matchMedia('(prefers-color-scheme: dark)');
+const sysDark=()=>root.dataset.theme?root.dataset.theme==='dark':mq.matches;
+
+const S={scn:'normal',running:true,win:'open',classic:false,classicMenu:false,section:'home',subs:['myvpn'],my:MY0(),
+  conn:'off',since:0,server:'auto',mode:'auto',net:'normal',problem:false,notice:'',method:'tun',theme:'system',osDark:sysDark(),
+  advanced:false,subAll:false,expanded:{},pings:'cold',clip:null,clipSeen:null,firstClose:true,autostart:true,autoconnect:false,
+  autoupdate:true,updDaily:true,updBeta:true,updated:{myvpn:'Обновлено 12 минут назад',reserve:'Обновлено только что'},
+  dlg:null,snack:'',toast:null,tray:false,traySub:'',browser:false};
+const T={};
+let clipN=0,lastDlg=null;
+
+const anyServer=()=>S.subs.length>0||S.my.length>0;
+const bestOf=c=>{const v=c.srv.map(s=>s[1]).filter(x=>x!=null);return v.length?Math.min(...v):null};
+const pingTxt=v=>v==null?'нет ответа':v+' мс';
+const appDark=()=>S.theme==='dark'||(S.theme==='system'&&S.osDark);
+function serverCount(){let n=S.my.length;S.subs.forEach(id=>SUBS[id].countries.forEach(c=>n+=c.srv.length));return n}
+function autoRank(){
+  const L=[];
+  S.subs.forEach(id=>SUBS[id].countries.forEach(c=>{const b=bestOf(c);if(b!=null)L.push({name:c.name,loc:c.loc,acc:c.acc,gen:c.gen,ping:b})}));
+  S.my.forEach(m=>{const q='«'+m.name+'»';L.push({name:m.name,loc:q,acc:q,gen:q,ping:m.ping})});
+  return L.sort((a,b)=>a.ping-b.ping);
+}
+function subCounts(id){const s=SUBS[id],n=s.countries.reduce((a,c)=>a+c.srv.length,0);return pl(n,SRV)+' в '+s.countries.length+' '+(s.countries.length%10===1&&s.countries.length%100!==11?'стране':'странах')+(s.wl.length?' · '+s.wl.length+' для белых списков':'')}
+function wlAll(){return S.subs.flatMap(id=>SUBS[id].wl.map((w,i)=>({id,i,name:w[0],ping:w[1]})))}
+function selInfo(v){
+  const p=v.split(':');
+  if(p[0]==='c'){const c=SUBS[p[1]].countries.find(x=>x.cc===p[2]);return {name:c.name,detail:'Лучший сервер страны · '+pingTxt(bestOf(c))}}
+  if(p[0]==='s'){const c=SUBS[p[1]].countries.find(x=>x.cc===p[2]);const s=c.srv[+p[3]];return {name:s[0],detail:c.name+' · '+pingTxt(s[1])}}
+  if(p[0]==='m'){const m=S.my.find(x=>x.id===p[1]);return {name:m.name,detail:'Мой сервер · '+pingTxt(m.ping)}}
+  if(p[0]==='w'){const w=SUBS[p[1]].wl[+p[2]];return {name:w[0],detail:'Для белых списков · '+pingTxt(w[1])}}
+  return {name:'Авто',detail:''};
+}
+function validSel(){
+  const p=S.server.split(':');
+  if(p[0]==='m'&&!S.my.some(m=>m.id===p[1]))S.server='auto';
+  if('csw'.includes(p[0])&&p[0]&&p.length>1&&!S.subs.includes(p[1]))S.server='auto';
+}
+function serverShort(){
+  if(S.server!=='auto')return selInfo(S.server).name;
+  if(S.conn==='on'){if(S.net==='whitelist')return 'Авто · белые списки';const r=autoRank()[0];return r?'Авто · '+r.name:'Авто'}
+  return 'Авто';
+}
+function serverCard(){
+  if(S.server!=='auto'){const i=selInfo(S.server);return [i.name,i.detail]}
+  const r=autoRank();
+  if(S.conn==='off')return ['Авто · лучший из '+serverCount(),'Выберем самый быстрый при подключении'];
+  if(S.conn==='connecting')return ['Авто · проверяем серверы','Это займёт пару секунд'];
+  if(S.conn==='reconnecting'&&r[1])return ['Авто · '+r[1].name,'Переключаемся с '+r[0].gen+'…'];
+  if(S.net==='whitelist'){const w=wlAll(),ok=w.filter(x=>x.ping!=null);return ['Авто · сервер для белых списков',(ok[0]?ok[0].ping+' мс':'нет ответа')+' · в этой сети работают '+ok.length+' из '+w.length]}
+  return r[0]?['Авто · '+r[0].name,r[0].ping+' мс · самый быстрый сейчас']:['Авто','Нет отвечающих серверов'];
+}
+function modeVals(){
+  const live=S.conn==='on'||S.conn==='reconnecting';
+  if(S.mode==='auto'){
+    if(!live)return {t:'Авто',s:'Определим режим при подключении',w:false};
+    if(S.net==='whitelist')return {t:'Авто · белые списки',s:'Сеть ограничена: весь трафик через VPN',w:true};
+    return {t:'Авто · умный режим',s:'Российские сайты — напрямую, остальные — через VPN',w:false};
+  }
+  if(S.mode==='smart')return {t:'Умный',s:'Российские сайты — напрямую, остальные — через VPN',w:false};
+  return {t:'Белые списки',s:'Весь трафик через VPN, кроме локальной сети',w:live};
+}
+const modeName=()=>MODES.find(m=>m[0]===S.mode)[1];
+function fmtElapsed(){const t=Math.max(0,Math.floor((Date.now()-S.since)/1000));const h=String(Math.floor(t/3600)).padStart(2,'0'),m=String(Math.floor(t%3600/60)).padStart(2,'0'),s=String(t%60).padStart(2,'0');return h+':'+m+':'+s}
+const spd=()=>[(1.2+Math.random()*2.2).toFixed(1).replace('.',',')+' МБ/с',Math.round(80+Math.random()*180)+' КБ/с'];
+function pingHTML(v){
+  if(S.pings!=='warm')return '<span class="ping w">…</span>';
+  if(v==null)return '<span class="ping n">Нет ответа</span>';
+  return `<span class="ping ${v<100?'g':'m'}">${v} мс</span>`;
+}
+
+/* ---------- экраны ---------- */
+function navHTML(){
+  const it=(k,i,t)=>`<button class="navi" data-act="nav" data-arg="${k}" ${S.section===k?'aria-current="page"':''}>${ic(i,22)}<span>${t}</span></button>`;
+  const dc=S.conn==='on'?'on':S.conn==='off'?'':'warn';
+  const ft={off:'VPN выключен',connecting:'Подключение…',on:'Защищено',reconnecting:'Переподключение…'}[S.conn];
+  return `<nav class="nav" aria-label="Разделы">
+    <button class="addbtn" data-act="add" aria-label="Добавить сервер">${ic('plus',22)}<span>Добавить</span></button>
+    ${it('home','home','Главная')}${it('servers','globe','Серверы')}${it('settings','sliders','Настройки')}
+    <div class="navfoot"><i class="dot ${dc}"></i><span>${ft}</span></div></nav>`;
+}
+function noticeHTML(){
+  if(!S.notice||!S.subs.includes('myvpn'))return '';
+  const n=NOTICES[S.notice];
+  return `<div class="banner ${n.c}" role="status">${ic(n.c==='info'?'info':'warn',22)}<div class="bx"><div class="bt">${n.t}</div><div>${n.x}</div><div class="bacts">${n.a.map(a=>`<button class="tbtn" data-act="${a[0]}">${a[1]}</button>`).join('')}</div></div></div>`;
+}
+function homeHTML(){
+  if(!anyServer())return welcomeHTML();
+  const st={off:['VPN выключен','Нажмите кнопку, чтобы подключиться','Подключить',''],connecting:['Подключение…','Выбираем быстрый сервер','Отменить','busy'],on:['Защищено','Подключено <span id="elapsed">'+fmtElapsed()+'</span>','Отключить','on'],reconnecting:['Переподключение…','Восстанавливаем подключение','Отключить','busy']}[S.conn];
+  const [sn,ss]=serverCard(),mv=modeVals(),r=autoRank(),s=spd();
+  const problem=S.problem&&r[1]?`<div class="banner" role="alert">${ic('warn',22)}<div class="bx"><div class="bt">Сервер ${r[0].loc} перестал отвечать</div><div>Переключаемся на ${r[1].acc}. Если не поможет, «Починка» найдёт причину.</div><div class="bacts"><button class="tbtn" data-act="repair">Что случилось?</button></div></div></div>`:'';
+  return `<div class="home">
+    <section class="hero" aria-label="Подключение">
+      <div class="cwrap">${st[3]==='busy'?'<span class="ring"></span>':''}<button class="cbtn ${st[3]}" data-act="connect">${ic('power',44)}<span>${st[2]}</span></button></div>
+      <div class="status" role="status"><p class="st ${S.conn==='on'?'ok':''}">${st[0]}</p><p class="ss">${st[1]}</p></div>
+      <div class="chiprow">
+        ${S.conn==='on'?`<span class="ochip">${ic('down',16)}<span id="spdD">${s[0]}</span></span><span class="ochip">${ic('up',16)}<span id="spdU">${s[1]}</span></span>`:''}
+        <button class="ochip" data-act="nav" data-arg="settings" title="Способ подключения">${ic(S.method==='tun'?'monitor':'globe',16)}${S.method==='tun'?'Весь компьютер · TUN':'Системный прокси'}</button>
+      </div>
+    </section>
+    ${problem}${noticeHTML()}
+    <div class="cards">
+      <button class="card" data-act="nav" data-arg="servers"><span class="av">${ic('spark',22)}</span><span class="rt"><span class="lbl">Сервер</span><span class="ttl">${sn}</span><span class="sub">${ss}</span></span>${ic('chevR',22)}</button>
+      <button class="card ${mv.w?'warn':''}" data-act="modes"><span class="av">${ic('route',22)}</span><span class="rt"><span class="lbl">Что идёт через VPN</span><span class="ttl">${mv.t}</span><span class="sub">${mv.s}</span></span>${ic('chevR',22)}</button>
+    </div>
+  </div>`;
+}
+const addTiles=cls=>ADD.map(a=>`<button class="${cls}" data-act="${a[0]}"><span class="av">${ic(a[1],20)}</span><span class="rt"><span class="ttl">${a[2]}</span><span class="sub">${a[3]}</span></span></button>`).join('');
+function welcomeHTML(){
+  return `<div class="welcome"><div class="wico">${ic('crown',38)}</div><h2>Добро пожаловать</h2>
+    <p>Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.</p>
+    <div class="addgrid">${addTiles('tile')}</div>
+    <div class="whereis"><b>Где взять ссылку?</b><p>Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её — Crown сам предложит добавить. Файл или картинку с QR-кодом можно перетащить в это окно.</p></div></div>`;
+}
+function rowSel(v){return S.server===v?' sel':''}
+const chk=v=>S.server===v?ic('check',18):'';
+function serversHTML(){
+  const head=`<div class="pagehead"><h2>Серверы</h2><div class="ph-acts">${S.pings==='warming'?'<span class="muted">Проверяем задержку…</span>':''}<button class="btn tonal" data-act="add">${ic('plus',18)}Добавить</button></div></div>`;
+  if(!anyServer())return head+`<div class="empty"><p>Серверов пока нет.</p><button class="btn" data-act="add">Добавить сервер</button></div>`;
+  const now=S.conn==='on'?'Сейчас: '+serverShort().replace('Авто · ',''):'Лучший рабочий сервер выбирается сам';
+  let h=head+`<div class="list" style="margin-top:10px"><div class="row${rowSel('auto')}"><button class="rowmain" data-act="pick" data-arg="auto"><span class="cc pri">${ic('spark',18)}</span><span class="rt"><span class="ttl">Авто</span><span class="sub">${S.server==='auto'?now:'Лучший рабочий сервер выбирается сам'}</span></span>${chk('auto')}</button></div></div>`;
+  S.subs.forEach(id=>{
+    const s=SUBS[id];
+    const traffic=s.total?`<div class="meter" role="img" aria-label="Осталось ${s.left} из ${s.total} ГБ"><span style="width:${Math.round(s.left/s.total*100)}%"></span></div><span class="sub">Осталось ${s.left} из ${s.total} ГБ · действует до ${s.until}</span>`:`<span class="sub">Трафик без ограничений · действует до ${s.until}</span>`;
+    h+=`<div class="sec-h"><h3>Подписка</h3><span class="sub">${S.updated[id]}</span></div>
+      <div class="subcard"><div class="subtop"><span class="rt"><span class="ttl">${s.name}</span><span class="sub">${subCounts(id)}</span></span>
+      <button class="iconbtn" data-act="subRefresh" data-arg="${id}" aria-label="Обновить подписку">${ic('refresh',20)}</button>
+      <button class="iconbtn" data-act="subMore" data-arg="${id}" aria-label="Управление подпиской">${ic('more',20)}</button></div>${traffic}
+      ${id==='myvpn'?noticeHTML():''}</div><div class="list">`;
+    s.countries.forEach(c=>{
+      const key=id+':'+c.cc,open=!!S.expanded[key],cv='c:'+key;
+      h+=`<div class="row${rowSel(cv)}"><button class="rowmain" data-act="pick" data-arg="${cv}"><span class="cc">${c.cc}</span><span class="rt"><span class="ttl">${c.name}</span><span class="sub">${S.server===cv?'Лучший сервер страны':pl(c.srv.length,SRV)}</span></span>${chk(cv)}${pingHTML(bestOf(c))}</button><button class="iconbtn" data-act="expand" data-arg="${key}" aria-expanded="${open}" aria-label="${open?'Скрыть серверы':'Показать серверы'}: ${c.name}">${ic(open?'chevU':'chevD',20)}</button></div>`;
+      if(open)c.srv.forEach((sv,i)=>{const v='s:'+key+':'+i;h+=`<div class="row child${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="rt"><span>${sv[0]}</span></span>${chk(v)}${pingHTML(sv[1])}</button><span style="width:40px"></span></div>`});
+    });
+    h+='</div>';
+  });
+  if(S.my.length){
+    h+=`<div class="sec-h"><h3>Мои серверы</h3><span class="sub">Добавлены по ссылке</span></div><div class="list">`;
+    [...S.my].sort((a,b)=>a.name.localeCompare(b.name,'ru')).forEach(m=>{const v='m:'+m.id;h+=`<div class="row${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="cc">${m.cc}</span><span class="rt"><span class="ttl">${m.name}</span></span>${chk(v)}${pingHTML(m.ping)}</button></div>`});
+    h+='</div>';
+  }
+  const wl=wlAll();
+  if(wl.length){
+    h+=`<div class="sec-h"><h3>Для белых списков</h3></div><p class="hint2">Работают, когда сеть пропускает только сайты из белых списков — например, мобильный интернет через модем или телефон. «Авто» включит их сам.</p><div class="list">`;
+    wl.forEach(w=>{const v='w:'+w.id+':'+w.i;h+=`<div class="row${rowSel(v)}"><button class="rowmain" data-act="pick" data-arg="${v}"><span class="cc">RU</span><span class="rt"><span class="ttl">${w.name}</span><span class="sub">${SUBS[w.id].name}</span></span>${chk(v)}${pingHTML(w.ping)}</button></div>`});
+    h+='</div>';
+  }
+  return h;
+}
+const sw=(k,t,s)=>`<button class="srow" role="switch" aria-checked="${!!S[k]}" data-act="toggle" data-arg="${k}"><span class="rt"><span class="ttl">${t}</span><span class="sub">${s}</span></span><span class="sw ${S[k]?'on':''}"></span></button>`;
+const segBtn=(act,arg,cur,label,icon)=>`<button data-act="${act}" data-arg="${arg}" aria-pressed="${cur===arg}">${icon?ic(icon,16):''}${label}</button>`;
+function settingsHTML(){
+  const mt=S.method==='tun'?'Через VPN идёт весь трафик компьютера. Работает через службу Crown, права администратора при подключении не нужны.':'Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.';
+  return `<div class="settings"><div class="pagehead"><h2>Настройки</h2></div>
+  <button class="repair" data-act="repair">${ic('wrench',24)}<span class="rt"><span class="ttl">Что-то не работает?</span><span class="sub">«Починка» найдёт причину и исправит, что сможет</span></span>${ic('chevR',22)}</button>
+  <div class="sec-h"><h3>Подключение</h3></div>
+  <div class="group">
+    <button class="srow" data-act="modes"><span class="rt"><span class="ttl">Режим трафика</span><span class="sub">${MODES.find(m=>m[0]===S.mode)[2]}</span></span><span class="val">${modeName()}</span>${ic('chevR',20)}</button>
+    <div class="srow col"><span class="rt" style="flex-basis:260px"><span class="ttl">Способ подключения</span><span class="sub">${mt}</span></span>
+      <div class="seg" role="group" aria-label="Способ подключения">${segBtn('method','tun',S.method,'Весь компьютер (TUN)','monitor')}${segBtn('method','proxy',S.method,'Системный прокси','globe')}</div></div>
+    ${sw('autostart','Запускать Crown при входе в систему','Окно не откроется: Crown появится в трее')}
+    ${sw('autoconnect','Подключаться при запуске Crown','VPN включится сам, как только Crown запустится')}
+    ${sw('autoupdate','Автообновление подписок','Как просит провайдер, иначе раз в сутки')}
+  </div>
+  <div class="sec-h"><h3>Общие</h3></div>
+  <div class="group">
+    <div class="srow col"><span class="rt" style="flex-basis:200px"><span class="ttl">Тема</span><span class="sub">Малиновая палитра Crown</span></span>
+      <div class="seg" role="group" aria-label="Тема">${segBtn('theme','system',S.theme,'Как в системе')}${segBtn('theme','light',S.theme,'Светлая')}${segBtn('theme','dark',S.theme,'Тёмная')}</div></div>
+    <button class="srow" data-act="say" data-arg="Откроется окно: сохранить резервную копию в файл или восстановить из файла"><span class="rt"><span class="ttl">Перенос на другой компьютер</span><span class="sub">Сохранить серверы и настройки в резервную копию или восстановить её</span></span>${ic('chevR',20)}</button>
+  </div>
+  <div class="sec-h"><h3>Обновления</h3></div>
+  <div class="group">
+    <button class="srow" data-act="say" data-arg="Установлена последняя версия"><span class="rt"><span class="ttl">Проверить обновления</span><span class="sub">Версия 1.0.0-pre.3. Проверка сейчас, даже если автопроверка выключена</span></span></button>
+    ${S.advanced?sw('updDaily','Проверять обновления ежедневно','Сообщать о новой версии в окне и уведомлением')+sw('updBeta','Предварительные версии','Также предлагать версии канала preview'):''}
+  </div>
+  <div class="sec-h"><h3>Для опытных</h3></div>
+  <div class="group">
+    ${sw('advanced','Расширенный режим','Показать здесь технические экраны классического интерфейса')}
+    ${S.advanced?ADV.map(a=>`<button class="srow" data-act="say" data-arg="Откроется классический экран «${a[0]}»"><span class="rt"><span class="ttl">${a[0]}</span><span class="sub">${a[1]}</span></span>${ic('chevR',20)}</button>`).join('')+`<button class="srow" data-act="classicAsk"><span class="rt"><span class="ttl">Классический интерфейс</span><span class="sub">Только по указанию поддержки. При следующем запуске снова откроется новый интерфейс.</span></span>${ic('chevR',20)}</button>`:''}
+  </div>
+  <p class="foot">Crown 1.0.0-pre.3 · канал preview</p></div>`;
+}
+function classicHTML(){
+  let rows='';
+  S.subs.forEach(id=>SUBS[id].countries.forEach(c=>c.srv.forEach((s,i)=>{rows+=`<tr><td>VLESS</td><td>${c.cc.toLowerCase()}${i+1}.${SUBS[id].site}:443</td><td>${s[0]}</td><td>${s[1]==null?'Ошибка':s[1]+' ms'}</td></tr>`})));
+  S.my.forEach(m=>{rows+=`<tr><td>Trojan</td><td>203.0.113.7:8443</td><td>${m.name}</td><td>${m.ping} ms</td></tr>`});
+  return `<div class="classic">
+    <div class="cl-note">${ic('info',16)}<span>Макет: заглушка классического интерфейса Throne. Возврат — «Программа › Новый интерфейс».</span></div>
+    <div class="cl-bar"><button data-act="classicMenu" aria-expanded="${S.classicMenu}">Программа</button><span>Профили</span><span>Подписки</span><span>Маршруты</span><span>Настройки</span><span>Помощь</span></div>
+    ${S.classicMenu?'<div class="cl-drop"><button data-act="toSimple">Новый интерфейс</button><button data-act="quit">Выход</button></div>':''}
+    <div class="cl-tabs"><span class="on">MyVPN</span><span>Мои серверы</span></div>
+    <div class="cl-tw"><table class="cl-t"><thead><tr><th>Тип</th><th>Адрес</th><th>Имя</th><th>Задержка</th></tr></thead><tbody>${rows||'<tr><td colspan="4">Нет профилей</td></tr>'}</tbody></table></div>
+    <div class="cl-status">TUN: ${S.method==='tun'?'вкл':'выкл'} · Системный прокси: ${S.method==='proxy'?'вкл':'выкл'} · Маршрут: Bypass Russia</div></div>`;
+}
+
+/* ---------- диалоги ---------- */
+const acts=(...b)=>`<div class="acts">${b.join('')}</div>`;
+const tb=(act,label,arg,cls)=>`<button class="btn ${cls||'text'}" data-act="${act}"${arg!=null?` data-arg="${arg}"`:''}>${label}</button>`;
+function dialogHTML(d){
+  if(d.k==='add')return `<h2>Добавить сервер</h2><p>Формат определится сам: подписка, ссылка на сервер, конфигурация или резервная копия.</p><div class="mlist">${addTiles('mrow')}</div><p>Можно просто перетащить файл или картинку с QR-кодом в окно Crown.</p>${acts(tb('closeDlg','Закрыть'))}`;
+  if(d.k==='busy')return `<div class="busy"><span class="spin"></span><b>${d.text}</b></div>`;
+  if(d.k==='summary'){
+    const s=SUBS[d.id];
+    const on=d.first?`<p style="margin-top:12px"><b>Мы включили:</b></p><ul class="done"><li>${ic('check',18)}«Авто»: лучший сервер выбирается сам</li>${S.autoupdate?`<li>${ic('check',18)}Обновление подписки каждые ${pl(s.interval,['час','часа','часов'])}</li>`:''}<li>${ic('check',18)}Режим трафика «Авто»</li></ul>`:'<p style="margin-top:12px">Серверы подписки появились в разделе «Серверы». Остальные настройки не менялись.</p>';
+    return `<h2>Подписка добавлена</h2><dl class="kv"><dt>Подписка</dt><dd>${s.name}</dd><dt>Серверы</dt><dd>${subCounts(d.id)}</dd><dt>Трафик</dt><dd>${s.total?'Осталось '+s.left+' ГБ':'Без ограничений'}</dd><dt>Срок</dt><dd>Действует до ${s.until}</dd></dl>${on}${acts(tb('summaryDone','Готово',null,'filled'))}`;
+  }
+  if(d.k==='unknown')return `<h2>Это не ссылка VPN-сервиса</h2><p>Это не похоже на ссылку VPN-сервиса, поэтому ничего не добавлено. Скопируйте ссылку на подписку или сервер, которую дал ваш VPN-сервис.</p>${acts(tb('closeDlg','ОК'))}`;
+  if(d.k==='link')return `<form id="linkForm"><h2>Ввести ссылку</h2><p>Ссылка на подписку или на сервер от вашего VPN-сервиса.</p><div class="field"><label for="linkField">Ссылка</label><input id="linkField" autocomplete="off" spellcheck="false" placeholder="https://… или vless://…"></div><div class="acts">${tb('closeDlg','Отмена')}<button class="btn" type="submit">Добавить</button></div></form>`;
+  if(d.k==='confirm'){const s=SUBS[d.id];return `<h2>Добавить подписку?</h2><p>Браузер просит добавить подписку «${s.name}» с сайта <b>${s.host}</b>.</p><p>Добавляйте, только если доверяете её источнику. До вашего ответа Crown ничего не скачивает.</p>${acts(tb('closeDlg','Отмена'),tb('importSub','Добавить',d.id,'filled'))}`}
+  if(d.k==='offer'){const t=d.id?`В буфере обмена ссылка на подписку (${SUBS[d.id].host}).`:'В буфере обмена 1 сервер.';return `<h2>Добавить из буфера обмена?</h2><p>${t}</p>${acts(tb('closeDlg','Не сейчас'),tb('paste','Добавить',null,'filled'))}`}
+  if(d.k==='modes')return `<h2>Режим трафика</h2><div class="mlist" role="radiogroup" aria-label="Режим трафика">${MODES.map(m=>`<button class="mrow" role="radio" aria-checked="${S.mode===m[0]}" data-act="setMode" data-arg="${m[0]}"><span class="radio ${S.mode===m[0]?'on':''}"></span><span class="rt"><span class="ttl">${m[1]}</span><span class="sub">${m[2]}</span></span></button>`).join('')}</div><p>Режим применяется сразу, переподключаться не нужно.</p>${acts(tb('closeDlg','Готово'))}`;
+  if(d.k==='classic')return `<h2>Открыть классический интерфейс?</h2><p>Пользуйтесь классическим интерфейсом, только если об этом прямо попросила поддержка. Изменение настроек в нём может окончательно сломать новый интерфейс: подключение, режимы и серверы перестанут работать как надо.</p><p>Выбор не запоминается: при следующем запуске откроется новый интерфейс.</p>${acts(tb('closeDlg','Отмена'),tb('classicGo','Всё равно открыть'))}`;
+  if(d.k==='sub'){
+    const s=SUBS[d.id];
+    const all=S.advanced&&S.subAll?`<dl class="kv" style="margin-top:10px"><dt>Ссылка</dt><dd>https://${s.host}/a8f3c1…</dd><dt>Интервал</dt><dd>Как просит провайдер: ${pl(s.interval,['час','часа','часов'])}</dd><dt>HWID</dt><dd>Отправляется · 7f3a…c21e</dd><dt>User-Agent</dt><dd>Crown/Windows/1.0.0-pre.3</dd></dl>`:'';
+    return `<h2>${s.name}</h2><dl class="kv"><dt>Трафик</dt><dd>${s.total?'Осталось '+s.left+' из '+s.total+' ГБ':'Без ограничений'}</dd><dt>Срок</dt><dd>Действует до ${s.until}</dd><dt>Серверы</dt><dd>${subCounts(d.id)}</dd><dt>Обновление</dt><dd>${S.updated[d.id]}</dd></dl>
+    <div class="mlist">
+      <button class="mrow" data-act="subRefresh" data-arg="${d.id}">${ic('refresh',18)}<span class="rt">Обновить сейчас</span></button>
+      <button class="mrow" data-act="cabinet" data-arg="${d.id}">${ic('globe',18)}<span class="rt">Личный кабинет</span></button>
+      <button class="mrow" data-act="say" data-arg="Откроется поддержка провайдера">${ic('info',18)}<span class="rt">Поддержка</span></button>
+      <button class="mrow" data-act="say" data-arg="Поле для нового имени подписки">${ic('sliders',18)}<span class="rt">Переименовать</span></button>
+      <button class="mrow" data-act="say" data-arg="QR-код и кнопка «Копировать»">${ic('qr',18)}<span class="rt"><span>Поделиться ссылкой</span><span class="sub">QR-код или копирование · ссылка личная</span></span></button>
+      ${S.advanced?`<button class="mrow" data-act="subAll" aria-expanded="${S.subAll}">${ic('more',18)}<span class="rt"><span>Все параметры</span><span class="sub">Ссылка, интервал, HWID, User-Agent</span></span><span class="badge">расширенный</span></button>`:''}
+      <button class="mrow danger" data-act="subDelAsk" data-arg="${d.id}">${ic('x',18)}<span class="rt">Удалить подписку</span></button>
+    </div>${all}${acts(tb('closeDlg','Закрыть'))}`;
+  }
+  if(d.k==='subDel'){const s=SUBS[d.id],n=s.countries.reduce((a,c)=>a+c.srv.length,0)+s.wl.length;return `<h2>Удалить подписку ${s.name}?</h2><p>Удалятся ${pl(n,SRV)}. Вернуть их можно, только добавив подписку снова.</p>${acts(tb('closeDlg','Отмена'),tb('subDel','Удалить',d.id))}`}
+  return '';
+}
+
+/* ---------- трей ---------- */
+function trayMain(){
+  const st={off:'VPN выключен',connecting:'Подключение…',on:'Защищено · '+serverShort(),reconnecting:'Переподключение…'}[S.conn];
+  const ca=!anyServer()?'Добавить сервер…':S.conn==='off'?'Подключить':S.conn==='connecting'?'Отменить подключение':'Отключить';
+  const sub=(k,t,v,dis)=>`<button class="tm" role="menuitem" data-act="traySub" data-arg="${k}" aria-haspopup="menu" aria-expanded="${S.traySub===k}" ${dis?'disabled':''}><span>${t}</span><span class="tv">${v}</span>${ic('chevR',14)}</button>`;
+  return `<div class="tmenu" role="menu" aria-label="Меню Crown"><div class="tm-st ${S.conn==='on'?'on':''}">${ic('crown',16,S.conn==='on'?'currentColor':'none')}<span>${st}</span></div>
+    <button class="tm" role="menuitem" data-act="trayConnect"><span>${ca}</span></button><hr>
+    ${sub('server','Сервер',anyServer()?serverShort():'—',!anyServer())}${sub('mode','Режим трафика',modeName())}<hr>
+    <button class="tm" role="menuitem" data-act="trayPaste">Добавить из буфера обмена</button>
+    <button class="tm" role="menuitem" data-act="trayOpen">Открыть Crown</button><hr>
+    <button class="tm" role="menuitem" data-act="quit">Выход</button></div>`;
+}
+function traySubHTML(){
+  const it=(act,arg,t,v,on)=>`<button class="tm" role="menuitemradio" aria-checked="${!!on}" data-act="${act}" data-arg="${arg}"><span class="ck">${on?ic('check',16):''}</span><span>${t}</span>${v!=null?`<span class="tv">${v}</span>`:''}</button>`;
+  const back=narrow()?`<button class="tm" data-act="traySub" data-arg="">${ic('chevU',14)}Назад</button><hr>`:'';
+  if(S.traySub==='mode')return `<div class="tmenu" role="menu" aria-label="Режим трафика">${back}${MODES.map(m=>it('trayMode',m[0],m[1],null,S.mode===m[0])).join('')}</div>`;
+  let h=`<div class="tmenu" role="menu" aria-label="Сервер">${back}${it('trayPick','auto','Авто',S.conn==='on'&&S.server==='auto'?serverShort().replace('Авто · ',''):null,S.server==='auto')}<hr>`;
+  S.subs.forEach(id=>SUBS[id].countries.forEach(c=>{const v='c:'+id+':'+c.cc;h+=it('trayPick',v,c.name,pingTxt(bestOf(c)),S.server===v)}));
+  if(S.my.length){h+='<div class="tm-h">Мои серверы</div>';S.my.forEach(m=>{const v='m:'+m.id;h+=it('trayPick',v,m.name,pingTxt(m.ping),S.server===v)})}
+  const wl=wlAll();if(wl.length){h+='<div class="tm-h">Для белых списков</div>';wl.forEach(w=>{const v='w:'+w.id+':'+w.i;h+=it('trayPick',v,w.name,pingTxt(w.ping),S.server===v)})}
+  return h+'</div>';
+}
+const narrow=()=>$('#stage').clientWidth<640;
+
+/* ---------- отрисовка ---------- */
+function render(){
+  validSel();
+  if(S.dlg&&S.dlg!==lastDlg)S.snack='';
+  lastDlg=S.dlg;
+  if(S.tray)S.toast=null;
+  const win=$('#win'),stage=$('#stage');
+  const fa=document.activeElement,fk=fa&&fa.dataset&&fa.dataset.act?[fa.dataset.act,fa.dataset.arg]:null;
+  const main=$('#main'),scroll=main?main.scrollTop:0,prevSec=main?main.dataset.sec:'';
+  stage.classList.toggle('osdark',S.osDark);
+  win.classList.toggle('dark',appDark());
+  win.hidden=!S.running||S.win!=='open';
+  $('#ttText').textContent=S.classic?'Crown — классический интерфейс':'Crown';
+  $('#ttIco').innerHTML=ic('crown',16,'currentColor');
+  $('#appBody').innerHTML=S.classic?classicHTML():navHTML()+`<main class="main" id="main" data-sec="${S.section}">${S.section==='home'?homeHTML():S.section==='servers'?serversHTML():settingsHTML()}</main>`;
+  const nm=$('#main');if(nm&&prevSec===S.section)nm.scrollTop=scroll;
+  const dlg=$('#dlg');dlg.hidden=!S.dlg;dlg.innerHTML=S.dlg?`<div class="dlg" role="dialog" aria-modal="true">${dialogHTML(S.dlg)}</div>`:'';
+  const sn=$('#snack');sn.hidden=!S.snack;sn.textContent=S.snack;
+  const to=$('#toast');to.hidden=!S.toast;to.innerHTML=S.toast?`<span class="tile">${ic('crown',18,'currentColor')}</span><div><b>${S.toast.t}</b><p>${S.toast.x}</p></div><button class="x" data-act="toastX" aria-label="Закрыть уведомление">${ic('x',16)}</button>`:'';
+  const tm=$('#traymenu');tm.hidden=!S.tray;
+  tm.innerHTML=S.tray?(S.traySub&&narrow()?traySubHTML():(S.traySub?traySubHTML():'')+trayMain()):'';
+  const ti=$('#trayIcon');
+  ti.hidden=!S.running;
+  ti.className='tico '+(S.conn==='on'?'on':S.conn==='off'?'off':'busy')+(S.problem||(S.notice&&S.notice!=='announce'&&S.subs.includes('myvpn'))?' warn':'');
+  ti.innerHTML=ic('crown',18,S.conn==='on'?'currentColor':'none');
+  const tip='Crown — '+({off:'VPN выключен',connecting:'подключение…',on:'защищено · '+serverShort(),reconnecting:'переподключение…'}[S.conn]);
+  ti.title=tip;ti.setAttribute('aria-label',tip+'. Левый клик — окно, правый — меню');
+  ti.setAttribute('aria-expanded',S.tray);
+  $('#tbApps').innerHTML=`<button class="tapp" disabled aria-label="Пуск">${ic('grid',20)}</button><button class="tapp${S.browser?' run act':''}" data-act="browser" aria-label="Браузер">${ic('globe',20)}</button>`+(S.running&&S.win!=='tray'?`<button class="tapp run${S.win==='open'?' act':''}" data-act="taskApp" aria-label="Окно Crown"><span class="crownapp">${ic('crown',16,'currentColor')}</span></button>`:'');
+  const br=$('#browser');br.hidden=!S.browser;br.innerHTML=S.browser?browserHTML():'';
+  document.querySelectorAll('[data-act=scn]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.arg===S.scn));
+  document.querySelectorAll('[data-act=notice]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.arg===S.notice));
+  $('#osThemeBtn').textContent=S.osDark?'Система: тёмная тема':'Система: светлая тема';
+  if(fk){const sel=`[data-act="${fk[0]}"]`+(fk[1]!=null?`[data-arg="${fk[1]}"]`:'');const el=document.querySelector(sel);if(el&&el!==document.activeElement&&!el.closest('[hidden]'))el.focus({preventScroll:true})}
+  if(S.dlg&&S.dlg.k==='link'){const f=$('#linkField');if(f&&document.activeElement!==f)f.focus()}
+}
+function browserHTML(){
+  const id=nextSub(),s=id?SUBS[id]:SUBS.myvpn;
+  return `<div class="br-top">${ic('globe',14)}<span>${s.name} — личный кабинет</span><button class="wbtn close" data-act="browserX" aria-label="Закрыть браузер">${ic('x',14)}</button></div>
+  <div class="br-url">https://${s.site}/cabinet</div>
+  <div class="br-body"><h3>Ваша подписка ${s.name}</h3><p>Подключите её в Crown одной кнопкой.</p>
+  <div class="br-card"><b>${s.total?s.total+' ГБ в месяц':'Безлимитный тариф'} · до ${s.until}</b><button class="br-btn" data-act="crownLink">Добавить в Crown</button>
+  <span class="br-small">Кнопка открывает ссылку crown://addsub?url=https://${s.host}/a8f3c1&amp;name=${encodeURIComponent(s.name)}</span></div></div>`;
+}
+
+/* ---------- действия ---------- */
+function snack(t){S.snack=t;clearTimeout(T.s);T.s=setTimeout(()=>{S.snack='';render()},3200)}
+function toast(t,x){S.toast={t,x};clearTimeout(T.t);T.t=setTimeout(()=>{S.toast=null;render()},7000)}
+function nextSub(){return ['myvpn','reserve'].find(id=>!S.subs.includes(id))||null}
+function warm(){if(S.pings==='warm'||S.pings==='warming')return;S.pings='warming';clearTimeout(T.w);T.w=setTimeout(()=>{S.pings='warm';render()},1300)}
+function startConnect(){
+  S.conn='connecting';clearTimeout(T.c);
+  T.c=setTimeout(()=>{S.conn='on';S.since=Date.now();render()},1500);
+}
+function connect(){
+  if(!anyServer()){S.dlg={k:'add'};return}
+  if(S.conn==='off')startConnect();
+  else{clearTimeout(T.c);S.conn='off';S.problem=false}
+}
+function showWindow(){S.running=true;S.win='open';checkOffer()}
+function checkOffer(){
+  const c=S.clip;
+  if(!c||c===S.clipSeen||S.dlg||S.classic)return;
+  S.clipSeen=c;
+  if(c.kind==='junk')return;
+  if(c.kind==='sub'){if(!c.sub||S.subs.includes(c.sub))return;S.dlg={k:'offer',id:c.sub}}
+  else S.dlg={k:'offer',id:null};
+}
+function importSub(id){
+  if(S.subs.includes(id)){S.dlg=null;snack('Эта подписка уже добавлена');return}
+  S.dlg={k:'busy',text:'Загружаем подписку…'};
+  clearTimeout(T.i);
+  T.i=setTimeout(()=>{
+    const first=S.subs.length===0;
+    S.subs.push(id);S.updated[id]='Обновлено только что';S.pings='cold';
+    if(first){S.server='auto';S.mode='auto'}
+    S.dlg={k:'summary',id,first};render();
+  },1200);
+}
+function addServer(){
+  const n=S.my.length;S.my.push({id:'m'+Date.now(),name:'Сервер по ссылке'+(n?' '+(n+1):''),cc:'SE',ping:58});
+  S.dlg=null;S.pings='cold';if(S.section==='servers')warm();snack('Добавлен 1 сервер');
+}
+function paste(){
+  const c=S.clip;
+  if(!c){S.dlg=null;snack('Буфер обмена пуст. Сначала скопируйте ссылку');return}
+  S.clipSeen=c;
+  if(c.kind==='junk'){S.dlg={k:'unknown'};return}
+  if(c.kind==='vless'){addServer();return}
+  if(!c.sub||S.subs.includes(c.sub)){S.dlg=null;snack('Эта подписка уже добавлена');return}
+  importSub(c.sub);
+}
+function scenario(k){
+  ['c','i','w','r'].forEach(x=>clearTimeout(T[x]));
+  Object.assign(S,{scn:k,dlg:null,tray:false,traySub:'',classic:false,classicMenu:false,running:true,win:'open',problem:false,net:'normal',pings:'cold',section:'home',browser:false});
+  if(k==='empty'){S.subs=[];S.my=[];S.conn='off';S.server='auto';return}
+  if(!S.subs.length)S.subs=['myvpn'];
+  if(!S.my.length)S.my=MY0();
+  if(k==='normal'){S.conn='off'}
+  if(k==='problem'){S.conn='reconnecting';S.problem=true;S.server='auto';S.mode='auto';S.since=Date.now()-765e3;if(!S.subs.includes('myvpn'))S.subs.unshift('myvpn')}
+  if(k==='wl'){S.conn='on';S.net='whitelist';S.mode='auto';S.server='auto';S.since=Date.now()-190e3;if(!S.subs.includes('myvpn'))S.subs.unshift('myvpn')}
+}
+function classify(v){
+  if(/^(vless|vmess|trojan|ss|ssr|hysteria2?|hy2|tuic|anytls|wireguard|socks5?):\/\//i.test(v))return 'server';
+  if(/^(https?|crown):\/\//i.test(v))return 'sub';
+  return 'unknown';
+}
+const A={
+  scn:a=>scenario(a),
+  notice:a=>{clearTimeout(T.r);S.notice=a;if(a&&!S.subs.includes('myvpn')){S.subs.unshift('myvpn')}if(a)S.section=S.section==='settings'?'home':S.section},
+  nav:a=>{S.section=a;if(a==='servers')warm()},
+  connect:()=>connect(),
+  add:()=>{S.dlg={k:'add'}},
+  paste:()=>paste(),
+  qr:()=>{S.dlg={k:'busy',text:'Ищем QR-код на экране…'};clearTimeout(T.i);T.i=setTimeout(()=>{const id=nextSub();if(id)importSub(id);else addServer();render()},1100)},
+  link:()=>{S.dlg={k:'link'}},
+  file:()=>{S.dlg=null;snack('Откроется окно выбора файла: конфигурация, WireGuard .conf или резервная копия')},
+  closeDlg:()=>{S.dlg=null;S.subAll=false},
+  summaryDone:()=>{S.dlg=null;S.section='home'},
+  importSub:a=>importSub(a),
+  modes:()=>{S.dlg={k:'modes'}},
+  setMode:a=>{S.mode=a;S.dlg=null;snack('Режим «'+modeName()+'» включён')},
+  pick:a=>{S.server=a;if(S.conn==='on')snack('Переключаемся: '+(a==='auto'?'Авто':selInfo(a).name))},
+  expand:a=>{S.expanded[a]=!S.expanded[a]},
+  subRefresh:a=>{S.dlg=null;S.updated[a]='Обновляем…';clearTimeout(T.r);T.r=setTimeout(()=>{S.updated[a]='Обновлено только что';render()},900)},
+  subMore:a=>{S.dlg={k:'sub',id:a}},
+  subAll:()=>{S.subAll=!S.subAll},
+  subDelAsk:a=>{S.dlg={k:'subDel',id:a}},
+  subDel:a=>{S.subs=S.subs.filter(x=>x!==a);S.dlg=null;if(!anyServer()){S.conn='off';clearTimeout(T.c)}snack('Подписка удалена')},
+  recheck:()=>{S.updated.myvpn='Обновляем…';clearTimeout(T.r);T.r=setTimeout(()=>{S.updated.myvpn='Обновлено только что';S.notice='';snack('Подписка обновилась');render()},900)},
+  cabinet:a=>snack('Откроется личный кабинет '+SUBS[a||'myvpn'].name+' в браузере'),
+  hideNotice:()=>{S.notice=''},
+  repair:()=>snack('«Починка» — этап 3 эпика, в этом макете её экрана нет'),
+  say:a=>{S.dlg=null;snack(a)},
+  toggle:a=>{S[a]=!S[a];if(a==='advanced'&&!S[a])S.subAll=false},
+  method:a=>{if(S.method===a)return;S.method=a;if(S.conn==='on'){startConnect();snack(a==='tun'?'Переподключаемся через TUN':'Переподключаемся через системный прокси')}},
+  theme:a=>{S.theme=a},
+  classicAsk:()=>{S.dlg={k:'classic'}},
+  classicGo:()=>{S.dlg=null;S.classic=true;S.classicMenu=false},
+  classicMenu:()=>{S.classicMenu=!S.classicMenu},
+  toSimple:()=>{S.classic=false;S.classicMenu=false;S.section='settings'},
+  min:()=>{S.win='min'},
+  close:()=>{S.win='tray';S.dlg=null;if(S.firstClose){S.firstClose=false;toast('Crown работает в трее','VPN не выключается при закрытии окна. Откройте Crown значком в трее, а выйти можно из его меню.')}},
+  taskApp:()=>{if(S.win==='open')S.win='min';else showWindow()},
+  launch:()=>{
+    if(S.running){showWindow();return}
+    Object.assign(S,{running:true,win:'open',classic:false,classicMenu:false,section:'home',dlg:null});
+    if(S.autoconnect&&anyServer())startConnect();
+    checkOffer();
+  },
+  trayClick:()=>{S.tray=false;S.traySub='';if(S.running)showWindow()},
+  trayMenu:()=>{if(!S.running)return;S.tray=!S.tray;S.traySub=''},
+  traySub:a=>{S.traySub=S.traySub===a?'':a},
+  trayConnect:()=>{S.tray=false;if(!anyServer()){showWindow();S.dlg={k:'add'};return}connect()},
+  trayPick:a=>{S.server=a;S.tray=false;S.traySub=''},
+  trayMode:a=>{S.mode=a;S.tray=false;S.traySub=''},
+  trayPaste:()=>{S.tray=false;S.running=true;S.win='open';paste()},
+  trayOpen:()=>{S.tray=false;showWindow()},
+  quit:()=>{['c','i','r'].forEach(x=>clearTimeout(T[x]));Object.assign(S,{running:false,win:'tray',conn:'off',problem:false,tray:false,traySub:'',dlg:null,classic:false,classicMenu:false})},
+  toastX:()=>{S.toast=null},
+  osTheme:()=>{S.osDark=!S.osDark},
+  copy:a=>{
+    S.clip={kind:a,n:++clipN,sub:a==='sub'?nextSub():null};
+    if(S.running&&S.win==='open'&&!S.dlg&&!S.classic){checkOffer();if(!S.dlg)snack(a==='junk'?'Скопирован обычный текст: Crown его не предложит':a==='sub'?'Эта подписка уже добавлена: предложения не будет':'Скопировано')}
+    else if(S.running&&S.win==='open')snack('Скопировано');
+  },
+  browser:()=>{S.browser=!S.browser;S.tray=false},
+  browserX:()=>{S.browser=false},
+  crownLink:()=>{
+    S.browser=false;
+    const id=nextSub();
+    if(!S.running)Object.assign(S,{running:true,classic:false,classicMenu:false,section:'home'});
+    S.win='open';S.classic=false;
+    if(!id){S.dlg=null;snack('Эта подписка уже добавлена');return}
+    S.dlg={k:'confirm',id};
+  }
+};
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');
+  if(S.tray&&!e.target.closest('#traymenu')&&!(t&&(t.dataset.act==='trayMenu'))){S.tray=false;S.traySub='';if(!t){render();return}}
+  if(S.classicMenu&&!(t&&(t.dataset.act==='classicMenu'||t.closest('.cl-drop')))){S.classicMenu=false;if(!t){render();return}}
+  if(!t||t.disabled)return;
+  const f=A[t.dataset.act];if(!f)return;
+  e.preventDefault();f(t.dataset.arg);render();
+});
+$('#trayIcon').addEventListener('contextmenu',e=>{e.preventDefault();if(!S.running)return;S.tray=!S.tray;S.traySub='';render()});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(S.tray){S.tray=false;S.traySub='';render();$('#trayIcon').focus();return}
+  if(S.dlg&&S.dlg.k!=='busy'){S.dlg=null;S.subAll=false;render()}
+});
+$('#trayIcon').addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();if(S.running){S.tray=true;render()}}});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='linkForm')return;
+  e.preventDefault();
+  const v=$('#linkField').value.trim();if(!v)return;
+  const k=classify(v);
+  if(k==='server')addServer();
+  else if(k==='sub'){const id=nextSub();if(id)importSub(id);else{S.dlg=null;snack('Эта подписка уже добавлена')}}
+  else S.dlg={k:'unknown'};
+  render();
+});
+const win=$('#win');
+win.addEventListener('dragover',e=>{e.preventDefault();win.classList.add('drag')});
+win.addEventListener('dragleave',e=>{if(!win.contains(e.relatedTarget))win.classList.remove('drag')});
+win.addEventListener('drop',e=>{e.preventDefault();win.classList.remove('drag');const f=e.dataTransfer&&e.dataTransfer.files[0];snack(f?'Файл «'+f.name+'»: Crown определит формат сам (в макете не импортируется)':'Отпустили не файл');render()});
+const syncOs=()=>{S.osDark=sysDark();render()};
+if(mq.addEventListener)mq.addEventListener('change',syncOs);
+new MutationObserver(syncOs).observe(root,{attributes:true,attributeFilter:['data-theme']});
+$('#deskIco').innerHTML=ic('crown',24,'currentColor');
+$('#icUp').innerHTML=ic('chevU',14);$('#icWifi').innerHTML=ic('wifi',16);$('#icVol').innerHTML=ic('vol',16);
+function tick(){
+  const d=new Date();$('#clock').innerHTML=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+'<br>'+d.toLocaleDateString('ru-RU');
+  if(S.conn==='on'){const el=$('#elapsed');if(el)el.textContent=fmtElapsed();const s=spd(),a=$('#spdD'),b=$('#spdU');if(a&&b&&d.getSeconds()%2===0){a.textContent=s[0];b.textContent=s[1]}}
+}
+const ticker=setInterval(tick,1000);
+tick();render();
+}
+</script>
+</body>
+</html>

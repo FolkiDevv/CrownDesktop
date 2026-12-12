@@ -21,8 +21,18 @@ legacy_modfile() {
   legacy=${BASH_REMATCH[1]}
   LEGACY_WORK=$(mktemp -d)
   trap 'rm -rf "$LEGACY_WORK"' EXIT
+  # -modfile does not work in workspace mode, so the temporary go.mod takes over core/go.work's replace of sing-box by
+  # the copy with core-patches/ applied (a relative path there still resolves against core/). Without patches there is
+  # no go.work.
+  local patched replace=()
+  if [[ -f go.work ]]; then
+    patched=$(sed -n 's|^replace github.com/sagernet/sing-box => ||p' go.work)
+    [[ -n "$patched" ]] || { echo "core/go.work has no replace of github.com/sagernet/sing-box" >&2; return 1; }
+    replace=(-replace="github.com/sagernet/sing-box=$patched")
+  fi
+  export GOWORK=off
   cp go.mod go.sum "$LEGACY_WORK/"
-  go mod edit -go="$legacy" -toolchain=none "$LEGACY_WORK/go.mod"
+  go mod edit -go="$legacy" -toolchain=none "${replace[@]}" "$LEGACY_WORK/go.mod"
   # Xray's Chrome 155 uTLS needs Go 1.27 APIs, so legacy builds keep the previous uTLS and its Chrome 133 fingerprint.
   go mod edit -require=github.com/refraction-networking/utls@v1.8.3-0.20260301010127-aa6edf4b11af \
     -droprequire=github.com/molecule-man/go-brrr "$LEGACY_WORK/go.mod"
@@ -49,11 +59,8 @@ legacy_modfile() {
   go mod edit -go="$legacy" -toolchain=none "$LEGACY_WORK/go.mod"
 }
 
-if [[ "$GOOS" == "windows" || "$GOOS" == "linux" ]]; then
-    FILE=$([[ "$GOOS" == "windows" ]] && echo "updater-windows-x${GOARCH: -2}.exe" || echo "updater-linux-$GOARCH")
-    curl -fLso "$DEST/updater$([[ "$GOOS" == "windows" ]] && echo ".exe")" "https://github.com/throneproj/updater/releases/latest/download/$FILE"
-    [[ "$GOOS" == "linux" ]] && chmod +x "$DEST/updater"
-fi
+# Crown: no updater of Throne's: Windows updates through the installer, Linux and macOS save the verified archive
+# (src/crown/update, FolkiDevv/CrownDesktop#9, #80).
 
 case "$GOOS" in
   windows)
@@ -80,6 +87,8 @@ esac
 
 #### Go: core ####
 pushd core
+# sing-box with core-patches/ applied; fails naming the patch that does not apply
+bash ../core-patches/apply.sh
 pushd gen
 protoc -I . --go_out=. --go-grpc_out=. libcore.proto
 popd
@@ -104,6 +113,10 @@ if $IS_LEGACY; then
   legacy_modfile
   BUILD_FLAGS=(-modfile="$LEGACY_WORK/go.mod")
 fi
+# Crown: the telemetry build values (core/crown/telemetry) from CROWN_TELEMETRY_URL, CROWN_TELEMETRY_DOMAINS and
+# CROWN_TELEMETRY_KEYS, checked and normalized on the build machine; a bad one fails the build, and without
+# CROWN_TELEMETRY_URL the core has no telemetry. The values are never printed.
+TELEMETRY_LDFLAGS=$(GOOS= GOARCH= GOARM= CGO_ENABLED=0 go run ./crown/telemetry/cmd/ldflags)
 # tlsdemote256ecc=0: Go 1.27.5 moved the default TLS key share from X25519 to P-384; keep the ClientHello unchanged
-$GOCMD build -v "${BUILD_FLAGS[@]}" -o $DEST -trimpath -ldflags "-w -s -X 'github.com/sagernet/sing-box/constant.Version=${VERSION_SINGBOX}' -X 'runtime.godebugDefault=multipathtcp=0,tlsdemote256ecc=0' -checklinkname=0" -tags "$TAGS"
+$GOCMD build -v "${BUILD_FLAGS[@]}" -o $DEST -trimpath -ldflags "-w -s -X 'github.com/sagernet/sing-box/constant.Version=${VERSION_SINGBOX}' -X 'runtime.godebugDefault=multipathtcp=0,tlsdemote256ecc=0' -checklinkname=0 ${TELEMETRY_LDFLAGS}" -tags "$TAGS"
 popd

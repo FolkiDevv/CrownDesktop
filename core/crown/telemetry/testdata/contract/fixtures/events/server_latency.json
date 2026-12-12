@@ -1,0 +1,16 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a13",
+  "seq": 113,
+  "type": "server_latency",
+  "t": 1796212800000,
+  "mono": 90073000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "server": {"name": "Test Server B"},
+  "window_start": 1796209200000,
+  "sources": {
+    "auto_core": {"ok": 58, "failed": 2, "p50_ms": 110, "p90_ms": 240, "min_ms": 70, "max_ms": 900, "errors": {"timeout": 2}},
+    "url_test": {"ok": 3, "failed": 0, "p50_ms": 130, "p90_ms": 150, "min_ms": 120, "max_ms": 160}
+  }
+}

@@ -149,6 +149,11 @@ namespace API {
         // An empty request.config tests the running instance.
         libcore::TestRouteResponse TestRoute(bool *rpcOK, const libcore::TestRouteRequest &request, QString *coreError = nullptr) const;
 
+        // Crown: the Crown* methods of core/crown/api/crown.proto (include/crown/api/CrownApi.h) go over this channel.
+        // Returns 0 when the core answered OK, with its reply in rsp; 1 when it answered an error, with the error text in
+        // rsp, or did not answer in time; another value when the core is not connected.
+        int CallCrown(const QString &method, const std::string &request, std::vector<uint8_t> &rsp, int timeoutMs = 0) const;
+
     private:
         class LocalSocketChannel;
         std::unique_ptr<LocalSocketChannel> channel;

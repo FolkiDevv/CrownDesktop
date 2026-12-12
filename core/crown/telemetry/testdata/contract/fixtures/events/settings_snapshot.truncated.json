@@ -1,0 +1,21 @@
+{
+  "id": "6f1c2a3e0b4d4e5f8a9b0c1d2e3f4a26",
+  "seq": 126,
+  "type": "settings_snapshot",
+  "t": 1796212800000,
+  "mono": 90086000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "none"},
+  "hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "settings": {"remoteDns": {"set": true}, "trafficMode": "apps"},
+  "unlabeled": 2,
+  "split_tunnel": {"proxy_apps": true, "bypass": false, "packages": [], "packages_total": 900},
+  "groups": [],
+  "route": {"source": "user", "rules": 0, "types": {}, "matchers": {}, "actions": {}, "disabled": 0, "remote_rules": 0,
+            "rule_sets": [], "rule_sets_other": 0, "default_outbound": "proxy", "custom_dns": false, "auto_update": false},
+  "selected_kind": "auto",
+  "truncated": true,
+  "ui": {"advanced": true, "launch": "simple", "traffic_mode": "apps", "language": "", "theme": 0, "night_theme": 0,
+         "service_mode": "vpn"}
+}

@@ -387,12 +387,36 @@ namespace Sys::CoreElevation {
             return ok ? HelperOk : HelperRemoveFailed;
         }
 
+        // Elevated, as the all-users uninstaller runs: each grant.json names the user it was made for, so every user's grant of this
+        // install goes, not only the uninstalling one's.
+        int coreElevationRevokeAll(const QString &sid) {
+            QStringList sids{sid};
+            if (const QString base = coreElevationBaseDir(); !base.isEmpty()) {
+                for (const QString &name : QDir(base).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)) {
+                    QFile file(base + "\\" + name + "\\grant.json");
+                    if (!file.open(QIODevice::ReadOnly)) continue;
+                    const QString owner = QJsonDocument::fromJson(file.read(64 * 1024)).object().value("sid").toString();
+                    if (!owner.isEmpty() && !sids.contains(owner, Qt::CaseInsensitive)) sids << owner;
+                }
+            }
+            int result = HelperOk;
+            for (const QString &owner : sids) {
+                // The task name and folder hash this install's path with the user, so another install's grants never match.
+                const CoreElevationInstall install = coreElevationLocalInstall(owner);
+                if (!coreElevationTaskExists(install.taskName) && !coreElevationExists(install.grantDir)) continue;
+                if (const int code = coreElevationRevoke(install); code != HelperOk) result = code;
+            }
+            return result;
+        }
+
         int coreElevationUninstall() {
             const QString sid = coreElevationUserSid();
             if (sid.isEmpty()) return HelperOk;
+            // A logon task left behind would start an exe that is gone.
+            AutoRun_SetEnabled(false);
+            if (coreElevationIsElevated()) return coreElevationRevokeAll(sid);
             const CoreElevationInstall install = coreElevationLocalInstall(sid);
             if (!coreElevationTaskExists(install.taskName) && !coreElevationExists(install.grantDir)) return HelperOk;
-            if (coreElevationIsElevated()) return coreElevationRevoke(install);
             const int code = coreElevationLaunch({QStringLiteral("revoke"), sid});
             return code == -1 ? HelperNotElevated : code;
         }
@@ -521,6 +545,15 @@ namespace Sys::CoreElevation {
 
     bool GrantIneffective() {
         return coreElevationGrantedCoreUnprivileged && CurrentStatus() == Status::Granted;
+    }
+
+    QString TaskName() {
+        return coreElevationLocalInstall(coreElevationUserSid()).taskName;
+    }
+
+    QString GrantedCorePath() {
+        const QString dir = coreElevationLocalInstall(coreElevationUserSid()).grantDir;
+        return dir.isEmpty() ? QString() : dir + "\\ThroneCore.exe";
     }
 
     int Grant() {

@@ -77,6 +77,7 @@ namespace Qv2ray::ui {
     enum class LogLevel : quint8;
 }
 namespace SettingsIndex { struct Item; }
+namespace Crown::Ui { class ClassicScreens; }
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -93,6 +94,8 @@ using ExitReason = Engine::ExitReason;
 
 class MainWindow : public QMainWindow, public Engine::EnginePolicy, public Engine::TestObserver {
     Q_OBJECT
+    // Crown: the advanced mode opens the settings dialogs through setDialogInUse and getActionsForShortcut.
+    friend class Crown::Ui::ClassicScreens;
 
 public:
     using ConnectionState = Engine::ConnectionState;

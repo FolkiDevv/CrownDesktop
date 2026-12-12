@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "identities": [
+    {"sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hwid": "TESTHWID00000002"}
+  ],
+  "platform": "windows",
+  "os_version": "10.0.26200",
+  "vc": 10000003,
+  "vn": "1.0.0-pre.3",
+  "core": "abc1234",
+  "model": "Example Desktop 1",
+  "abi": "amd64",
+  "sent_t": 1796212860000,
+  "sent_mono": 90140000,
+  "route": "direct",
+  "events": [
+    {
+      "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4b03",
+      "seq": 123,
+      "type": "connect_attempt",
+      "t": 1796212800000,
+      "mono": 90069000,
+      "process": "core",
+      "net": {"type": "ethernet"},
+      "outcome": "connected",
+      "connect_ms": 640,
+      "first_ok_ms": 900,
+      "mode": "auto",
+      "server": {"name": "Test Server A"}
+    },
+    {
+      "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4b04",
+      "seq": 124,
+      "type": "farewell",
+      "t": 1796212801000,
+      "mono": 90070000,
+      "process": "ui",
+      "net": {"type": "ethernet"}
+    }
+  ]
+}

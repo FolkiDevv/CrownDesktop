@@ -27,6 +27,17 @@ namespace Subscription {
     // The global subscription settings under the group's overrides; nullptr resolves the globals alone.
     RequestIdentity ResolveIdentity(const Configs::Group *group);
 
+    // How a download failed, without its URL or text: the telemetry of an own subscription (src/crown/telemetry, #103).
+    struct FetchFailure {
+        // The server's HTTP status; 0 when none arrived.
+        int httpStatus = 0;
+        // QNetworkReply::NetworkError; 0 for none.
+        int networkError = 0;
+        bool tooLarge = false;
+        // The answer was a web page instead of a subscription.
+        bool webPage = false;
+    };
+
     // A refresh's or a quiet import's result. Nothing was applied unless ok().
     struct UpdateOutcome {
         enum class Failure {
@@ -52,6 +63,10 @@ namespace Subscription {
         int removed = 0;
         int kept = 0;
         ImportReport report;
+        // A refresh's download: how it failed, the servers it found and those the filters let in; -1 when not known.
+        FetchFailure fetchFailure;
+        int received = -1;
+        int admitted = -1;
 
         [[nodiscard]] bool ok() const { return failure == Failure::None; }
     };
@@ -149,9 +164,10 @@ namespace Subscription {
         // fileNames: each document's file name, see ParseDocument.
         UpdateOutcome importDocuments(int gid, QList<QByteArray> documents, const QString &emptyReason = {}, bool quiet = false,
                                       const QStringList &fileNames = {});
-        // *routing gets the "routing" header (a Happ routing link), empty when absent.
+        // *routing gets the "routing" header (a Happ routing link), empty when absent; *failure how the download failed.
         bool fetch(const QString &url, const QString &name, const RequestIdentity &identity, QByteArray &body,
-                   Configs::SubUserInfo &subInfo, QString *error = nullptr, QString *routing = nullptr);
+                   Configs::SubUserInfo &subInfo, QString *error = nullptr, QString *routing = nullptr,
+                   FetchFailure *failure = nullptr);
         [[nodiscard]] qint64 autoUpdateDue(const Configs::Group &group, qint64 interval) const;
 
         // UI thread only: in-memory, so a restart retries a failing group once.

@@ -54,7 +54,8 @@ namespace Engine {
         // Main thread; runs start with ranking skipped for profileID.
         void startRanked(int profileID, const std::function<void()> &start);
 
-        void onPoolExhausted(int profileID);
+        // pauseSecs: the pause since the previous rebuild of this outage, 0 on its first one.
+        void onPoolExhausted(int profileID, int pauseSecs);
 
         void onSubscriptionGroupChanged(int gid, const QList<int> &disturbed);
 

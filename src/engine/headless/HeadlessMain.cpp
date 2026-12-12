@@ -349,7 +349,7 @@ namespace Engine {
         // Declared first so it is released last; the exec restart releases it explicitly.
         DataDirLock lock;
         auto app = std::make_unique<QCoreApplication>(argc, argv);
-        QCoreApplication::setApplicationName("Throne");
+        QCoreApplication::setApplicationName("Crown");
         QCoreApplication::setApplicationVersion(NKR_VERSION);
         // Now: the cached value survives an in-place upgrade and the working directory moving to <config>.
         const QString exePath = QCoreApplication::applicationFilePath();
@@ -533,11 +533,11 @@ namespace Engine {
             const auto error = Configs::DescribeDbError(e);
             const int primary = headlessMainDbPrimary(error);
             const QDir configDir(dataDir.configDir);
-            QString dbFile = configDir.absoluteFilePath(QStringLiteral("throne.db"));
+            QString dbFile = configDir.absoluteFilePath(QStringLiteral("crown.db"));
             bool denied = false;
             if (primary == SQLITE_CANTOPEN || primary == SQLITE_READONLY) {
                 // The stats DB recreates itself unless it cannot even be moved aside (a Windows ACL denying DELETE).
-                for (const QString &name : {QStringLiteral("throne.db"), QStringLiteral("throne_stats.db")}) {
+                for (const QString &name : {QStringLiteral("crown.db"), QStringLiteral("throne_stats.db")}) {
                     if (const QString file = configDir.absoluteFilePath(name); Configs::DbFilesDenied(file)) {
                         dbFile = file;
                         denied = true;

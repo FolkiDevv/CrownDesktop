@@ -236,20 +236,16 @@ Outbound: %4</source>
 <context>
     <name>DialogAbout</name>
     <message>
-        <source>About Throne</source>
-        <translation>关于 Throne</translation>
+        <source>About %1</source>
+        <translation>关于 %1</translation>
     </message>
     <message>
         <source>Version:</source>
         <translation>版本:</translation>
     </message>
     <message>
-        <source>Open-source and cross platform Desktop Proxy management utility developed as a successor to Nekoray.</source>
-        <translation>作为 Nekoray 后继者开发的开源且跨平台的桌面代理管理实用工具。</translation>
-    </message>
-    <message>
-        <source>Support Throne</source>
-        <translation>支持 Throne</translation>
+        <source>%1 is a desktop VPN client based on %2. It is distributed under the %3 license.</source>
+        <translation>%1 是基于 %2 的桌面 VPN 客户端，以 %3 许可证发布。</translation>
     </message>
     <message>
         <source>Unknown</source>
@@ -359,8 +355,12 @@ Outbound: %4</source>
         <translation>上次切换 %1 (%2)。</translation>
     </message>
     <message>
-        <source>Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</source>
-        <translation>目前没有任何配置档正常工作 - 如果这种情况持续，选择器将从下一个最优配置档开始重建。</translation>
+        <source>No server answers — the connection stays up while they are checked again.</source>
+        <translation>所有服务器均无响应 - 连接保持不中断，正在重新检查服务器。</translation>
+    </message>
+    <message>
+        <source>Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</source>
+        <translation>目前没有任何配置档正常工作 - 选择器会继续检查这些配置档，并切换到第一个响应的配置档；只有在可以运行其他配置档时才会重建。</translation>
     </message>
     <message>
         <source>%1 ms</source>

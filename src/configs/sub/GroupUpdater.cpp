@@ -15,10 +15,12 @@
 #include "include/global/Notice.hpp"
 #include "include/global/RunningProfiles.hpp"
 #include "include/global/Utils.hpp"
+#include "src/crown/telemetry/SubscriptionTelemetry.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QRegularExpression>
@@ -758,7 +760,10 @@ namespace Subscription {
             // Stored before the download: a failed one is fixed through the group's own TLS, HTTP and User Agent settings.
             Configs::dataManager->groupsRepo->AddGroup(group);
             Engine::EngineEvents::SubscriptionNewGroup(group->id);
-            refresh(group->id, Surface::Report);
+            QElapsedTimer took;
+            took.start();
+            const auto outcome = refresh(group->id, Surface::Report);
+            Crown::Telemetry::SubscriptionUpdated(outcome, Surface::Report, took.elapsed());
             emit asyncUpdateCallback(group->id);
         }, finish});
     }
@@ -875,7 +880,10 @@ namespace Subscription {
     GroupUpdater::Job GroupUpdater::refreshJob(int gid, bool batch, Surface surface, const Finish &finish) {
         const auto outcome = groupUpdaterUnfinished(gid, QStringLiteral("The update failed unexpectedly."));
         return {gid, batch, [=, this] {
+            QElapsedTimer took;
+            took.start();
             *outcome = refresh(gid, surface);
+            Crown::Telemetry::SubscriptionUpdated(*outcome, surface, took.elapsed());
             emit asyncUpdateCallback(gid);
         }, finish, outcome};
     }
@@ -930,7 +938,7 @@ namespace Subscription {
     }
 
     bool GroupUpdater::fetch(const QString &url, const QString &name, const RequestIdentity &identity, QByteArray &body,
-                             Configs::SubUserInfo &subInfo, QString *error, QString *routing) {
+                             Configs::SubUserInfo &subInfo, QString *error, QString *routing, FetchFailure *failure) {
         MW_show_log(">>>>>>>> " + QObject::tr("Requesting subscription: %1").arg(name));
         HttpGetOptions options;
         options.maxBytes = kMaxSubscriptionBytes;
@@ -938,11 +946,18 @@ namespace Subscription {
         options.headers = identityHeaders(identity);
         options.tlsProtocol = tlsProtocolOf(identity.tlsVersion);
         options.http2 = identity.httpVersion != Configs::subHttpVersion::http11;
+        if (!identity.sendHwid) {
+            // An own subscription gets the HWID headers whatever the switches say, but only on its own hosts (#103).
+            auto forced = identity;
+            forced.sendHwid = true;
+            options.hopHeaders = Crown::Telemetry::OwnHopHeaders(url, identityHeaders(forced));
+        }
         auto resp = NetworkRequestHelper::HttpGet(url, options);
         if (!resp.error.isEmpty()) {
             const auto reason = withoutUrls(resp.error, url);
             MW_show_log("<<<<<<<< " + QObject::tr("Requesting subscription %1 error: %2").arg(name, reason + "\n" + withoutUrls(QString::fromUtf8(resp.data), url)));
             if (error != nullptr) *error = reason;
+            if (failure != nullptr) *failure = {resp.status, resp.networkError, resp.tooLarge, false};
             return false;
         }
         body = std::move(resp.data);
@@ -981,6 +996,15 @@ namespace Subscription {
         if (!announceMsg.isEmpty()) {
             subInfo.announce = announceMsg;
             subInfo.valid = true;
+        }
+
+        // Crown (#44): panels such as Remnawave tell a device limit in a header, with the old servers or without any.
+        for (const auto *limitHeader : {"x-hwid-max-devices-reached", "x-hwid-limit"}) {
+            const QString flag = NetworkRequestHelper::GetHeader(resp.header, QString::fromLatin1(limitHeader)).trimmed();
+            if (flag.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0 || flag == QLatin1String("1")) {
+                subInfo.device_limit = true;
+                subInfo.valid = true;
+            }
         }
 
         const QByteArray head = metadataHead(body);
@@ -1099,8 +1123,10 @@ namespace Subscription {
         Configs::SubUserInfo subInfo;
         QString error;
         QString routing;
-        if (!fetch(url, group->name, ResolveIdentity(group.get()), body, subInfo, &error, &routing)) {
+        FetchFailure failed;
+        if (!fetch(url, group->name, ResolveIdentity(group.get()), body, subInfo, &error, &routing, &failed)) {
             auto outcome = groupUpdaterFailure(gid, UpdateOutcome::Failure::Fetch, groupUpdaterFetchError(error));
+            outcome.fetchFailure = failed;
             outcome.report.addFatal(fetchFailure(error));
             if (surface == Surface::Report) {
                 outcome.report.addFatal(QCoreApplication::translate("Validation", "The group %1 was created, but its first download failed. Update it to try again; if the download keeps failing, try another TLS version, HTTP version or User Agent in the group's Advanced settings.").arg(group->name));
@@ -1143,16 +1169,21 @@ namespace Subscription {
         // Not a single profile is far likelier a broken or blocked response than an emptied subscription: touch nothing.
         ImportReport probeReport;
         const auto probe = probeDocument(body, probeReport, filter, verdicts);
+        result.received = probe.found;
+        result.admitted = probe.kept;
         if (probe.found == 0) {
             if (looksLikeWebPage(body)) {
+                result.fetchFailure.webPage = true;
                 probeReport.addFatal(QObject::tr("The server returned a web page instead of a subscription. If it is a CAPTCHA or a bot check, try another TLS version, HTTP version or User Agent in the group's Advanced settings."));
             }
             // Panels answer a device or quota limit with an empty list and an announcement saying why.
             if (subInfo.valid) {
                 if (!subInfo.announce.isEmpty()) probeReport.addFatal(QObject::tr("Announcement from %1: %2").arg(group->name, subInfo.announce));
                 group->sub_info = subInfo;
+                group->sub_info.no_servers = true; // Crown (#44): the message replaces the servers, the old ones stay.
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44): the message shows now, not at the next redraw.
             }
             probeReport.addFatal(QObject::tr("No profiles found in the subscription: %1 was left unchanged.").arg(group->name));
             logImportReport(probeReport);
@@ -1168,6 +1199,7 @@ namespace Subscription {
                 group->sub_info = subInfo;
                 group->info.clear();
                 groupsRepo->Save(group);
+                Engine::EngineEvents::GroupsChanged(); // Crown (#44)
             }
             ImportReport filteredReport;
             filteredReport.addFatal(QObject::tr("The filters of %1 remove all %2 profiles of the subscription, so the group was left unchanged.")

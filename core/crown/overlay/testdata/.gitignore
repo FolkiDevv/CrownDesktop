@@ -1,0 +1,2 @@
+# core/.gitignore ignores *.json; these are test fixtures.
+!*.json

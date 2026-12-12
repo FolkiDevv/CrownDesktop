@@ -64,12 +64,18 @@ namespace Configs_sys {
     void CoreProcess::Kill(int waitMs) {
         QElapsedTimer elapsed;
         elapsed.start();
-        KillChildGroup(this);
-        kill();
+        KillNow();
         waitForFinished(waitMs);
         // The stub's job takes the elevated core down with it, but not synchronously.
         waitElevated(waitMs < 0 ? kProcessKillElevatedWaitMs
                                 : int(std::clamp<qint64>(waitMs - elapsed.elapsed(), 0, kProcessKillElevatedWaitMs)));
+    }
+
+    void CoreProcess::KillNow() {
+        // Before kill(): its exit can be reported from inside it.
+        kill_requested = true;
+        KillChildGroup(this);
+        kill();
     }
 
     void CoreProcess::waitElevated(int waitMs) const {
@@ -119,6 +125,7 @@ namespace Configs_sys {
             m_elevatedPid = 0;
         }
         failed_to_start = false;
+        kill_requested = false;
 
         auto env = Sys::ServiceManager::ChildEnvironment();
         Sys::CoreElevation::ApplyEnvironment(env);
@@ -140,8 +147,7 @@ namespace Configs_sys {
 
     void CoreProcess::Restart() {
         restarting = true;
-        KillChildGroup(this);
-        kill();
+        KillNow();
         waitForFinished(500);
         waitElevated(kProcessRestartElevatedWaitMs);
         started = false;

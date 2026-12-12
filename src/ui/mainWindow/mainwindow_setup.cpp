@@ -3,6 +3,7 @@
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/engine/EngineHost.h"
 #include "include/engine/app/ExitController.h"
+#include "src/crown/autoselector/PollPacer.h"
 #include "include/api/RPC.h"
 #include "include/api/remote/Router.hpp"
 #include "include/api/remote/Server.hpp"
@@ -84,6 +85,9 @@
 #include <QTextBrowser>
 #include <include/global/HTTPRequestHelper.hpp>
 #include "include/global/DeviceDetailsHelper.hpp"
+#include "src/crown/ui/CrownUi.h"
+#include "src/crown/ui/import/Importer.h"
+#include "src/crown/update/Updater.h"
 
 MainWindow *UI_InitMainWindow() {
     auto *window = new MainWindow;
@@ -104,6 +108,7 @@ static bool themeUsesDarkLog(const QString &theme) {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow) {
     mainwindow = this;
+    Crown::AutoSelector::Pacer()->Watch(this);
     auto *host = Engine::host();
     connect(host->stats(), &Engine::StatsService::trafficLinesChanged, this, &MainWindow::set_traffic_lines);
     connect(host->stats(), &Engine::StatsService::trafficSampled, this, [this](const Stats::TrafficSample &s) {
@@ -149,13 +154,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     MW_handle_deeplink = [=,this](const QString &url) {
         runOnUiThread([=,this]
         {
-            handle_deeplink_impl(url);
+            // Crown: the simple interface confirms the link itself; crown:// comes back as throne:// for the classic one.
+            if (const auto link = Crown::Ui::RouteDeeplink(url)) handle_deeplink_impl(*link);
         });
     };
     MW_import_files = [=,this](const QStringList &paths) {
         runOnUiThread([=,this]
         {
-            importFromFiles(paths);
+            if (!Crown::Ui::TakeLaunchFiles(paths)) importFromFiles(paths);
         });
     };
 
@@ -328,6 +334,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         QDir().mkdir("icons") ? qDebug("created icons dir") : qDebug("Failed to create icons dir");
     }
 
+    Crown::Ui::AddReturnAction(ui->menu_program);
     ui->toolButton_program->setMenu(ui->menu_program);
     ui->toolButton_preferences->setMenu(ui->menu_preferences);
     ui->toolButton_routing->setMenu(ui->menuRouting_Menu);
@@ -379,7 +386,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
             }
         });
     });
-    if (!QFile::exists(QApplication::applicationDirPath() + "/updater") && !QFile::exists(QApplication::applicationDirPath() + "/updater.exe"))
+    // Crown: the release check of #9 (src/crown/update) needs a version and a platform with a release, not an updater file.
+    if (!Crown::Update::Updater::Supported())
     {
         ui->actionCheck_For_Update->setDisabled(true);
     }
@@ -772,7 +780,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
             trayClickEvent();
         }
     });
-    connect(tray, &TrayIcon::dockIconClicked, this, [=,this] { ActivateWindow(this); });
+    connect(tray, &TrayIcon::dockIconClicked, this, [=,this] { Crown::Ui::ShowActive(this); });
 
     syncSettingsMirrors();
     ui->actionStart_with_system->setChecked(AutoRun_IsEnabled());
@@ -782,7 +790,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(ui->menu_open_dashboard, &QAction::triggered, this, [=,this] { OpenDashboard(); });
     connect(ui->actionRestart_Proxy, &QAction::triggered, this, [=,this] { supervisor()->resetCore(); });
     connect(ui->actionRestart_Program, &QAction::triggered, this, [=,this] { MW_dialog_message(MwMessage::RestartProgram, {}); });
-    connect(ui->actionShow_window, &QAction::triggered, this, [=,this] { ActivateWindow(this); });
+    connect(ui->actionShow_window, &QAction::triggered, this, [=,this] { Crown::Ui::ShowActive(this); });
     connect(ui->actionRemember_last_proxy, &QAction::triggered, this, [=,this](bool checked) {
         Engine::SettingsService::Update([checked](Configs::SettingsValues &values) { values.remember_enable = checked; }, {.interactive = true});
         syncSettingsMirrors();
@@ -1044,8 +1052,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         refreshScannerDataView(true);
     }, Qt::QueuedConnection);
 
-    if (!Configs::dataManager->settingsRepo->flag_tray) show();
-    else if (tray->isVisible()) HideWindow(this);
+    // Crown: at start the simple interface opens instead (Crown::Ui::Install), so MainWindow never shows itself here.
+    if (Configs::dataManager->settingsRepo->flag_tray && tray->isVisible()) HideWindow(this);
 
     ui->data_view->setStyleSheet("background: transparent; border: none;");
 

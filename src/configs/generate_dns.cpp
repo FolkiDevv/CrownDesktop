@@ -476,6 +476,8 @@ namespace Configs {
                 independentCache = true;
             }
 
+            // Crown (#33): the routing profile's own DNS rules start here, in `rules`.
+            const auto profileDnsStart = rules.size();
             // Ahead of the site lists, so on its network a rule's DNS server wins the way its route does.
             for (const auto &entry : dns.conditional) {
                 if (!ctx.policy.fullDns && entry.server == tags::dnsRemote) continue;
@@ -520,6 +522,8 @@ namespace Configs {
                 });
             }
 
+            // Crown (#33): in the merged list, after the head rules.
+            ctx.result->profileDnsRuleIndex = static_cast<int>(headRules.size() + profileDnsStart);
             if (!headRules.isEmpty()) {
                 for (const auto &rule : rules) headRules.append(rule);
                 rules = headRules;

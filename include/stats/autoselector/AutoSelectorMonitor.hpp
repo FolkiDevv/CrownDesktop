@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QMutex>
 #include <QObject>
@@ -101,6 +102,9 @@ namespace Stats
         bool passive = false;
         // Sites holding the member that last answered them.
         int sitesRemembered = 0;
+        // The selected member of every other auto-selector of the core, by its tag (-1: none, or not a member of this
+        // one): Crown's copy of «Авто» for the whitelist rules runs the same members.
+        QHash<QString, int> otherSelectedProfileIDs;
 
         [[nodiscard]] QString summary() const;
 
@@ -141,7 +145,8 @@ namespace Stats
     signals:
         void updated();
         // Emitted only once every member has been unusable for the grace period while the local network is fine.
-        void poolExhausted(int profileID);
+        // pauseSecs: the backoff waited since the previous one of this outage, 0 on its first.
+        void poolExhausted(int profileID, int pauseSecs);
 
     private:
         void poll();
