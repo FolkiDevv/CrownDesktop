@@ -52,6 +52,18 @@ namespace Crown {
         // Reads the routing in effect again: the classic interface does not report every switch of the routing profile.
         void refresh();
 
+        // «Сервисы маршрутизации» and «Свои правила» (#163, Routing::RoutingSettings) changed. With «Умный» or «Авто» in
+        // effect the routing profile of «Умный» is rewritten and a running VPN reconnects, as on a change of the mode; a
+        // start or stop in flight is waited for. Otherwise the profile follows only if the classic interface did not change
+        // it (syncSmartRoute). False with *error when it could not be applied now (the classic interface's routing
+        // settings are open): the change waits for the next application of the mode.
+        bool applyRouting(QString *error = nullptr);
+        // Rewrites the routing profile of «Умный» from its parts (Bypass_Russia, the services, the own rules) when they
+        // changed and the classic interface did not change the profile since Crown wrote it last; never reconnects: a
+        // running core keeps its config until the next connection. At start, on a new Bypass_Russia, on a new list of
+        // services.
+        void syncSmartRoute();
+
         // The managed routing profiles, -1 while missing. «Авто» (#33) runs on «Умный», «Авто · белые списки» (#32) on the
         // whitelist profile.
         static int SmartRouteId();
@@ -82,9 +94,10 @@ namespace Crown {
         static bool Busy();
         // Throne's fresh routing: its one default routing profile, no group with its own.
         static bool Untouched();
-        void onSmartLinkChanged(const QString &previousLink);
 
         Mode m_current = Mode::Smart;
+        // applyRouting() waits for a start or stop in flight.
+        bool m_routingPending = false;
     };
 
 }

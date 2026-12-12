@@ -131,6 +131,18 @@ set(CROWN_SOURCES_MODES
         src/crown/ui/modes/TrafficModeDialog.cpp
 )
 
+# ---- #163 «Сервисы маршрутизации» and «Свои правила» in the profile of «Умный» ----
+# RoutingModel is pure (Qt Core): crown_routing_test builds it alone.
+set(CROWN_SOURCES_ROUTING_PURE
+        src/crown/routing/RoutingModel.h
+        src/crown/routing/RoutingModel.cpp
+)
+set(CROWN_SOURCES_ROUTING
+        ${CROWN_SOURCES_ROUTING_PURE}
+        src/crown/routing/RoutingSettings.h
+        src/crown/routing/RoutingSettings.cpp
+)
+
 # ---- #33 «Авто» through the core: the session, the overlay, the state, the hint outside the whitelist zone ----
 set(CROWN_SOURCES_AUTO_MODE
         src/crown/modes/AutoMode.h
@@ -366,6 +378,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_ADVANCED}
         ${CROWN_SOURCES_SERVERS}
         ${CROWN_SOURCES_MODES}
+        ${CROWN_SOURCES_ROUTING}
         ${CROWN_SOURCES_AUTO_MODE}
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
@@ -431,6 +444,17 @@ if (CROWN_TESTS)
     set_property(TARGET crown_notices_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_notices_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_notices_test COMMAND crown_notices_test)
+
+    # «Сервисы маршрутизации» and «Свои правила» in «Умный» (#163): `cmake --build build --target crown_routing_test`.
+    qt_add_executable(crown_routing_test
+            src/crown/routing/tests/RoutingTest.cpp
+            ${CROWN_SOURCES_ROUTING_PURE}
+    )
+    target_include_directories(crown_routing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_routing_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_routing_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_routing_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_routing_test COMMAND crown_routing_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.
