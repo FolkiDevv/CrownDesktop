@@ -314,7 +314,7 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"routing_smart_template", snapSkip(QStringLiteral("a digest of the routing profile"))},
             // SettingsPage::AdvancedModeKey; the snapshot's ui.advanced too.
             {"advanced_mode", snapSend(false)},
-            // ConnectionMethod: "tun" or "proxy".
+            // ConnectionMethod: "tun", "proxy" or "proxy_only".
             {"connection_method", snapSend(QStringLiteral("tun"))},
             // SimpleTheme: "light", "dark" or absent (the system's).
             {"theme", snapSend()},

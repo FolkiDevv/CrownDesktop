@@ -1820,7 +1820,7 @@ type RepairInputs struct {
 	// The direct and the remote DNS addresses of the client's settings.
 	DirectDns string `protobuf:"bytes,1,opt,name=direct_dns,json=directDns,proto3" json:"direct_dns,omitempty"`
 	RemoteDns string `protobuf:"bytes,2,opt,name=remote_dns,json=remoteDns,proto3" json:"remote_dns,omitempty"`
-	// "tun" or "system_proxy".
+	// "tun", "system_proxy" or "proxy_only" (neither: the client only listens on its local port).
 	ConnectionMethod string `protobuf:"bytes,3,opt,name=connection_method,json=connectionMethod,proto3" json:"connection_method,omitempty"`
 	// The client's connection is up.
 	VpnConnected  bool `protobuf:"varint,4,opt,name=vpn_connected,json=vpnConnected,proto3" json:"vpn_connected,omitempty"`

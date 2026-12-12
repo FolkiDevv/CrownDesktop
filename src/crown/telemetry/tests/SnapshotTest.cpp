@@ -532,6 +532,9 @@ void SnapshotTest::effectiveValuesAndUi() {
     // Defaults of crown.json when it is empty.
     const auto empty = build(input()).content.value("ui").toObject();
     QCOMPARE(empty.value("service_mode").toString(), QStringLiteral("tun"));
+    // «Только прокси» (#165) goes as it is kept.
+    const auto proxyOnly = build(input(v, QJsonObject{{"connection_method", "proxy_only"}})).content.value("ui").toObject();
+    QCOMPARE(proxyOnly.value("service_mode").toString(), QStringLiteral("proxy_only"));
     QVERIFY(empty.value("traffic_mode").isNull());
     QCOMPARE(empty.value("advanced").toBool(true), false);
 }

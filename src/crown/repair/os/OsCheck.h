@@ -38,6 +38,8 @@ namespace Crown::Repair::Os {
     namespace Method {
         inline constexpr char Tun[] = "tun";
         inline constexpr char SystemProxy[] = "system_proxy";
+        // «Только прокси» (#165): neither TUN nor the system proxy.
+        inline constexpr char ProxyOnly[] = "proxy_only";
     }
 
     // One step's outcome. findings are set with Fail or Warn, skip with Skipped; note is for the report (machine words, rule

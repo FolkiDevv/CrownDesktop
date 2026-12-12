@@ -33,6 +33,7 @@ namespace {
             {"wrench", R"(<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>)"},
             {"crown", R"(<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>)"},
             {"check", R"(<path d="m5 12 5 5 9-10"/>)"},
+            {"plug", R"(<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>)"},
             {"monitor", R"(<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>)"},
             {"down", R"(<path d="M12 5v14M6 13l6 6 6-6"/>)"},
             {"up", R"(<path d="M12 19V5M6 11l6-6 6 6"/>)"},

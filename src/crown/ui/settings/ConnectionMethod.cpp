@@ -80,11 +80,22 @@ namespace {
         auto &s = crownMethodState();
         auto *connection = crownMethodConnection();
         const auto &settings = Configs::dataManager->settingsRepo;
-        if (Crown::Ui::ConnectionMethod::Current() == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
+        const auto method = Crown::Ui::ConnectionMethod::Current();
+        if (method == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
             s.tunWanted = false;
             crownMethodStopWaiting();
             // The proxy first: a running connection is never left with neither.
             if (!settings->spmode_system_proxy) connection->setSystemProxy(true, Engine::ModeChange{.interactive = false});
+            if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
+            return;
+        }
+        if (method == Crown::Ui::ConnectionMethod::Method::ProxyOnly) {
+            // Neither, as chosen: the system's proxy settings and routes are left alone, the mixed inbound stays.
+            s.tunWanted = false;
+            crownMethodStopWaiting();
+            if (settings->spmode_system_proxy) {
+                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+            }
             if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
             return;
         }
@@ -127,7 +138,8 @@ namespace {
 
     void crownMethodUseProxy(const std::function<void()> &connect) {
         crownMethodStopWaiting();
-        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("proxy"));
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key,
+                                                 Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Method::SystemProxy));
         crownMethodSync();
         if (connect) connect();
     }
@@ -157,7 +169,8 @@ namespace {
     void crownMethodGrant(const std::function<void()> &connect) {
         auto &s = crownMethodState();
         s.afterTun = connect;
-        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key, QStringLiteral("tun"));
+        Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key,
+                                                 Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Method::Tun));
 #ifdef Q_OS_WIN
         Sys::CoreElevation::GrantAsync(Crown::Ui::Window(), [](int code) {
             if (code != Sys::CoreElevation::HelperOk) {
@@ -247,9 +260,23 @@ namespace Crown::Ui::ConnectionMethod {
 
     const QString Key = QStringLiteral("connection_method");
 
+    QString KeyOf(Method method) {
+        switch (method) {
+            case Method::SystemProxy: return QStringLiteral("proxy");
+            case Method::ProxyOnly: return QStringLiteral("proxy_only");
+            case Method::Tun: break;
+        }
+        return QStringLiteral("tun");
+    }
+
+    Method FromKey(const QString &value) {
+        if (value == QLatin1String("proxy")) return Method::SystemProxy;
+        if (value == QLatin1String("proxy_only")) return Method::ProxyOnly;
+        return Method::Tun;
+    }
+
     Method Current() {
-        return CrownSettings::instance()->stringValue(Key, QStringLiteral("tun")) == QLatin1String("proxy") ? Method::SystemProxy
-                                                                                                         : Method::Tun;
+        return FromKey(CrownSettings::instance()->stringValue(Key, KeyOf(Method::Tun)));
     }
 
     bool ServiceAvailable() {
@@ -266,7 +293,7 @@ namespace Crown::Ui::ConnectionMethod {
         if (s.installed || Window() == nullptr) return;
         s.installed = true;
         // A clean profile: TUN, as ADR 0005 says; written so the choice is visible in crown.json.
-        if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, QStringLiteral("tun"));
+        if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, KeyOf(Method::Tun));
 
         auto *connection = crownMethodConnection();
         // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
@@ -300,7 +327,7 @@ namespace Crown::Ui::ConnectionMethod {
     }
 
     void Choose(Method method, QWidget *inWindow) {
-        CrownSettings::instance()->setValue(Key, method == Method::Tun ? QStringLiteral("tun") : QStringLiteral("proxy"));
+        CrownSettings::instance()->setValue(Key, KeyOf(method));
         crownMethodSync();
         if (method == Method::Tun && crownMethodRunning() && crownMethodNeedsQuestion()) {
             // Dismissed: the connection keeps the system proxy, so the choice goes back to it.

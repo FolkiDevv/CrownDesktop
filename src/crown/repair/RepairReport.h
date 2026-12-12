@@ -38,7 +38,7 @@ namespace Crown::Repair::Report {
 
     // What the report says about the connection, read on the main thread.
     struct ClientState {
-        // "tun" or "proxy".
+        // ConnectionMethod::Key's value: "tun", "proxy" or "proxy_only".
         QString method;
         // "smart", "whitelist" or "custom".
         QString mode;
