@@ -172,5 +172,5 @@ RELEASE=preview
    - `CROWN_TELEMETRY_DOMAINS` — SHA-256 хэши своих хостов подписок через запятую, никогда не сами хосты: сборка на CI хост отклоняет. Хэш даёт `cd core && go run ./crown/telemetry/cmd/ldflags -hash host1 host2`.
    - `CROWN_TELEMETRY_KEYS` — до двух публичных ключей удалённых изменений, `kid:base64url` (32 байта Ed25519).
 
-   Если environment не создать заранее, GitHub создаст его при первом запуске Publish, но без ограничения веток.
+   Если environment не создать заранее, GitHub создаст его при первом запуске `release.yml` на `main`, но без ограничения веток и без переменных телеметрии.
 5. **Права Actions.** Settings → Actions → General → Workflow permissions: оставить «Read repository contents». Нужное право job Publish запрашивает сам (`permissions: contents: write`).

@@ -170,10 +170,10 @@ jobs:
           retention-days: 30
 
   # The only job with write access, and only on main: the release environment (docs/agents/release.md) admits main
-  # alone. Its if keeps the default success(): it runs only when every job before it, telemetry too, succeeded.
+  # alone. Its if keeps the default success(): it runs only when telemetry and assemble succeeded.
   publish:
     name: Publish
-    needs: [plan, assemble]
+    needs: [plan, telemetry, assemble]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     environment: release
