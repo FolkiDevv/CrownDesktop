@@ -620,3 +620,45 @@ func TestInstallWaitsForRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRecoverLeavesStagesOthersCanWrite: in an installation folder others may write, a stage someone else made, or
+// may write into, neither comes back over the installation nor keeps updates out.
+func TestRecoverLeavesStagesOthersCanWrite(t *testing.T) {
+	needSymlinks(t)
+	target := linuxInstall(t)
+	stage := stageWith(t, target)
+	writeTree(t, stage, map[string]string{"old/Crown": "planted"})
+	for _, name := range []string{stage, filepath.Join(stage, "old")} {
+		if err := os.Chmod(name, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := snapshot(t, target)
+	if changed, err := Recover("linux-x64", target); changed || err == nil {
+		t.Fatalf("changed=%v, err=%v", changed, err)
+	}
+	sameTree(t, snapshot(t, target), before)
+
+	// A planted old/ alone, in a stage of this user's.
+	if err := os.Chmod(stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var damaged *DamagedError
+	if _, err := Recover("linux-x64", target); !errors.As(err, &damaged) {
+		t.Fatalf("got %v, want DamagedError", err)
+	}
+	os.Remove(filepath.Join(stage, stageLock))
+	sameTree(t, snapshot(t, target), before)
+
+	// Nor does it keep the update out.
+	if err := os.Chmod(stage, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	archive, sum := killArchive(t)
+	if err := Install("linux-x64", archive, sum, target); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "Crown")); string(data) != "new crown" {
+		t.Fatalf("Crown is %q", data)
+	}
+}

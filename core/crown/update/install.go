@@ -198,8 +198,12 @@ func checkNoStage(layout installLayout, target string) error {
 		return err
 	}
 	for _, entry := range entries {
+		name := filepath.Join(folder, entry.Name())
+		// Only a stage of this user's: an entry another user put there must not keep updates out.
 		if stageSuffix(entry.Name(), prefix) {
-			return fmt.Errorf("%w: %s", ErrStageLeft, filepath.Join(folder, entry.Name()))
+			if ok, err := privateFolder(name); ok && err == nil {
+				return fmt.Errorf("%w: %s", ErrStageLeft, name)
+			}
 		}
 	}
 	return nil

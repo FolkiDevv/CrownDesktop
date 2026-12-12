@@ -124,6 +124,22 @@ func lstatDir(name string) (bool, error) {
 	return true, nil
 }
 
+// privateFolder: what is at name is a folder of this user that no one else may write, as the step makes its stage
+// and old/. A stage another user made (an installation in a folder others may write) is never acted on.
+func privateFolder(name string) (bool, error) {
+	info, err := os.Lstat(name)
+	if notThere(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() || !private(info) {
+		return false, fmt.Errorf("%s is not a folder of this user's own", name)
+	}
+	return true, nil
+}
+
 // exists: there is something at name, a link counted as itself.
 func exists(name string) (bool, error) {
 	_, err := os.Lstat(name)
@@ -133,7 +149,8 @@ func exists(name string) (bool, error) {
 	return err == nil, err
 }
 
-// realFolders: every folder on the way from root to rel is a folder itself, not a link.
+// realFolders: every folder on the way from root to rel is a folder itself, not a link, and this user's: no one else
+// can swap it for a link between this check and the change.
 func realFolders(root, rel string) bool {
 	dir := path.Dir(rel)
 	if dir == "." {
@@ -142,7 +159,8 @@ func realFolders(root, rel string) bool {
 	current := root
 	for _, part := range strings.Split(dir, "/") {
 		current = filepath.Join(current, part)
-		if ok, err := lstatDir(current); !ok || err != nil {
+		info, err := os.Lstat(current)
+		if err != nil || !info.IsDir() || !ownedByUser(info) {
 			return false
 		}
 	}
@@ -198,10 +216,18 @@ func mergeDone(target, stage string) bool {
 
 // readAdded reads the stage's list of added names, the valid ones; a line cut short by a power off is skipped.
 func readAdded(stage string, layout installLayout) ([]string, error) {
-	file, err := openNoFollow(filepath.Join(stage, stageAdded), os.O_RDONLY, 0)
+	name := filepath.Join(stage, stageAdded)
+	info, err := os.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !private(info) {
+		return nil, fmt.Errorf("%s is not a file of this user's own", name)
+	}
+	file, err := openNoFollow(name, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +253,9 @@ func readAdded(stage string, layout installLayout) ([]string, error) {
 // can be killed and run again. changed: something in the installation changed.
 func rollbackMerge(target, stage string, layout installLayout) (changed bool, err error) {
 	old := filepath.Join(stage, stageOld)
+	if _, err := privateFolder(old); err != nil {
+		return false, err
+	}
 	added, err := readAdded(stage, layout)
 	if err != nil {
 		return false, err
@@ -319,8 +348,12 @@ func (r *restorer) restoreName(rel string) error {
 	if err != nil && !notThere(err) {
 		return err
 	}
-	// A folder of old/ that is a folder of the installation as well holds what moved aside from inside it.
+	// A folder of old/ that is a folder of the installation as well holds what moved aside from inside it; it must be
+	// this user's, so that no one else can swap it for a link meanwhile.
 	if fromInfo.IsDir() && toThere && toInfo.IsDir() {
+		if !ownedByUser(toInfo) {
+			return fmt.Errorf("%s is not this user's", to)
+		}
 		return r.restore(rel)
 	}
 	// What is at rel now is the update's: what was there before is in old/rel. A rename replaces a file or a link
@@ -395,7 +428,7 @@ func Recover(platform, target string) (bool, error) {
 		name := filepath.Join(folder, entry.Name())
 		switch {
 		case stageSuffix(entry.Name(), prefix+trashInfix):
-			if ok, err := lstatDir(name); ok && err == nil {
+			if ok, err := privateFolder(name); ok && err == nil {
 				crashPoint()
 				if err := os.RemoveAll(name); err != nil {
 					errs = append(errs, err)
@@ -420,7 +453,8 @@ func removeProbes(target string) {
 		return
 	}
 	for _, entry := range entries {
-		if stageSuffix(entry.Name(), probePrefix) && entry.Type().IsRegular() {
+		info, err := entry.Info()
+		if stageSuffix(entry.Name(), probePrefix) && err == nil && info.Mode().IsRegular() && ownedByUser(info) {
 			crashPoint()
 			os.Remove(filepath.Join(target, entry.Name()))
 		}
@@ -429,7 +463,7 @@ func removeProbes(target string) {
 
 // recoverStage finishes or rolls back the step whose stage it is, under its lock.
 func recoverStage(layout installLayout, target, stage string) (bool, error) {
-	if ok, err := lstatDir(stage); !ok || err != nil {
+	if ok, err := privateFolder(stage); !ok || err != nil {
 		return false, fmt.Errorf("%s is left alone: %v", stage, err)
 	}
 	unlock, err := lockStage(stage)
