@@ -4,10 +4,12 @@ name: Release
 # RELEASE=preview publishes the pre-release v<VERSION_NAME>-pre.<N>, N one above the newest published preview of that
 # version, replaces the pre-release "preview" with the same assets and keeps the newest three previews; RELEASE=stable
 # publishes v<VERSION_NAME> as Latest, or nothing when it is already out. The asset names carry no version, so
-# releases/latest/download/<name> (stable) and releases/download/preview/<name> are fixed download links.
+# releases/latest/download/<name> (stable) and releases/download/preview/<name> are fixed download links. Every release
+# also carries the version file crown-update.json (script/release_version_file.py), which the updater reads at those
+# links instead of the GitHub API (#110).
 # The app is built by crown-build.yml, the same jobs as the pull request checks, with the version of the release. A
 # manual run on main publishes too; a manual run with dry-run, or on any other branch, builds and assembles the release
-# (the assets, SHA256SUMS, the notes) into the artifact release-<tag> and publishes nothing. The telemetry build values
+# (the assets, SHA256SUMS, the version file, the notes) into the artifact release-<tag> and publishes nothing. The telemetry build values
 # come from the release environment, which admits main alone: a run on any other branch builds without telemetry.
 on:
   push:
@@ -120,7 +122,8 @@ jobs:
       telemetry-domains: ${{ needs.telemetry.outputs.domains }}
       telemetry-keys: ${{ needs.telemetry.outputs.keys }}
 
-  # The release as it will be published: the three assets, SHA256SUMS and the notes, in the artifact release-<tag>.
+  # The release as it will be published: the three assets, SHA256SUMS, the version file and the notes, in the artifact
+  # release-<tag>.
   assemble:
     name: Assemble the release
     needs: [plan, build]
@@ -143,7 +146,8 @@ jobs:
           pattern: release-{windows,linux,macos}-*
           path: release/dist
           merge-multiple: true
-      - name: Checksums and notes
+      # SHA256SUMS stays for people and for clients before #110, which read the GitHub API and need it in every release.
+      - name: Checksums, notes and the version file
         run: |
           set -euo pipefail
           cd release/dist
@@ -160,6 +164,7 @@ jobs:
           cd ../..
           bash script/release_notes.sh "$CHANNEL" "$VERSION_NAME" "$TAG" > release/notes.md
           cat release/notes.md >> "$GITHUB_STEP_SUMMARY"
+          python3 script/release_version_file.py write "$CHANNEL" "$TAG" release/dist release/notes.md
       - name: Uploading the release
         uses: actions/upload-artifact@v7.0.2
         with:

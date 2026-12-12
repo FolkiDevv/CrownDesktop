@@ -16,7 +16,7 @@ import (
 )
 
 // Installing an update on Linux and macOS (FolkiDevv/CrownDesktop#80). Windows has its installer; on Linux and macOS
-// the release is a zip that Crown verified against SHA256SUMS. Crown runs a copy of ThroneCore, unprivileged, with
+// the release is a zip that Crown verified against the SHA-256 of its version file. Crown runs a copy of ThroneCore, unprivileged, with
 // --crown-update-install (RunInstall); it puts the archive over the installation while Crown still runs, and Crown
 // restarts into it. A running program keeps the files it opened: a rename replaces a name, not an open file.
 //

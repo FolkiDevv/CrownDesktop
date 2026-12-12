@@ -386,7 +386,7 @@ namespace Crown::Update {
                 } else if (sum.isEmpty()) {
                     error = tr("Could not read the download");
                 } else if (sum != offer.sha256) {
-                    MW_show_log(QStringLiteral("Crown update: SHA-256 of %1 is %2, SHA256SUMS of %3 says %4")
+                    MW_show_log(QStringLiteral("Crown update: SHA-256 of %1 is %2, the version file of %3 says %4")
                                     .arg(offer.file, sum, offer.version, offer.sha256));
                     error = tr("The downloaded file does not match the checksum of the release");
                 }

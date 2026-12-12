@@ -1,28 +1,26 @@
-// Package update finds the Crown release a client updates to (FolkiDevv/CrownDesktop#9): it reads the releases of
-// FolkiDevv/CrownDesktop, picks the newest one the update channel allows that is newer than the running version, and
-// reads the SHA-256 of the platform's file from the SHA256SUMS of that same release. The client downloads the file,
-// compares its SHA-256 with that one before it runs anything, and installs it.
+// Package update finds the Crown release a client updates to (FolkiDevv/CrownDesktop#9): it reads the version file of
+// the newest stable release and, with previews on, of the newest preview, picks the newest version the channel allows
+// that is newer than the running one, and takes the SHA-256 and size of the platform's file from that version file.
+// The client downloads the file, compares its SHA-256 with that one before it runs anything, and installs it.
 //
 // The releases are laid out by .github/workflows/release.yml (docs/agents/release.md): tags v<version> for stable
-// releases and v<version>-pre.N pre-releases for previews; the files have no version in their names. The rolling
-// pre-release "preview" is not a version and is never offered.
+// releases and v<version>-pre.N pre-releases for previews; the files have no version in their names. Every release
+// carries the version file VersionFile (FolkiDevv/CrownDesktop#110), so it sits at the permanent links of both channels:
+// releases/latest/download/ for the newest stable release and releases/download/preview/ for the newest preview. These
+// are plain downloads, not the GitHub API, so they have no per-address limit and go the way the apps' traffic goes.
 //
-// What a release can and cannot do to a client:
+// What a version file can and cannot do to a client:
 //   - Only a version newer than the running one is offered: a release that went back (a deleted newer release, a
 //     re-tagged older build) is not a downgrade path.
-//   - A tag must be a Crown version, and its pre-release mark must agree with it: a preview marked as a stable
-//     release, or the other way round, is skipped, so it cannot reach the stable channel.
-//   - The file and SHA256SUMS are downloaded from the release of that version's tag, at URLs built here, not taken
-//     from the API's answer.
-//   - SHA256SUMS comes from the same place as the file. It catches a broken or swapped download, not a release
+//   - Its version, tag and channel must agree with each other and with the link it came from: a preview at the
+//     stable link, or the other way round, is refused, so it cannot reach the stable channel.
+//   - The file is downloaded from the release of that version's tag, at a URL built here, not taken from the file.
+//   - The SHA-256 comes from the same release as the file. It catches a broken or swapped download, not a release
 //     published by someone with write access to the repository: that needs signed releases.
 package update
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,22 +28,27 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 const (
-	// SumsFile is the checksum file of every release: "<sha256>  <file>" lines, as sha256sum writes them.
-	SumsFile = "SHA256SUMS"
+	// VersionFile is the version file of every release, as script/release_version_file.py writes it. The name is a
+	// contract (docs/agents/release.md): the permanent links of both channels end with it.
+	VersionFile = "crown-update.json"
+	// VersionFileFormat is the format of VersionFile this client reads. Fields may be added within a format; a file of
+	// another format is refused, so a change old clients would misread needs a new number.
+	VersionFileFormat = 1
 
-	// MaxReleasesSize bounds the release list: 50 releases with notes are well under it.
-	MaxReleasesSize = 8 << 20
-	// MaxSumsSize bounds SHA256SUMS: three lines in a release.
-	MaxSumsSize = 64 << 10
+	// MaxVersionFileSize bounds a version file: the notes are most of it, and a release body is under 128 KiB.
+	MaxVersionFileSize = 1 << 20
 	// MaxNotesBytes bounds the notes the client shows.
 	MaxNotesBytes = 16 << 10
-	// CheckTimeout bounds one check, both downloads included.
+	// MaxFileSize bounds the size a version file may state for a file: the client stops a download past the stated size.
+	MaxFileSize = 1 << 30
+	// CheckTimeout bounds one check, both version files included.
 	CheckTimeout = 30 * time.Second
 )
 
@@ -59,25 +62,27 @@ var Assets = map[string]string{
 
 // Source is where the releases are read from.
 type Source struct {
-	// ReleasesURL answers the release list in the form of GitHub's "list releases".
-	ReleasesURL string
+	// StableURL is the version file of the newest stable release, PreviewURL that of the newest preview.
+	StableURL  string
+	PreviewURL string
 	// DownloadURL + tag + "/" + file is a release's file.
 	DownloadURL string
 	// PageURL + tag is a release's page.
 	PageURL string
 }
 
-// GitHub is FolkiDevv/CrownDesktop on GitHub. The list is newest first; 50 releases reach back past every preview
-// release.yml keeps.
+// GitHub is FolkiDevv/CrownDesktop on GitHub. releases/latest follows the release marked Latest, which only a stable
+// release is; preview is the rolling pre-release release.yml replaces with every preview.
 var GitHub = Source{
-	ReleasesURL: "https://api.github.com/repos/FolkiDevv/CrownDesktop/releases?per_page=50",
+	StableURL:   "https://github.com/FolkiDevv/CrownDesktop/releases/latest/download/" + VersionFile,
+	PreviewURL:  "https://github.com/FolkiDevv/CrownDesktop/releases/download/preview/" + VersionFile,
 	DownloadURL: "https://github.com/FolkiDevv/CrownDesktop/releases/download/",
 	PageURL:     "https://github.com/FolkiDevv/CrownDesktop/releases/tag/",
 }
 
-// TestSource is a local server that stands in for GitHub in a test build: base/releases answers the list,
-// base/download/<tag>/<file> the files, base/tag/<tag> a page. Only a loopback address over http is taken, so a
-// source given over the socket cannot send the core anywhere else.
+// TestSource is a local server that stands in for GitHub in a test build, with GitHub's paths: base/latest/download/
+// and base/download/preview/ answer the version files, base/download/<tag>/<file> the files, base/tag/<tag> a page.
+// Only a loopback address over http is taken, so a source given over the socket cannot send the core anywhere else.
 func TestSource(base string) (Source, error) {
 	u, err := url.Parse(base)
 	if err != nil {
@@ -90,102 +95,110 @@ func TestSource(base string) (Source, error) {
 		return Source{}, fmt.Errorf("update source %q: only http://<loopback>:<port> is taken", base)
 	}
 	root := "http://" + u.Host
-	return Source{ReleasesURL: root + "/releases", DownloadURL: root + "/download/", PageURL: root + "/tag/"}, nil
+	return Source{
+		StableURL:   root + "/latest/download/" + VersionFile,
+		PreviewURL:  root + "/download/preview/" + VersionFile,
+		DownloadURL: root + "/download/",
+		PageURL:     root + "/tag/",
+	}, nil
 }
 
-// Release is what a release list says of one release; the fields of GitHub's answer that the choice needs.
+// Release is what a version file says of its release, checked by ParseRelease.
 type Release struct {
-	TagName    string  `json:"tag_name"`
-	Draft      bool    `json:"draft"`
-	Prerelease bool    `json:"prerelease"`
-	Body       string  `json:"body"`
-	Assets     []Asset `json:"assets"`
-}
-
-// Asset is one file of a Release.
-type Asset struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-}
-
-// Choice is the release Select picked.
-type Choice struct {
 	Version Version
-	Release Release
-	// Size of the platform's file in bytes, as the list says; 0 when it does not.
+	// Notes is the release body, as script/release_notes.sh writes it; Notes makes it what the client shows.
+	Notes string
+	// Files are the release files by name.
+	Files map[string]File
+}
+
+// File is one release file in a version file.
+type File struct {
+	// SHA256 is lowercase hex.
+	SHA256 string
+	// Size is in bytes, 1 to MaxFileSize.
 	Size int64
 }
 
+// versionFile is VersionFile as JSON.
+type versionFile struct {
+	Format  int    `json:"format"`
+	Version string `json:"version"`
+	Tag     string `json:"tag"`
+	Channel string `json:"channel"`
+	Notes   string `json:"notes"`
+	Files   []struct {
+		Name   string `json:"name"`
+		SHA256 string `json:"sha256"`
+		Size   int64  `json:"size"`
+	} `json:"files"`
+}
+
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ParseRelease reads a version file. Its format must be VersionFileFormat; its version a Crown version, its tag that
+// version's tag and its channel "stable" or "preview" as the version is; every file must have a name given once, a
+// SHA-256 of 64 lowercase hex digits and a size from 1 to MaxFileSize. Unknown fields are ignored.
+func ParseRelease(data []byte) (Release, error) {
+	var raw versionFile
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Release{}, fmt.Errorf("%s: %w", VersionFile, err)
+	}
+	if raw.Format != VersionFileFormat {
+		return Release{}, fmt.Errorf("%s: format %d, this client reads %d", VersionFile, raw.Format, VersionFileFormat)
+	}
+	version, err := ParseVersion(raw.Version)
+	if err != nil {
+		return Release{}, fmt.Errorf("%s: %w", VersionFile, err)
+	}
+	if raw.Tag != version.Tag() {
+		return Release{}, fmt.Errorf("%s: tag %q is not that of version %s", VersionFile, raw.Tag, version)
+	}
+	if want := channelOf(version); raw.Channel != want {
+		return Release{}, fmt.Errorf("%s: channel %q, version %s is %s", VersionFile, raw.Channel, version, want)
+	}
+	release := Release{Version: version, Notes: raw.Notes, Files: make(map[string]File, len(raw.Files))}
+	for _, f := range raw.Files {
+		if f.Name == "" {
+			return Release{}, fmt.Errorf("%s: a file without a name", VersionFile)
+		}
+		if _, twice := release.Files[f.Name]; twice {
+			return Release{}, fmt.Errorf("%s lists %q twice", VersionFile, f.Name)
+		}
+		if !sha256Pattern.MatchString(f.SHA256) {
+			return Release{}, fmt.Errorf("%s: %q has no SHA-256", VersionFile, f.Name)
+		}
+		if f.Size < 1 || f.Size > MaxFileSize {
+			return Release{}, fmt.Errorf("%s: %q has the size %d", VersionFile, f.Name, f.Size)
+		}
+		release.Files[f.Name] = File{SHA256: f.SHA256, Size: f.Size}
+	}
+	return release, nil
+}
+
+func channelOf(v Version) string {
+	if v.Stable() {
+		return "stable"
+	}
+	return "preview"
+}
+
 // Select picks the newest release newer than current that the channel allows: stable releases only, or previews as
-// well with allowPreview. A release counts only with both file and SHA256SUMS in it. ok is false when none does.
-func Select(releases []Release, current Version, allowPreview bool, file string) (choice Choice, ok bool) {
+// well with allowPreview. A release counts only with file in it. ok is false when none does.
+func Select(releases []Release, current Version, allowPreview bool, file string) (choice Release, ok bool) {
 	for _, release := range releases {
-		if release.Draft {
+		if !release.Version.Stable() && !allowPreview {
 			continue
 		}
-		version, err := ParseTag(release.TagName)
-		if err != nil || release.Prerelease == version.Stable() {
+		if release.Version.Compare(current) <= 0 || (ok && release.Version.Compare(choice.Version) <= 0) {
 			continue
 		}
-		if !version.Stable() && !allowPreview {
+		if _, has := release.Files[file]; !has {
 			continue
 		}
-		if version.Compare(current) <= 0 || (ok && version.Compare(choice.Version) <= 0) {
-			continue
-		}
-		size, hasFile := assetSize(release, file)
-		if _, hasSums := assetSize(release, SumsFile); !hasFile || !hasSums {
-			continue
-		}
-		choice, ok = Choice{Version: version, Release: release, Size: size}, true
+		choice, ok = release, true
 	}
 	return choice, ok
-}
-
-func assetSize(release Release, name string) (int64, bool) {
-	for _, asset := range release.Assets {
-		if asset.Name == name {
-			return max(asset.Size, 0), true
-		}
-	}
-	return 0, false
-}
-
-// ParseSums finds the SHA-256 of file in a SHA256SUMS: lowercase hex. A file listed twice with different sums, or a
-// line that is not "<64 hex> <file>" with one or two spaces or " *" between them, is an error.
-func ParseSums(data []byte, file string) (string, error) {
-	var found string
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := strings.TrimRight(scanner.Text(), "\r")
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		sum, name, ok := strings.Cut(line, " ")
-		if !ok || len(sum) != 64 {
-			return "", fmt.Errorf("%s: malformed line %q", SumsFile, line)
-		}
-		if _, err := hex.DecodeString(sum); err != nil {
-			return "", fmt.Errorf("%s: malformed line %q", SumsFile, line)
-		}
-		// sha256sum writes "  " in text mode and " *" in binary mode; one space is a common hand-written form.
-		name = strings.TrimPrefix(strings.TrimPrefix(name, " "), "*")
-		if name != file {
-			continue
-		}
-		sum = strings.ToLower(sum)
-		if found != "" && found != sum {
-			return "", fmt.Errorf("%s lists %s twice with different sums", SumsFile, file)
-		}
-		found = sum
-	}
-	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("%s: %w", SumsFile, err)
-	}
-	if found == "" {
-		return "", fmt.Errorf("%s does not list %s", SumsFile, file)
-	}
-	return found, nil
 }
 
 // Notes are the changes of a release body as script/release_notes.sh writes it: the text above "## Установка"
@@ -257,15 +270,24 @@ type Offer struct {
 	// Notes are the changes (Notes of the release body).
 	Notes   string
 	PageURL string
-	// File is the platform's file, FileURL where to download it, SHA256 its sum from the release's SHA256SUMS
-	// (lowercase hex) and Size its size from the list (0 when unknown).
+	// File is the platform's file, FileURL where to download it, SHA256 its sum (lowercase hex) and Size its size in
+	// bytes, both from the version file.
 	File    string
 	FileURL string
 	SHA256  string
 	Size    int64
 }
 
-// Check reads the release list and returns the update, nil when there is none newer.
+// channelLink is where a channel's version file is.
+type channelLink struct {
+	address string
+	// name is "stable" or "preview", as channelOf.
+	name string
+}
+
+// Check reads the version files of the channels the request allows and returns the update, nil when there is none
+// newer. A version file the server does not have (404) is a channel without a release: before the first stable
+// release, and for the seconds release.yml takes to replace the preview release.
 func (c *Checker) Check(ctx context.Context, request Request) (*Offer, error) {
 	current, err := ParseVersion(request.Current)
 	if err != nil {
@@ -288,44 +310,45 @@ func (c *Checker) Check(ctx context.Context, request Request) (*Offer, error) {
 	client, closeClient := newClient(dial)
 	defer closeClient()
 
-	data, err := get(ctx, client, c.Source.ReleasesURL, MaxReleasesSize, true)
-	// Without a token GitHub answers 60 API requests an hour per address, and the users of one VPN server share its
-	// address: when they have used them up, the list comes directly. The files have no such limit.
-	var status *statusError
-	if dial != nil && errors.As(err, &status) && (status.code == http.StatusForbidden || status.code == http.StatusTooManyRequests) {
-		direct, closeDirect := newClient(nil)
-		defer closeDirect()
-		data, err = get(ctx, direct, c.Source.ReleasesURL, MaxReleasesSize, true)
-	}
-	if err != nil {
-		return nil, err
+	channels := []channelLink{{c.Source.StableURL, "stable"}}
+	if request.AllowPreview {
+		channels = append(channels, channelLink{c.Source.PreviewURL, "preview"})
 	}
 	var releases []Release
-	if err := json.Unmarshal(data, &releases); err != nil {
-		return nil, fmt.Errorf("the release list: %w", err)
+	for _, channel := range channels {
+		data, err := get(ctx, client, channel.address, MaxVersionFileSize)
+		var status *statusError
+		if errors.As(err, &status) && status.code == http.StatusNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		release, err := ParseRelease(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", channel.address, err)
+		}
+		// The link says the channel: a preview at the stable link would reach the stable channel.
+		if channelOf(release.Version) != channel.name {
+			return nil, fmt.Errorf("%s: version %s is not a %s release", channel.address, release.Version, channel.name)
+		}
+		releases = append(releases, release)
 	}
 	choice, ok := Select(releases, current, request.AllowPreview, file)
 	if !ok {
 		return nil, nil
 	}
 	tag := choice.Version.Tag()
-	sums, err := get(ctx, client, c.Source.DownloadURL+tag+"/"+SumsFile, MaxSumsSize, false)
-	if err != nil {
-		return nil, err
-	}
-	sum, err := ParseSums(sums, file)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", tag, err)
-	}
+	asset := choice.Files[file]
 	return &Offer{
 		Version: choice.Version,
 		Preview: !choice.Version.Stable(),
-		Notes:   Notes(choice.Release.Body),
+		Notes:   Notes(choice.Notes),
 		PageURL: c.Source.PageURL + tag,
 		File:    file,
 		FileURL: c.Source.DownloadURL + tag + "/" + file,
-		SHA256:  sum,
-		Size:    choice.Size,
+		SHA256:  asset.SHA256,
+		Size:    asset.Size,
 	}, nil
 }
 
@@ -367,16 +390,12 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("%s: HTTP %d", e.address, e.code)
 }
 
-func get(ctx context.Context, client *http.Client, address string, limit int64, api bool) ([]byte, error) {
+func get(ctx context.Context, client *http.Client, address string, limit int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("User-Agent", "Crown-updater")
-	if api {
-		request.Header.Set("Accept", "application/vnd.github+json")
-		request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
