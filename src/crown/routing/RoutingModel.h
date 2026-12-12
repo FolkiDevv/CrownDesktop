@@ -123,6 +123,10 @@ namespace Crown::Routing {
     QString CanonicalDomain(const QString &text);
     // An absolute path of a program file: C:\..., \\server\... on Windows, /... elsewhere; no control characters.
     bool IsProgramPath(const QString &path);
+    // Whether a folder rule for this folder stays with one app: not one of broad (a home or a profile folder, compared
+    // without case for Windows paths), and at least three parts deep on Windows (C:\Program Files\Discord,
+    // \\server\share\app) and two elsewhere (/opt/app). A drive's root or D:\Portable would catch every program in it.
+    bool IsNarrowFolder(const QString &folder, const QStringList &broad);
 
     // What the composition needs from Throne: whether the client's built-in rule-set list knows a name (else the rule
     // set goes by URL), and the process_path_regex for a program whose folder changes with updates (empty for one
@@ -137,7 +141,8 @@ namespace Crown::Routing {
     bool IsLeadingServiceRule(const QJsonObject &rule);
 
     // The rules of «Умный», in Throne's share format (RouteRule::to_share_json): the base's leading service rules, then
-    // «Свои правила» (programs by path, programs by folder, sites; «Напрямую» before «Через VPN» in each), then the
+    // «Свои правила» (programs by path, programs by folder, sites; «Напрямую» before «Через VPN» in each, a deeper site
+    // before the site it belongs to), then the
     // services in the list's order at their switches' directions, then the rest of the base (Russian sites direct; the
     // profile's default sends the rest through the VPN). Rule names are unique.
     QJsonArray ComposeRules(const QJsonArray &baseRules, const ServiceList &list, const Choices &choices, const QList<OwnRule> &own,

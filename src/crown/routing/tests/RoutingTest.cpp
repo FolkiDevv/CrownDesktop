@@ -253,6 +253,36 @@ private slots:
         QVERIFY(!IsProgramPath(QStringLiteral("C:\\Games\\game") + QChar(0x202E) + QStringLiteral("exe.exe")));
     }
 
+    void aDeeperSiteGoesBeforeItsParent() {
+        const QList<OwnRule> own = {
+            {OwnRule::Kind::Domain, Direction::Direct, "google.com"},
+            {OwnRule::Kind::Domain, Direction::Vpn, "mail.google.com"},
+            {OwnRule::Kind::Domain, Direction::Direct, "docs.google.com"},
+            {OwnRule::Kind::Domain, Direction::Vpn, "example.com"},
+        };
+        const auto rules = ComposeRules({}, {}, {}, own, hooks());
+        QCOMPARE(names(rules), (QStringList{"Own rules: sites direct", "Own rules: sites through the VPN", "Own rules: sites direct (2)",
+                                            "Own rules: sites through the VPN (2)"}));
+        QCOMPARE(rules.at(0).toObject().value("domain_suffix").toArray(), (QJsonArray{"docs.google.com"}));
+        QCOMPARE(rules.at(1).toObject().value("domain_suffix").toArray(), (QJsonArray{"mail.google.com"}));
+        QCOMPARE(rules.at(2).toObject().value("domain_suffix").toArray(), (QJsonArray{"google.com"}));
+        QCOMPARE(rules.at(3).toObject().value("domain_suffix").toArray(), (QJsonArray{"example.com"}));
+    }
+
+    void folderRulesStayNarrow() {
+        const QStringList broad = {"C:\\Users\\me", "C:\\Users\\me\\AppData\\Local", "C:\\Users\\me\\AppData\\Local\\Programs", "/home/me"};
+        for (const char *wide : {"D:", "D:\\Portable", "C:\\Program Files", "/opt", "/", "\\\\srv\\share", "c:\\users\\ME\\appdata\\local",
+                                 "C:\\Users\\me\\AppData\\Local\\Programs", "/home/me", "C:/Apps/Discord", ""}) {
+            QVERIFY2(!IsNarrowFolder(QString::fromUtf8(wide), broad), wide);
+        }
+        for (const char *narrow : {"C:\\Program Files\\Discord", "C:\\Users\\me\\AppData\\Local\\Discord", "/opt/app", "\\\\srv\\share\\app",
+                                   "/home/me/apps"}) {
+            QVERIFY2(IsNarrowFolder(QString::fromUtf8(narrow), broad), narrow);
+        }
+        // On Linux a path's case counts.
+        QVERIFY(IsNarrowFolder(QStringLiteral("/home/Me"), broad));
+    }
+
     void storedListIsChecked() {
         QJsonObject json = ServiceListToJson(sampleList());
         QJsonArray services = json.value("services").toArray();

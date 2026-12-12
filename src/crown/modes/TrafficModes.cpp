@@ -90,8 +90,9 @@ namespace {
 
     // «Умный» (#163): Bypass_Russia with «Свои правила» and the «Сервисы маршрутизации» put in (Routing::ComposeRules),
     // built through the share format as the whitelist profile is. nullptr with *error when the link of Bypass_Russia does
-    // not parse; Bypass_Russia alone when the additions do not (the mode keeps working).
-    std::shared_ptr<Configs::RouteProfile> crownSmartTemplate(QString *error) {
+    // not parse; Bypass_Russia alone when the additions do not (the mode keeps working). *note: what to log when this
+    // template is written, empty when all went in.
+    std::shared_ptr<Configs::RouteProfile> crownSmartTemplate(QString *error, QString *note = nullptr) {
         auto base = Crown::SmartRoute::Parse(Crown::SmartRoute::CurrentLink(), crownSmartRouteName(), error);
         if (base == nullptr) return nullptr;
         QJsonArray baseRules;
@@ -100,9 +101,7 @@ namespace {
         }
         const Crown::Routing::ComposeHooks hooks{
             [](const QString &name) { return !Configs::rule_set_list_url(name).isEmpty(); },
-            [](const QString &path) {
-                return Configs::ProcessRules::HasVersionedFolder(path) ? Configs::ProcessRules::FolderPattern(path) : QString();
-            },
+            [](const QString &path) { return Crown::Routing::RoutingSettings::ProgramPattern(path); },
         };
         const auto *routing = Crown::Routing::RoutingSettings::instance();
         const QJsonObject share{
@@ -118,24 +117,29 @@ namespace {
         auto profile = Configs::RouteProfile::FromShareInput(QString::fromUtf8(QJsonDocument(share).toJson(QJsonDocument::Compact)),
                                                              &fatal, &warnings, &wasOldArray, false);
         if (profile == nullptr) {
-            MW_show_log(QStringLiteral("[Crown] Services and own rules left out of the smart mode: %1").arg(fatal));
+            if (note != nullptr) *note = QStringLiteral("[Crown] Services and own rules left out of the smart mode: %1").arg(fatal);
             return base;
         }
         // A value the core cannot match is dropped with a warning; the others only warn (a path in another letter case).
-        if (!warnings.isEmpty()) MW_show_log(QStringLiteral("[Crown] Services and own rules of the smart mode: %1").arg(warnings.trimmed()));
+        // The count only: the values are the user's programs and sites.
+        if (const auto count = warnings.trimmed().split(u'\n', Qt::SkipEmptyParts).size(); count > 0 && note != nullptr) {
+            *note = QStringLiteral("[Crown] Services and own rules of the smart mode: %1 warnings, values left out or adjusted").arg(count);
+        }
         profile->id = -1;
         return profile;
     }
 
     Crown::ManagedRoutes::Ensured crownEnsureSmart() {
         QString error;
-        const auto desired = crownSmartTemplate(&error);
+        QString note;
+        const auto desired = crownSmartTemplate(&error, &note);
         if (desired == nullptr) {
             qWarning() << "crown traffic modes: the smart routing profile does not parse:" << error;
             return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of the smart mode is damaged.")};
         }
         const auto ensured = Crown::ManagedRoutes::Ensure(Crown::TrafficModes::SmartRouteKey, *desired);
         if (ensured.id >= 0) Crown::CrownSettings::instance()->setValue(kCrownSmartTemplateKey, crownSmartDigest(*desired));
+        if (ensured.changed && !note.isEmpty()) MW_show_log(note);
         return ensured;
     }
 

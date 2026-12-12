@@ -1,6 +1,7 @@
 #include "src/crown/routing/RoutingSettings.h"
 
 #include <QDir>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QtDebug>
 
@@ -50,6 +51,30 @@ namespace {
     }
 
     // Asks the core on a worker thread (the call blocks) and stores the answer on the main thread.
+    // Folders that hold the programs of many apps: a folder rule there would catch all of them.
+    QStringList crownBroadFolders() {
+        QStringList dirs;
+        for (const auto location : {QStandardPaths::HomeLocation, QStandardPaths::DesktopLocation, QStandardPaths::DownloadLocation,
+                                    QStandardPaths::DocumentsLocation, QStandardPaths::TempLocation}) {
+            dirs << QStandardPaths::writableLocation(location);
+        }
+#ifdef Q_OS_WIN
+        const QString local = qEnvironmentVariable("LOCALAPPDATA");
+        dirs << qEnvironmentVariable("APPDATA") << local << (local.isEmpty() ? QString() : local + QStringLiteral("\\Programs"));
+#endif
+        for (auto &dir : dirs) {
+            dir = QDir::toNativeSeparators(dir);
+            while (dir.size() > 1 && (dir.endsWith(u'\\') || dir.endsWith(u'/'))) dir.chop(1);
+        }
+        return dirs;
+    }
+
+    // The same rule for the core: one program path, or one folder pattern.
+    QString crownProgramMatcher(const QString &path) {
+        const QString pattern = RoutingSettings::ProgramPattern(path);
+        return pattern.isEmpty() ? path : pattern;
+    }
+
     void crownFetchRoutingServices() {
         runOnNewThread([] {
             bool rpcOK = false;
@@ -158,8 +183,11 @@ namespace Crown::Routing {
         const QString value = programPath(path, error);
         if (value.isEmpty()) return false;
         auto rules = ownRules();
+        // Another version of a program in a covered folder is the same rule: it takes the new path and direction.
+        const QString matcher = crownProgramMatcher(value);
         for (auto &rule : rules) {
-            if (rule.kind == OwnRule::Kind::Program && rule.value == value) {
+            if (rule.kind == OwnRule::Kind::Program && crownProgramMatcher(rule.value) == matcher) {
+                rule.value = value;
                 rule.direction = direction;
                 return storeOwnRules(rules, error);
             }
@@ -195,9 +223,10 @@ namespace Crown::Routing {
             return false;
         }
         rules[at].value = value;
-        // The new file may already have a rule of its own: the one chosen again takes its place.
+        // The new file may already have a rule of its own (its path or its folder): the one chosen again takes its place.
+        const QString matcher = crownProgramMatcher(value);
         for (qsizetype i = rules.size() - 1; i >= 0; --i) {
-            if (i != at && rules[i].kind == OwnRule::Kind::Program && rules[i].value == value) rules.removeAt(i);
+            if (i != at && rules[i].kind == OwnRule::Kind::Program && crownProgramMatcher(rules[i].value) == matcher) rules.removeAt(i);
         }
         return storeOwnRules(rules, error);
     }
@@ -212,7 +241,12 @@ namespace Crown::Routing {
         if (!Configs::ProcessRules::HasVersionedFolder(path)) return {};
         QString folder;
         Configs::ProcessRules::FolderPattern(path, &folder);
+        if (Configs::ProcessRules::IsSharedFolder(folder) || !IsNarrowFolder(folder, crownBroadFolders())) return {};
         return folder;
+    }
+
+    QString RoutingSettings::ProgramPattern(const QString &path) {
+        return CoveredFolder(path).isEmpty() ? QString() : Configs::ProcessRules::FolderPattern(path);
     }
 
     bool RoutingSettings::storeFromCore(const ServiceList &list) {

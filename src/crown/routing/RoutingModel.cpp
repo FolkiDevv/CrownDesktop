@@ -277,6 +277,17 @@ namespace Crown::Routing {
         return path.startsWith(u'/') && path.size() > 1;
     }
 
+    bool IsNarrowFolder(const QString &folder, const QStringList &broad) {
+        if (!IsProgramPath(folder)) return false;
+        const bool windows = !folder.startsWith(u'/');
+        const auto same = windows ? Qt::CaseInsensitive : Qt::CaseSensitive;
+        for (const auto &dir : broad) {
+            if (!dir.isEmpty() && folder.compare(dir, same) == 0) return false;
+        }
+        const auto parts = folder.split(windows ? u'\\' : u'/', Qt::SkipEmptyParts);
+        return parts.size() >= (windows ? 3 : 2);
+    }
+
     bool IsLeadingServiceRule(const QJsonObject &rule) {
         const QString action = rule.value(QStringLiteral("action")).toString();
         static const QStringList service = {QStringLiteral("hijack-dns"), QStringLiteral("sniff"), QStringLiteral("resolve"),
@@ -304,11 +315,12 @@ namespace Crown::Routing {
 
         // «Свои правила»: a program's path before a folder (a file of the folder may have the other direction), programs
         // before sites (the program's own choice covers every site it opens).
-        QStringList paths[2], folders[2], domains[2];
+        QStringList paths[2], folders[2];
+        QList<OwnRule> sites;
         for (const auto &rule : own) {
             const int at = rule.direction == Direction::Direct ? 0 : 1;
             if (rule.kind == OwnRule::Kind::Domain) {
-                if (!domains[at].contains(rule.value)) domains[at] << rule.value;
+                sites << rule;
                 continue;
             }
             const QString pattern = hooks.folderPattern ? hooks.folderPattern(rule.value) : QString();
@@ -330,10 +342,21 @@ namespace Crown::Routing {
             const QString name = at == 0 ? text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: program folders direct")) : text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: program folders through the VPN"));
             out << routingRule(used, name, order[at], QStringLiteral("process_path_regex"), folders[at]);
         }
-        for (const int at : {0, 1}) {
-            if (domains[at].isEmpty()) continue;
-            const QString name = at == 0 ? text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: sites direct")) : text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: sites through the VPN"));
-            out << routingRule(used, name, order[at], QStringLiteral("domain_suffix"), domains[at]);
+        // A site covers its subdomains, so a deeper one goes first (mail.example.com through the VPN ahead of example.com
+        // direct); sites of one depth never overlap, and those of a direction share a rule.
+        std::stable_sort(sites.begin(), sites.end(), [](const OwnRule &a, const OwnRule &b) {
+            const auto depthA = a.value.count(u'.'), depthB = b.value.count(u'.');
+            if (depthA != depthB) return depthA > depthB;
+            return a.direction == Direction::Direct && b.direction != Direction::Direct;
+        });
+        for (qsizetype from = 0; from < sites.size();) {
+            const Direction direction = sites[from].direction;
+            QStringList domains;
+            for (; from < sites.size() && sites[from].direction == direction; ++from) {
+                if (!domains.contains(sites[from].value)) domains << sites[from].value;
+            }
+            const QString name = direction == Direction::Direct ? text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: sites direct")) : text(QT_TRANSLATE_NOOP("Crown::Routing", "Own rules: sites through the VPN"));
+            out << routingRule(used, name, direction, QStringLiteral("domain_suffix"), domains);
         }
 
         // «Сервисы маршрутизации», in the list's order.

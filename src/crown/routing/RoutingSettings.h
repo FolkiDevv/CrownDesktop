@@ -51,8 +51,11 @@ namespace Crown::Routing {
         bool removeOwnRule(const OwnRule &rule, QString *error = nullptr);
 
         // For a program rule: the install folder the rule covers when the program's folder changes with updates (the
-        // rule then matches every program in it, ProcessRules::FolderPattern); empty when it matches the file alone.
+        // rule then matches every program in it, ProcessRules::FolderPattern); empty when it matches the file alone,
+        // also when that folder would be too wide (a drive's root, Program Files, the user's profile folders).
         static QString CoveredFolder(const QString &path);
+        // The process_path_regex of a program rule that covers its folder, else empty (the rule matches the path).
+        static QString ProgramPattern(const QString &path);
 
         // Keeps the core's answer; true when the stored list changed. The profile of «Умный» follows it when the classic
         // interface did not change the profile (TrafficModes::syncSmartRoute), from the next connection.
