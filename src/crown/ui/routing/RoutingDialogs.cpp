@@ -283,7 +283,12 @@ namespace Crown::Ui {
         list->setWidget(body);
         dialog->contentLayout()->addWidget(list, 1);
 
-        const auto filter = [search, status, body, list] {
+        // Why the list may be short (the core is not running), kept above the search result.
+        auto problem = std::make_shared<QString>();
+        // Until the programs come, the status says «Ищем программы…».
+        auto loaded = std::make_shared<bool>(false);
+        const auto filter = [search, status, body, list, problem, loaded] {
+            if (!*loaded) return;
             int shown = 0, total = 0;
             // The rows are the body's only Pressable children (CrownProgramRow has no Q_OBJECT of its own).
             for (auto *child : body->findChildren<Pressable *>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -293,10 +298,12 @@ namespace Crown::Ui {
                 ++total;
                 if (match) ++shown;
             }
-            if (total > 0) {
-                status->setText(shown == 0 ? tr("Nothing found. A program not in the list can be chosen as a file.") : QString());
-                status->setVisible(shown == 0);
-            }
+            QStringList notes;
+            if (!problem->isEmpty()) notes << *problem;
+            if (total == 0) notes << tr("No programs yet. Choose the program's file.");
+            else if (shown == 0) notes << tr("Nothing found. A program not in the list can be chosen as a file.");
+            status->setText(notes.join(u'\n'));
+            status->setVisible(!notes.isEmpty());
             list->updateGeometry();
         };
         QObject::connect(search, &QLineEdit::textChanged, dialog, filter);
@@ -318,9 +325,9 @@ namespace Crown::Ui {
         dialog->addButton(tr("Cancel"));
 
         const QPointer<InWindowDialog> alive = dialog;
-        runOnNewThread([alive, window, fix, direction, rows, body, status, filter] {
+        runOnNewThread([alive, window, fix, direction, rows, body, problem, loaded, filter] {
             auto snapshot = crownCollectPrograms();
-            runOnUiThread([alive, window, fix, direction, rows, body, status, filter, snapshot = std::move(snapshot)] {
+            runOnUiThread([alive, window, fix, direction, rows, body, problem, loaded, filter, snapshot = std::move(snapshot)] {
                 if (alive == nullptr) return;
                 for (const auto &program : snapshot.programs) {
                     auto *row = new CrownProgramRow(program, body);
@@ -330,12 +337,9 @@ namespace Crown::Ui {
                         crownApplyProgram(window, fix, *direction, path);
                     });
                 }
-                QStringList notes;
-                if (!snapshot.problem.isEmpty()) notes << snapshot.problem;
-                if (snapshot.programs.isEmpty()) notes << tr("No programs yet. Choose the program's file.");
-                status->setText(notes.join(u'\n'));
-                status->setVisible(!notes.isEmpty());
-                if (!snapshot.programs.isEmpty()) filter();
+                *problem = snapshot.problem;
+                *loaded = true;
+                filter();
             });
         });
         dialog->open(search);
