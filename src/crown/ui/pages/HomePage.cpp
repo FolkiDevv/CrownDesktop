@@ -25,6 +25,8 @@ namespace {
             : QWidget(parent), m_grid(new QGridLayout(this)), m_first(first), m_second(second) {
             m_grid->setContentsMargins(0, 0, 0, 0);
             m_grid->setSpacing(12);
+            // As tall as the taller card: the cards stretch to the row (setSlot), the row itself does not.
+            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
             place(false);
         }
 
@@ -114,6 +116,11 @@ namespace Crown::Ui {
     }
 
     void HomePage::setSlot(Slot slot, QWidget *content) {
+        // Side by side, the two cards are one height (the mockup's .cards grid): a card of a fixed height would keep
+        // its own, lower than a neighbour with a two-line subtitle.
+        if (content != nullptr && (slot == Slot::ServerCard || slot == Slot::ModeCard)) {
+            content->setSizePolicy(content->sizePolicy().horizontalPolicy(), QSizePolicy::Preferred);
+        }
         switch (slot) {
             case Slot::ConnectButton: m_connect->setContent(content); break;
             case Slot::ProblemBanner: m_problem->setContent(content); break;

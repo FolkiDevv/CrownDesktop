@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QImage>
 #include <QLabel>
 #include <QWidget>
 
 #include "src/crown/ui/widgets/Pressable.h"
 
 class QHBoxLayout;
+class QPainter;
 class QVBoxLayout;
 
 namespace Crown::Ui {
@@ -28,9 +30,15 @@ namespace Crown::Ui {
         void paintEvent(QPaintEvent *event) override;
 
     private:
+        void paintFlag(QPainter &p);
+
         QString m_flag;
         QString m_icon;
         bool m_primary = false;
+        // The flag's glyph cut to its ink: emoji fonts (Noto Color Emoji, Twemoji) place the glyph off the centre of
+        // their line box, so AlignCenter text sits low and to the right; the ink box is centred instead.
+        QImage m_flagImage;
+        qreal m_flagImageDpr = 0;
     };
 
     // A row of «Серверы» (the mockup's .row): badge, title, subtitle, a check when chosen, the ping, an optional trailing

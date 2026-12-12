@@ -114,9 +114,13 @@ namespace Crown::Ui {
             m_label = MakeText({}, TextRole::Label, this);
             m_title = MakeText({}, TextRole::Title, this);
             m_subtitle = MakeText({}, TextRole::Sub, this);
+            // The stretches keep the texts in the middle of a card stretched to a taller neighbour (the mockup's
+            // align-items:center); a card of its own height gives them nothing.
+            texts->addStretch(1);
             texts->addWidget(m_label);
             texts->addWidget(m_title);
             texts->addWidget(m_subtitle);
+            texts->addStretch(1);
             m_layout->addLayout(texts, 1);
             m_chevron = new LineIcon(QStringLiteral("chevR"), 22, this);
             m_layout->addWidget(m_chevron, 0, Qt::AlignVCenter);
