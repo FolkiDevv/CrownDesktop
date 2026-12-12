@@ -1,6 +1,7 @@
 #include "src/crown/ui/servers/ServerRows.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -55,10 +56,14 @@ namespace Crown::Ui {
     ServerBadge::ServerBadge(QWidget *parent) : QWidget(parent) {
         setFixedSize(36, 36);
         setAttribute(Qt::WA_TransparentForMouseEvents);
-        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
+            m_flagImage = {};
+            update();
+        });
     }
 
     void ServerBadge::setFlag(const QString &flag) {
+        if (flag != m_flag) m_flagImage = {};
         m_flag = flag;
         m_icon.clear();
         m_primary = false;
@@ -83,12 +88,46 @@ namespace Crown::Ui {
             const QRectF box(9, 9, 18, 18);
             Icons::Paint(p, box, m_icon, m_primary ? c.onPrimary : c.onSurfaceVariant);
         } else if (!m_flag.isEmpty()) {
-            QFont font = p.font();
-            font.setPixelSize(19);
-            p.setFont(font);
-            p.setPen(c.onSurface);
-            p.drawText(QRectF(rect()), Qt::AlignCenter, m_flag);
+            paintFlag(p);
         }
+    }
+
+    void ServerBadge::paintFlag(QPainter &p) {
+        const qreal dpr = devicePixelRatioF();
+        if (m_flagImage.isNull() || m_flagImageDpr != dpr) {
+            // A canvas twice the badge, so a glyph that the font pushes off its box is never cut.
+            const QSizeF canvas(width() * 2.0, height() * 2.0);
+            QImage image((canvas * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(dpr);
+            image.fill(Qt::transparent);
+            {
+                QPainter ip(&image);
+                QFont font = this->font();
+                font.setPixelSize(19);
+                ip.setFont(font);
+                ip.setPen(Colors().onSurface);
+                ip.drawText(QRectF(QPointF(0, 0), canvas), Qt::AlignCenter, m_flag);
+            }
+            int left = image.width(), top = image.height(), right = -1, bottom = -1;
+            for (int y = 0; y < image.height(); ++y) {
+                const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); ++x) {
+                    if (qAlpha(line[x]) == 0) continue;
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                }
+            }
+            if (right < 0) return;
+            m_flagImage = image.copy(left, top, right - left + 1, bottom - top + 1);
+            m_flagImage.setDevicePixelRatio(dpr);
+            m_flagImageDpr = dpr;
+        }
+        // On whole device pixels, so the glyph stays as sharp as it was drawn.
+        const qreal x = std::round((width() * dpr - m_flagImage.width()) / 2.0) / dpr;
+        const qreal y = std::round((height() * dpr - m_flagImage.height()) / 2.0) / dpr;
+        p.drawImage(QPointF(x, y), m_flagImage);
     }
 
     ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)) {
