@@ -380,9 +380,10 @@ namespace Crown {
     }
 
     void ConnectionModel::updateChecks() {
-        // With the window hidden too while an auto selector reports none of its servers answering: the first check that
-        // answers ends the tray's problem then, not the selector's next recheck round (#192).
-        const bool wanted = m_phase == Phase::Protected && (m_homeVisible || m_autoExhausted);
+        // With the window hidden too while an auto selector reports none of its servers answering (counted or not): the
+        // first check that answers ends the tray's problem, not the selector's next recheck round, and a check that fails
+        // again brings it back (#192).
+        const bool wanted = m_phase == Phase::Protected && (m_homeVisible || m_exhaustedGate.reported());
         if (!wanted) {
             if (m_checksRunning) {
                 m_checksRunning = false;
@@ -429,10 +430,23 @@ namespace Crown {
             const auto running = Engine::host()->connection()->runningSnapshot();
             reported = running != nullptr && ServerHealth::Exhausted(selectorState(), running->id);
         }
+        const bool wasReported = m_exhaustedGate.reported();
         const bool exhausted = m_exhaustedGate.report(reported);
-        if (exhausted == m_autoExhausted) return;
+        bool changed = exhausted != m_autoExhausted;
         m_autoExhausted = exhausted;
+        // The selector found a working server (or holds the network down) while the window is hidden: the failures the
+        // hidden checks counted say nothing any more, and no check runs that could clear them.
+        if (wasReported && !reported && !m_homeVisible && m_failures > 0) {
+            m_failures = 0;
+            changed = true;
+        }
+        // The banner names the pick, which the selector may change while none of its servers answers.
+        const auto checked = m_autoExhausted ? checkedProfile() : nullptr;
+        const int pickId = checked != nullptr ? checked->id : -1;
+        if (m_autoExhausted && pickId != m_exhaustedPickId) changed = true;
+        m_exhaustedPickId = pickId;
         updateChecks();
+        if (!changed) return;
         emit problemChanged();
         // The home screen's server card shows no ping of a server that does not answer.
         emit targetChanged();
@@ -478,6 +492,9 @@ namespace Crown {
                 m_autoExhausted = m_exhaustedGate.counts();
             } else if (Configs::Profile::IsUnavailable(*latency)) {
                 ++m_failures;
+                // Down again within the same report of the selector.
+                m_exhaustedGate.failed();
+                m_autoExhausted = m_exhaustedGate.counts();
                 if (const auto profile = Configs::dataManager->profilesRepo->GetProfile(profileId); profile != nullptr) {
                     m_serverName = profile->name;
                 }
@@ -489,8 +506,6 @@ namespace Crown {
             emit problemChanged();
         }
         m_checkTimer->start(m_failures > 0 ? kCheckRetryMs : kCheckIntervalMs);
-        // An answer that ended the selector's report stops the checks of a hidden window.
-        if (m_autoExhausted != exhaustedBefore) updateChecks();
     }
 
     void ConnectionModel::clearRates() {

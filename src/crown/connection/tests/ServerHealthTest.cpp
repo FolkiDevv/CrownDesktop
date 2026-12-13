@@ -77,6 +77,18 @@ private slots:
         QVERIFY(gate.report(true));
     }
 
+    // The server went down again within the same report of the selector: a failed check makes it count again.
+    void failedCheckRearmsTheReport() {
+        ExhaustedGate gate;
+        QVERIFY(gate.report(true));
+        gate.answered();
+        QVERIFY(!gate.report(true));
+        QVERIFY(gate.reported());
+        gate.failed();
+        QVERIFY(gate.counts());
+        QVERIFY(gate.report(true));
+    }
+
     // An answer outside an outage does not wave the next one through.
     void answerBeforeTheOutageDoesNotCount() {
         ExhaustedGate gate;

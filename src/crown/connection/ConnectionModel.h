@@ -164,6 +164,8 @@ namespace Crown {
         // its pick answered since (m_exhaustedGate).
         bool m_autoExhausted = false;
         ServerHealth::ExhaustedGate m_exhaustedGate;
+        // The pick the banner named while m_autoExhausted; -1 for none.
+        int m_exhaustedPickId = -1;
         QString m_serverName;
 
         bool m_homeVisible = false;

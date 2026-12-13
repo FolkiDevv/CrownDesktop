@@ -34,14 +34,18 @@ namespace Crown::ServerHealth {
 
     // Whether the selector's exhausted report counts. The selector rechecks its members in rounds that back off up to
     // minutes apart, so its report outlives the outage: once a check of its pick answered, the report no longer counts
-    // until the selector itself reports a working member again. A later outage counts from then.
+    // until a check of the pick fails again or the selector itself reports a working member.
     class ExhaustedGate {
     public:
         // The monitor's report (Exhausted()); returns counts().
         bool report(bool exhausted);
         // A check of the pick answered.
         void answered();
+        // A check of the pick failed: the report counts again.
+        void failed() { m_answered = false; }
         bool counts() const { return m_exhausted && !m_answered; }
+        // The monitor's last report, counted or not.
+        bool reported() const { return m_exhausted; }
         // A new connection, or none.
         void reset();
 
