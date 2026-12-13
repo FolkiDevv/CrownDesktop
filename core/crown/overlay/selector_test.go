@@ -234,8 +234,12 @@ func change[T any](v T, edit func(*T)) T {
 // A running core with the copy, its «Авто» run as the desktop builds it, in the whitelist mode from the start: the
 // copy picks a server for whitelists before any check, while «Авто» starts on an ordinary one, which here does not
 // answer. Connections of the whitelist rules go through the copy at once.
+//
+// No check answers while the test looks: the first check of «Авто» finds the servers for whitelists alive and moves it
+// there, its last tier, as it should, and that check must not race the test. The probe server holds every check, and
+// neither a check's timeout nor the watch of the selected server ends the hold while the test runs.
 func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
-	probe := probeServer(t)
+	probe := heldProbeServer(t)
 	dead := freePort(t)
 	dir := boxDir(t)
 	content, err := os.ReadFile(fixture)
@@ -243,10 +247,15 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	mixedPort := freePort(t)
-	var applyErr error
+	var (
+		applyErr error
+		rules    []option.Rule
+	)
 	box, cancel, err := boxmain.Create(content, nil, func(options *option.Options) {
 		selector := autoSelector()
 		selector.URL = probe
+		selector.Timeout = selector.Interval
+		selector.WatchInterval = selector.Interval
 		selector.Warm = nil
 		selector.RestoreSelected = new(false)
 		options.Outbounds = []option.Outbound{{Type: C.TypeAutoSelector, Tag: "proxy", Options: selector}}
@@ -274,6 +283,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 		}
 		options.Experimental.CacheFile.Path = filepath.Join(dir, "cache.db")
 		options.Log = &option.LogOptions{Level: "info", Output: filepath.Join(dir, "box.log"), DisableColor: true}
+		rules = options.Route.Rules
 	})
 	if box != nil {
 		t.Cleanup(func() { box.CloseWithTimeout(cancel, 5*time.Second, t.Log, true) })
@@ -285,7 +295,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &started{box: box}
+	s := &started{box: box, rules: rules}
 	if mode := s.mode(t); mode != ModeWhitelist {
 		t.Fatalf("started in %q", mode)
 	}
@@ -300,24 +310,39 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if got := selected("proxy"); got != "ordinary-1" {
 		t.Fatalf("«Авто» starts on %q", got)
 	}
-	// The first connection of the whitelist rules answers through a server for whitelists.
-	echo := echoServer(t)
+	// The first connection of the whitelist rules answers through the copy, on a server for whitelists. Through «Авто»
+	// it would answer too, after its dial to the dead server failed over, so the route is checked as well.
+	_, port, _ := net.SplitHostPort(echoServer(t))
+	echo := net.JoinHostPort("localhost", port)
+	if route := s.route(t, echo); route != "proxy-whitelist" {
+		t.Fatalf("the whitelist rules route %s through %q", echo, route)
+	}
 	if !alive(dialThrough(t, "127.0.0.1:"+strconv.Itoa(int(mixedPort)), echo)) {
 		t.Fatal("no echo through the whitelist rules")
 	}
+	if got, start := selected("proxy-whitelist"), selected("proxy"); got != "wl-1" || start != "ordinary-1" {
+		t.Fatalf("after the connection the copy is on %q and «Авто» on %q", got, start)
+	}
 }
 
-// probeServer answers the selectors' checks with 204.
-func probeServer(t *testing.T) string {
+// heldProbeServer takes the selectors' checks and answers none of them until the test ends.
+func heldProbeServer(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	held := make(chan struct{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-held:
+		case <-r.Context().Done():
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+	// Cleanups run last first: the checks are let go before the server waits for them to finish.
+	t.Cleanup(func() { close(held) })
 	return "http://" + listener.Addr().String() + "/generate_204"
 }
