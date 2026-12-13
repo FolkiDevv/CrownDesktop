@@ -68,6 +68,35 @@ namespace Crown::Ui {
         QString m_text;
     };
 
+    // The chips under the button, centred, in as many rows as the width needs: a narrow window wraps them instead of
+    // cutting the last ones off (#170 added the proxy's address as a fourth). No narrower than the widest chip.
+    class HomeChipRow : public QWidget {
+    public:
+        explicit HomeChipRow(QWidget *parent = nullptr);
+
+        void addChip(HomeChip *chip);
+        // After a chip's text or visibility changed: the rows and this row's height follow.
+        void relayout();
+
+        QSize sizeHint() const override;
+        QSize minimumSizeHint() const override;
+        bool hasHeightForWidth() const override { return true; }
+        int heightForWidth(int width) const override;
+
+    protected:
+        bool event(QEvent *event) override;
+        void resizeEvent(QResizeEvent *event) override;
+
+    private:
+        // The visible chips row by row for this width.
+        QList<QList<HomeChip *>> rows(int width) const;
+        void place();
+
+        QList<HomeChip *> m_chips;
+        // The visible chips and their widths at the last relayout().
+        QList<int> m_shape;
+    };
+
     // The hero of «Главная»: the connect button, the state under it («VPN выключен», «Подключение…», «Защищено» with the
     // time, «Переподключение…»), the speed and the connection method. Driven by Crown::ConnectionModel; it also keeps
     // the status line of the side navigation and tells the model when the home screen is on screen.
@@ -98,6 +127,7 @@ namespace Crown::Ui {
         HomeChip *m_method;
         // The local proxy's address while protected with TUN or the system proxy (#170); «Только прокси» shows it in m_method.
         HomeChip *m_proxy;
+        HomeChipRow *m_chips;
         QTimer *m_clock;
     };
 

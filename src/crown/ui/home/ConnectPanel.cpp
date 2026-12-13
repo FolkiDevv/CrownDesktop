@@ -1,6 +1,7 @@
 #include "src/crown/ui/home/ConnectPanel.h"
 
-#include <QHBoxLayout>
+#include <algorithm>
+
 #include <QLabel>
 #include <QPainter>
 #include <QTimer>
@@ -188,6 +189,106 @@ namespace Crown::Ui {
         paintFocusRing(p, rect(), 8);
     }
 
+    // ---- HomeChipRow ----
+
+    namespace {
+        constexpr int kChipGap = 8;
+        constexpr int kChipHeight = 32;
+
+        // Shown, or will be when the panel is: before the first show every child is hidden, but only an explicit hide counts.
+        bool crownChipShown(const QWidget *chip) {
+            return !chip->isHidden() || !chip->testAttribute(Qt::WA_WState_ExplicitShowHide);
+        }
+    }
+
+    HomeChipRow::HomeChipRow(QWidget *parent) : QWidget(parent) {
+        QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
+    }
+
+    void HomeChipRow::addChip(HomeChip *chip) {
+        chip->setParent(this);
+        m_chips << chip;
+        updateGeometry();
+    }
+
+    QList<QList<HomeChip *>> HomeChipRow::rows(int width) const {
+        QList<QList<HomeChip *>> result;
+        int used = 0;
+        for (auto *chip : m_chips) {
+            if (!crownChipShown(chip)) continue;
+            const int w = chip->sizeHint().width();
+            if (result.isEmpty() || used + kChipGap + w > width) {
+                result.append({chip});
+                used = w;
+            } else {
+                result.last().append(chip);
+                used += kChipGap + w;
+            }
+        }
+        return result;
+    }
+
+    QSize HomeChipRow::sizeHint() const {
+        int width = 0;
+        for (auto *chip : m_chips) {
+            if (crownChipShown(chip)) width += (width > 0 ? kChipGap : 0) + chip->sizeHint().width();
+        }
+        return {width, kChipHeight};
+    }
+
+    QSize HomeChipRow::minimumSizeHint() const {
+        int width = 0;
+        for (auto *chip : m_chips) {
+            if (crownChipShown(chip)) width = std::max(width, chip->sizeHint().width());
+        }
+        return {width, kChipHeight};
+    }
+
+    int HomeChipRow::heightForWidth(int width) const {
+        const auto count = static_cast<int>(rows(width).size());
+        return count == 0 ? 0 : count * kChipHeight + (count - 1) * kChipGap;
+    }
+
+    void HomeChipRow::relayout() {
+        QList<int> shape;
+        for (auto *chip : m_chips) shape << (crownChipShown(chip) ? chip->sizeHint().width() : -1);
+        if (shape == m_shape) return;
+        m_shape = shape;
+        updateGeometry();
+        place();
+    }
+
+    // A chip asked for a new geometry, or the row was shown.
+    bool HomeChipRow::event(QEvent *event) {
+        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show) relayout();
+        return QWidget::event(event);
+    }
+
+    void HomeChipRow::resizeEvent(QResizeEvent *event) {
+        QWidget::resizeEvent(event);
+        place();
+    }
+
+    void HomeChipRow::place() {
+        // The height for this width, held as the minimum too: a parent that does not ask heightForWidth still gives it.
+        const int height = heightForWidth(width());
+        if (minimumHeight() != height) setMinimumHeight(height);
+        int y = 0;
+        for (const auto &row : rows(width())) {
+            int rowWidth = -kChipGap;
+            for (auto *chip : row) rowWidth += kChipGap + chip->sizeHint().width();
+            int x = std::max(0, (width() - rowWidth) / 2);
+            for (auto *chip : row) {
+                const QSize size = chip->sizeHint();
+                chip->setGeometry(x, y, size.width(), size.height());
+                x += size.width() + kChipGap;
+            }
+            y += kChipHeight + kChipGap;
+        }
+    }
+
     // ---- ConnectPanel ----
 
     ConnectPanel::ConnectPanel(QWidget *parent)
@@ -199,6 +300,7 @@ namespace Crown::Ui {
           m_up(new HomeChip(QStringLiteral("up"), this)),
           m_method(new HomeChip(QStringLiteral("monitor"), this)),
           m_proxy(new HomeChip(QStringLiteral("plug"), this)),
+          m_chips(new HomeChipRow(this)),
           m_clock(new QTimer(this)) {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 12, 0, 8);
@@ -213,15 +315,11 @@ namespace Crown::Ui {
         layout->addSpacing(2);
         layout->addWidget(m_subtitle);
         layout->addSpacing(16);
-        auto *chips = new QHBoxLayout;
-        chips->setSpacing(8);
-        chips->addStretch(1);
-        chips->addWidget(m_down);
-        chips->addWidget(m_up);
-        chips->addWidget(m_method);
-        chips->addWidget(m_proxy);
-        chips->addStretch(1);
-        layout->addLayout(chips);
+        m_chips->addChip(m_down);
+        m_chips->addChip(m_up);
+        m_chips->addChip(m_method);
+        m_chips->addChip(m_proxy);
+        layout->addWidget(m_chips);
 
         m_down->setClickable(false);
         m_up->setClickable(false);
@@ -353,6 +451,7 @@ namespace Crown::Ui {
         }
         m_down->setVisible(show);
         m_up->setVisible(show);
+        m_chips->relayout();
     }
 
     // The method as crownHomeMethod() sees it. The local proxy's address (#170): in the method's chip with «Только прокси»,
@@ -390,6 +489,7 @@ namespace Crown::Ui {
                 }
                 break;
         }
+        m_chips->relayout();
     }
 
     // «Только прокси» with the port on opens the copy menu; otherwise the method's settings.
