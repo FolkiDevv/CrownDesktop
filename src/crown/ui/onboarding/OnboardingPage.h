@@ -3,6 +3,8 @@
 #include <QList>
 #include <QScrollArea>
 
+#include "src/crown/ui/settings/ConnectionMethod.h"
+
 class QBoxLayout;
 class QLabel;
 class QVBoxLayout;
@@ -64,6 +66,8 @@ namespace Crown::Ui {
         QBoxLayout *m_actions = nullptr;
         bool m_compact = false;
         int m_columns = 0;
+        // The method chosen on the method screen, until «Далее» applies it; each showing starts from the stored one.
+        ConnectionMethod::Method m_chosen = ConnectionMethod::Method::Tun;
     };
 
 }

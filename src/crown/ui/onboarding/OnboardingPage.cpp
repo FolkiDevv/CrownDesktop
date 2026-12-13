@@ -254,12 +254,6 @@ namespace {
         }
     };
 
-    // The method chosen on the screen, until «Далее» applies it.
-    CrownOnbMethod &crownOnbChosen() {
-        static CrownOnbMethod chosen = CrownOnbMethod::Tun;
-        return chosen;
-    }
-
 }
 
 namespace Crown::Ui {
@@ -324,7 +318,7 @@ namespace Crown::Ui {
     void OnboardingPage::showMethod() {
         clearScreen();
         // The stored method: «Далее» applied the choice, and a TUN permission dialog dismissed meanwhile took it back.
-        crownOnbChosen() = ConnectionMethod::Current();
+        m_chosen = ConnectionMethod::Current();
         m_column->setMaximumWidth(kCrownOnbWide);
         auto *screen = new QWidget(m_column);
         auto *layout = new QVBoxLayout(screen);
@@ -343,9 +337,9 @@ namespace Crown::Ui {
         grid->setSpacing(10);
         for (const auto &text : crownOnbMethods()) {
             auto *card = new CrownOnbMethodCard(text, m_cardsHost);
-            card->setChecked(text.method == crownOnbChosen());
+            card->setChecked(text.method == m_chosen);
             connect(card, &Pressable::clicked, this, [this, card] {
-                crownOnbChosen() = card->method();
+                m_chosen = card->method();
                 for (auto *other : std::as_const(m_cards)) static_cast<CrownOnbMethodCard *>(other)->setChecked(other == card);
             });
             m_cards << card;
@@ -359,7 +353,7 @@ namespace Crown::Ui {
         m_actions->addStretch(1);
         auto *next = new TextButton(tr("Next"), TextButton::Style::Filled, actions);
         connect(next, &TextButton::clicked, this, [this] {
-            const CrownOnbMethod chosen = crownOnbChosen();
+            const CrownOnbMethod chosen = m_chosen;
             // As «Настройки»: only a change is applied (a TUN chosen while connected without the right asks for it).
             if (chosen != ConnectionMethod::Current()) ConnectionMethod::Choose(chosen, this);
             CrownSettings::instance()->setValue(Onboarding::MethodDoneKey, true);
@@ -371,7 +365,7 @@ namespace Crown::Ui {
         placeCards();
         verticalScrollBar()->setValue(0);
         for (auto *card : std::as_const(m_cards)) {
-            if (static_cast<CrownOnbMethodCard *>(card)->method() == crownOnbChosen()) card->setFocus(Qt::OtherFocusReason);
+            if (static_cast<CrownOnbMethodCard *>(card)->method() == m_chosen) card->setFocus(Qt::OtherFocusReason);
         }
     }
 
