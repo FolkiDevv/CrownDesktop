@@ -162,10 +162,18 @@ set(CROWN_SOURCES_AUTO_MODE
         src/crown/ui/home/WhitelistZoneCard.cpp
 )
 
-# ---- #42, #45 Tray ----
+# ---- #42, #45, #169 Tray ----
+# The look of the icon, without Qt Widgets (crown_tray_look_test).
+set(CROWN_SOURCES_TRAY_PURE
+        src/crown/ui/tray/TrayLook.h
+        src/crown/ui/tray/TrayLook.cpp
+)
 set(CROWN_SOURCES_TRAY
         src/crown/ui/tray/CrownTray.h
         src/crown/ui/tray/CrownTray.cpp
+        src/crown/ui/tray/TaskbarTheme.h
+        src/crown/ui/tray/TaskbarTheme.cpp
+        ${CROWN_SOURCES_TRAY_PURE}
 )
 
 # ---- #43, #44 Subscriptions ----
@@ -409,7 +417,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
         ${CROWN_SOURCES_NOTICES}
 )
-target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
+target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 
 # The settings snapshot test (CROWN_TESTS, above), run by ctest: `cmake --build build --target crown_snapshot_test`,
 # `ctest --test-dir build`. It builds only the pure sources it covers, without the app.
@@ -478,10 +486,24 @@ if (CROWN_TESTS)
     set_property(TARGET crown_local_proxy_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_local_proxy_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_local_proxy_test COMMAND crown_local_proxy_test)
+
+    # The tray icon's look by state, method and taskbar, and its pictures (#169): `cmake --build build --target crown_tray_look_test`.
+    qt_add_executable(crown_tray_look_test
+            src/crown/ui/tray/tests/TrayLookTest.cpp
+            ${CROWN_SOURCES_TRAY_PURE}
+            res/crown/tray/tray.qrc
+    )
+    target_include_directories(crown_tray_look_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_tray_look_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    set_property(TARGET crown_tray_look_test PROPERTY AUTOMOC ON)
+    set_property(TARGET crown_tray_look_test PROPERTY AUTORCC ON)
+    set_target_properties(crown_tray_look_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_tray_look_test COMMAND crown_tray_look_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.
 set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp src/crown/telemetry/CrashRecord.cpp
+        src/crown/ui/tray/TaskbarTheme.cpp
         PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 if (CROWN_UPDATE_TEST_SOURCE)
     target_compile_definitions(Throne PRIVATE CROWN_UPDATE_TEST_SOURCE)
