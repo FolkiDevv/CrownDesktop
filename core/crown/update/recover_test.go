@@ -662,3 +662,40 @@ func TestRecoverLeavesStagesOthersCanWrite(t *testing.T) {
 		t.Fatalf("Crown is %q", data)
 	}
 }
+
+// TestRecoverRestartsOnce: a rollback whose stage could not be removed (killed, or the removal failed) leaves nothing to
+// put back; the next run says so, and Crown does not restart again.
+func TestRecoverRestartsOnce(t *testing.T) {
+	needSymlinks(t)
+	noSync(t)
+	archive, sum := killArchive(t)
+	target := killInstall(t)
+	before := snapshot(t, target)
+	seen := false
+	for m := 1; ; m++ {
+		target := killInstall(t)
+		killAt(t, 30)
+		if survives(func() { Install("linux-x64", archive, sum, target) }) {
+			t.Fatal("not killed")
+		}
+		killAt(t, m)
+		if survives(func() { Recover("linux-x64", target) }) {
+			break
+		}
+		killAt(t, 0)
+		stages, _ := filepath.Glob(filepath.Join(target, ".crown-update-[0-9]*"))
+		if len(stages) != 1 || !equalTrees(withoutStages(snapshot(t, target)), before) {
+			continue
+		}
+		// Everything is back and the stage is still there.
+		seen = true
+		var out bytes.Buffer
+		if code := RunRecover([]string{"linux-x64", target}, &out); code != RecoverOK {
+			t.Fatalf("recovery killed at %d, run again: exit %d: %s", m, code, out.String())
+		}
+		sameTree(t, snapshot(t, target), before)
+	}
+	if !seen {
+		t.Fatal("no kill left the old files back with the stage still there")
+	}
+}
