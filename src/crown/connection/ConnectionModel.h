@@ -159,8 +159,10 @@ namespace Crown {
         QString m_startError;
         int m_failures = 0;
         bool m_serverProblemHidden = false;
-        // While protected: the running auto selector reports that none of its servers answers (#192).
+        // While protected: the running auto selector reports that none of its servers answers (#192), and no check of
+        // its pick answered since (m_exhaustedGate).
         bool m_autoExhausted = false;
+        ServerHealth::ExhaustedGate m_exhaustedGate;
         QString m_serverName;
 
         bool m_homeVisible = false;

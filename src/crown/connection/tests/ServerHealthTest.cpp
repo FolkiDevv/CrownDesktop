@@ -6,6 +6,7 @@
 
 using Crown::ServerHealth::CheckedId;
 using Crown::ServerHealth::Exhausted;
+using Crown::ServerHealth::ExhaustedGate;
 using Crown::ServerHealth::NotResponding;
 using Crown::ServerHealth::SelectorState;
 
@@ -61,6 +62,29 @@ private slots:
         QVERIFY(NotResponding(2, false, false));
         QVERIFY(NotResponding(0, true, false));
         QVERIFY(NotResponding(1, true, false));
+    }
+
+    // The selector's report outlives the outage by its recheck rounds: a check of the pick that answers ends it.
+    void answeredCheckEndsTheReport() {
+        ExhaustedGate gate;
+        QVERIFY(gate.report(true));
+        gate.answered();
+        QVERIFY(!gate.counts());
+        // The selector still reports it until its next round.
+        QVERIFY(!gate.report(true));
+        // It recovered; a later outage counts again.
+        QVERIFY(!gate.report(false));
+        QVERIFY(gate.report(true));
+    }
+
+    // An answer outside an outage does not wave the next one through.
+    void answerBeforeTheOutageDoesNotCount() {
+        ExhaustedGate gate;
+        gate.answered();
+        QVERIFY(gate.report(true));
+        gate.reset();
+        QVERIFY(!gate.counts());
+        QVERIFY(gate.report(true));
     }
 
     void hiddenBannerStaysHidden() {

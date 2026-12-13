@@ -14,6 +14,21 @@ namespace Crown::ServerHealth {
         return -1;
     }
 
+    bool ExhaustedGate::report(bool exhausted) {
+        m_exhausted = exhausted;
+        if (!exhausted) m_answered = false;
+        return counts();
+    }
+
+    void ExhaustedGate::answered() {
+        if (m_exhausted) m_answered = true;
+    }
+
+    void ExhaustedGate::reset() {
+        m_exhausted = false;
+        m_answered = false;
+    }
+
     bool NotResponding(int failures, bool exhausted, bool hidden) {
         return !hidden && (failures >= kFailuresForBanner || exhausted);
     }

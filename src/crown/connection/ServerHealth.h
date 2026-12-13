@@ -32,6 +32,24 @@ namespace Crown::ServerHealth {
     // names; -1 while it has none.
     int CheckedId(int runningId, bool runningIsSelector, int managedPick, const SelectorState &state);
 
+    // Whether the selector's exhausted report counts. The selector rechecks its members in rounds that back off up to
+    // minutes apart, so its report outlives the outage: once a check of its pick answered, the report no longer counts
+    // until the selector itself reports a working member again. A later outage counts from then.
+    class ExhaustedGate {
+    public:
+        // The monitor's report (Exhausted()); returns counts().
+        bool report(bool exhausted);
+        // A check of the pick answered.
+        void answered();
+        bool counts() const { return m_exhausted && !m_answered; }
+        // A new connection, or none.
+        void reset();
+
+    private:
+        bool m_exhausted = false;
+        bool m_answered = false;
+    };
+
     // «Сервер … перестал отвечать» while connected: enough failed checks, or the selector exhausted, unless hidden.
     bool NotResponding(int failures, bool exhausted, bool hidden);
 

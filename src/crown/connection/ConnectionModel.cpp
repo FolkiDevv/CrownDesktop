@@ -320,6 +320,7 @@ namespace Crown {
         m_phase = phase;
         // Read now, not at the monitor's next poll: a connection that ends drops it, a protected one may have it already.
         m_autoExhausted = false;
+        m_exhaustedGate.reset();
         refreshAutoExhausted();
         updateChecks();
         emit phaseChanged();
@@ -421,11 +422,12 @@ namespace Crown {
     }
 
     void ConnectionModel::refreshAutoExhausted() {
-        bool exhausted = false;
+        bool reported = false;
         if (m_phase == Phase::Protected) {
             const auto running = Engine::host()->connection()->runningSnapshot();
-            exhausted = running != nullptr && ServerHealth::Exhausted(selectorState(), running->id);
+            reported = running != nullptr && ServerHealth::Exhausted(selectorState(), running->id);
         }
+        const bool exhausted = m_exhaustedGate.report(reported);
         if (exhausted == m_autoExhausted) return;
         m_autoExhausted = exhausted;
         emit problemChanged();
@@ -462,10 +464,15 @@ namespace Crown {
         if (gen != m_checkGen || !m_checksRunning) return;
         const int failuresBefore = m_failures;
         const bool hiddenBefore = m_serverProblemHidden;
+        const bool exhaustedBefore = m_autoExhausted;
         if (latency.has_value()) {
             if (*latency > 0) {
                 m_failures = 0;
                 m_serverProblemHidden = false;
+                // The server answers: an auto selector's report of none answering ends here, not at its next recheck
+                // round, which may be minutes away.
+                m_exhaustedGate.answered();
+                m_autoExhausted = m_exhaustedGate.counts();
             } else if (Configs::Profile::IsUnavailable(*latency)) {
                 ++m_failures;
                 if (const auto profile = Configs::dataManager->profilesRepo->GetProfile(profileId); profile != nullptr) {
@@ -475,7 +482,9 @@ namespace Crown {
             // kLatencyConnectOnly: an endpoint whose tunnel is up failed the probe, which says nothing either way.
             emit targetChanged();
         }
-        if (m_failures != failuresBefore || m_serverProblemHidden != hiddenBefore) emit problemChanged();
+        if (m_failures != failuresBefore || m_serverProblemHidden != hiddenBefore || m_autoExhausted != exhaustedBefore) {
+            emit problemChanged();
+        }
         m_checkTimer->start(m_failures > 0 ? kCheckRetryMs : kCheckIntervalMs);
     }
 
