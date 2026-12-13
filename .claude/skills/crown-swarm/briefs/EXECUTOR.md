@@ -58,7 +58,7 @@ Fix a red build or test yourself.
 What proves the issue depends on its kind:
 
 - `go`: the unit tests. A live run only when the issue's criteria describe app behaviour.
-- `ui`: the built app on the host, portable, under `ui-lock` (`COMMON.md` rules 5 and 6).
+- `ui`: the built app in a test VM (`reference/TEST-VM.md`), never on the host (`COMMON.md` rules 5 and 6).
 - `system`: the app in a test VM (`reference/TEST-VM.md`). Take the VM lock only for the run itself.
 
 Run it through a subagent: `Agent` with `model: "sonnet"`, `effort: "high"`, and `LIVE-CHECK.md` from this folder as
@@ -67,8 +67,12 @@ its brief. Give it the exact steps, what each step must show, the build path, th
 `$RUN/issues/<N>/live-check.md`. A failure there is rework for you: find the cause, fix it, rebuild, and run the
 failed steps again plus one control run of the main scenario.
 
-If the VMs are not ready (`READY` missing) or stay busy for more than 30 minutes, do the host-safe part, and list
-the exact VM scenarios in the PR under "Не проверено вживую".
+If the VMs are not ready (`READY` missing) or stay busy for more than 30 minutes, finish build and unit tests, and
+list the exact VM scenarios in the PR under "Не проверено вживую". Never fall back to running the app on the host.
+
+The live check must be on the commit you merge. After it, a commit that changes the app's code, a refactor included,
+gets a short control run in a VM on the new head before the merge. A rebase that `git range-diff` shows identical in
+`src/`, `core/` and `res/` does not.
 
 ## 6. Review
 
@@ -94,7 +98,8 @@ PR into `dev` with the `file-pr` skill:
 
 Then follow `reference/PR-GATE.md` to the merge: CI, the PR-Agent verdict, a thread answer for every finding,
 `DIRTY` checks while you wait. Merge yourself only as the owner's answers allow. If a merge needs the coordinator
-(`--admin`, sensitive paths, only the bot's general verdict left), end the turn with the final status line.
+(`--admin`, sensitive paths, only the bot's general verdict left), end the turn with the final status line. Waiting
+on CI or the bot is not a reason to end the turn (`COMMON.md` rule 3).
 
 ## 8. Rework and rebase
 

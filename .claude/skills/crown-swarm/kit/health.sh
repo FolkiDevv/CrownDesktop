@@ -24,10 +24,6 @@ for l in "$CROWN_TESTVM_STATE"/lock*; do
   echo "$m VM $(basename "$l"): $a min  $(cat "$l/owner" 2>/dev/null)"
 done
 [ -f "$CROWN_TESTVM_STATE/READY" ] || echo "!! no $CROWN_TESTVM_STATE/READY: test VMs are not ready"
-if [ -d "$CROWN_UI_LOCK" ]; then
-  a=$(age_min "$CROWN_UI_LOCK"); m="  "; [ "$a" -ge 15 ] && m="!!"
-  echo "$m host ui-lock: $a min  $(cat "$CROWN_UI_LOCK/owner" 2>/dev/null)"
-fi
 
 echo "-- processes"
 procs=$(tasklist //FO CSV //NH 2>/dev/null | tr -d '\r')

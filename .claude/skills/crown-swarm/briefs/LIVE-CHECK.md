@@ -1,7 +1,7 @@
 # Live-check brief
 
 You run a built CrownDesktop and report what you saw. The executor that started you gives: the issue, the build
-path, the place (host or VM), the steps with what each must show, the stand, the evidence folder, and a time limit.
+path, the VM, the steps with what each must show, the stand, the evidence folder, and a time limit.
 Read `COMMON.md` in this folder first: its rules 5 to 9 bind you most.
 
 Observe and measure; leave the code alone. A step you cannot run, or whose result you cannot tell, is "not verified"
@@ -9,13 +9,8 @@ with the reason, never a PASS.
 
 ## Where it runs
 
-- **Host** (`ui` checks that change nothing in the system): the portable build from
-  `<worktree>/build-crown/deployment/windows-amd64/Crown.exe`, started by `$KIT/build-crown.sh <wt> run`, which prints
-  its PID. Take `bash "$KIT/ui-lock.sh" take <issue>` before the first click or screenshot and drop it right after the
-  series, on failure too. Before each click, check that the window under it belongs to your PID. Close your windows
-  by PID at the end (the app's close button only hides it to the tray), and the child `ThroneCore.exe` you started
-  with it (`Get-CimInstance Win32_Process -Filter "ParentProcessId=<PID>"`).
-- **VM** (anything that changes the system): follow `reference/TEST-VM.md`. Take the lock (`vm-lock <issue>`) for
+Only in a test VM, UI checks included: follow `reference/TEST-VM.md`. Never start `Crown.exe` or `ThroneCore.exe`
+on the host, and never click or capture the host desktop (owner's order). Take the lock (`vm-lock <issue>`) for
   the run only, `vm-reset` first, `vm-unlock` at the end, on failure too (`trap`).
 
 ## Stands

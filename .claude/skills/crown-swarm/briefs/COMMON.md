@@ -25,21 +25,20 @@ Write notes and reports in English. Write text for people (commits, PR title and
    report, the PR link) goes to a file or to git right away.
 3. **Wait actively.** A background build or `gh run watch` you start does not reliably wake a delegated thread: four
    executors once slept 3.5 hours on finished builds. Run long commands in the foreground (Bash timeout up to
-   600000, repeated if needed), or wait with `t3_background_wait` on the task id, or a Monitor `until` loop. End a
-   turn only with a status line, never with "waiting for the build".
+   600000, repeated if needed), or wait with `t3_background_wait` on the task id, or a Monitor `until` loop. The
+   same goes for CI and the PR-Agent bot: waiting on them is part of your task (`reference/PR-GATE.md`). End a turn
+   only with the final status line, a question to the owner, or the time limit; never with "waiting for the build",
+   "waiting for CI" or "waiting for the bot".
 4. **Time limit.** The task names one. When it runs out, write down what is done and what is left, and end the turn
    with that.
 5. **The host belongs to the owner.** Their VPN runs here: an installed Crown in `C:\Program Files\Crown` (with its
    service and `ThroneCore.exe`) or Throne, on `127.0.0.1:2080`.
    - Stop only processes you started, by their PID. Never by name (`taskkill /IM`, `Stop-Process -Name`).
-   - Run dev builds portable: config next to the exe. Never with `-appdata`: that is the owner's real profile.
-   - In a dev build on the host, leave Start, system proxy and TUN alone, and move its mixed port off 2080 before
-     any connection test.
-   - Everything that changes the system (proxy, TUN, the service, installer, autostart, firewall, registry outside
-     the app's own key, elevation) runs in a test VM (`reference/TEST-VM.md`), never on the host.
-6. **One desktop.** Live UI actions on the host (clicks, typing, screen captures, UIA) happen only under
-   `bash "$KIT/ui-lock.sh" take <issue>`, for one series of checks, and `ui-lock.sh drop` right after, on failure too.
-   Test VMs have their own desktops and their own locks.
+   - **The app never runs on the host** (owner's order): no `Crown.exe` or `ThroneCore.exe` of any build, portable
+     or not, not even to look at a screen. Builds and unit tests (`go test`, `ctest`) run on the host.
+   - Every live check, UI included, runs in a test VM (`reference/TEST-VM.md`).
+6. **No clicks on the host desktop.** It belongs to the owner. Live UI actions (clicks, typing, screenshots, UIA)
+   happen only inside a test VM, under its VM lock (`vm-ui`, `vm-screenshot`).
 7. **Secrets stay out.** VM credentials, real subscription URLs, server addresses, UUIDs, keys, the telemetry
    secrets, and the device details from a dev stack's `devices` table do not go into code, tests, commits, files in
    `$RUN`, PR texts, or requests to outside services. Test servers are local (`reference/STANDS.md`). Never take

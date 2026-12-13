@@ -14,7 +14,7 @@ load_machine_env() {
     k=${BASH_REMATCH[1]}
     [ -n "${!k:-}" ] || export "$k=${BASH_REMATCH[2]}"
   done < "$f"
-  for k in CROWN_TOOLCHAINS CROWN_SWARM_HOME CROWN_TMP CROWN_BUILD_ROOT CROWN_UI_LOCK CROWN_TESTVM_STATE; do
+  for k in CROWN_TOOLCHAINS CROWN_SWARM_HOME CROWN_TMP CROWN_BUILD_ROOT CROWN_TESTVM_STATE; do
     [ -n "${!k:-}" ] || { echo "$f has no $k" >&2; return 1; }
   done
 }

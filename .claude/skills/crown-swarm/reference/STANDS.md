@@ -10,8 +10,7 @@ keywords and dead servers; subscription headers (traffic, expiry, provider pages
 the manual. It writes a sing-box config for its working servers (`--singbox`), so their pings succeed.
 
 The server host must be a real address of the machine, not `127.0.0.1`: Crown hides loopback servers as a
-provider's placeholders. On the host, the owner's VPN may be up: run this stand in a VM whenever the check connects
-through the servers, and on the host only for screens that do not connect.
+provider's placeholders. The app runs only in a VM, so serve the stand to the VM.
 
 ## Test server in the VM
 
@@ -56,7 +55,10 @@ with a firewall rule for the core exe (`block-loop.ps1`). Events go to `C:\testv
 
 ## Telemetry dev stack (crown-telemetry)
 
-For telemetry, remote changes and support logs. Everything runs on the host and changes nothing system-wide.
+For telemetry, remote changes and support logs. The stack runs on the host and changes nothing system-wide; the app
+that talks to it runs only in a VM. The setup below was written for an app on the same machine (`127.0.0.1`): for a
+VM, use the host's address that the VM reaches, in the URL, the certificate's SAN and `CROWN_TELEMETRY_DOMAINS`, and
+fix this section after the first such run.
 
 **Stack.** A separate worktree of `FolkiDevv/crown-telemetry` (private). Run `dev/gen-secrets.sh`, give `dev/.env`
 its own ports and `docker compose -p <name>` so it does not clash with other stands, `docker compose up --build -d`.
