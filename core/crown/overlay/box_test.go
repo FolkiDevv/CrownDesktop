@@ -41,6 +41,28 @@ func freePort(t *testing.T) uint16 {
 	return uint16(listener.Addr().(*net.TCPAddr).Port)
 }
 
+// mixedAddress is where the mixed inbound of the core that logged last to logPath listens. The inbound takes a free
+// port itself: a port picked ahead and let go can be taken by another socket before the core binds it. The core logs
+// the address synchronously while it starts.
+func mixedAddress(t *testing.T, logPath string) string {
+	t.Helper()
+	content, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const listening = "inbound/mixed[mixed-in]: tcp server started at "
+	address := ""
+	for line := range strings.Lines(string(content)) {
+		if _, at, found := strings.Cut(line, listening); found {
+			address = strings.TrimSpace(at)
+		}
+	}
+	if address == "" {
+		t.Fatalf("the core log names no mixed inbound:\n%s", content)
+	}
+	return address
+}
+
 type started struct {
 	box   *boxmain.Box
 	rules []option.Rule
@@ -66,8 +88,6 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 		t.Fatal(err)
 	}
 	s := &started{log: filepath.Join(dir, "box.log")}
-	mixedPort := freePort(t)
-	s.mixed = "127.0.0.1:" + strconv.Itoa(int(mixedPort))
 	var applyErr error
 	box, cancel, err := boxmain.Create(content, nil, func(options *option.Options) {
 		p := desktopParams()
@@ -87,7 +107,7 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 		for i := range options.Inbounds {
 			switch typed := options.Inbounds[i].Options.(type) {
 			case *option.HTTPMixedInboundOptions:
-				typed.ListenPort = mixedPort
+				typed.ListenPort = 0
 			case *option.DirectInboundOptions:
 				typed.ListenPort = 0 // any free port: nothing here queries it
 			}
@@ -107,6 +127,7 @@ func startOffline(t *testing.T, dir string, initialMode string) *started {
 		t.Fatal(err)
 	}
 	s.box = box
+	s.mixed = mixedAddress(t, s.log)
 	return s
 }
 

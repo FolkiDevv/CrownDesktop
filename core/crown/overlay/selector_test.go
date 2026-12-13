@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -246,7 +245,6 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mixedPort := freePort(t)
 	var (
 		applyErr error
 		rules    []option.Rule
@@ -276,7 +274,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 		for i := range options.Inbounds {
 			switch typed := options.Inbounds[i].Options.(type) {
 			case *option.HTTPMixedInboundOptions:
-				typed.ListenPort = mixedPort
+				typed.ListenPort = 0
 			case *option.DirectInboundOptions:
 				typed.ListenPort = 0
 			}
@@ -317,7 +315,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if route := s.route(t, echo); route != "proxy-whitelist" {
 		t.Fatalf("the whitelist rules route %s through %q", echo, route)
 	}
-	if !alive(dialThrough(t, "127.0.0.1:"+strconv.Itoa(int(mixedPort)), echo)) {
+	if !alive(dialThrough(t, mixedAddress(t, filepath.Join(dir, "box.log")), echo)) {
 		t.Fatal("no echo through the whitelist rules")
 	}
 	if got, start := selected("proxy-whitelist"), selected("proxy"); got != "wl-1" || start != "ordinary-1" {
