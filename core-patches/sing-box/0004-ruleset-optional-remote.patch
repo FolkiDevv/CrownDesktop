@@ -1,4 +1,4 @@
-From a0c661893fcc16cfb99d2ddea3a66b930a70e5be Mon Sep 17 00:00:00 2001
+From 44ba29717d671547ad15d1db246cb5ca60c7abbc Mon Sep 17 00:00:00 2001
 From: FolkiDevv <FolkiDevv@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 13:29:04 +0300
 Subject: [PATCH] rule-set: optional remote rule-set starts empty when its
@@ -13,9 +13,9 @@ then takes effect without a restart. Unset keeps the old behavior.
 ---
  option/rule_set.go                   |  5 +++++
  route/rule/rule_set_optional_test.go | 33 ++++++++++++++++++++++++++++
- route/rule/rule_set_remote.go        | 11 +++++++++-
+ route/rule/rule_set_remote.go        | 12 +++++++++-
  route/rule/rule_set_updater.go       | 30 ++++++++++++++++++++++++-
- 4 files changed, 77 insertions(+), 2 deletions(-)
+ 4 files changed, 78 insertions(+), 2 deletions(-)
  create mode 100644 route/rule/rule_set_optional_test.go
 
 diff --git a/option/rule_set.go b/option/rule_set.go
@@ -74,22 +74,23 @@ index 00000000..fae626cb
 +	require.False(t, required.waitsForFirstLoad())
 +}
 diff --git a/route/rule/rule_set_remote.go b/route/rule/rule_set_remote.go
-index 76b90ada..45281976 100644
+index 76b90ada..c8bf5ae7 100644
 --- a/route/rule/rule_set_remote.go
 +++ b/route/rule/rule_set_remote.go
-@@ -134,7 +134,10 @@ func (s *RemoteRuleSet) StartContext(ctx context.Context, startContext *adapter.
+@@ -134,7 +134,11 @@ func (s *RemoteRuleSet) StartContext(ctx context.Context, startContext *adapter.
  	if s.lastUpdated.IsZero() && !loadedFromInitialPath {
  		err = s.fetch(ctx, true)
  		if err != nil {
 -			return E.Cause(err, "initial rule-set: ", s.tag)
-+			if !s.options.RemoteOptions.Optional {
++			// A cancelled start stays a failed one.
++			if !s.options.RemoteOptions.Optional || ctx.Err() != nil {
 +				return E.Cause(err, "initial rule-set: ", s.tag)
 +			}
 +			s.logger.Warn(E.Cause(err, "initial rule-set: ", s.tag, ", starting empty until a download succeeds"))
  		}
  	}
  	return nil
-@@ -255,6 +258,12 @@ func (s *RemoteRuleSet) Update(ctx context.Context) error {
+@@ -255,6 +259,12 @@ func (s *RemoteRuleSet) Update(ctx context.Context) error {
  	return nil
  }
  

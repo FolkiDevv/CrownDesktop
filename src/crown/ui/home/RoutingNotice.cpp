@@ -44,7 +44,9 @@ namespace Crown::Ui {
             if (const auto *service = list.service(id)) titles << service->title;
         }
         const bool show = !titles.isEmpty() && ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
-        if (QWidget *focused = window()->focusWidget(); !show && focused != nullptr && isAncestorOf(focused)) focused->clearFocus();
+        if (QWidget *focused = window()->focusWidget(); !show && focused != nullptr && (focused == this || isAncestorOf(focused))) {
+            focused->clearFocus();
+        }
         if (auto *slot = qobject_cast<ContentSlot *>(parentWidget())) slot->setVisible(show);
         setVisible(show);
         if (!show) return;

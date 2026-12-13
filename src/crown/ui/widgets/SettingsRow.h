@@ -40,6 +40,8 @@ namespace Crown::Ui {
         void setRoundedCorners(bool top, bool bottom);
 
     protected:
+        // A trailing control whose size hint changed (a part of it shown or hidden) is placed again.
+        bool event(QEvent *event) override;
         void paintEvent(QPaintEvent *event) override;
         void resizeEvent(QResizeEvent *event) override;
         void activate() override;

@@ -179,6 +179,12 @@ namespace Crown::Ui {
         else m_grid->addWidget(m_trailing, 0, 2, Qt::AlignVCenter | Qt::AlignRight);
     }
 
+    bool SettingsRow::event(QEvent *event) {
+        const bool handled = Pressable::event(event);
+        if (event->type() == QEvent::LayoutRequest) placeTrailing();
+        return handled;
+    }
+
     void SettingsRow::resizeEvent(QResizeEvent *event) {
         Pressable::resizeEvent(event);
         placeTrailing();
