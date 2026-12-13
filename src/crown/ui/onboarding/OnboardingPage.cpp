@@ -254,7 +254,7 @@ namespace {
         }
     };
 
-    // The method chosen on the screen: kept between «Назад» and «Далее», applied by «Далее».
+    // The method chosen on the screen, until «Далее» applies it.
     CrownOnbMethod &crownOnbChosen() {
         static CrownOnbMethod chosen = CrownOnbMethod::Tun;
         return chosen;
@@ -288,7 +288,6 @@ namespace Crown::Ui {
     void OnboardingPage::start(Flow flow) {
         m_flow = flow;
         if (flow == Flow::NewInstallation) {
-            crownOnbChosen() = ConnectionMethod::Current();
             showMethod();
         } else {
             showRouting();
@@ -314,13 +313,18 @@ namespace Crown::Ui {
         m_actions = nullptr;
         m_columns = 0;
         while (auto *item = m_screen->takeAt(0)) {
-            if (auto *w = item->widget()) w->deleteLater();
+            if (auto *w = item->widget()) {
+                w->hide();
+                w->deleteLater();
+            }
             delete item;
         }
     }
 
     void OnboardingPage::showMethod() {
         clearScreen();
+        // The stored method: «Далее» applied the choice, and a TUN permission dialog dismissed meanwhile took it back.
+        crownOnbChosen() = ConnectionMethod::Current();
         m_column->setMaximumWidth(kCrownOnbWide);
         auto *screen = new QWidget(m_column);
         auto *layout = new QVBoxLayout(screen);
