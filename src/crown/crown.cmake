@@ -154,6 +154,18 @@ set(CROWN_SOURCES_ROUTING
         src/crown/ui/routing/RoutingDialogs.cpp
 )
 
+# ---- #166 The onboarding: «Как подключаться?» and «Что идёт через VPN» ----
+# Onboarding is pure (Qt Core): crown_onboarding_test builds it alone.
+set(CROWN_SOURCES_ONBOARDING_PURE
+        src/crown/onboarding/Onboarding.h
+        src/crown/onboarding/Onboarding.cpp
+)
+set(CROWN_SOURCES_ONBOARDING
+        ${CROWN_SOURCES_ONBOARDING_PURE}
+        src/crown/ui/onboarding/OnboardingPage.h
+        src/crown/ui/onboarding/OnboardingPage.cpp
+)
+
 # ---- #33 «Авто» through the core: the session, the overlay, the state, the hint outside the whitelist zone ----
 set(CROWN_SOURCES_AUTO_MODE
         src/crown/modes/AutoMode.h
@@ -398,6 +410,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_SERVERS}
         ${CROWN_SOURCES_MODES}
         ${CROWN_SOURCES_ROUTING}
+        ${CROWN_SOURCES_ONBOARDING}
         ${CROWN_SOURCES_AUTO_MODE}
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
@@ -499,6 +512,17 @@ if (CROWN_TESTS)
     set_property(TARGET crown_tray_look_test PROPERTY AUTORCC ON)
     set_target_properties(crown_tray_look_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_tray_look_test COMMAND crown_tray_look_test)
+
+    # The onboarding at start (#166): `cmake --build build --target crown_onboarding_test`.
+    qt_add_executable(crown_onboarding_test
+            src/crown/onboarding/tests/OnboardingTest.cpp
+            ${CROWN_SOURCES_ONBOARDING_PURE}
+    )
+    target_include_directories(crown_onboarding_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_onboarding_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_onboarding_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_onboarding_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_onboarding_test COMMAND crown_onboarding_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.

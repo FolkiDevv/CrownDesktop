@@ -327,6 +327,9 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"import_clipboard_declined", snapSkip(QStringLiteral("digests of the clipboard"))},
             // Subscriptions::NoticeBoard (#44): «Позже» and ✕ of each subscription's message.
             {"subscription_notices", snapSkip(kSnapState)},
+            // Onboarding (#166): whether «Как подключаться?» and «Что идёт через VPN» were passed.
+            {"onboarding_method_done", snapSkip(kSnapState)},
+            {"onboarding_routing_done", snapSkip(kSnapState)},
         };
         return rules;
     }

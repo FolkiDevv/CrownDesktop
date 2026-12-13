@@ -3,6 +3,8 @@
 #include <QElapsedTimer>
 #include <QWidget>
 
+#include "src/crown/ui/onboarding/OnboardingPage.h"
+
 class QStackedWidget;
 
 namespace Crown::Ui {
@@ -36,6 +38,12 @@ namespace Crown::Ui {
         SettingsPage *settingsPage() const { return m_settings; }
         RepairPage *repairPage() const { return m_repair; }
 
+        // The onboarding (#166) over the whole window, the navigation hidden: «Как подключаться?» and «Что идёт через VPN»
+        // after the summary of the first subscription, or «Новый раздел «Маршрутизация»» after an update. While it is on
+        // screen showSection() only remembers the section; its last button opens «Главная» or «Маршрутизация».
+        void startOnboarding(OnboardingPage::Flow flow);
+        bool onboardingShown() const;
+
         // «Починка» (#88) over the current section: from «Что-то не работает?» in «Настройки» and «Починить» in the home
         // problem banner. The navigation keeps that section; «Назад» or a section of the navigation leaves it.
         void showRepair();
@@ -61,6 +69,7 @@ namespace Crown::Ui {
         AddPage *m_add;
         SettingsPage *m_settings;
         RepairPage *m_repair;
+        OnboardingPage *m_onboarding;
         Section m_section = Section::Home;
         QElapsedTimer m_sinceDeactivated;
         bool m_compact = false;

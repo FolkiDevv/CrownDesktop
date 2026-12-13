@@ -24,6 +24,7 @@
 #include "src/crown/servers/ServerCatalog.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/subscriptions/SubscriptionTexts.h"
+#include "src/crown/ui/onboarding/OnboardingPage.h"
 #include "src/crown/ui/widgets/Card.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -159,7 +160,14 @@ namespace Crown::Ui::SubscriptionDialogs {
             dialog->contentLayout()->addWidget(heading);
             for (auto *row : enabled) dialog->contentLayout()->addWidget(row);
         }
-        dialog->addButton(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Done"), {}, TextButton::Style::Filled);
+        // A new installation (#166): «Далее» into «Как подключаться?»; closed another way, the onboarding follows all the same.
+        if (OnboardingPage::MethodPending()) {
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Next"), [] { OnboardingPage::AfterSummary(); },
+                              TextButton::Style::Filled);
+            dialog->setDismissAction([] { OnboardingPage::AfterSummary(); });
+        } else {
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Done"), {}, TextButton::Style::Filled);
+        }
         return dialog;
     }
 

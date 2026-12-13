@@ -1430,6 +1430,185 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::OnboardingPage</name>
+    <message>
+        <source>Administrator permission is needed once</source>
+        <translation>Один раз понадобится разрешение администратора</translation>
+    </message>
+    <message>
+        <source>Games and downloads may go through the VPN too: «Routing» changes that</source>
+        <translation>Игры и загрузки тоже могут пойти через VPN — это правится в «Маршрутизации»</translation>
+    </message>
+    <message>
+        <source>Whole computer (TUN)</source>
+        <translation>Весь компьютер (TUN)</translation>
+    </message>
+    <message>
+        <source>All of the computer&apos;s traffic goes through the VPN.</source>
+        <translation>Через VPN идёт весь трафик компьютера.</translation>
+    </message>
+    <message>
+        <source>Every program works: browsers, messengers, games</source>
+        <translation>Работают все программы: браузеры, мессенджеры, игры</translation>
+    </message>
+    <message>
+        <source>Nothing to set up</source>
+        <translation>Ничего не нужно настраивать</translation>
+    </message>
+    <message>
+        <source>System proxy</source>
+        <translation>Системный прокси</translation>
+    </message>
+    <message>
+        <source>Programs that follow the system&apos;s proxy setting go through the VPN.</source>
+        <translation>Через VPN идут программы, которые учитывают настройку прокси в системе.</translation>
+    </message>
+    <message>
+        <source>No administrator rights needed</source>
+        <translation>Не нужны права администратора</translation>
+    </message>
+    <message>
+        <source>Games go directly: the ping does not grow</source>
+        <translation>Игры идут напрямую: пинг не растёт</translation>
+    </message>
+    <message>
+        <source>Works in browsers, but not in every program</source>
+        <translation>Работает в браузерах, но не во всех программах</translation>
+    </message>
+    <message>
+        <source>Discord voice and games go past the VPN</source>
+        <translation>Голос в Discord и игры идут мимо VPN</translation>
+    </message>
+    <message>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
+    </message>
+    <message>
+        <source>Crown waits for connections on this computer and changes nothing in the system.</source>
+        <translation>Crown ждёт подключений на этом компьютере и ничего не меняет в системе.</translation>
+    </message>
+    <message>
+        <source>Crown waits for connections at %1 and changes nothing in the system.</source>
+        <translation>Crown ждёт подключений на %1 и ничего не меняет в системе.</translation>
+    </message>
+    <message>
+        <source>Crown changes nothing in the system</source>
+        <translation>Crown ничего не меняет в системе</translation>
+    </message>
+    <message>
+        <source>You decide which program goes through the VPN</source>
+        <translation>Вы сами решаете, какая программа идёт через VPN</translation>
+    </message>
+    <message>
+        <source>Each program has to be set up by hand: enter the proxy address in it</source>
+        <translation>Каждую программу нужно настроить вручную: указать в ней адрес прокси</translation>
+    </message>
+    <message>
+        <source>Plus: %1</source>
+        <translation>Плюс: %1</translation>
+    </message>
+    <message>
+        <source>Minus: %1</source>
+        <translation>Минус: %1</translation>
+    </message>
+    <message>
+        <source>Suits most people</source>
+        <translation>Подходит большинству</translation>
+    </message>
+    <message>
+        <source>Step 1 of 2</source>
+        <translation>Шаг 1 из 2</translation>
+    </message>
+    <message>
+        <source>How to connect?</source>
+        <translation>Как подключаться?</translation>
+    </message>
+    <message>
+        <source>Choose a method. You can change it in the settings at any time.</source>
+        <translation>Выберите способ. Его можно поменять в настройках в любой момент.</translation>
+    </message>
+    <message>
+        <source>Connection method</source>
+        <translation>Способ подключения</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Далее</translation>
+    </message>
+    <message>
+        <source>New in Crown</source>
+        <translation>Новое в Crown</translation>
+    </message>
+    <message>
+        <source>Step 2 of 2</source>
+        <translation>Шаг 2 из 2</translation>
+    </message>
+    <message>
+        <source>New section «Routing»</source>
+        <translation>Новый раздел «Маршрутизация»</translation>
+    </message>
+    <message>
+        <source>What goes through the VPN</source>
+        <translation>Что идёт через VPN</translation>
+    </message>
+    <message>
+        <source>Crown splits the traffic by itself. Now it is set up like this:</source>
+        <translation>Crown сам делит трафик. Сейчас он настроен так:</translation>
+    </message>
+    <message>
+        <source>Russian sites</source>
+        <translation>Российские сайты</translation>
+    </message>
+    <message>
+        <source>Banks, public services and marketplaces open as usual</source>
+        <translation>Банки, госуслуги, маркетплейсы открываются как обычно</translation>
+    </message>
+    <message>
+        <source>Games and launchers</source>
+        <translation>Игры и лаунчеры</translation>
+    </message>
+    <message>
+        <source>Steam, Epic Games, CS2, Dota 2 and others: the ping does not grow, the subscription&apos;s traffic is not spent</source>
+        <translation>Steam, Epic Games, CS2, Dota 2 и другие: пинг не растёт, трафик подписки не тратится</translation>
+    </message>
+    <message>
+        <source>Everything else</source>
+        <translation>Всё остальное</translation>
+    </message>
+    <message>
+        <source>Sites and programs that need the VPN</source>
+        <translation>Сайты и программы, которым нужен VPN</translation>
+    </message>
+    <message>
+        <source>Through the VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>Directly</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>A game lags or a site does not open?</source>
+        <translation>Игра лагает или сайт не открывается?</translation>
+    </message>
+    <message>
+        <source>Open the «Routing» section and add the program or the site to your own rules: «Directly» goes past the VPN, «Through the VPN» always through it. A program can be picked from the running ones: on top are those that send the most through the VPN.</source>
+        <translation>Откройте раздел «Маршрутизация» и добавьте программу или сайт в свои правила: «Напрямую» — мимо VPN, «Через VPN» — всегда через него. Программу можно выбрать из списка запущенных: сверху те, что больше всего ходят через VPN.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>Open «Routing»</source>
+        <translation>Открыть «Маршрутизацию»</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Готово</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ProblemBanner</name>
     <message>
         <source>Repair</source>
@@ -2993,6 +3172,10 @@
     <message>
         <source>We turned on:</source>
         <translation>Мы включили:</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Далее</translation>
     </message>
     <message>
         <source>Done</source>
