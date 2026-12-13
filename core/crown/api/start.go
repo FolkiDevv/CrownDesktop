@@ -25,6 +25,10 @@ type Start struct {
 	autoTag, autoWhitelistTag string
 	// What telemetry's connection events know of this Start (#101).
 	telemetry connection.Plan
+	// The config's route is the managed «Умный» profile, the only one built with «Сервисы маршрутизации»: the client asks
+	// for the overlay only there (AutoMode::PrepareStart). A profile of the classic interface may name the same rule sets
+	// for rules of the user's own, which must keep failing the start (ADR 0012).
+	serviceRules bool
 	// Set by Adjust: the service rule sets it made optional, by tag, with the IDs of their services (routing.MarkOptional).
 	optionalSets map[string][]string
 
@@ -48,6 +52,7 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 		autoTag:          request.GetAutoSelectorTag(),
 		autoWhitelistTag: request.GetAutoWhitelistSelectorTag(),
 		telemetry:        telemetryPlan(request),
+		serviceRules:     request.GetOverlay(),
 	}
 	if request.GetOverlay() {
 		tags := request.GetOverlayTags()
@@ -130,7 +135,9 @@ func (s *Start) Adjust(options *option.Options) {
 }
 
 func (s *Start) apply(options *option.Options) error {
-	s.optionalSets = routing.MarkOptional(options, RoutingServices())
+	if s.serviceRules {
+		s.optionalSets = routing.MarkOptional(options, RoutingServices())
+	}
 	// The tuning first: the overlay's copy of «Авто» takes its settings as tuned.
 	if len(s.managedTags) > 0 {
 		err := autotune.Apply(options, autotune.Params{

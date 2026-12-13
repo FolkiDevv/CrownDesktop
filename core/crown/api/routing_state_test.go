@@ -70,10 +70,11 @@ type ruleSetBox struct {
 	start *Start
 }
 
-// startRuleSetBox starts config the way rpc.Start does: with the Start's Adjust step, which marks the service sets.
-func startRuleSetBox(t *testing.T, config []byte) (*ruleSetBox, error) {
+// startRuleSetBox starts config the way rpc.Start does: with the Start's Adjust step, which marks the service sets of
+// the managed «Умный» profile (serviceRules) and nothing else.
+func startRuleSetBox(t *testing.T, config []byte, serviceRules bool) (*ruleSetBox, error) {
 	t.Helper()
-	started := &ruleSetBox{start: &Start{}}
+	started := &ruleSetBox{start: &Start{serviceRules: serviceRules}}
 	box, cancel, err := boxmain.Create(config, nil, started.start.Adjust, func(options *option.Options) {
 		started.rules = options.Route.Rules
 	})
@@ -121,7 +122,7 @@ func TestServiceRuleSetUnavailableAtStartStartsEmpty(t *testing.T) {
 	list := useEAList(t)
 	var ok atomic.Bool
 	server := ruleSetServer(t, &ok)
-	started, err := startRuleSetBox(t, ruleSetConfig(server.URL+"/geosite-ea.srs", filepath.Join(t.TempDir(), "cache.db")))
+	started, err := startRuleSetBox(t, ruleSetConfig(server.URL+"/geosite-ea.srs", filepath.Join(t.TempDir(), "cache.db")), true)
 	if err != nil {
 		t.Fatalf("the start failed on an unavailable service set (core-patches/sing-box/0004 missing? run core-patches/apply.sh): %v", err)
 	}
@@ -149,16 +150,45 @@ func TestServiceRuleSetUnavailableAtStartStartsEmpty(t *testing.T) {
 	}
 }
 
-// A set that is not a service's still fails the start, as in Throne.
+// A set that is not a service's still fails the start, as in Throne; so does a service's set named by a profile of the
+// classic interface (no overlay asked for), where a rule of the user's own may use it.
 func TestOtherRuleSetUnavailableAtStartFailsIt(t *testing.T) {
-	previous := RoutingServices
-	t.Cleanup(func() { RoutingServices = previous })
-	RoutingServices = func() routing.List { return routing.List{} }
-	var ok atomic.Bool
-	server := ruleSetServer(t, &ok)
-	_, err := startRuleSetBox(t, ruleSetConfig(server.URL+"/geosite-ea.srs", filepath.Join(t.TempDir(), "cache.db")))
-	if err == nil || !strings.Contains(err.Error(), "initial rule-set: geosite-ea") {
-		t.Fatalf("want the start to fail on geosite-ea, got %v", err)
+	for _, tc := range []struct {
+		name         string
+		eaListed     bool
+		serviceRules bool
+	}{
+		{"not a service's set", false, true},
+		{"classic profile", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.eaListed {
+				useEAList(t)
+			} else {
+				previous := RoutingServices
+				t.Cleanup(func() { RoutingServices = previous })
+				RoutingServices = func() routing.List { return routing.List{} }
+			}
+			var ok atomic.Bool
+			server := ruleSetServer(t, &ok)
+			_, err := startRuleSetBox(t, ruleSetConfig(server.URL+"/geosite-ea.srs", filepath.Join(t.TempDir(), "cache.db")), tc.serviceRules)
+			if err == nil || !strings.Contains(err.Error(), "initial rule-set: geosite-ea") {
+				t.Fatalf("want the start to fail on geosite-ea, got %v", err)
+			}
+		})
+	}
+}
+
+// CrownPrepareStart asks for service rules exactly when it asks for the overlay: the managed «Умный» profile.
+func TestPrepareStartServiceRulesFollowOverlay(t *testing.T) {
+	forget(t)
+	prepare(t, &PrepareStartRequest{})
+	if TakeStart().serviceRules {
+		t.Error("a Start without the overlay marks service sets")
+	}
+	prepare(t, overlayRequest())
+	if !TakeStart().serviceRules {
+		t.Error("a Start with the overlay leaves service sets required")
 	}
 }
 
@@ -171,14 +201,14 @@ func TestCachedRuleSetServesStartWhenDownloadFails(t *testing.T) {
 	server := ruleSetServer(t, &ok)
 	config := ruleSetConfig(server.URL+"/geosite-ea.srs", filepath.Join(t.TempDir(), "cache.db"))
 
-	first, err := startRuleSetBox(t, config)
+	first, err := startRuleSetBox(t, config, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first.box.CloseWithTimeout(func() {}, 5*time.Second, t.Log, true)
 
 	ok.Store(false)
-	second, err := startRuleSetBox(t, config)
+	second, err := startRuleSetBox(t, config, true)
 	if err != nil {
 		t.Fatalf("the cached set did not serve the start: %v", err)
 	}

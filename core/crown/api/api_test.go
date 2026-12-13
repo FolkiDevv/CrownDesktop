@@ -182,7 +182,8 @@ func TestPrepareStartRoundTrip(t *testing.T) {
 			Direct: "direct", Proxy: "proxy", DNSRemote: "dns-remote", DNSLocal: "dns-local", DNSDirect: "dns-direct",
 			RemoteDNSDisableIPv6: true,
 		},
-		managedTags: []string{"Авто"},
+		managedTags:  []string{"Авто"},
+		serviceRules: true,
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("prepared %+v, want %+v", start, want)

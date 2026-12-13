@@ -8,7 +8,9 @@ import (
 )
 
 // MarkOptional makes every remote rule set of options that belongs to a service of l optional (ADR 0012,
-// core-patches/sing-box/0004): with no cached copy, a failed download no longer fails the start, the set matches
+// core-patches/sing-box/0004). The caller applies it only to the managed «Умный» profile, the one built with the
+// services' rules: a profile of the classic interface may name the same sets for rules of the user's own. Marked:
+// with no cached copy, a failed download no longer fails the start, the set matches
 // nothing until the core downloads it, and the service's traffic goes by the rules after it. Other rule sets (the
 // «Умный» base, the user's own, ad blocking) still fail the start as before.
 //
