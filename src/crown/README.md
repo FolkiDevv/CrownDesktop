@@ -29,7 +29,7 @@
 | `ui/theme/SimpleTheme.*` | Палитра Material 3 (`Palette::Light()/Dark()`), выбор темы, таблица стилей окна. |
 | `import/` | Импорт без UI (#37): `CrownLinks` — разбор `crown://`, `ImportText` — правила текста (вид, нормализация, отпечаток), `ImportPlan` — что текст добавит, через парсер Throne. |
 | `ui/import/` | `Importer` — импорт простого интерфейса: очередь, подтверждения, предложение из буфера в онбординге, QR, файлы, перетаскивание, хуки ссылок. `ImportViews` — «Добавить» и «Добро пожаловать». |
-| `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
+| `ui/widgets/` | Компоненты Material 3: `Card`, `SettingsRow`/`SettingsGroup`/`SettingsSection`, `Switch`, `SegmentedButton`, `TextButton`, `FlowLayout`, `IconButton`, `InWindowDialog`, `Snackbar`, `ContentSlot`, `Icons`. |
 | `ui/settings/` | #38: `ConnectionMethod` (способ подключения, разрешение администратора), `ProxyAddressRow` («Адрес прокси» и меню копирования ссылок, #165, #170), `SettingsSections` (строки «Подключения», «Переноса», «Обновлений»). |
 | `ui/tray/` | #42: `CrownTray` — значок Crown в трее и его меню; #169: `TrayLook` (какой значок показать), `TaskbarTheme` (тема панели задач Windows). Подробнее — «Трей». |
 | `autoselector/PollPacer.*` | #24: как часто монитор автовыбора Throne читает состояние ядра. |

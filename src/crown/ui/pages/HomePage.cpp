@@ -26,8 +26,10 @@ namespace {
             : QWidget(parent), m_grid(new QGridLayout(this)), m_first(first), m_second(second) {
             m_grid->setContentsMargins(0, 0, 0, 0);
             m_grid->setSpacing(12);
-            // As tall as the taller card: the cards stretch to the row (setSlot), the row itself does not.
-            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            // As tall as the taller card: the cards stretch to the row (setSlot). Not Fixed, which would cap the row at
+            // its height for the wide width and cut off the wrapped texts of a narrow window; the page's closing
+            // stretch keeps it from growing taller than its cards.
+            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
             place(false);
         }
 

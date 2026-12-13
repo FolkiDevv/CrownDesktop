@@ -22,6 +22,7 @@
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/Card.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Icons.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/SettingsRow.h"
@@ -189,19 +190,19 @@ namespace Crown::Ui {
 
         rules->addWidget(crownRoutingHeader(tr("Own rules"), m_rules));
         rules->addWidget(crownRoutingHint(tr("For a program or a site that is not in the list. Own rules come before services."), m_rules));
-        auto *actions = new QHBoxLayout;
+        // One under the other when they do not fit side by side (the mockup's .ruleacts{flex-wrap:wrap}).
+        auto *actionsRow = new QWidget(m_rules);
+        auto *actions = new FlowLayout(actionsRow, 8);
         actions->setContentsMargins(4, 0, 4, 4);
-        actions->setSpacing(8);
-        auto *addProgram = new TextButton(tr("Add a program"), TextButton::Style::Tonal, m_rules);
+        auto *addProgram = new TextButton(tr("Add a program"), TextButton::Style::Tonal, actionsRow);
         addProgram->setIconName(QStringLiteral("plus"));
         connect(addProgram, &Pressable::clicked, this, [this] { RoutingDialogs::AddProgram(this); });
-        auto *addSite = new TextButton(tr("Add a site"), TextButton::Style::Tonal, m_rules);
+        auto *addSite = new TextButton(tr("Add a site"), TextButton::Style::Tonal, actionsRow);
         addSite->setIconName(QStringLiteral("plus"));
         connect(addSite, &Pressable::clicked, this, [this] { RoutingDialogs::AddSite(this); });
         actions->addWidget(addProgram);
         actions->addWidget(addSite);
-        actions->addStretch(1);
-        rules->addLayout(actions);
+        rules->addWidget(actionsRow);
         m_ownHost = new QVBoxLayout;
         m_ownHost->setContentsMargins(0, 0, 0, 0);
         rules->addLayout(m_ownHost);
@@ -478,11 +479,11 @@ namespace Crown::Ui {
         row->setLeading(new CrownRuleIcon(program ? rule.value : QString(), row));
 
         auto *trailing = new QWidget(row);
-        auto *layout = new QHBoxLayout(trailing);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(8);
+        // «Файл не найден», «Выбрать снова» and the cross wrap in a narrow window instead of running off its edge.
+        auto *layout = new FlowLayout(trailing, 8);
+        layout->setPlacement(FlowLayout::Placement::Right);
         if (program && crownProgramMissing(rule.value)) {
-            layout->addWidget(new CrownWarnBadge(tr("File not found"), trailing), 0, Qt::AlignVCenter);
+            layout->addWidget(new CrownWarnBadge(tr("File not found"), trailing));
             auto *again = new TextButton(tr("Choose again"), TextButton::Style::Text, trailing);
             again->setAccessibleName(tr("Choose again: %1").arg(title));
             connect(again, &Pressable::clicked, this, [this, rule] { RoutingDialogs::ChooseAgain(this, rule); });

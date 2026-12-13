@@ -47,6 +47,7 @@
 #include "src/crown/ui/servers/SubscriptionDialogs.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
 #include "src/crown/ui/widgets/Buttons.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/PopupMenu.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -154,23 +155,28 @@ namespace Crown::Ui {
 
     ServersPage::ServersPage(QWidget *parent)
         : Page({}, Placement::Left, parent), m_reloadTimer(new QTimer(this)), m_shownTimer(new QTimer(this)) {
+        // The title left and the actions right; in a narrow window the actions go under the title (the mockup's
+        // .pagehead{flex-wrap:wrap}).
         auto *head = new QWidget(this);
-        auto *headLayout = new QHBoxLayout(head);
-        headLayout->setContentsMargins(0, 0, 0, 0);
-        headLayout->setSpacing(12);
+        auto *headLayout = new FlowLayout(head, 12);
+        headLayout->setPlacement(FlowLayout::Placement::SpreadEnds);
         auto *title = MakeText(tr("Servers"), TextRole::Page, head);
         title->setAccessibleName(tr("Servers"));
         headLayout->addWidget(title);
-        headLayout->addStretch(1);
-        m_status = MakeText(tr("Checking the ping…"), TextRole::Sub, head);
+        auto *actions = new QWidget(head);
+        auto *actionsLayout = new QHBoxLayout(actions);
+        actionsLayout->setContentsMargins(0, 0, 0, 0);
+        actionsLayout->setSpacing(12);
+        m_status = MakeText(tr("Checking the ping…"), TextRole::Sub, actions);
         m_status->hide();
-        headLayout->addWidget(m_status);
-        auto *add = new TextButton(tr("Add"), TextButton::Style::Tonal, head);
+        actionsLayout->addWidget(m_status);
+        auto *add = new TextButton(tr("Add"), TextButton::Style::Tonal, actions);
         add->setIconName(QStringLiteral("plus"));
         connect(add, &TextButton::clicked, this, [this] {
             if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Add);
         });
-        headLayout->addWidget(add);
+        actionsLayout->addWidget(add);
+        headLayout->addWidget(actions);
         column()->addWidget(head);
         column()->addStretch(1);
 

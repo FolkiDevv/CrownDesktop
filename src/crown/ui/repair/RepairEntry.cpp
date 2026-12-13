@@ -13,7 +13,8 @@
 namespace Crown::Ui {
 
     RepairEntry::RepairEntry(QWidget *parent) : Pressable(parent) {
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        // Not Fixed: the height follows the texts wrapped in a narrow window (as Card).
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         const QString title = tr("Something does not work?");
         const QString subtitle = tr("«Repair» finds the cause and fixes what it can");
         setAccessibleName(title);
