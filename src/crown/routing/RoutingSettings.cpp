@@ -12,6 +12,7 @@
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
+#include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/TrafficModes.h"
 
 namespace {
@@ -277,6 +278,47 @@ namespace Crown::Routing {
         timer->setInterval(15 * 60 * 1000);
         QObject::connect(timer, &QTimer::timeout, settings, [] { crownFetchRoutingServices(); });
         timer->start();
+
+        // The core retries a set from a minute after the start; a look every 15 s shows its arrival soon enough.
+        settings->m_availabilityPoll = new QTimer(settings);
+        settings->m_availabilityPoll->setInterval(15 * 1000);
+        QObject::connect(settings->m_availabilityPoll, &QTimer::timeout, settings, &RoutingSettings::queryAvailability);
+        QObject::connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, settings, &RoutingSettings::queryAvailability);
+        settings->queryAvailability();
+    }
+
+    void RoutingSettings::queryAvailability() {
+        const quint64 query = ++m_availabilityQuery;
+        if (ConnectionModel::instance()->phase() != ConnectionModel::Phase::Protected) {
+            m_availabilityPoll->stop();
+            setUnavailable({});
+            return;
+        }
+        runOnNewThread([query] {
+            bool rpcOK = false;
+            QString error;
+            const auto reply = Crown::API::QueryRoutingState(::API::defaultClient, &rpcOK, &error);
+            QStringList ids;
+            for (const auto &id : reply.unavailable_services) ids << QString::fromStdString(id);
+            if (!rpcOK) qInfo() << "crown routing: the core did not answer the routing state:" << error;
+            runOnUiThread([query, rpcOK, ids] {
+                auto *settings = instance();
+                // A later phase or query overtook this one.
+                if (query != settings->m_availabilityQuery) return;
+                // No answer: keep what was known and ask again at the next tick.
+                if (rpcOK) settings->setUnavailable(ids);
+                if (rpcOK && ids.isEmpty()) settings->m_availabilityPoll->stop();
+                else if (!settings->m_availabilityPoll->isActive()) settings->m_availabilityPoll->start();
+            });
+        });
+    }
+
+    void RoutingSettings::setUnavailable(const QStringList &ids) {
+        if (ids == m_unavailable) return;
+        if (!ids.isEmpty()) qInfo() << "crown routing: rules not applied for now, a rule set did not download:" << ids;
+        else if (!m_unavailable.isEmpty()) qInfo() << "crown routing: every service's rules apply again";
+        m_unavailable = ids;
+        emit availabilityChanged();
     }
 
 } // namespace Crown::Routing

@@ -8,6 +8,7 @@
 #include "src/crown/ui/home/ConnectPanel.h"
 #include "src/crown/ui/home/ModeCard.h"
 #include "src/crown/ui/home/ProblemBanner.h"
+#include "src/crown/ui/home/RoutingNotice.h"
 #include "src/crown/ui/home/ServerCard.h"
 #include "src/crown/ui/home/SubscriptionNotice.h"
 #include "src/crown/ui/home/WhitelistZoneCard.h"
@@ -74,6 +75,7 @@ namespace Crown::Ui {
         m_connect = new ContentSlot(m_home);
         m_problem = new ContentSlot(m_home);
         m_whitelistZone = new ContentSlot(m_home);
+        m_routingNotice = new ContentSlot(m_home);
         m_messages = new ContentSlot(m_home);
         m_serverCard = new ContentSlot(m_home);
         m_modeCard = new ContentSlot(m_home);
@@ -81,6 +83,7 @@ namespace Crown::Ui {
         column->addWidget(m_connect);
         column->addWidget(m_problem);
         column->addWidget(m_whitelistZone);
+        column->addWidget(m_routingNotice);
         column->addWidget(m_messages);
         column->addWidget(m_cards);
         column->addStretch(1);
@@ -105,6 +108,8 @@ namespace Crown::Ui {
         setSlot(Slot::ProblemBanner, new ProblemBanner(this));
         // #33 The hint outside the whitelist zone, under the problem banner.
         setSlot(Slot::WhitelistZone, new WhitelistZoneCard(this));
+        // #191 A service's rules that do not apply for now (a rule set did not download), under the whitelist hint.
+        setSlot(Slot::RoutingNotice, new RoutingNotice(this));
         // #44 Subscription messages above the cards, under the problem banner.
         setSlot(Slot::Messages, new SubscriptionNotice(this));
         // #40 Server card.
@@ -125,6 +130,7 @@ namespace Crown::Ui {
             case Slot::ConnectButton: m_connect->setContent(content); break;
             case Slot::ProblemBanner: m_problem->setContent(content); break;
             case Slot::WhitelistZone: m_whitelistZone->setContent(content); break;
+            case Slot::RoutingNotice: m_routingNotice->setContent(content); break;
             case Slot::Messages: m_messages->setContent(content); break;
             case Slot::ServerCard: m_serverCard->setContent(content); break;
             case Slot::ModeCard: m_modeCard->setContent(content); break;

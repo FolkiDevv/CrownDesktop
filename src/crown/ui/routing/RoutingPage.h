@@ -24,6 +24,8 @@ namespace Crown::Ui {
     //   services, and its own switch moves all of them («настроены по отдельности» while they differ);
     // - «Свои правила»: «Добавить программу», «Добавить сайт» (RoutingDialogs), the lists «Напрямую» and «Через VPN», a
     //   program whose file is gone marked «Файл не найден» with «Выбрать заново».
+    // A service whose rules do not apply for now (a rule set did not download, ADR 0012) is marked «Временно не действует»,
+    // and so is its group.
     // While services and own rules do not apply («Белые списки», «Авто» in a network with whitelists, routing of the
     // classic interface) the section says so and dims them.
     class RoutingPage : public Page {
@@ -46,11 +48,15 @@ namespace Crown::Ui {
             SettingsRow *row = nullptr;
             SegmentedButton *button = nullptr;
             IconButton *toggle = nullptr;
+            // «Временно не действует», shown while a service of the group is unavailable.
+            QWidget *badge = nullptr;
+            QStringList ids;
             QList<SettingsRow *> children;
         };
         struct ServiceView {
             QString id;
             SegmentedButton *button = nullptr;
+            QWidget *badge = nullptr;
         };
 
         void refreshModes();
@@ -58,6 +64,8 @@ namespace Crown::Ui {
         void rebuildServices();
         // The switches and the group subtitles, from the stored choices.
         void refreshServices();
+        // The «Временно не действует» marks, from RoutingSettings::unavailableServices().
+        void refreshAvailability();
         void rebuildOwnRules();
         void toggleGroup(const QString &groupId);
         void setDirections(const Routing::Choices &changes);
