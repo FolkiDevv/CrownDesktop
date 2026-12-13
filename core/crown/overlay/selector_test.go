@@ -238,7 +238,7 @@ func change[T any](v T, edit func(*T)) T {
 // there, its last tier, as it should, and that check must not race the test. The probe server holds every check, and
 // neither a check's timeout nor the watch of the selected server ends the hold while the test runs.
 func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
-	probe := heldProbeServer(t)
+	probe := probeServer(t)
 	dead := freePort(t)
 	dir := boxDir(t)
 	content, err := os.ReadFile(fixture)
@@ -293,7 +293,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &started{box: box, rules: rules}
+	s := &started{box: box, rules: rules, mixed: mixedAddress(t, filepath.Join(dir, "box.log"))}
 	if mode := s.mode(t); mode != ModeWhitelist {
 		t.Fatalf("started in %q", mode)
 	}
@@ -315,7 +315,7 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	if route := s.route(t, echo); route != "proxy-whitelist" {
 		t.Fatalf("the whitelist rules route %s through %q", echo, route)
 	}
-	if !alive(dialThrough(t, mixedAddress(t, filepath.Join(dir, "box.log")), echo)) {
+	if !alive(dialThrough(t, s.mixed, echo)) {
 		t.Fatal("no echo through the whitelist rules")
 	}
 	if got, start := selected("proxy-whitelist"), selected("proxy"); got != "wl-1" || start != "ordinary-1" {
@@ -323,8 +323,8 @@ func TestCopyCarriesTheWhitelistRulesFromTheStart(t *testing.T) {
 	}
 }
 
-// heldProbeServer takes the selectors' checks and answers none of them until the test ends.
-func heldProbeServer(t *testing.T) string {
+// probeServer takes the selectors' checks and answers none of them until the test ends.
+func probeServer(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
