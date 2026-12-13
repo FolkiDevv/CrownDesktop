@@ -13,7 +13,7 @@ namespace Crown::Ui {
         Q_OBJECT
 
     public:
-        enum class Slot { ConnectButton, ProblemBanner, WhitelistZone, Messages, ServerCard, ModeCard, Welcome };
+        enum class Slot { ConnectButton, ProblemBanner, WhitelistZone, RoutingNotice, Messages, ServerCard, ModeCard, Welcome };
 
         explicit HomePage(QWidget *parent = nullptr);
 
@@ -33,6 +33,7 @@ namespace Crown::Ui {
         ContentSlot *m_connect;
         ContentSlot *m_problem;
         ContentSlot *m_whitelistZone;
+        ContentSlot *m_routingNotice;
         ContentSlot *m_messages;
         ContentSlot *m_serverCard;
         ContentSlot *m_modeCard;

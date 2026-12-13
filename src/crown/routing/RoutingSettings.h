@@ -2,6 +2,9 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
+
+class QTimer;
 
 #include "src/crown/routing/RoutingModel.h"
 
@@ -57,12 +60,18 @@ namespace Crown::Routing {
         // The process_path_regex of a program rule that covers its folder, else empty (the rule matches the path).
         static QString ProgramPattern(const QString &path);
 
+        // IDs of the services whose rules the running core cannot apply now: a rule set of theirs has not downloaded yet
+        // (CrownQueryRoutingState, ADR 0012). Their traffic goes by the rules after them until the core downloads it. Not
+        // stored; empty while not connected.
+        QStringList unavailableServices() const { return m_unavailable; }
+
         // Keeps the core's answer; true when the stored list changed. The profile of «Умный» follows it when the classic
         // interface did not change the profile (TrafficModes::syncSmartRoute), from the next connection.
         bool storeFromCore(const ServiceList &list);
 
         // Main thread, once at startup: asks the core for its list whenever the core's RPC comes up and every 15
-        // minutes after (the core downloads a new one every 12 hours), and stores the answer.
+        // minutes after (the core downloads a new one every 12 hours), and stores the answer. While connected it asks the
+        // core for unavailableServices(): at the connection and every 15 seconds while any is unavailable.
         static void InstallSync();
 
         // crown.json keys (labels in telemetry/SnapshotLabels.cpp).
@@ -77,14 +86,24 @@ namespace Crown::Routing {
         void choicesChanged();
         // ownRules() changed.
         void ownRulesChanged();
+        // unavailableServices() changed.
+        void availabilityChanged();
 
     private:
         explicit RoutingSettings(QObject *parent = nullptr);
+        // Asks the core for the unavailable services when connected, else forgets them.
+        void queryAvailability();
+        void setUnavailable(const QStringList &ids);
         bool storeOwnRules(const QList<OwnRule> &rules, QString *error);
         // The program path to store, in the core's spelling; empty with *error when it is not one.
         static QString programPath(const QString &path, QString *error);
         // Applies the stored state to the profile of «Умный» (TrafficModes::ApplyRouting); a refusal goes to *error.
         static void apply(QString *error);
+
+        QStringList m_unavailable;
+        QTimer *m_availabilityPoll = nullptr;
+        // Counts the queries, so an answer that a later phase overtook is dropped.
+        quint64 m_availabilityQuery = 0;
     };
 
 } // namespace Crown::Routing

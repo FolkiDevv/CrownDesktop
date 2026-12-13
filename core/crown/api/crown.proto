@@ -37,6 +37,10 @@ service CrownService {
   // The list of «Сервисы маршрутизации» in effect (core/crown/routing, ADR 0008) for the core's own OS: the bundled
   // copy, or a newer downloaded one. The core downloads it at its start and every 12 hours.
   rpc CrownGetRoutingServices(GetRoutingServicesRequest) returns (GetRoutingServicesResponse);
+  // The services whose rules the running core cannot apply now (ADR 0012): a rule set of theirs never downloaded on
+  // this device and failed to download at the start, so it matches nothing, and the core retries it. Empty while no
+  // core runs.
+  rpc CrownQueryRoutingState(QueryRoutingStateRequest) returns (RoutingState);
 
   // Looks for a Crown release newer than the running version (core/crown/update, FolkiDevv/CrownDesktop#9) in the
   // version files of the stable and preview channels (FolkiDevv/CrownDesktop#110) and takes the SHA-256 of the
@@ -320,6 +324,13 @@ message RoutingRule {
   // "" when the rule follows the service's switch; "direct" or "vpn" when it always goes there (Twitch's service
   // addresses go through the VPN whatever the switch says).
   string fixed_direction = 3;
+}
+
+message QueryRoutingStateRequest {}
+
+message RoutingState {
+  // IDs of RoutingService, in the order of the list in effect.
+  repeated string unavailable_services = 1;
 }
 
 message CheckUpdateRequest {

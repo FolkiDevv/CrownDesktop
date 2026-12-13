@@ -1,0 +1,164 @@
+From 44ba29717d671547ad15d1db246cb5ca60c7abbc Mon Sep 17 00:00:00 2001
+From: FolkiDevv <FolkiDevv@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:29:04 +0300
+Subject: [PATCH] rule-set: optional remote rule-set starts empty when its
+ first download fails
+
+A remote rule-set with no cached copy and no initial_path had to download
+at start, and a failed download failed the whole start: one unreachable
+list kept the client from connecting at all (Crown #191). optional makes
+such a rule-set start empty, matching nothing, and the updater retries it
+after a minute, backing off to 30 minutes, until a download succeeds; it
+then takes effect without a restart. Unset keeps the old behavior.
+---
+ option/rule_set.go                   |  5 +++++
+ route/rule/rule_set_optional_test.go | 33 ++++++++++++++++++++++++++++
+ route/rule/rule_set_remote.go        | 12 +++++++++-
+ route/rule/rule_set_updater.go       | 30 ++++++++++++++++++++++++-
+ 4 files changed, 78 insertions(+), 2 deletions(-)
+ create mode 100644 route/rule/rule_set_optional_test.go
+
+diff --git a/option/rule_set.go b/option/rule_set.go
+index 69837a8a..2cb2d405 100644
+--- a/option/rule_set.go
++++ b/option/rule_set.go
+@@ -182,6 +182,11 @@ type RemoteRuleSet struct {
+ 	InitialPath    string             `json:"initial_path,omitempty"`
+ 	HTTPClient     *HTTPClientOptions `json:"http_client,omitempty"`
+ 	UpdateInterval badoption.Duration `json:"update_interval,omitempty"`
++	// Optional keeps a failed first download from failing the start: with no
++	// cached copy and no initial_path, the rule-set starts empty (it matches
++	// nothing) and the updater retries it after a minute, backing off to
++	// 30 minutes, until it loads. Unset fails the start as before.
++	Optional bool `json:"optional,omitempty"`
+ 	// Deprecated: use http_client instead
+ 	DownloadDetour string `json:"download_detour,omitempty" reference:"outbound" schema:"omit"`
+ }
+diff --git a/route/rule/rule_set_optional_test.go b/route/rule/rule_set_optional_test.go
+new file mode 100644
+index 00000000..fae626cb
+--- /dev/null
++++ b/route/rule/rule_set_optional_test.go
+@@ -0,0 +1,33 @@
++package rule
++
++import (
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/option"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestOptionalRetryDelayBacksOff(t *testing.T) {
++	t.Parallel()
++	want := []time.Duration{
++		time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute,
++		30 * time.Minute, 30 * time.Minute,
++	}
++	for failures, delay := range want {
++		require.Equal(t, delay, optionalRetryDelay(failures), "after %d failures", failures)
++	}
++	require.Equal(t, 30*time.Minute, optionalRetryDelay(1000))
++}
++
++func TestWaitsForFirstLoadOnlyWhenOptionalAndNeverLoaded(t *testing.T) {
++	t.Parallel()
++	optional := &RemoteRuleSet{options: option.RuleSet{RemoteOptions: option.RemoteRuleSet{Optional: true}}}
++	require.True(t, optional.waitsForFirstLoad())
++	optional.lastUpdated = time.Now()
++	require.False(t, optional.waitsForFirstLoad())
++
++	required := &RemoteRuleSet{}
++	require.False(t, required.waitsForFirstLoad())
++}
+diff --git a/route/rule/rule_set_remote.go b/route/rule/rule_set_remote.go
+index 76b90ada..c8bf5ae7 100644
+--- a/route/rule/rule_set_remote.go
++++ b/route/rule/rule_set_remote.go
+@@ -134,7 +134,11 @@ func (s *RemoteRuleSet) StartContext(ctx context.Context, startContext *adapter.
+ 	if s.lastUpdated.IsZero() && !loadedFromInitialPath {
+ 		err = s.fetch(ctx, true)
+ 		if err != nil {
+-			return E.Cause(err, "initial rule-set: ", s.tag)
++			// A cancelled start stays a failed one.
++			if !s.options.RemoteOptions.Optional || ctx.Err() != nil {
++				return E.Cause(err, "initial rule-set: ", s.tag)
++			}
++			s.logger.Warn(E.Cause(err, "initial rule-set: ", s.tag, ", starting empty until a download succeeds"))
+ 		}
+ 	}
+ 	return nil
+@@ -255,6 +259,12 @@ func (s *RemoteRuleSet) Update(ctx context.Context) error {
+ 	return nil
+ }
+ 
++// waitsForFirstLoad reports an optional rule-set whose start found no cached
++// copy and failed to download it: it matches nothing until a download succeeds.
++func (s *RemoteRuleSet) waitsForFirstLoad() bool {
++	return s.options.RemoteOptions.Optional && s.LastUpdated().IsZero()
++}
++
+ func (s *RemoteRuleSet) LastUpdated() time.Time {
+ 	s.access.Lock()
+ 	defer s.access.Unlock()
+diff --git a/route/rule/rule_set_updater.go b/route/rule/rule_set_updater.go
+index 76f672c1..a58c19e5 100644
+--- a/route/rule/rule_set_updater.go
++++ b/route/rule/rule_set_updater.go
+@@ -97,7 +97,14 @@ func (u *RuleSetUpdater) Close() error {
+ 
+ func (u *RuleSetUpdater) loopUpdate() {
+ 	nextUpdates := make([]time.Time, len(u.ruleSets))
++	// Failed downloads in a row of an optional rule-set that never loaded.
++	retries := make([]int, len(u.ruleSets))
+ 	for i, ruleSet := range u.ruleSets {
++		if ruleSet.waitsForFirstLoad() {
++			// Its start has just tried and failed.
++			nextUpdates[i] = time.Now().Add(optionalRetryDelay(0))
++			continue
++		}
+ 		nextUpdates[i] = ruleSet.LastUpdated().Add(ruleSet.updateInterval)
+ 	}
+ 	timer := time.NewTimer(0)
+@@ -115,7 +122,13 @@ func (u *RuleSetUpdater) loopUpdate() {
+ 				continue
+ 			}
+ 			ruleSet.updateOnce()
+-			nextUpdates[i] = now.Add(ruleSet.updateInterval)
++			if ruleSet.waitsForFirstLoad() {
++				retries[i]++
++				nextUpdates[i] = now.Add(optionalRetryDelay(retries[i]))
++			} else {
++				retries[i] = 0
++				nextUpdates[i] = now.Add(ruleSet.updateInterval)
++			}
+ 			updated = true
+ 		}
+ 		if updated {
+@@ -125,6 +138,21 @@ func (u *RuleSetUpdater) loopUpdate() {
+ 	}
+ }
+ 
++// optionalRetryDelay is the wait before the next download of an optional
++// rule-set that has never loaded, after failures failed downloads since its
++// start: a minute, doubling up to 30 minutes.
++func optionalRetryDelay(failures int) time.Duration {
++	const (
++		first = time.Minute
++		limit = 30 * time.Minute
++	)
++	delay := first
++	for ; failures > 0 && delay < limit; failures-- {
++		delay *= 2
++	}
++	return min(delay, limit)
++}
++
+ func waitUntilNext(nextUpdates []time.Time) time.Duration {
+ 	next := nextUpdates[0]
+ 	for _, nextUpdate := range nextUpdates[1:] {
+-- 
+2.56.1.windows.2
+

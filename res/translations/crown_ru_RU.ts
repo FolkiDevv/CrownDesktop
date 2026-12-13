@@ -2511,7 +2511,30 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::RoutingNotice</name>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 и ещё %2</translation>
+    </message>
+    <message>
+        <source>Rules of «%1» do not apply for now: their list did not download. Crown will retry by itself.</source>
+        <translation>Правила «%1» временно не действуют: их список не скачался. Crown повторит загрузку сам.</translation>
+    </message>
+    <message>
+        <source>Rules of some services do not apply for now: %1. Their lists did not download, Crown will retry by itself.</source>
+        <translation>Правила некоторых сервисов временно не действуют: %1. Их списки не скачались, Crown повторит загрузку сам.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::RoutingPage</name>
+    <message>
+        <source>Not applied for now</source>
+        <translation>Временно не действует</translation>
+    </message>
+    <message>
+        <source>The service&apos;s rule list did not download. Until it does, the service&apos;s traffic goes by the other rules; Crown retries by itself, no reconnection needed.</source>
+        <translation>Список правил сервиса не скачался. Пока он не скачается, трафик сервиса идёт по остальным правилам. Crown повторит загрузку сам, переподключаться не нужно.</translation>
+    </message>
     <message>
         <source>Routing</source>
         <translation>Маршрутизация</translation>

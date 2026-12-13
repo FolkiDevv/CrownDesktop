@@ -1,5 +1,8 @@
 #include "src/crown/ui/routing/RoutingPage.h"
 
+#include <algorithm>
+
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
@@ -92,6 +95,16 @@ namespace {
 
         QString m_text;
     };
+
+    // «Временно не действует» of a service whose rule set did not download (ADR 0012), hidden until refreshAvailability.
+    QWidget *crownUnavailableBadge(QWidget *parent) {
+        auto *badge = new CrownWarnBadge(QCoreApplication::translate("Crown::Ui::RoutingPage", "Not applied for now"), parent);
+        badge->setToolTip(QCoreApplication::translate("Crown::Ui::RoutingPage",
+                                                      "The service's rule list did not download. Until it does, the service's traffic goes by "
+                                                      "the other rules; Crown retries by itself, no reconnection needed."));
+        badge->setVisible(false);
+        return badge;
+    }
 
     // A section header of the page (the mockup's .sec-h h3) and the hint under it (.hint2).
     QLabel *crownRoutingHeader(const QString &text, QWidget *parent) {
@@ -204,6 +217,7 @@ namespace Crown::Ui {
         connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::rebuildServices);
         connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshServices);
         connect(settings, &RoutingSettings::ownRulesChanged, this, &RoutingPage::rebuildOwnRules);
+        connect(settings, &RoutingSettings::availabilityChanged, this, &RoutingPage::refreshAvailability);
         connect(TrafficModes::instance(), &TrafficModes::changed, this, [this] {
             refreshModes();
             refreshNotice();
@@ -275,12 +289,19 @@ namespace Crown::Ui {
         }
 
         const auto addSwitch = [this](SettingsRow *row, const QString &id, const QString &name) {
-            auto *button = RoutingDialogs::DirectionSwitch(row, name, Direction::Vpn);
+            auto *trailing = new QWidget(row);
+            auto *trailingLayout = new QHBoxLayout(trailing);
+            trailingLayout->setContentsMargins(0, 0, 0, 0);
+            trailingLayout->setSpacing(8);
+            auto *badge = crownUnavailableBadge(trailing);
+            auto *button = RoutingDialogs::DirectionSwitch(trailing, name, Direction::Vpn);
             connect(button, &SegmentedButton::currentChanged, this, [this, id](const QString &key) {
                 if (const auto direction = Routing::ParseDirection(key)) setDirections({{id, *direction}});
             });
-            row->setTrailing(button);
-            m_serviceViews << ServiceView{id, button};
+            trailingLayout->addWidget(badge, 0, Qt::AlignVCenter);
+            trailingLayout->addWidget(button);
+            row->setTrailing(trailing);
+            m_serviceViews << ServiceView{id, button, badge};
         };
 
         QSet<QString> grouped;
@@ -289,6 +310,7 @@ namespace Crown::Ui {
             if (ids.isEmpty()) continue;
             GroupView view;
             view.id = groupInfo.id;
+            view.ids = ids;
             view.about = groupInfo.subtitle;
             QStringList titles;
             for (const auto &id : ids.mid(0, 3)) titles << m_list.service(id)->title;
@@ -312,6 +334,8 @@ namespace Crown::Ui {
             });
             view.toggle = new IconButton(QStringLiteral("chevD"), {}, IconButton::Style::Standard, trailing);
             connect(view.toggle, &Pressable::clicked, this, [this, id = groupInfo.id] { toggleGroup(id); });
+            view.badge = crownUnavailableBadge(trailing);
+            trailingLayout->addWidget(view.badge, 0, Qt::AlignVCenter);
             trailingLayout->addWidget(view.button);
             trailingLayout->addWidget(view.toggle);
             view.row->setTrailing(trailing);
@@ -346,6 +370,15 @@ namespace Crown::Ui {
             group->addRow(row);
         }
         refreshServices();
+        refreshAvailability();
+    }
+
+    void RoutingPage::refreshAvailability() {
+        const QStringList unavailable = RoutingSettings::instance()->unavailableServices();
+        for (const auto &view : std::as_const(m_serviceViews)) view.badge->setVisible(unavailable.contains(view.id));
+        for (const auto &view : std::as_const(m_groups)) {
+            view.badge->setVisible(std::any_of(view.ids.cbegin(), view.ids.cend(), [&](const QString &id) { return unavailable.contains(id); }));
+        }
     }
 
     void RoutingPage::refreshServices() {

@@ -125,7 +125,7 @@ func setProviders(t *testing.T, mode string, config checkconfig.Config) {
 
 func TestHandlersAreCrownMethods(t *testing.T) {
 	handlers := Handlers()
-	if len(handlers) != 14+12 {
+	if len(handlers) != 15+12 {
 		t.Fatalf("handlers: %v", handlers)
 	}
 	for name := range handlers {
@@ -182,7 +182,8 @@ func TestPrepareStartRoundTrip(t *testing.T) {
 			Direct: "direct", Proxy: "proxy", DNSRemote: "dns-remote", DNSLocal: "dns-local", DNSDirect: "dns-direct",
 			RemoteDNSDisableIPv6: true,
 		},
-		managedTags: []string{"Авто"},
+		managedTags:  []string{"Авто"},
+		serviceRules: true,
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("prepared %+v, want %+v", start, want)

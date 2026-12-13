@@ -172,6 +172,8 @@ set(CROWN_SOURCES_AUTO_MODE
         src/crown/modes/AutoMode.cpp
         src/crown/ui/home/WhitelistZoneCard.h
         src/crown/ui/home/WhitelistZoneCard.cpp
+        src/crown/ui/home/RoutingNotice.h
+        src/crown/ui/home/RoutingNotice.cpp
 )
 
 # ---- #42, #45, #169 Tray ----

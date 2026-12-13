@@ -52,6 +52,11 @@ namespace Crown::API {
     // one answers without network. Empty when the core did not answer.
     crown::GetRoutingServicesResponse GetRoutingServices(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
 
+    // The services whose rules the running core cannot apply now (ADR 0012): a rule set of theirs never downloaded on
+    // this device and failed to download at the start; the core retries it. Empty while no core runs, and when the core
+    // did not answer.
+    crown::RoutingState QueryRoutingState(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
     // Looks for a Crown release newer than request.current_version (FolkiDevv/CrownDesktop#9): found is false without
     // one. A failed or malformed version file is an error; the call can take up to 45 s.
     crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,

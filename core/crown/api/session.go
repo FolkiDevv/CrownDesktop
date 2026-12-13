@@ -61,6 +61,9 @@ var (
 	// and 0 while none runs. «Починка» asks DNS through it and gets past its Tun.
 	coreBox  context.Context
 	coreMark uint32
+	// coreOptionalSets are the service rule sets the running core's Start made optional, by tag, with the IDs of their
+	// services (routing.MarkOptional); nil while none runs.
+	coreOptionalSets map[string][]string
 
 	tracker stateTracker
 )
@@ -186,9 +189,14 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 			dial = checkconfig.ThroughDialer(outbound)
 		}
 	}
+	var optionalSets map[string][]string
+	if start != nil {
+		optionalSets = start.optionalSets
+	}
 	wiringAccess.Lock()
 	coreDialer = dial
 	coreBox, coreMark = ctx, mark
+	coreOptionalSets = optionalSets
 	wiringAccess.Unlock()
 	currentWatcher().Attach(running)
 	var selector connection.Selector
@@ -236,6 +244,7 @@ func CoreStopping() {
 	wiringAccess.Lock()
 	coreDialer = nil
 	coreBox, coreMark = nil, 0
+	coreOptionalSets = nil
 	wiringAccess.Unlock()
 	w := currentWatcher()
 	w.Detach()
