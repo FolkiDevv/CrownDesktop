@@ -16,8 +16,9 @@ import (
 
 // Recovering from an interrupted installation (FolkiDevv/CrownDesktop#121). The step of install.go can be killed
 // halfway (power off, OOM) and leave its stage behind: on Linux <installation>/.crown-update-N/ with the archive
-// unpacked in new/ and the replaced names in old/, on macOS <folder>/.Crown-update-N/ next to the bundle, with
-// new.app and old.app. At its next start Crown runs Recover through a copy of ThroneCore, as it runs the step:
+// unpacked in new/ and the replaced names in old/ (moved aside, or a second name of what is still in place), on macOS
+// <folder>/.Crown-update-N/ next to the bundle, with new.app, and old.app when the step renamed instead of swapping.
+// At its next start Crown runs Recover through a copy of ThroneCore, as it runs the step:
 //
 //   - When every name of the update is in place (the step was killed while removing its stage), the update is done and
 //     only the stage goes.
@@ -348,6 +349,11 @@ func (r *restorer) restoreName(rel string) error {
 	if err != nil && !notThere(err) {
 		return err
 	}
+	// The step gave rel a second name, old/rel, and was stopped before the rename over rel: what was there is there
+	// still. old/rel goes with the stage.
+	if toThere && !fromInfo.IsDir() && os.SameFile(fromInfo, toInfo) {
+		return nil
+	}
 	// A folder of old/ that is a folder of the installation as well holds what moved aside from inside it; it must be
 	// this user's, so that no one else can swap it for a link meanwhile.
 	if fromInfo.IsDir() && toThere && toInfo.IsDir() {
@@ -404,7 +410,7 @@ func Recover(platform, target string) (bool, error) {
 		if filepath.Ext(target) != ".app" {
 			return false, fmt.Errorf("%s is not an application bundle", target)
 		}
-		// The bundle itself is missing when the step was killed between its two renames.
+		// The bundle itself is missing when the step was killed between its two renames (no swap).
 		folder, prefix = filepath.Dir(target), bundleStagePrefix
 	}
 	if ok, err := lstatDir(folder); !ok {
@@ -484,7 +490,8 @@ func recoverStage(layout installLayout, target, stage string) (bool, error) {
 	return changed, trashStage(stage)
 }
 
-// recoverBundle: the step swaps two bundles with two renames, target to old.app and new.app to target.
+// recoverBundle: the step swaps two bundles in one call, new.app and target, or, without the swap, with two renames,
+// target to old.app and new.app to target.
 func recoverBundle(target, stage string) (bool, error) {
 	old := filepath.Join(stage, stageOldBundle)
 	fresh := filepath.Join(stage, stageNewBundle)
@@ -493,7 +500,8 @@ func recoverBundle(target, stage string) (bool, error) {
 		return false, fmt.Errorf("%s is left alone: %w", stage, err)
 	}
 	if !oldThere {
-		// Killed before the first rename: the bundle is as it was.
+		// Killed before the swap or the first rename, or after the swap: a whole bundle is at target, the old one or
+		// the update, and new.app holds the other.
 		return false, trashStage(stage)
 	}
 	targetThere, err := exists(target)

@@ -397,21 +397,58 @@ func TestInstallLinuxPutsBackOnFailure(t *testing.T) {
 		file("Crown/usr/new/x", "new folder"),
 		file("Crown/zz", "last"),
 	)
-	// Each name is a rename or two: every point of failure leaves the installation as it was.
-	for nth := 1; nth <= 7; nth++ {
-		target := linuxInstall(t)
-		before := snapshot(t, target)
-		failRename(t, nth, false)
-		err := Install("linux-x64", archive, sum, target)
-		rename = os.Rename
-		if err == nil {
-			t.Fatalf("rename %d failed, yet installed", nth)
+	// Each name is a rename or two: every point of failure leaves the installation as it was. Once nth is past them
+	// all, the step installs.
+	linkModes(t, func(t *testing.T, _ bool) {
+		for nth := 1; ; nth++ {
+			target := linuxInstall(t)
+			before := snapshot(t, target)
+			failRename(t, nth, false)
+			err := Install("linux-x64", archive, sum, target)
+			rename = os.Rename
+			if err == nil {
+				if nth < 6 {
+					t.Fatalf("rename %d failed, yet installed", nth)
+				}
+				break
+			}
+			var damaged *DamagedError
+			if errors.As(err, &damaged) {
+				t.Fatalf("rename %d: %v", nth, err)
+			}
+			sameTree(t, snapshot(t, target), before)
 		}
-		var damaged *DamagedError
-		if errors.As(err, &damaged) {
-			t.Fatalf("rename %d: %v", nth, err)
-		}
-		sameTree(t, snapshot(t, target), before)
+	})
+}
+
+// TestInstallLinuxKeepsTheNameInPlace: with hard links, a file that a file replaces stays at its name until the rename
+// of the new one over it (#182). Every rename failing, the first into place included, changes nothing and needs no
+// rename to put back.
+func TestInstallLinuxKeepsTheNameInPlace(t *testing.T) {
+	needSymlinks(t)
+	if !hardLinksWork(t) {
+		t.Skip("no hard links")
+	}
+	archive, sum := writeArchive(t,
+		exe("Crown/Crown", "new crown"),
+		exe("Crown/ThroneCore", "new core"),
+	)
+	target := linuxInstall(t)
+	before := snapshot(t, target)
+	failRename(t, 1, true)
+	err := Install("linux-x64", archive, sum, target)
+	if err == nil || exitCode(err) == InstallDamaged {
+		t.Fatalf("got %v", err)
+	}
+	rename = os.Rename
+	sameTree(t, snapshot(t, target), before)
+
+	// Installed, with no stage left.
+	if err := Install("linux-x64", archive, sum, target); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "Crown")); string(data) != "new crown" {
+		t.Fatalf("Crown is %q", data)
 	}
 }
 
@@ -420,18 +457,21 @@ func TestInstallLinuxDamagedWhenPuttingBackFails(t *testing.T) {
 		exe("Crown/Crown", "new crown"),
 		exe("Crown/ThroneCore", "new core"),
 	)
-	target := linuxInstall(t)
-	// Crown moves aside and into place, ThroneCore moves aside, then nothing renames.
-	failRename(t, 4, true)
-	err := Install("linux-x64", archive, sum, target)
-	var damaged *DamagedError
-	if !errors.As(err, &damaged) {
-		t.Fatalf("got %v, want DamagedError", err)
-	}
-	rename = os.Rename
-	if code := exitCode(err); code != InstallDamaged {
-		t.Fatalf("exit %d", code)
-	}
+	// Crown gets a second name and goes into place, then nothing renames: ThroneCore fails, and Crown cannot come
+	// back. Without hard links Crown moves aside, then fails to go into place, and cannot come back either.
+	linkModes(t, func(t *testing.T, _ bool) {
+		target := linuxInstall(t)
+		failRename(t, 2, true)
+		err := Install("linux-x64", archive, sum, target)
+		var damaged *DamagedError
+		if !errors.As(err, &damaged) {
+			t.Fatalf("got %v, want DamagedError", err)
+		}
+		rename = os.Rename
+		if code := exitCode(err); code != InstallDamaged {
+			t.Fatalf("exit %d", code)
+		}
+	})
 }
 
 func exitCode(err error) int {
@@ -512,7 +552,39 @@ func TestInstallMacKeepsTheBundleName(t *testing.T) {
 	}
 }
 
+// TestInstallMacSwapsTheBundles: one call swaps the bundles, with no rename (#182); a swap that fails falls back to the
+// two renames.
+func TestInstallMacSwapsTheBundles(t *testing.T) {
+	if !swapWorks(t) {
+		t.Skip("no swap of two names here")
+	}
+	archive, sum := macArchive(t)
+	target := macInstall(t)
+	failRename(t, 1, true)
+	if err := Install("macos-arm64", archive, sum, target); err != nil {
+		t.Fatal(err)
+	}
+	rename = os.Rename
+	if data, _ := os.ReadFile(filepath.Join(target, "Contents/MacOS/Crown")); string(data) != "new crown" {
+		t.Fatalf("Crown is %q", data)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(target)); len(entries) != 1 {
+		t.Fatalf("the Applications folder has %v", entries)
+	}
+
+	target = macInstall(t)
+	exchange = func(a, b string) error { return &os.LinkError{Op: "renamex_np", Old: a, New: b, Err: fs.ErrPermission} }
+	t.Cleanup(func() { exchange = swapNames })
+	if err := Install("macos-arm64", archive, sum, target); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "Contents/MacOS/Crown")); string(data) != "new crown" {
+		t.Fatalf("Crown is %q", data)
+	}
+}
+
 func TestInstallMacPutsBackOnFailure(t *testing.T) {
+	noSwap(t)
 	archive, sum := macArchive(t)
 	target := macInstall(t)
 	before := snapshot(t, target)

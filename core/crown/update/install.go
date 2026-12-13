@@ -24,9 +24,13 @@ import (
 //
 //   - Linux: the Crown/ folder of the archive goes over the folder of the Crown executable, file by file. Only the
 //     archive's names are touched: config/ and update/ (the data of a portable installation) and anything else in the
-//     folder stay. Every file replaced is first moved aside, and put back if a later step fails.
+//     folder stay. Every name replaced is kept in the stage first, and put back if a later step fails. A file or link
+//     that a file or link replaces gets a second name there, a hard link, and one rename puts the new one over it: the
+//     name is never missing, not even Crown or ThroneCore (FolkiDevv/CrownDesktop#182). A name that changes between a
+//     folder and a file, or a file system without hard links, moves aside first, and is missing until the next rename.
 //   - macOS: Crown.app is replaced whole, so its ad-hoc signature stays sealed: the new bundle is unpacked next to the
-//     old one, and two renames swap them.
+//     old one, and renamex_np(RENAME_SWAP) swaps them in one call: there is always a bundle at its name. A file system
+//     without the swap gets two renames, with no bundle between them.
 //
 // A step killed halfway leaves its stage, with what it moved aside and the names it added (FolkiDevv/CrownDesktop#121):
 // at the next start Recover (recover.go) finishes or rolls it back.
@@ -57,6 +61,12 @@ const (
 
 // rename is os.Rename; tests make it fail.
 var rename = os.Rename
+
+// hardLink and exchange are linkName and swapNames; tests make them fail, as a file system without them does.
+var (
+	hardLink = linkName
+	exchange = swapNames
+)
 
 // syncFile is (*os.File).Sync; the tests that run the step thousands of times skip it.
 var syncFile = (*os.File).Sync
@@ -423,7 +433,8 @@ func probeWritable(dir string) error {
 	return os.Remove(name)
 }
 
-// installBundle swaps the bundle at target for the archive's: unpacked into a folder next to it, then two renames.
+// installBundle swaps the bundle at target for the archive's: unpacked into a folder next to it, then swapped in one
+// call, or, where the file system cannot swap, with two renames.
 func installBundle(entries []archiveEntry, target string) error {
 	parent := filepath.Dir(target)
 	stage, err := os.MkdirTemp(parent, bundleStagePrefix)
@@ -450,6 +461,13 @@ func installBundle(entries []archiveEntry, target string) error {
 	if err := unpack(entries, fresh); err != nil {
 		trashStage(stage)
 		return err
+	}
+	// After the swap new.app holds the old bundle, and goes with the stage. A swap that fails changes nothing: the
+	// two renames below then do the job, or say why they cannot.
+	crashPoint()
+	if err := exchange(fresh, target); err == nil {
+		trashStage(stage)
+		return nil
 	}
 	old := filepath.Join(stage, stageOldBundle)
 	crashPoint()
@@ -553,13 +571,19 @@ func (m *merger) path(root, rel string) string {
 	return filepath.Join(root, filepath.FromSlash(rel))
 }
 
-// moveAside moves what is at rel in the installation to old/rel.
-func (m *merger) moveAside(rel string) error {
+// keepOld keeps what is at rel in the installation as old/rel. With link set, it is a file or a link that a file or a
+// link replaces: it gets old/rel as a second name and stays at rel, until the rename of the new one over it. Otherwise,
+// or where the file system has no hard links, it moves aside to old/rel.
+func (m *merger) keepOld(rel string, link bool) error {
 	crashPoint()
 	if err := os.MkdirAll(filepath.Dir(m.path(m.old, rel)), 0o700); err != nil {
 		return err
 	}
 	crashPoint()
+	// A link that fails adds no name: the rename then moves it aside, or says why it cannot.
+	if link && hardLink(m.path(m.target, rel), m.path(m.old, rel)) == nil {
+		return nil
+	}
 	return rename(m.path(m.target, rel), m.path(m.old, rel))
 }
 
@@ -577,7 +601,8 @@ func (m *merger) put(entry archiveEntry) error {
 		return nil
 	}
 	if exists {
-		if err := m.moveAside(entry.rel); err != nil {
+		// rename replaces a file or a link with a file or a link in one step; a folder it replaces must be gone.
+		if err := m.keepOld(entry.rel, entry.kind != kindDir && !info.IsDir()); err != nil {
 			return err
 		}
 	} else {
