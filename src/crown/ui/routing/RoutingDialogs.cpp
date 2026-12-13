@@ -142,12 +142,20 @@ namespace {
             row->setSpacing(12);
             auto *texts = new QVBoxLayout;
             texts->setSpacing(1);
+            // The texts wrap into whatever width the value leaves them: they never widen the row past the list, whose
+            // horizontal overflow is cut off (the value was cut to «216 M» in the VM).
+            const auto addText = [this, texts](const QString &text, TextRole role) {
+                auto *label = MakeText(text, role, this);
+                auto policy = label->sizePolicy();
+                policy.setHorizontalPolicy(QSizePolicy::Ignored);
+                label->setSizePolicy(policy);
+                texts->addWidget(label);
+            };
             const QString title = Crown::Routing::ProgramTitle(program.path);
-            texts->addWidget(MakeText(title, TextRole::Title, this));
-            texts->addWidget(MakeText(RoutingDialogs::Breakable(program.path), TextRole::Path, this));
+            addText(title, TextRole::Title);
+            addText(RoutingDialogs::Breakable(program.path), TextRole::Path);
             if (!RoutingSettings::CoveredFolder(program.path).isEmpty()) {
-                texts->addWidget(MakeText(RoutingDialogs::tr("Its folder changes with updates, so the rule covers the program's whole folder"),
-                                          TextRole::Sub, this));
+                addText(RoutingDialogs::tr("Its folder changes with updates, so the rule covers the program's whole folder"), TextRole::Sub);
             }
             row->addLayout(texts, 1);
             QStringList value;
@@ -156,6 +164,7 @@ namespace {
             if (!value.isEmpty()) {
                 auto *label = MakeText(value.join(u'\n'), TextRole::Label, this);
                 label->setWordWrap(false);
+                label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
                 label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
                 row->addWidget(label, 0, Qt::AlignVCenter);
             }
