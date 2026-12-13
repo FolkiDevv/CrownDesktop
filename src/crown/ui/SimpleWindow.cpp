@@ -67,6 +67,13 @@ namespace Crown::Ui {
         m_repair = new RepairPage(m_pages);
         m_pages->addWidget(m_repair);
         connect(m_repair, &RepairPage::backRequested, this, [this] { showSection(m_section); });
+        // Not a section either: over the whole window, by startOnboarding().
+        m_onboarding = new OnboardingPage(m_pages);
+        m_pages->addWidget(m_onboarding);
+        connect(m_onboarding, &OnboardingPage::finished, this, [this](bool openRouting) {
+            m_nav->show();
+            showSection(openRouting ? Section::Routing : Section::Home);
+        });
         // The run of «Починка» (#94) answers the screen; CROWN_REPAIR_DEMO plays the scripted demonstration instead, for
         // screenshots. «Сохранить отчёт» (#95) takes the results of the last run; a demonstration has none, and the report
         // says so.
@@ -99,19 +106,34 @@ namespace Crown::Ui {
 #endif
         applyTheme();
         showSection(Section::Home);
+        // After an update from a version without «Маршрутизация»: its screen, once.
+        OnboardingPage::BeginAtStart(this);
     }
 
     void SimpleWindow::showSection(Section section) {
-        if (m_pages->currentWidget() == m_repair) m_repair->leave();
         m_section = section;
+        // The tray, a notification: the window comes up with the onboarding still on it.
+        if (onboardingShown()) return;
+        if (m_pages->currentWidget() == m_repair) m_repair->leave();
         m_pages->setCurrentIndex(static_cast<int>(section));
         m_nav->setCurrent(static_cast<int>(section));
     }
 
     void SimpleWindow::showRepair() {
-        if (m_pages->currentWidget() == m_repair) return;
+        if (m_pages->currentWidget() == m_repair || onboardingShown()) return;
         m_pages->setCurrentWidget(m_repair);
         m_repair->enter();
+    }
+
+    void SimpleWindow::startOnboarding(OnboardingPage::Flow flow) {
+        if (m_pages->currentWidget() == m_repair) m_repair->leave();
+        m_nav->hide();
+        m_pages->setCurrentWidget(m_onboarding);
+        m_onboarding->start(flow);
+    }
+
+    bool SimpleWindow::onboardingShown() const {
+        return m_pages->currentWidget() == m_onboarding;
     }
 
     void SimpleWindow::applyTheme() {
@@ -153,6 +175,7 @@ namespace Crown::Ui {
         m_add->setCompact(compact);
         m_settings->setCompact(compact);
         m_repair->setCompact(compact);
+        m_onboarding->setCompact(compact);
     }
 
     void SimpleWindow::changeEvent(QEvent *event) {
