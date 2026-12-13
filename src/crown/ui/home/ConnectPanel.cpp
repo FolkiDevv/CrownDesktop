@@ -257,12 +257,14 @@ namespace Crown::Ui {
         if (shape == m_shape) return;
         m_shape = shape;
         updateGeometry();
-        place();
+        // Before the first show the width is Qt's default, not the layout's: the resize and Show events place the chips then.
+        if (testAttribute(Qt::WA_WState_Visible)) place();
     }
 
     // A chip asked for a new geometry, or the row was shown.
     bool HomeChipRow::event(QEvent *event) {
-        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show) relayout();
+        if (event->type() == QEvent::LayoutRequest) relayout();
+        else if (event->type() == QEvent::Show) place();
         return QWidget::event(event);
     }
 
