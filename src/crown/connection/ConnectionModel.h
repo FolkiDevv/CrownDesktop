@@ -9,6 +9,7 @@
 #include <QString>
 
 #include "include/engine/EngineTypes.h"
+#include "src/crown/connection/ServerHealth.h"
 
 class QTimer;
 
@@ -36,7 +37,8 @@ namespace Crown {
 
         enum class Problem {
             None,
-            ServerNotResponding,  // connected, but the URL tests of the running server fail
+            ServerNotResponding,  // connected, but the URL tests of the running server (an auto selector's pick) fail, or
+                                  // the running auto selector reports that none of its servers answers
             ConnectionLost,       // the core stopped by itself while connected
             StartFailed,          // the last start failed; problemText() is its error
         };
@@ -52,7 +54,11 @@ namespace Crown {
         // While true the home screen shows the problem banner, so the subscription messages (#44) stay hidden and the
         // tray (#42) shows its «problem» icon.
         bool hasProblem() const { return problem() != Problem::None; }
-        // ServerNotResponding: the server's name. StartFailed: the error.
+        // Protected, and the running auto selector reports that none of its servers answers (hidden banner or not): the
+        // home screen shows no ping of its pick then. targetChanged when it changes.
+        bool autoExhausted() const { return m_autoExhausted; }
+        // ServerNotResponding: the server's name (for an auto selector its pick's; empty while it has none). StartFailed:
+        // the error.
         QString problemText() const;
 
         // Since the connection became protected; 0 outside Protected and Reconnecting.
@@ -86,7 +92,8 @@ namespace Crown {
         void selectServer(int profileId);
         // «Скрыть»: hides «Сервер … перестал отвечать» until a check succeeds again, or clears a start error.
         void dismissProblem();
-        // The server checks run only while the home screen is on screen.
+        // The server checks run only while the home screen is on screen. An auto selector's own report that none of its
+        // servers answers counts without them, so the tray shows it with the window hidden too.
         void setHomeVisible(bool visible);
 
         // `m:ss`, from an hour on `h:mm:ss`.
@@ -95,11 +102,12 @@ namespace Crown {
         static QString formatRate(double bytesPerSecond);
 
         // The server checks, as in Crown for Android (HomeViewModel): the first one 2 s after the home screen shows a
-        // protected connection, then every 30 s, every 10 s after a failure; the banner after 2 failures in a row.
+        // protected connection, then every 30 s, every 10 s after a failure; the banner after 2 failures in a row. An auto
+        // selector is checked through its pick (ServerHealth::CheckedId): the engine does not URL-test a selector.
         static constexpr int kFirstCheckMs = 2000;
         static constexpr int kCheckIntervalMs = 30000;
         static constexpr int kCheckRetryMs = 10000;
-        static constexpr int kFailuresForBanner = 2;
+        static constexpr int kFailuresForBanner = ServerHealth::kFailuresForBanner;
         // A core exit this soon after the connection dropped by itself still counts as its cause.
         static constexpr int kLossWindowMs = 5000;
 
@@ -122,6 +130,12 @@ namespace Crown {
         void updateChecks();
         void runCheck();
         void onCheckDone(quint64 gen, int profileId, std::optional<int> latency);
+        // What the auto selector monitor reports now.
+        static ServerHealth::SelectorState selectorState();
+        // The profile the checks test; null while there is none (a selector without a pick).
+        std::shared_ptr<Configs::Profile> checkedProfile() const;
+        // While protected: whether the running auto selector is exhausted (the monitor polled, or the phase changed).
+        void refreshAutoExhausted();
         void clearRates();
         static QString startErrorText(Engine::StartOutcome outcome, const QString &error);
 
@@ -145,6 +159,8 @@ namespace Crown {
         QString m_startError;
         int m_failures = 0;
         bool m_serverProblemHidden = false;
+        // While protected: the running auto selector reports that none of its servers answers (#192).
+        bool m_autoExhausted = false;
         QString m_serverName;
 
         bool m_homeVisible = false;

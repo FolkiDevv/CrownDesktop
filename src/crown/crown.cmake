@@ -403,6 +403,12 @@ set(CROWN_SOURCES_NOTICES
         src/crown/ui/home/SubscriptionNotice.cpp
 )
 
+# ---- #192 «Сервер … перестал отвечать» when «Авто» runs: its pick is checked, its exhausted pool counts ----
+set(CROWN_SOURCES_SERVER_HEALTH_PURE
+        src/crown/connection/ServerHealth.h
+        src/crown/connection/ServerHealth.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -431,6 +437,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_START_TELEMETRY}
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
         ${CROWN_SOURCES_NOTICES}
+        ${CROWN_SOURCES_SERVER_HEALTH_PURE}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 
@@ -525,6 +532,17 @@ if (CROWN_TESTS)
     set_property(TARGET crown_onboarding_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_onboarding_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_onboarding_test COMMAND crown_onboarding_test)
+
+    # What «Сервер … перестал отвечать» rests on when «Авто» runs (#192): `cmake --build build --target crown_server_health_test`.
+    qt_add_executable(crown_server_health_test
+            src/crown/connection/tests/ServerHealthTest.cpp
+            ${CROWN_SOURCES_SERVER_HEALTH_PURE}
+    )
+    target_include_directories(crown_server_health_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_server_health_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_server_health_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_server_health_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_server_health_test COMMAND crown_server_health_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.

@@ -13,6 +13,7 @@
 #include "include/engine/services/StatsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/engine/tests/TestRunner.h"
+#include "include/stats/autoselector/AutoSelectorMonitor.hpp"
 #include "src/crown/managed/ManagedProfiles.h"
 #include "src/crown/servers/ServerChoice.h"
 
@@ -51,6 +52,11 @@ namespace Crown {
         });
         connect(host->stats(), &Engine::StatsService::trafficStopped, this, &ConnectionModel::clearRates);
         connect(host->supervisor(), &Engine::CoreSupervisor::coreExited, this, &ConnectionModel::onCoreExited);
+        if (Stats::autoSelectorMonitor != nullptr) {
+            // Emitted on the monitor's poll thread: queued to this object's.
+            connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, &ConnectionModel::refreshAutoExhausted,
+                    Qt::QueuedConnection);
+        }
 
         auto *events = Engine::EngineEvents::instance();
         connect(events, &Engine::EngineEvents::profilesChanged, this, &ConnectionModel::refreshServers);
@@ -67,10 +73,11 @@ namespace Crown {
     }
 
     ConnectionModel::Problem ConnectionModel::problem() const {
-        // As HomeStatus.problem() in Crown for Android: a connected server that does not answer; otherwise a loss, which
-        // a working connection hides again.
+        // As HomeStatus.problem() in Crown for Android: a connected server that does not answer, or an auto selector none
+        // of whose servers does; otherwise a loss, which a working connection hides again.
         if (m_phase == Phase::Protected) {
-            return !m_serverProblemHidden && m_failures >= kFailuresForBanner ? Problem::ServerNotResponding : Problem::None;
+            return ServerHealth::NotResponding(m_failures, m_autoExhausted, m_serverProblemHidden) ? Problem::ServerNotResponding
+                                                                                                   : Problem::None;
         }
         if (m_lost) return Problem::ConnectionLost;
         if (!m_startError.isEmpty() && m_phase == Phase::Off) return Problem::StartFailed;
@@ -79,7 +86,12 @@ namespace Crown {
 
     QString ConnectionModel::problemText() const {
         switch (problem()) {
-            case Problem::ServerNotResponding: return m_serverName;
+            case Problem::ServerNotResponding: {
+                if (m_failures >= kFailuresForBanner) return m_serverName;
+                // An exhausted auto selector before its pick failed a check here: the server it runs now, if any.
+                const auto checked = checkedProfile();
+                return checked != nullptr ? checked->name : QString();
+            }
             case Problem::StartFailed: return m_startError;
             default: return {};
         }
@@ -306,6 +318,9 @@ namespace Crown {
             m_serverProblemHidden = false;
         }
         m_phase = phase;
+        // Read now, not at the monitor's next poll: a connection that ends drops it, a protected one may have it already.
+        m_autoExhausted = false;
+        refreshAutoExhausted();
         updateChecks();
         emit phaseChanged();
         emit problemChanged();
@@ -379,12 +394,56 @@ namespace Crown {
         m_checkTimer->start(kFirstCheckMs);
     }
 
+    ServerHealth::SelectorState ConnectionModel::selectorState() {
+        ServerHealth::SelectorState state;
+        auto *monitor = Stats::autoSelectorMonitor;
+        if (monitor == nullptr || !monitor->Active()) return state;
+        const auto view = monitor->Snapshot();
+        state.valid = view.valid;
+        state.selectorId = view.profileID;
+        state.selectedId = view.selectedProfileID;
+        state.suspended = view.suspended;
+        state.exhaustedSinceMs = view.exhaustedSinceMs;
+        return state;
+    }
+
+    std::shared_ptr<Configs::Profile> ConnectionModel::checkedProfile() const {
+        const auto running = Engine::host()->connection()->runningSnapshot();
+        if (running == nullptr) return nullptr;
+        const bool selector = running->type == QStringLiteral("autoselector");
+        if (!selector) return running;
+        // Crown's selectors: the pick the home screen shows, the whitelist rules' copy of «Авто» included.
+        auto *choice = Servers::ServerChoice::instance();
+        const auto pick = choice->isManagedSelector(running->id) ? choice->runningPick() : nullptr;
+        const int id = ServerHealth::CheckedId(running->id, true, pick != nullptr ? pick->id : -1, selectorState());
+        if (pick != nullptr && pick->id == id) return pick;
+        return id >= 0 ? Configs::dataManager->profilesRepo->GetProfile(id) : nullptr;
+    }
+
+    void ConnectionModel::refreshAutoExhausted() {
+        bool exhausted = false;
+        if (m_phase == Phase::Protected) {
+            const auto running = Engine::host()->connection()->runningSnapshot();
+            exhausted = running != nullptr && ServerHealth::Exhausted(selectorState(), running->id);
+        }
+        if (exhausted == m_autoExhausted) return;
+        m_autoExhausted = exhausted;
+        emit problemChanged();
+        // The home screen's server card shows no ping of a server that does not answer.
+        emit targetChanged();
+    }
+
     void ConnectionModel::runCheck() {
         if (!m_checksRunning) return;
-        const auto running = Engine::host()->connection()->runningSnapshot();
-        if (running == nullptr) return;
+        // The running server, or the pick of a running auto selector: the engine does not URL-test a selector. One without
+        // a pick yet is checked again a little later.
+        const auto checked = checkedProfile();
+        if (checked == nullptr) {
+            m_checkTimer->start(kCheckRetryMs);
+            return;
+        }
         const quint64 gen = ++m_checkGen;
-        const int profileId = running->id;
+        const int profileId = checked->id;
         // Written by the result hook on the main thread; read once the session ended, on the main thread as well.
         auto latency = std::make_shared<std::optional<int>>();
         auto onResult = [latency, profileId](const std::shared_ptr<Configs::Profile> &profile) {
