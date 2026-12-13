@@ -20,6 +20,7 @@
 #include "include/database/ProfilesRepo.h"
 #include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
+#include "include/engine/EngineEvents.h"
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
@@ -185,6 +186,13 @@ namespace Crown::Ui {
         connect(TrafficModes::instance(), &TrafficModes::changed, this, &CrownTray::refresh);
         connect(AutoMode::instance(), &AutoMode::stateChanged, this, &CrownTray::refresh);
         connect(AutoMode::instance(), &AutoMode::stateChanged, this, &CrownTray::onZoneWarning);
+        // #169: the icon's colour follows the method as the home screen's plate does: Throne's modes (a settings commit, or
+        // the engine's statusChanged as the model's targetChanged) and the choice, which a dismissed TUN question puts back
+        // without touching the modes.
+        connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &CrownTray::refresh);
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ConnectionMethod::Key) refresh();
+        });
         // Again every 15 minutes, with its sound, while the warning holds (traffic-modes «Повтор и снятие подсказки…»).
         m_zoneRepeat->setInterval(kZoneRepeatMs);
         connect(m_zoneRepeat, &QTimer::timeout, this, &CrownTray::notifyZoneWarning);

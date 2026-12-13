@@ -55,7 +55,8 @@ void TrayIcon::setIcon(const QIcon &icon) {
     NSImage *image = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(kStatusIconPoints, kStatusIconPoints)];
     CGImageRelease(cgImage);
     // Crown (#169): a mask icon is a template image, drawn in the menu bar's own colour.
-    image.template = icon.isMask();
+    // A message, not dot syntax: `template` is a C++ keyword in Objective-C++.
+    [image setTemplate:icon.isMask()];
     item(m_statusItem).button.image = image;
     [image release];
 }
