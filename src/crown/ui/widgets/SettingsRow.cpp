@@ -45,7 +45,8 @@ namespace Crown::Ui {
         m_grid->setHorizontalSpacing(14);
         m_grid->setVerticalSpacing(10);
         setMinimumHeight(60);
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        // Not Fixed: the height follows the wrapped texts and controls of a narrow window (as Card).
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
         m_head = new QHBoxLayout;
         m_head->setSpacing(12);
@@ -56,10 +57,14 @@ namespace Crown::Ui {
         m_subtitle->setVisible(!subtitle.isEmpty());
         // A row of a subtitle alone («Пока пусто» in «Маршрутизация»).
         m_title->setVisible(!title.isEmpty());
+        // The stretches centre the texts next to a taller control. Not an AlignVCenter of the layout: Qt never gives an
+        // aligned layout more than its sizeHint() height, so the lines wrapped in a narrow window would be cut off.
+        texts->addStretch(1);
         texts->addWidget(m_title);
         texts->addWidget(m_subtitle);
+        texts->addStretch(1);
         m_head->addLayout(texts, 1);
-        m_grid->addLayout(m_head, 0, 0, Qt::AlignVCenter);
+        m_grid->addLayout(m_head, 0, 0);
         m_grid->setColumnStretch(0, 1);
 
         m_value = MakeText({}, TextRole::Sub, this);

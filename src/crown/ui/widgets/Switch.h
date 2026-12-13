@@ -37,7 +37,9 @@ namespace Crown::Ui {
         QVariantAnimation *m_animation;
     };
 
-    // A Material 3 segmented button: an outlined pill of options, one selected.
+    // A Material 3 segmented button: an outlined pill of options, one selected. Narrower than its options, it wraps them
+    // onto more lines (the mockup's .seg{flex-wrap:wrap}), each line filled to the full width; never narrower than its
+    // widest option.
     class SegmentedButton : public QWidget {
         Q_OBJECT
 
@@ -50,7 +52,9 @@ namespace Crown::Ui {
         QString current() const;
 
         QSize sizeHint() const override;
-        QSize minimumSizeHint() const override { return sizeHint(); }
+        QSize minimumSizeHint() const override;
+        bool hasHeightForWidth() const override { return true; }
+        int heightForWidth(int width) const override;
 
     signals:
         // Only for a change the user made.
@@ -72,6 +76,10 @@ namespace Crown::Ui {
         };
         int segmentAt(const QPoint &pos) const;
         QVector<int> segmentWidths() const;
+        // The options of each line at this width.
+        QVector<QVector<int>> lines(int width) const;
+        // Where each option is drawn at the current size: its lines centred in the height.
+        QVector<QRectF> segmentRects() const;
         void choose(int index);
 
         QVector<Option> m_options;

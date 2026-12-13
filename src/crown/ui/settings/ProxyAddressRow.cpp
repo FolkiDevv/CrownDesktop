@@ -2,7 +2,6 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
 #include <QPointer>
@@ -13,6 +12,7 @@
 #include "include/global/Configs.hpp"
 #include "src/crown/connection/LocalProxy.h"
 #include "src/crown/ui/widgets/Buttons.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
@@ -28,16 +28,16 @@ namespace Crown::Ui {
           m_address(MakeText({}, TextRole::Mono)),
           m_copy(new TextButton(tr("Copy"))) {
         auto *trailing = new QWidget(this);
-        auto *layout = new QHBoxLayout(trailing);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(8);
+        // In a narrow window «Копировать» goes under the address instead of past the edge.
+        auto *layout = new FlowLayout(trailing, 8);
+        layout->setPlacement(FlowLayout::Placement::Right);
         m_address->setParent(trailing);
         m_address->setWordWrap(false);
         m_address->setTextInteractionFlags(Qt::TextSelectableByMouse);
         m_copy->setParent(trailing);
         m_copy->setAccessibleName(tr("Copy a link to the proxy"));
-        layout->addWidget(m_address, 0, Qt::AlignVCenter);
-        layout->addWidget(m_copy, 0, Qt::AlignVCenter);
+        layout->addWidget(m_address);
+        layout->addWidget(m_copy);
         setTrailing(trailing);
 
         connect(m_copy, &TextButton::clicked, this, [this] { ShowCopyMenu(m_copy); });

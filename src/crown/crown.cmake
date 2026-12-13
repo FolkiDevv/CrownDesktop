@@ -31,6 +31,10 @@ set(CROWN_SOURCES_SKELETON
         src/crown/ui/widgets/Buttons.cpp
         src/crown/ui/widgets/Card.h
         src/crown/ui/widgets/Card.cpp
+        src/crown/ui/widgets/FlowLayout.h
+        src/crown/ui/widgets/FlowLayout.cpp
+        src/crown/ui/widgets/WrapLines.h
+        src/crown/ui/widgets/WrapLines.cpp
         src/crown/ui/widgets/Icons.h
         src/crown/ui/widgets/Icons.cpp
         src/crown/ui/widgets/Overlays.h
@@ -508,6 +512,18 @@ if (CROWN_TESTS)
     set_property(TARGET crown_local_proxy_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_local_proxy_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_local_proxy_test COMMAND crown_local_proxy_test)
+
+    # The wrapping of a narrow window (#185): `cmake --build build --target crown_wrap_lines_test`.
+    qt_add_executable(crown_wrap_lines_test
+            src/crown/ui/widgets/tests/WrapLinesTest.cpp
+            src/crown/ui/widgets/WrapLines.h
+            src/crown/ui/widgets/WrapLines.cpp
+    )
+    target_include_directories(crown_wrap_lines_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_wrap_lines_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_wrap_lines_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_wrap_lines_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_wrap_lines_test COMMAND crown_wrap_lines_test)
 
     # The tray icon's look by state, method and taskbar, and its pictures (#169): `cmake --build build --target crown_tray_look_test`.
     qt_add_executable(crown_tray_look_test

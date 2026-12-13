@@ -66,7 +66,9 @@ namespace Crown::Ui {
     Card::Card(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)) {
         m_layout->setContentsMargins(16, 14, 10, 14);
         m_layout->setSpacing(14);
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        // Not Fixed: a layout caps a Fixed widget at its sizeHint() height, measured at the wide width, and a narrow
+        // window would cut off the lines its texts wrap onto (#185).
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         setTone(Tone::Normal);
     }
 

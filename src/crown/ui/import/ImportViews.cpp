@@ -182,6 +182,8 @@ namespace Crown::Ui {
         layout->addSpacing(6);
         auto *title = MakeText(tr("Welcome"), TextRole::Page, this);
         title->setAlignment(Qt::AlignHCenter);
+        // Two lines in a narrow window rather than cut off.
+        title->setWordWrap(true);
         layout->addWidget(title);
         auto *intro = MakeText(tr("To connect, add a server. The quickest way is a link from your VPN service."), TextRole::Sub, this);
         intro->setAlignment(Qt::AlignHCenter);
