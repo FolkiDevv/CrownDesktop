@@ -831,6 +831,14 @@
         <translation>Останавливаем подключение</translation>
     </message>
     <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку. Порт открыт в локальную сеть.</translation>
+    </message>
+    <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку</translation>
+    </message>
+    <message>
         <source>Whole computer (TUN)</source>
         <translation>Весь компьютер (TUN)</translation>
     </message>
@@ -839,8 +847,16 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
-        <source>Proxy only</source>
-        <translation>Только прокси</translation>
+        <source>Proxy only · port turned off</source>
+        <translation>Только прокси · порт выключен</translation>
+    </message>
+    <message>
+        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
+        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
+    </message>
+    <message>
+        <source>Connection settings</source>
+        <translation>Настройки подключения</translation>
     </message>
     <message>
         <source>Proxy only · %1</source>
@@ -1471,16 +1487,44 @@
         <translation>Скопировать</translation>
     </message>
     <message>
-        <source>Copy the proxy address</source>
-        <translation>Скопировать адрес прокси</translation>
+        <source>Copy a link to the proxy</source>
+        <translation>Скопировать ссылку на прокси</translation>
+    </message>
+    <message>
+        <source>Link %1 with the login and password copied</source>
+        <translation>Ссылка %1 с логином и паролем скопирована</translation>
+    </message>
+    <message>
+        <source>Link %1 copied</source>
+        <translation>Ссылка %1 скопирована</translation>
+    </message>
+    <message>
+        <source>HTTP link</source>
+        <translation>Ссылка HTTP</translation>
+    </message>
+    <message>
+        <source>SOCKS5 link</source>
+        <translation>Ссылка SOCKS5</translation>
+    </message>
+    <message>
+        <source>Address without a scheme</source>
+        <translation>Адрес без схемы</translation>
+    </message>
+    <message>
+        <source>HTTP and SOCKS5, while the VPN is on. Enter it in the settings of the program you need</source>
+        <translation>HTTP и SOCKS5, пока VPN включён. Укажите адрес в настройках нужной программы</translation>
+    </message>
+    <message>
+        <source>The port asks for a login and password: the copied links carry them, the address alone does not.</source>
+        <translation>На порту включены логин и пароль: они уже в скопированных ссылках, а с адресом без схемы их нужно ввести в программе отдельно.</translation>
+    </message>
+    <message>
+        <source>The port is open to the local network: other devices can connect to it too.</source>
+        <translation>Порт открыт в локальную сеть: к нему могут подключиться и другие устройства.</translation>
     </message>
     <message>
         <source>The local proxy is turned off in the classic interface&apos;s settings</source>
         <translation>Локальный порт выключен в настройках классического интерфейса</translation>
-    </message>
-    <message>
-        <source>HTTP and SOCKS5. Enter it in the settings of the program you need</source>
-        <translation>HTTP и SOCKS5. Укажите его в настройках нужной программы</translation>
     </message>
     <message>
         <source>Address %1 copied</source>
