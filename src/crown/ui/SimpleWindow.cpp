@@ -72,6 +72,8 @@ namespace Crown::Ui {
         m_pages->addWidget(m_onboarding);
         connect(m_onboarding, &OnboardingPage::finished, this, [this](bool openRouting) {
             m_nav->show();
+            // Off the onboarding first: showSection() only remembers the section while it is on screen.
+            m_pages->setCurrentIndex(static_cast<int>(Section::Home));
             showSection(openRouting ? Section::Routing : Section::Home);
         });
         // The run of «Починка» (#94) answers the screen; CROWN_REPAIR_DEMO plays the scripted demonstration instead, for
