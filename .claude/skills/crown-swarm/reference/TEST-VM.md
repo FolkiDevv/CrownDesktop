@@ -1,9 +1,8 @@
 # Test VMs
 
 Two identical isolated Hyper-V VMs with Windows 11 Enterprise Evaluation, `CrownTestVM` and `CrownTestVM2`, run in
-parallel. Everything that changes the system (system proxy, TUN and wintun, core elevation, autostart, installing
-or removing Crown, the firewall, the registry outside the app's own key) is checked here, never on the host: the
-owner's VPN runs on the host.
+parallel. Every live check of the app runs here, UI included, never on the host (owner's order): the owner's VPN
+runs on the host, and the app does not start there in any build.
 
 The scripts are in `$KIT/testvm/`. Their state lives on the machine (`kit/machine.env`):
 

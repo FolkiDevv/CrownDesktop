@@ -23,7 +23,7 @@ list.
 |---|---|---|---|
 | Coordinator | this thread | | plans lanes, starts and wakes agents, watches PRs, merges what the executor may not |
 | Executor | `delegate_task`, `isolation: "worktree"` | Claude Opus 5.5, `high` | one issue: code, tests, build, live check, review, PR, babysit, merge |
-| Live check | the executor, `Agent` | Claude Sonnet 5.5, `high` | runs the app on the host (under `ui-lock`) or in a VM, reports what it saw |
+| Live check | the executor, `Agent` | Claude Sonnet 5.5, `high` | runs the app in a test VM, reports what it saw |
 | Reviewers | the executor, through the review skills | as the skills say | bugs and security of the diff |
 
 Call `orchestrator_capabilities` once and use the IDs and option names it lists. The user's answers in section 1
@@ -62,11 +62,12 @@ Before any agent:
 
 1. **Host.** `health.sh` shows no `!!` line. The owner's VPN runs on the host (an installed Crown in
    `C:\Program Files\Crown`, or Throne): nothing in this run stops it, changes the host's proxy or TUN, or installs
-   anything on the host. That is what the VMs are for.
+   anything on the host. The app itself never runs on the host, in any build (owner's order): builds and unit tests
+   do, every live check runs in a VM.
 2. **dev builds.** `gh run list --branch dev --limit 3`: a red `dev` breaks every branch cut from it. Tell the user
    before you start anything.
-3. **VMs.** `$CROWN_TESTVM_STATE/READY` exists. Without it, executors do host-safe checks only and list the VM
-   scenarios in the PR.
+3. **VMs.** `$CROWN_TESTVM_STATE/READY` exists. Without it, no live check can run: executors stop after build and
+   unit tests and list every live-check scenario in the PR.
 
 ## 3. Plan the lanes
 
@@ -145,7 +146,10 @@ The executor merges its own PR when the gate in `reference/PR-GATE.md` passes an
 when the owner gave you `--admin` and the executor's final status says only the bot's general verdict is left.
 Before you merge, check it yourself with `bash "$KIT/pr-status.sh" <N> --verdict`:
 
-- head is the commit the live check passed (or the executor's last build, for `go` issues);
+- head is the commit the live check passed (or the executor's last build, for `go` issues). A commit after the
+  live check that changes the app's code, a refactor "with no behaviour change" included, needs a short control run
+  in a VM on the final head first: send the executor back for it. Only a rebase that `git range-diff` shows
+  identical in `src/`, `core/` and `res/` does not;
 - `merge=CLEAN` or `UNSTABLE` only because of a macOS runner that was never acquired;
 - open review threads: 0;
 - every concrete bot finding was fixed or refuted with a code reference.
@@ -169,7 +173,10 @@ bash "$KIT/health.sh" "$RUN"
 
 - **`!!` on an issue: no file in `$RUN/issues/<N>/` for 40 minutes.** Read that executor's thread
   (`t3_thread_read`, `view: "activity"`, last items). Most often it sleeps on a background build or `gh run` it
-  started: tell it to wait with `t3_background_wait` or a foreground call. If it waits on a reviewer whose run hung
+  started: tell it to wait with `t3_background_wait` or a foreground call.
+- **An executor's turn ended with "waiting for CI", "waiting for the bot" or similar** instead of the final status
+  line: that is not a finish. Send it back at once with `t3_thread_send`: wait actively (`COMMON.md` rule 3) and
+  carry the PR to the gate. If it waits on a reviewer whose run hung
   after writing the verdict, point it at the answer and have it `task_cancel` the reviewer.
 - **`!!` on a VM lock older than 30 minutes.** Read its owner's thread. A live check that finished but kept the
   lock: tell it to `vm-unlock`. Never remove another session's lock yourself.
@@ -199,8 +206,8 @@ when the limit has passed.
 Report as `full-send` asks. Add, per issue: the PR, what the live check proved, what was not verified and why. List
 the decisions that are the user's (issues filed "for the owner", forks an executor decided alone).
 
-Clean up: build trees of merged branches under `$CROWN_BUILD_ROOT`, VM locks of this run, the run's `ui-lock` if
-held, stopped VMs. Leave `$CROWN_SWARM_HOME/shared` in place. At the end of the whole project (the user says so),
+Clean up: build trees of merged branches under `$CROWN_BUILD_ROOT`, VM locks of this run, stopped
+VMs. Leave `$CROWN_SWARM_HOME/shared` in place. At the end of the whole project (the user says so),
 also follow "Cleanup" in `reference/TEST-VM.md` and remove `$CROWN_BUILD_ROOT` and the Go cache on C:.
 
 If a rule here turned out wrong or missing, say so in the report: the skill is edited between runs, not during one.

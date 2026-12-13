@@ -1,13 +1,12 @@
 #!/bin/bash
 # Builds CrownDesktop for windows-amd64 on this machine the way CI does. Paths: kit/machine.env (reference/BUILD.md).
 #
-#   build-crown.sh <worktree> [core|gui|deploy|all|run|clean]...   (default: all)
+#   build-crown.sh <worktree> [core|gui|deploy|all|clean]...   (default: all)
 #
 #   core    Go core (script/build_go.sh)          -> <wt>/build-crown/core/deployment/windows-amd64/
 #   gui     Qt/C++ GUI (CMake + Ninja, MSVC 14.44) -> <wt>/build/Crown.exe (Throne.exe before PR #47)
 #   deploy  script/deploy_windows.sh: exe + core   -> <wt>/build-crown/deployment/windows-amd64/
 #   all     core gui deploy
-#   run     starts the deployed Crown.exe (detached) and prints its PID
 #   clean   removes <wt>/build and <wt>/build-crown
 #
 # Env: CROWN_JOBS (default 6), CROWN_BUILD_TYPE (default RelWithDebInfo), CROWN_DASHBOARD=1 to embed the
@@ -15,7 +14,7 @@
 set -euo pipefail
 
 die() { echo "build-crown: $*" >&2; exit 1; }
-[[ $# -ge 1 ]] || die "usage: build-crown.sh <worktree> [core|gui|deploy|all|run|clean]..."
+[[ $# -ge 1 ]] || die "usage: build-crown.sh <worktree> [core|gui|deploy|all|clean]..."
 WT=$(cd "$1" && pwd) || die "no such worktree: $1"
 shift
 [[ -f "$WT/CMakeLists.txt" && -f "$WT/script/build_go.sh" ]] || die "$WT is not a CrownDesktop checkout"
@@ -110,20 +109,13 @@ deploy() {
   ls -la "$DEPLOY_DEST"
 }
 
-run_app() {
-  local exe; exe=$(app_exe "$DEPLOY_DEST")
-  [[ -f "$DEPLOY_DEST/$exe" ]] || die "no $DEPLOY_DEST/Crown.exe (or Throne.exe), run the deploy step first"
-  # Throne keeps its config next to the exe (config/), so each worktree's deployment has its own profile.
-  powershell.exe -NoProfile -Command "(Start-Process -FilePath '$(cygpath -w "$DEPLOY_DEST/$exe")' -WorkingDirectory '$(cygpath -w "$DEPLOY_DEST")' -PassThru).Id"
-}
-
 for step in "${STEPS[@]}"; do
   case "$step" in
     core)   timed core core_build ;;
     gui)    timed gui gui_build ;;
     deploy) timed deploy deploy ;;
     all)    timed core core_build; timed gui gui_build; timed deploy deploy ;;
-    run)    run_app ;;
+    run)    die "the app never runs on the host: copy the deployment into a test VM (reference/TEST-VM.md)" ;;
     clean)  rm -rf "$WT/build" "$OUT"; echo "removed $WT/build and $OUT" ;;
     *)      die "unknown step: $step" ;;
   esac
