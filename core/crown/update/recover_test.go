@@ -48,6 +48,70 @@ func noSync(t *testing.T) {
 	t.Cleanup(func() { syncFile = (*os.File).Sync })
 }
 
+// noHardLinks makes the step run as on a file system without hard links: it moves each old name aside.
+func noHardLinks(t *testing.T) {
+	hardLink = func(string, string) error { return errors.ErrUnsupported }
+	t.Cleanup(func() { hardLink = linkName })
+}
+
+// noSwap makes the step run as on a file system that cannot swap two names: it renames twice.
+func noSwap(t *testing.T) {
+	exchange = func(string, string) error { return errors.ErrUnsupported }
+	t.Cleanup(func() { exchange = swapNames })
+}
+
+// hardLinksWork and swapWorks: the platform the tests run on has them (Linux and macOS); without them the step falls
+// back to moving aside and renaming twice.
+func hardLinksWork(t *testing.T) bool {
+	t.Helper()
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a")
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return linkName(name, filepath.Join(dir, "b")) == nil
+}
+
+func swapWorks(t *testing.T) bool {
+	t.Helper()
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"a/x": "", "b/": ""})
+	return swapNames(filepath.Join(dir, "a"), filepath.Join(dir, "b")) == nil
+}
+
+// linkModes runs f with hard links, where the platform has them, and without, as on a file system that has none.
+// atomic is set when every file and link the update replaces with a file or a link must stay at its name throughout.
+func linkModes(t *testing.T, f func(t *testing.T, atomic bool)) {
+	t.Run("hard links", func(t *testing.T) { f(t, hardLinksWork(t)) })
+	t.Run("no hard links", func(t *testing.T) {
+		noHardLinks(t)
+		f(t, false)
+	})
+	// Every second link fails: some names have a second name in old/, others moved there.
+	t.Run("some hard links", func(t *testing.T) {
+		calls := 0
+		hardLink = func(name, second string) error {
+			calls++
+			if calls%2 == 0 {
+				return errors.ErrUnsupported
+			}
+			return linkName(name, second)
+		}
+		t.Cleanup(func() { hardLink = linkName })
+		f(t, false)
+	})
+}
+
+// swapModes runs f with the swap of two bundles, where the platform has it, and with two renames. atomic is set when
+// a whole bundle must be at its name throughout.
+func swapModes(t *testing.T, f func(t *testing.T, atomic bool)) {
+	t.Run("swap", func(t *testing.T) { f(t, swapWorks(t)) })
+	t.Run("two renames", func(t *testing.T) {
+		noSwap(t)
+		f(t, false)
+	})
+}
+
 // withoutStages is a snapshot of the installation without the stages and probes a step leaves at its top.
 func withoutStages(tree map[string]string) map[string]string {
 	result := map[string]string{}
@@ -110,78 +174,106 @@ func killArchive(t *testing.T) (string, string) {
 
 // TestRecoverLinuxAfterAKillAtEveryStep kills the step at each of its steps, then kills the recovery at each of its own,
 // again and again, and lets it finish: the installation is the old one, or the new one when every name of the update
-// was in place.
+// was in place. With hard links, no file or link that a file or a link replaces is ever missing (#182).
 func TestRecoverLinuxAfterAKillAtEveryStep(t *testing.T) {
 	needSymlinks(t)
 	noSync(t)
-	archive, sum := killArchive(t)
-	install := func(target string) func() {
-		return func() { Install("linux-x64", archive, sum, target) }
-	}
-	target := killInstall(t)
-	before := snapshot(t, target)
-	if err := Install("linux-x64", archive, sum, target); err != nil {
-		t.Fatal(err)
-	}
-	after := snapshot(t, target)
-	// A kill at step n of the step.
-	killedAt := func(n int) string {
+	linkModes(t, func(t *testing.T, atomic bool) {
+		archive, sum := killArchive(t)
+		install := func(target string) func() {
+			return func() { Install("linux-x64", archive, sum, target) }
+		}
 		target := killInstall(t)
-		killAt(t, n)
-		if survives(install(target)) {
-			t.Fatalf("the step ran to its end with a kill at %d", n)
+		before := snapshot(t, target)
+		if err := Install("linux-x64", archive, sum, target); err != nil {
+			t.Fatal(err)
 		}
-		killAt(t, 0)
-		return target
-	}
-	kills := 0
-	for n := 1; ; n++ {
-		target := killInstall(t)
-		killAt(t, n)
-		if survives(install(target)) {
-			break
+		after := snapshot(t, target)
+		// The files and links the update replaces with a file or a link: Crown, ThroneCore, crown.sh, run and a.so.
+		var kept []string
+		for name, content := range before {
+			if updated, ok := after[name]; ok && updated != content && !strings.HasSuffix(name, "/") {
+				kept = append(kept, name)
+			}
 		}
-		kills++
-		killAt(t, 0)
-		left := withoutStages(snapshot(t, target))
-		want := before
-		if equalTrees(left, after) {
-			want = after
+		if len(kept) != 5 {
+			t.Fatalf("kept names %v", kept)
 		}
-		// Recovery run once, to its end.
-		changed, err := Recover("linux-x64", target)
-		if err != nil {
-			t.Fatalf("kill %d: %v", n, err)
-		}
-		if problems := diffTree(snapshot(t, target), want); len(problems) > 0 {
-			t.Fatalf("kill %d, then recovery:\n%s", n, strings.Join(problems, "\n"))
-		}
-		if changed != !equalTrees(left, want) {
-			t.Fatalf("kill %d: recovery says changed=%v", n, changed)
-		}
-		// Recovery killed at its step m, five times over, then run to its end.
-		for m := 1; ; m++ {
-			target := killedAt(n)
-			finished := false
-			for i := 0; i < 5 && !finished; i++ {
-				killAt(t, m)
-				finished = survives(func() { Recover("linux-x64", target) })
+		// A kill at step n of the step.
+		killedAt := func(n int) string {
+			target := killInstall(t)
+			killAt(t, n)
+			if survives(install(target)) {
+				t.Fatalf("the step ran to its end with a kill at %d", n)
 			}
 			killAt(t, 0)
-			if _, err := Recover("linux-x64", target); err != nil {
-				t.Fatalf("kill %d, recovery killed at %d: %v", n, m, err)
-			}
-			if problems := diffTree(snapshot(t, target), want); len(problems) > 0 {
-				t.Fatalf("kill %d, recovery killed at %d:\n%s", n, m, strings.Join(problems, "\n"))
-			}
-			if finished {
+			return target
+		}
+		kills, missing := 0, 0
+		for n := 1; ; n++ {
+			target := killInstall(t)
+			killAt(t, n)
+			if survives(install(target)) {
 				break
 			}
+			kills++
+			killAt(t, 0)
+			left := withoutStages(snapshot(t, target))
+			for _, name := range kept {
+				content, ok := left[name]
+				switch {
+				case !ok:
+					missing++
+					if atomic {
+						t.Fatalf("kill %d: %s is missing", n, name)
+					}
+				case content != before[name] && content != after[name]:
+					t.Fatalf("kill %d: %s is %q", n, name, content)
+				}
+			}
+			want := before
+			if equalTrees(left, after) {
+				want = after
+			}
+			// Recovery run once, to its end.
+			changed, err := Recover("linux-x64", target)
+			if err != nil {
+				t.Fatalf("kill %d: %v", n, err)
+			}
+			if problems := diffTree(snapshot(t, target), want); len(problems) > 0 {
+				t.Fatalf("kill %d, then recovery:\n%s", n, strings.Join(problems, "\n"))
+			}
+			if changed != !equalTrees(left, want) {
+				t.Fatalf("kill %d: recovery says changed=%v", n, changed)
+			}
+			// Recovery killed at its step m, five times over, then run to its end.
+			for m := 1; ; m++ {
+				target := killedAt(n)
+				finished := false
+				for i := 0; i < 5 && !finished; i++ {
+					killAt(t, m)
+					finished = survives(func() { Recover("linux-x64", target) })
+				}
+				killAt(t, 0)
+				if _, err := Recover("linux-x64", target); err != nil {
+					t.Fatalf("kill %d, recovery killed at %d: %v", n, m, err)
+				}
+				if problems := diffTree(snapshot(t, target), want); len(problems) > 0 {
+					t.Fatalf("kill %d, recovery killed at %d:\n%s", n, m, strings.Join(problems, "\n"))
+				}
+				if finished {
+					break
+				}
+			}
 		}
-	}
-	if kills < 30 {
-		t.Fatalf("only %d points to kill the step at", kills)
-	}
+		if kills < 30 {
+			t.Fatalf("only %d points to kill the step at", kills)
+		}
+		// Without hard links the old name moves aside first: the test sees the moment it is missing.
+		if !atomic && missing == 0 {
+			t.Fatal("no kill left a name missing without hard links")
+		}
+	})
 }
 
 // TestRecoverLinuxStageOfPreview1 is the stage of the step of Crown 1.0.0-pre.1: new/ and old/ only. What moved aside
@@ -236,102 +328,121 @@ func TestRecoverLinuxStageOfPreview1(t *testing.T) {
 	}
 }
 
-// TestRecoverMacAfterAKillAtEveryStep: the same for the swap of a bundle; between its two renames the bundle is not
-// there at all.
+// TestRecoverMacAfterAKillAtEveryStep: the same for the swap of a bundle. With the swap there is a whole bundle at its
+// name at every kill (#182); with two renames, between them the bundle is not there at all.
 func TestRecoverMacAfterAKillAtEveryStep(t *testing.T) {
 	noSync(t)
-	archive, sum := macArchive(t)
-	target := macInstall(t)
-	before := snapshot(t, target)
-	if err := Install("macos-arm64", archive, sum, target); err != nil {
-		t.Fatal(err)
-	}
-	after := snapshot(t, target)
-	check := func(what, target string, want map[string]string) {
-		t.Helper()
-		if problems := diffTree(snapshotOrNone(t, target), want); len(problems) > 0 {
-			t.Fatalf("%s:\n%s", what, strings.Join(problems, "\n"))
-		}
-		entries, err := os.ReadDir(filepath.Dir(target))
-		if err != nil {
+	swapModes(t, func(t *testing.T, atomic bool) {
+		archive, sum := macArchive(t)
+		target := macInstall(t)
+		before := snapshot(t, target)
+		if err := Install("macos-arm64", archive, sum, target); err != nil {
 			t.Fatal(err)
 		}
-		if len(entries) != 1 || entries[0].Name() != "Crown.app" {
-			t.Fatalf("%s: the Applications folder has %v", what, entries)
+		after := snapshot(t, target)
+		check := func(what, target string, want map[string]string) {
+			t.Helper()
+			if problems := diffTree(snapshotOrNone(t, target), want); len(problems) > 0 {
+				t.Fatalf("%s:\n%s", what, strings.Join(problems, "\n"))
+			}
+			entries, err := os.ReadDir(filepath.Dir(target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Name() != "Crown.app" {
+				t.Fatalf("%s: the Applications folder has %v", what, entries)
+			}
 		}
-	}
-	kills := 0
-	for n := 1; ; n++ {
-		target := macInstall(t)
-		killAt(t, n)
-		if survives(func() { Install("macos-arm64", archive, sum, target) }) {
-			break
-		}
-		kills++
-		killAt(t, 0)
-		left := snapshotOrNone(t, target)
-		want := before
-		if equalTrees(left, after) {
-			want = after
-		}
-		changed, err := Recover("macos-arm64", target)
-		if err != nil {
-			t.Fatalf("kill %d: %v", n, err)
-		}
-		check(fmt.Sprintf("kill %d", n), target, want)
-		if changed != !equalTrees(left, want) {
-			t.Fatalf("kill %d: recovery says changed=%v", n, changed)
-		}
-		for m := 1; ; m++ {
+		kills, missing := 0, 0
+		for n := 1; ; n++ {
 			target := macInstall(t)
 			killAt(t, n)
-			survives(func() { Install("macos-arm64", archive, sum, target) })
-			finished := false
-			for i := 0; i < 5 && !finished; i++ {
-				killAt(t, m)
-				finished = survives(func() { Recover("macos-arm64", target) })
-			}
-			killAt(t, 0)
-			if _, err := Recover("macos-arm64", target); err != nil {
-				t.Fatalf("kill %d, recovery killed at %d: %v", n, m, err)
-			}
-			check(fmt.Sprintf("kill %d, recovery killed at %d", n, m), target, want)
-			if finished {
+			if survives(func() { Install("macos-arm64", archive, sum, target) }) {
 				break
 			}
+			kills++
+			killAt(t, 0)
+			left := snapshotOrNone(t, target)
+			switch {
+			case left == nil:
+				missing++
+				if atomic {
+					t.Fatalf("kill %d: no bundle", n)
+				}
+			case !equalTrees(left, before) && !equalTrees(left, after):
+				t.Fatalf("kill %d: the bundle is neither the old one nor the update", n)
+			}
+			want := before
+			if equalTrees(left, after) {
+				want = after
+			}
+			changed, err := Recover("macos-arm64", target)
+			if err != nil {
+				t.Fatalf("kill %d: %v", n, err)
+			}
+			check(fmt.Sprintf("kill %d", n), target, want)
+			if changed != !equalTrees(left, want) {
+				t.Fatalf("kill %d: recovery says changed=%v", n, changed)
+			}
+			for m := 1; ; m++ {
+				target := macInstall(t)
+				killAt(t, n)
+				survives(func() { Install("macos-arm64", archive, sum, target) })
+				finished := false
+				for i := 0; i < 5 && !finished; i++ {
+					killAt(t, m)
+					finished = survives(func() { Recover("macos-arm64", target) })
+				}
+				killAt(t, 0)
+				if _, err := Recover("macos-arm64", target); err != nil {
+					t.Fatalf("kill %d, recovery killed at %d: %v", n, m, err)
+				}
+				check(fmt.Sprintf("kill %d, recovery killed at %d", n, m), target, want)
+				if finished {
+					break
+				}
+			}
 		}
-	}
-	if kills < 6 {
-		t.Fatalf("only %d points to kill the step at", kills)
-	}
+		if kills < 6 {
+			t.Fatalf("only %d points to kill the step at", kills)
+		}
+		if !atomic && missing == 0 {
+			t.Fatal("no kill left the bundle missing with two renames")
+		}
+	})
 }
 
 // TestRecoverAfterDamage: a step whose putting back failed left its stage; the next start puts the old files back.
 func TestRecoverAfterDamage(t *testing.T) {
 	needSymlinks(t)
-	archive, sum := killArchive(t)
-	target := killInstall(t)
-	before := snapshot(t, target)
-	failRename(t, 4, true)
-	err := Install("linux-x64", archive, sum, target)
-	rename = os.Rename
-	var damaged *DamagedError
-	if !errors.As(err, &damaged) {
-		t.Fatalf("got %v, want DamagedError", err)
-	}
-	var out bytes.Buffer
-	if code := RunRecover([]string{"linux-x64", target}, &out); code != RecoverRestored {
-		t.Fatalf("exit %d: %s", code, out.String())
-	}
-	sameTree(t, snapshot(t, target), before)
-	if code := RunRecover([]string{"linux-x64", target}, &out); code != RecoverOK {
-		t.Fatalf("second run: exit %d: %s", code, out.String())
-	}
+	linkModes(t, func(t *testing.T, _ bool) {
+		archive, sum := killArchive(t)
+		target := killInstall(t)
+		before := snapshot(t, target)
+		failRename(t, 4, true)
+		err := Install("linux-x64", archive, sum, target)
+		rename = os.Rename
+		var damaged *DamagedError
+		if !errors.As(err, &damaged) {
+			t.Fatalf("got %v, want DamagedError", err)
+		}
+		var out bytes.Buffer
+		if code := RunRecover([]string{"linux-x64", target}, &out); code != RecoverRestored {
+			t.Fatalf("exit %d: %s", code, out.String())
+		}
+		sameTree(t, snapshot(t, target), before)
+		if code := RunRecover([]string{"linux-x64", target}, &out); code != RecoverOK {
+			t.Fatalf("second run: exit %d: %s", code, out.String())
+		}
+	})
 
-	// The bundle as well.
+	// The bundle as well, renamed twice: a swap only fails as a whole.
+	noSwap(t)
+	var damaged *DamagedError
+	var out bytes.Buffer
 	macArchivePath, macSum := macArchive(t)
 	bundle := macInstall(t)
-	before = snapshot(t, bundle)
+	before := snapshot(t, bundle)
 	failRename(t, 2, true)
 	if err := Install("macos-arm64", macArchivePath, macSum, bundle); !errors.As(err, &damaged) {
 		t.Fatalf("got %v, want DamagedError", err)
@@ -564,33 +675,45 @@ func TestRecoverAfterAKillWhileRollingBack(t *testing.T) {
 	archive, sum := killArchive(t)
 	target := killInstall(t)
 	before := snapshot(t, target)
-	runs := 0
-	for k := 1; k <= 16; k++ {
-		for n := 1; ; n++ {
-			target := killInstall(t)
-			failRename(t, k, false)
-			killAt(t, n)
-			var err error
-			if survives(func() { err = Install("linux-x64", archive, sum, target) }) {
-				if err == nil {
-					t.Fatalf("rename %d failed, yet installed", k)
+	linkModes(t, func(t *testing.T, _ bool) {
+		// The renames of the step; the removal of its stage is not one of them.
+		renames := 0
+		rename = func(from, to string) error {
+			renames++
+			return os.Rename(from, to)
+		}
+		if err := Install("linux-x64", archive, sum, killInstall(t)); err != nil {
+			t.Fatal(err)
+		}
+		rename = os.Rename
+		runs := 0
+		for k := 1; k <= renames; k++ {
+			for n := 1; ; n++ {
+				target := killInstall(t)
+				failRename(t, k, false)
+				killAt(t, n)
+				var err error
+				if survives(func() { err = Install("linux-x64", archive, sum, target) }) {
+					if err == nil {
+						t.Fatalf("rename %d failed, yet installed", k)
+					}
+					break
 				}
-				break
-			}
-			runs++
-			rename = os.Rename
-			killAt(t, 0)
-			if _, err := Recover("linux-x64", target); err != nil {
-				t.Fatalf("rename %d failed, kill %d: %v", k, n, err)
-			}
-			if problems := diffTree(snapshot(t, target), before); len(problems) > 0 {
-				t.Fatalf("rename %d failed, kill %d:\n%s", k, n, strings.Join(problems, "\n"))
+				runs++
+				rename = os.Rename
+				killAt(t, 0)
+				if _, err := Recover("linux-x64", target); err != nil {
+					t.Fatalf("rename %d failed, kill %d: %v", k, n, err)
+				}
+				if problems := diffTree(snapshot(t, target), before); len(problems) > 0 {
+					t.Fatalf("rename %d failed, kill %d:\n%s", k, n, strings.Join(problems, "\n"))
+				}
 			}
 		}
-	}
-	if runs < 100 {
-		t.Fatalf("only %d runs", runs)
-	}
+		if renames < 10 || runs < 100 {
+			t.Fatalf("only %d renames, %d runs", renames, runs)
+		}
+	})
 }
 
 // TestInstallWaitsForRecovery: while an earlier step's stage is there, no new step runs; Recover would roll that stage
