@@ -435,10 +435,22 @@ func TestInstallLinuxKeepsTheNameInPlace(t *testing.T) {
 	)
 	target := linuxInstall(t)
 	before := snapshot(t, target)
+	linked := 0
+	hardLink = func(name, second string) error {
+		err := linkName(name, second)
+		if err == nil {
+			linked++
+		}
+		return err
+	}
+	t.Cleanup(func() { hardLink = linkName })
 	failRename(t, 1, true)
 	err := Install("linux-x64", archive, sum, target)
 	if err == nil || exitCode(err) == InstallDamaged {
 		t.Fatalf("got %v", err)
+	}
+	if linked != 1 {
+		t.Fatalf("%d hard links, want Crown's", linked)
 	}
 	rename = os.Rename
 	sameTree(t, snapshot(t, target), before)
