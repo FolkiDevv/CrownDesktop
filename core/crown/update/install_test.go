@@ -124,6 +124,13 @@ func snapshot(t *testing.T, root string) map[string]string {
 
 func sameTree(t *testing.T, got, want map[string]string) {
 	t.Helper()
+	if problems := diffTree(got, want); len(problems) > 0 {
+		t.Fatalf("tree differs:\n%s", strings.Join(problems, "\n"))
+	}
+}
+
+// diffTree lists how got differs from want, in order.
+func diffTree(got, want map[string]string) []string {
 	var problems []string
 	for name, content := range want {
 		if have, ok := got[name]; !ok {
@@ -138,9 +145,7 @@ func sameTree(t *testing.T, got, want map[string]string) {
 		}
 	}
 	sort.Strings(problems)
-	if len(problems) > 0 {
-		t.Fatalf("tree differs:\n%s", strings.Join(problems, "\n"))
-	}
+	return problems
 }
 
 func needSymlinks(t *testing.T) {
@@ -434,7 +439,7 @@ func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return InstallOK
-	case errors.As(err, &damaged):
+	case errors.As(err, &damaged), errors.Is(err, ErrStageLeft):
 		return InstallDamaged
 	case errors.Is(err, ErrNotWritable):
 		return InstallNotWritable
