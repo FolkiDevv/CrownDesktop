@@ -10,6 +10,7 @@
 #include <include/stats/connections/connectionLister.hpp>
 #include "include/stats/traffic/TrafficStatsManager.hpp"
 #include "include/global/LocalNetwork.hpp"
+#include "src/crown/routing/RuleInput.h"  // Crown hook: the VPN bytes of each program for «Добавить программу» (#164)
 
 #include <algorithm>
 
@@ -301,6 +302,8 @@ namespace Stats
             QString name = QString::fromStdString(cm.process.value());
             if (name.isEmpty()) name = "Unknown";
             trafficStatsManager->AddAppDelta(name, QString::fromStdString(cm.process_path.value()), dUp, dDown);
+            Crown::Routing::VpnTraffic::Credit(name, QString::fromStdString(cm.process_path.value()), QString::fromStdString(cm.outbound.value_or("")),
+                                               dUp + dDown);
         };
 
         for (const auto& cm : resp.active)

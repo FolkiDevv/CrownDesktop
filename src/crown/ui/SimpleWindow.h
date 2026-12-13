@@ -12,6 +12,7 @@ namespace Crown::Ui {
     class NavRail;
     class ServersPage;
     class RepairPage;
+    class RoutingPage;
     class SettingsPage;
 
     // The window of the simple interface (ADR 0004): the system frame, the side navigation on the left, the page on the
@@ -20,7 +21,8 @@ namespace Crown::Ui {
         Q_OBJECT
 
     public:
-        enum class Section { Add, Home, Servers, Settings };
+        // In the order of the navigation. Routing: «Маршрутизация» (#164); showSection(Section::Routing) opens it.
+        enum class Section { Add, Home, Servers, Routing, Settings };
 
         explicit SimpleWindow(QWidget *parent = nullptr);
 
@@ -30,6 +32,7 @@ namespace Crown::Ui {
         HomePage *homePage() const { return m_home; }
         ServersPage *serversPage() const { return m_servers; }
         AddPage *addPage() const { return m_add; }
+        RoutingPage *routingPage() const { return m_routing; }
         SettingsPage *settingsPage() const { return m_settings; }
         RepairPage *repairPage() const { return m_repair; }
 
@@ -54,6 +57,7 @@ namespace Crown::Ui {
         QStackedWidget *m_pages;
         HomePage *m_home;
         ServersPage *m_servers;
+        RoutingPage *m_routing;
         AddPage *m_add;
         SettingsPage *m_settings;
         RepairPage *m_repair;

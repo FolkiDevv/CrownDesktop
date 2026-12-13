@@ -12,7 +12,9 @@
 namespace {
 
     constexpr int crownNavWide = 212;
-    constexpr int crownNavCompact = 72;
+    // The mockup's 96 px: «Маршрутизация» under its icon fits a compact item 84 px wide.
+    constexpr int crownNavCompact = 96;
+    constexpr int crownNavCompactItem = 84;
 
     class CrownNavDot : public QWidget {
     public:
@@ -64,7 +66,7 @@ namespace Crown::Ui {
                 if (m_compact) return {48, 48};
                 return {14 + 22 + 10 + QFontMetrics(textFont()).horizontalAdvance(m_text) + 18, 48};
             }
-            return m_compact ? QSize(60, 56) : QSize(crownNavWide - 24, 44);
+            return m_compact ? QSize(crownNavCompactItem, 56) : QSize(crownNavWide - 24, 44);
         }
 
         QSize minimumSizeHint() const override { return m_fab || m_compact ? sizeHint() : QSize(44, 44); }
@@ -92,7 +94,10 @@ namespace Crown::Ui {
 
             QFont f = textFont();
             if (m_compact && !m_fab) {
+                // 11 px as in the mockup; a label wider than the item (a font with wider letters) shrinks to fit rather
+                // than lose its end.
                 f.setPixelSize(11);
+                while (f.pixelSize() > 9 && QFontMetrics(f).horizontalAdvance(m_text) > width() - 4) f.setPixelSize(f.pixelSize() - 1);
                 Icons::Paint(p, QRectF((width() - 22) / 2.0, 8, 22, 22), m_icon, fg);
                 p.setFont(f);
                 p.setPen(fg);
@@ -173,7 +178,7 @@ namespace Crown::Ui {
 
     void NavRail::setCompact(bool compact) {
         m_compact = compact;
-        if (compact) m_layout->setContentsMargins(8, 12, 8, 12);
+        if (compact) m_layout->setContentsMargins(6, 12, 6, 12);
         else m_layout->setContentsMargins(12, 14, 12, 14);
         for (auto *item : m_items) {
             item->setCompact(compact);

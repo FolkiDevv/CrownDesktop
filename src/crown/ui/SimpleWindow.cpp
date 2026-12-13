@@ -19,6 +19,7 @@
 #include "src/crown/ui/pages/StubPages.h"
 #include "src/crown/ui/repair/RepairDemo.h"
 #include "src/crown/ui/repair/RepairPage.h"
+#include "src/crown/ui/routing/RoutingPage.h"
 #include "src/crown/ui/repair/RepairReportSave.h"
 #include "src/crown/ui/servers/ServersPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -54,11 +55,13 @@ namespace Crown::Ui {
         m_add = new AddPage(m_pages);
         m_home = new HomePage(m_pages);
         m_servers = new ServersPage(m_pages);
+        m_routing = new RoutingPage(m_pages);
         m_settings = new SettingsPage(m_pages);
         // In the order of Section.
         m_pages->addWidget(m_add);
         m_pages->addWidget(m_home);
         m_pages->addWidget(m_servers);
+        m_pages->addWidget(m_routing);
         m_pages->addWidget(m_settings);
         // Not a section: shown over one by showRepair().
         m_repair = new RepairPage(m_pages);
@@ -84,6 +87,7 @@ namespace Crown::Ui {
         }
         m_nav->addItem(QStringLiteral("home"), tr("Home"));
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
+        m_nav->addItem(QStringLiteral("route"), tr("Routing"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
         connect(m_nav, &NavRail::currentChanged, this, [this](int index) { showSection(static_cast<Section>(index)); });
 
@@ -145,6 +149,7 @@ namespace Crown::Ui {
         m_nav->setCompact(compact);
         m_home->setCompact(compact);
         m_servers->setCompact(compact);
+        m_routing->setCompact(compact);
         m_add->setCompact(compact);
         m_settings->setCompact(compact);
         m_repair->setCompact(compact);

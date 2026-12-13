@@ -2149,6 +2149,268 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::RoutingDialogs</name>
+    <message>
+        <source>Crown&apos;s core is not running, so only programs seen before are listed.</source>
+        <translation>Ядро Crown не запущено, поэтому в списке только программы, замеченные раньше.</translation>
+    </message>
+    <message>
+        <source>The core did not answer, so running programs are not listed.</source>
+        <translation>Ядро не ответило, поэтому запущенных программ в списке нет.</translation>
+    </message>
+    <message>
+        <source>%1 B</source>
+        <translation>%1 Б</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 КБ</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 МБ</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 ГБ</translation>
+    </message>
+    <message>
+        <source>Its folder changes with updates, so the rule covers the program&apos;s whole folder</source>
+        <translation>Папка меняется при обновлении, поэтому правило — на всю папку программы</translation>
+    </message>
+    <message>
+        <source>%1 through VPN</source>
+        <translation>%1 через VPN</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Запущена</translation>
+    </message>
+    <message>
+        <source>Rule updated: %1</source>
+        <translation>Правило обновлено: %1</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>Through VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>direct</source>
+        <translation>напрямую</translation>
+    </message>
+    <message>
+        <source>through VPN</source>
+        <translation>через VPN</translation>
+    </message>
+    <message>
+        <source>Where is «%1» now?</source>
+        <translation>Где теперь «%1»?</translation>
+    </message>
+    <message>
+        <source>Add a program</source>
+        <translation>Добавить программу</translation>
+    </message>
+    <message>
+        <source>Running programs and those that went online while Crown was on. Those that send the most through the VPN are on top.</source>
+        <translation>Запущенные программы и те, что уже выходили в сеть при включённом Crown. Сверху те, что больше всего ходят через VPN.</translation>
+    </message>
+    <message>
+        <source>Where the program goes</source>
+        <translation>Куда направить программу</translation>
+    </message>
+    <message>
+        <source>Name or file name</source>
+        <translation>Название или имя файла</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Поиск</translation>
+    </message>
+    <message>
+        <source>Looking for programs…</source>
+        <translation>Ищем программы…</translation>
+    </message>
+    <message>
+        <source>Nothing found. A program not in the list can be chosen as a file.</source>
+        <translation>Ничего не нашлось. Программу, которой нет в списке, можно выбрать файлом.</translation>
+    </message>
+    <message>
+        <source>Choose a file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Programs (*.exe)</source>
+        <translation>Программы (*.exe)</translation>
+    </message>
+    <message>
+        <source>Choose a program</source>
+        <translation>Выберите программу</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>No programs yet. Choose the program&apos;s file.</source>
+        <translation>Программ пока нет. Выберите файл программы.</translation>
+    </message>
+    <message>
+        <source>Add a site</source>
+        <translation>Добавить сайт</translation>
+    </message>
+    <message>
+        <source>The rule covers the site and all its subdomains.</source>
+        <translation>Правило действует на сайт и все его поддомены.</translation>
+    </message>
+    <message>
+        <source>Where the site goes</source>
+        <translation>Куда направить сайт</translation>
+    </message>
+    <message>
+        <source>Site</source>
+        <translation>Сайт</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>This does not look like a site&apos;s address. Example: example.com</source>
+        <translation>Это не похоже на адрес сайта. Пример: example.com</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RoutingPage</name>
+    <message>
+        <source>Routing</source>
+        <translation>Маршрутизация</translation>
+    </message>
+    <message>
+        <source>What goes through the VPN and what goes direct.</source>
+        <translation>Что идёт через VPN, а что напрямую.</translation>
+    </message>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
+    </message>
+    <message>
+        <source>«%1» mode is on</source>
+        <translation>Режим «%1» включён</translation>
+    </message>
+    <message>
+        <source>Services</source>
+        <translation>Сервисы</translation>
+    </message>
+    <message>
+        <source>Ready-made rules for popular services and games. The list updates by itself.</source>
+        <translation>Готовые правила для популярных сервисов и игр. Список обновляется сам.</translation>
+    </message>
+    <message>
+        <source>Own rules</source>
+        <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>For a program or a site that is not in the list. Own rules come before services.</source>
+        <translation>Для программы или сайта, которых нет в списке. Свои правила важнее сервисов.</translation>
+    </message>
+    <message>
+        <source>Add a program</source>
+        <translation>Добавить программу</translation>
+    </message>
+    <message>
+        <source>Add a site</source>
+        <translation>Добавить сайт</translation>
+    </message>
+    <message>
+        <source>In «Whitelists» mode all traffic goes through the VPN. Services and own rules do not apply.</source>
+        <translation>В режиме «Белые списки» весь трафик идёт через VPN. Сервисы и свои правила не действуют.</translation>
+    </message>
+    <message>
+        <source>This network has whitelists: all traffic goes through the VPN. Services and own rules apply again in an ordinary network.</source>
+        <translation>Сейчас сеть с белыми списками: весь трафик идёт через VPN. Сервисы и свои правила снова начнут действовать в обычной сети.</translation>
+    </message>
+    <message>
+        <source>Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode above.</source>
+        <translation>Маршрутизация сейчас задана в классическом интерфейсе. Сервисы и свои правила начнут действовать, когда вы выберете режим выше.</translation>
+    </message>
+    <message>
+        <source>The list appears once Crown&apos;s core has started.</source>
+        <translation>Список появится, когда запустится ядро Crown.</translation>
+    </message>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 и ещё %2</translation>
+    </message>
+    <message>
+        <source>set individually</source>
+        <translation>настроены по отдельности</translation>
+    </message>
+    <message>
+        <source>Hide the list: %1</source>
+        <translation>Скрыть список: %1</translation>
+    </message>
+    <message>
+        <source>Show the list: %1</source>
+        <translation>Показать список: %1</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>past the VPN</source>
+        <translation>мимо VPN</translation>
+    </message>
+    <message>
+        <source>Through VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>always through it</source>
+        <translation>всегда через него</translation>
+    </message>
+    <message>
+        <source>Nothing here yet</source>
+        <translation>Пока пусто</translation>
+    </message>
+    <message>
+        <source>The whole folder %1</source>
+        <translation>Вся папка %1</translation>
+    </message>
+    <message>
+        <source>The site and its subdomains</source>
+        <translation>Сайт и его поддомены</translation>
+    </message>
+    <message>
+        <source>File not found</source>
+        <translation>Файл не найден</translation>
+    </message>
+    <message>
+        <source>Choose again</source>
+        <translation>Выбрать заново</translation>
+    </message>
+    <message>
+        <source>Choose again: %1</source>
+        <translation>Выбрать заново: %1</translation>
+    </message>
+    <message>
+        <source>Delete the rule: %1</source>
+        <translation>Удалить правило: %1</translation>
+    </message>
+    <message>
+        <source>Rule deleted</source>
+        <translation>Правило удалено</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ServerCard</name>
     <message>
         <source>Server</source>
@@ -2587,6 +2849,10 @@
         <translation>Серверы</translation>
     </message>
     <message>
+        <source>Routing</source>
+        <translation>Маршрутизация</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
@@ -2869,28 +3135,6 @@
     <message>
         <source>Could not save the log</source>
         <translation>Не удалось сохранить журнал</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::TrafficModeDialog</name>
-    <message>
-        <source>Traffic mode</source>
-        <translation>Режим трафика</translation>
-    </message>
-    <message>
-        <source>With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes.</source>
-        <translation>Если VPN включён, «Авто» и «Умный» переключаются друг на друга без переподключения, а для остальных режимов Crown переподключится.</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>Готово</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::TrafficModeRow</name>
-    <message>
-        <source>Traffic mode</source>
-        <translation>Режим трафика</translation>
     </message>
 </context>
 <context>

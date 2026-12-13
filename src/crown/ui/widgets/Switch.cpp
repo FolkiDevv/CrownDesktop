@@ -116,6 +116,9 @@ namespace Crown::Ui {
                 return;
             }
         }
+        // None of the options: nothing selected («настроены по отдельности» of a routing group).
+        m_current = -1;
+        update();
     }
 
     QString SegmentedButton::current() const {

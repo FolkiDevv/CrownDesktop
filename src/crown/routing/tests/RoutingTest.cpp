@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QTest>
 
+#include "src/crown/routing/RuleInput.h"
 #include "src/crown/routing/RoutingModel.h"
 
 using namespace Crown::Routing;
@@ -298,6 +299,82 @@ private slots:
         QCOMPARE(ServiceListFromJson(json), sampleList());
         QCOMPARE(ServiceListFromJson({}).version, 0);
         QVERIFY(ServiceListFromJson({}).services.isEmpty());
+    }
+
+    // «Добавить программу» (#164): most through the VPN on top, one entry per file whatever the source.
+    void programsMostThroughVpnFirst() {
+        ProgramCollector collector;
+        collector.addProcess("notepad.exe", "C:\\Windows\\notepad.exe");
+        collector.addSeen("Zoom.exe", "C:\\Users\\me\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe", 1000);
+        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", true, 2000);
+        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", false, 1900);
+        collector.addVpnBytes("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", 1000);
+        // The same file in another case is the same program: Windows paths ignore case.
+        collector.addProcess("qBittorrent.exe", "c:\\program files\\qbittorrent\\QBITTORRENT.EXE");
+        // A program that has quit: only VpnTraffic still knows its bytes.
+        collector.addVpnBytes("game.exe", "D:\\Games\\game.exe", 5000);
+        collector.addConnection("game.exe", "D:\\Games\\game.exe", false, 1500);
+        // Direct traffic is not counted, but the program is still offered.
+        collector.addConnection("steam.exe", "C:\\Steam\\steam.exe", true, 2000);
+        collector.addConnection("blocked.exe", "C:\\x\\blocked.exe", false, 1200);
+        // Without a path there is nothing to write a rule for.
+        collector.addConnection("svc", "", true, 2000);
+        collector.addVpnBytes("svc", "", 1 << 30);
+        collector.addProcess("System", "");
+
+        const auto ranked = collector.ranked();
+        QStringList order;
+        for (const auto &program : ranked) order << program.name;
+        QCOMPARE(order, (QStringList{"game.exe", "qbittorrent.exe", "steam.exe", "notepad.exe", "blocked.exe", "Zoom.exe"}));
+        QCOMPARE(ranked[1].vpnBytes, qint64(1000));
+        QVERIFY(ranked[1].running);
+        QVERIFY(ranked[1].connectedNow);
+        QCOMPARE(ranked[1].lastSeen, qint64(2000));
+        QCOMPARE(ranked[2].vpnBytes, qint64(0));
+        QVERIFY(!ranked[3].connectedNow);
+
+        // VpnTraffic: VPN bytes only, one entry per program file (Windows case ignored), kept across calls.
+        VpnTraffic::Credit("t1.exe", "C:\\T\\t1.exe", "proxy", 300);
+        VpnTraffic::Credit("t1.exe", "c:\\t\\T1.EXE", "warp-bypass", 200);
+        VpnTraffic::Credit("t1.exe", "C:\\T\\t1.exe", "direct", 1 << 20);
+        VpnTraffic::Credit("t2.exe", "C:\\T\\t2.exe", "direct", 1 << 20);
+        VpnTraffic::Credit("t3.exe", "", "proxy", 1 << 20);
+        const auto counted = VpnTraffic::Snapshot();
+        QCOMPARE(counted.size(), qsizetype(1));
+        QCOMPARE(counted[0].path, QStringLiteral("C:\\T\\t1.exe"));
+        QCOMPARE(counted[0].bytes, qint64(500));
+
+        QVERIFY(IsVpnOutbound("proxy"));
+        QVERIFY(IsVpnOutbound("warp-bypass"));
+        QVERIFY(!IsVpnOutbound("direct"));
+        QVERIFY(!IsVpnOutbound("l3-direct"));
+        QVERIFY(!IsVpnOutbound(""));
+    }
+
+    void programSearchAndTitle() {
+        const ProgramEntry zoom{"Zoom.exe", "C:\\Users\\me\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe"};
+        QVERIFY(MatchesProgram(zoom, ""));
+        QVERIFY(MatchesProgram(zoom, "  zoom "));
+        QVERIFY(MatchesProgram(zoom, "roaming ZOOM"));
+        QVERIFY(!MatchesProgram(zoom, "zoom discord"));
+        QCOMPARE(ProgramTitle(zoom.path), QStringLiteral("Zoom"));
+        QCOMPARE(ProgramTitle("/usr/bin/firefox"), QStringLiteral("firefox"));
+        QCOMPARE(ProgramTitle("C:\\x\\.exe"), QStringLiteral(".exe"));
+    }
+
+    // «Добавить сайт»: a pasted link gives its site; what is no site gives nothing.
+    void siteFromText() {
+        QCOMPARE(SiteFromText("https://www.YouTube.com/watch?v=1"), QStringLiteral("youtube.com"));
+        QCOMPARE(SiteFromText("  mail.example.com/inbox "), QStringLiteral("mail.example.com"));
+        QCOMPARE(SiteFromText("example.com:8443"), QStringLiteral("example.com"));
+        QCOMPARE(SiteFromText("example.com?q=1#top"), QStringLiteral("example.com"));
+        QCOMPARE(SiteFromText("*.example.com"), QStringLiteral("example.com"));
+        QCOMPARE(SiteFromText(QString::fromUtf8("пример.рф")), QStringLiteral("xn--e1afmkfd.xn--p1ai"));
+        QCOMPARE(SiteFromText(QString::fromUtf8("https://пример.рф/путь")), QStringLiteral("xn--e1afmkfd.xn--p1ai"));
+        QCOMPARE(SiteFromText("www.example.com"), QStringLiteral("example.com"));
+        for (const char *bad : {"", "not a site", "www.com", "10.0.0.1", "https://10.0.0.1/", "user@example.com", "C:\\Games\\game.exe", "https://"}) {
+            QVERIFY2(SiteFromText(QString::fromUtf8(bad)).isEmpty(), bad);
+        }
     }
 };
 

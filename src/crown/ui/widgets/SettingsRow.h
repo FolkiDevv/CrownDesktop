@@ -3,6 +3,7 @@
 #include "src/crown/ui/widgets/Pressable.h"
 
 class QGridLayout;
+class QHBoxLayout;
 class QLabel;
 class QVBoxLayout;
 
@@ -22,6 +23,12 @@ namespace Crown::Ui {
 
         void setTitle(const QString &title);
         void setSubtitle(const QString &subtitle);
+        // TextRole::Path for a path or a file name.
+        void setSubtitleRole(TextRole role);
+        // Takes ownership: an icon left of the texts (a program's icon in «Маршрутизация»).
+        void setLeading(QWidget *widget);
+        // A row inside an expanded group: indented, on the lowest surface (the mockup's .srow.child).
+        void setNested(bool nested);
         void setValue(const QString &value);
         void setChevron(bool chevron);
         // Takes ownership. A row has at most one trailing control.
@@ -51,6 +58,9 @@ namespace Crown::Ui {
         bool m_trailingBelow = false;
         bool m_roundTop = true;
         bool m_roundBottom = true;
+        bool m_nested = false;
+        QWidget *m_leading = nullptr;
+        QHBoxLayout *m_head;
     };
 
     // Rows on one rounded surface with 2 px gaps (the mockup's .group). Hidden rows are skipped when rounding.

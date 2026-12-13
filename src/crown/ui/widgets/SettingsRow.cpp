@@ -2,9 +2,11 @@
 
 #include <QEvent>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -45,14 +47,19 @@ namespace Crown::Ui {
         setMinimumHeight(60);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
+        m_head = new QHBoxLayout;
+        m_head->setSpacing(12);
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
         m_title = MakeText(title, TextRole::Title, this);
         m_subtitle = MakeText(subtitle, TextRole::Sub, this);
         m_subtitle->setVisible(!subtitle.isEmpty());
+        // A row of a subtitle alone («Пока пусто» in «Маршрутизация»).
+        m_title->setVisible(!title.isEmpty());
         texts->addWidget(m_title);
         texts->addWidget(m_subtitle);
-        m_grid->addLayout(texts, 0, 0, Qt::AlignVCenter);
+        m_head->addLayout(texts, 1);
+        m_grid->addLayout(m_head, 0, 0, Qt::AlignVCenter);
         m_grid->setColumnStretch(0, 1);
 
         m_value = MakeText({}, TextRole::Sub, this);
@@ -70,12 +77,41 @@ namespace Crown::Ui {
 
     void SettingsRow::setTitle(const QString &title) {
         m_title->setText(title);
+        m_title->setVisible(!title.isEmpty());
         setAccessibleName(title);
     }
 
     void SettingsRow::setSubtitle(const QString &subtitle) {
         m_subtitle->setText(subtitle);
         m_subtitle->setVisible(!subtitle.isEmpty());
+    }
+
+    void SettingsRow::setSubtitleRole(TextRole role) {
+        auto *made = MakeText({}, role);
+        m_subtitle->setProperty("crownText", made->property("crownText"));
+        delete made;
+        m_subtitle->style()->unpolish(m_subtitle);
+        m_subtitle->style()->polish(m_subtitle);
+    }
+
+    void SettingsRow::setLeading(QWidget *widget) {
+        if (m_leading != nullptr) {
+            m_head->removeWidget(m_leading);
+            m_leading->deleteLater();
+        }
+        m_leading = widget;
+        if (widget != nullptr) {
+            widget->setParent(this);
+            m_head->insertWidget(0, widget, 0, Qt::AlignVCenter);
+            widget->show();
+        }
+    }
+
+    void SettingsRow::setNested(bool nested) {
+        m_nested = nested;
+        m_grid->setContentsMargins(nested ? 32 : 16, nested ? 8 : 12, 14, nested ? 8 : 12);
+        setMinimumHeight(nested ? 48 : 60);
+        update();
     }
 
     void SettingsRow::setValue(const QString &value) {
@@ -154,7 +190,7 @@ namespace Crown::Ui {
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
         const bool hot = isClickable() && isEnabled() && (isHovered() || isPressed());
-        p.setBrush(hot ? c.container : c.containerLow);
+        p.setBrush(hot ? c.container : m_nested ? c.containerLowest : c.containerLow);
         const auto shape = crownRowShape(QRectF(rect()), m_roundTop, m_roundBottom);
         p.drawPath(shape);
         if (isKeyboardFocused()) {

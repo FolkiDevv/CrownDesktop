@@ -137,6 +137,8 @@ namespace Crown::Ui {
 #CrownSimpleWindow QLabel[crownText="dialogTitle"] { font-size: 22px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="dialogBody"] { font-size: 14px; color: %3; }
 #CrownSimpleWindow QLabel[crownText="mono"] { font-family: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace; font-size: 14px; color: %3; }
+#CrownSimpleWindow QLabel[crownText="path"] { font-family: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace; font-size: 12px; color: %3; }
+#CrownSimpleWindow QLabel[crownText="error"] { font-size: 13px; color: %12; }
 #CrownSimpleWindow QTextBrowser[crownText="dialogBody"] { font-size: 14px; color: %3; }
 #CrownSimpleWindow [crownTone="warning"] QLabel { color: %4; }
 #CrownSimpleWindow [crownTone="error"] QLabel { color: %10; }
@@ -156,7 +158,8 @@ namespace Crown::Ui {
                  crownCss(c.inverseOnSurface), crownCss(c.onSecondaryContainer), crownCss(c.outlineVariant),
                  crownCss(c.outline), crownCss(c.inverseSurface))
             .arg(crownCss(c.onErrorContainer))
-            .arg(crownCss(c.onSecondaryContainer));
+            .arg(crownCss(c.onSecondaryContainer))
+            .arg(crownCss(c.error));
     }
 
 }

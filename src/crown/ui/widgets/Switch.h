@@ -45,6 +45,7 @@ namespace Crown::Ui {
         explicit SegmentedButton(QWidget *parent = nullptr);
 
         void addOption(const QString &id, const QString &text, const QString &icon = {});
+        // An id that is none of the options selects nothing.
         void setCurrent(const QString &id);
         QString current() const;
 
