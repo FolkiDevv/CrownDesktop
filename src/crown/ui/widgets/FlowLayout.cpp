@@ -97,7 +97,8 @@ namespace Crown::Ui {
             if (apply) {
                 // SpreadEnds: the first item at the left edge, the others together at the right one.
                 const int restWidth = lineWidth - sizes[line.first()].width() - spacing();
-                int x = m_placement == Placement::Right ? area.left() + available - lineWidth : area.left();
+                // An item wider than the place starts at the left edge, as with Left: cut off on the right, not the left.
+                int x = m_placement == Placement::Right ? std::max(area.left(), area.left() + available - lineWidth) : area.left();
                 for (int k = 0; k < line.size(); k++) {
                     if (m_placement == Placement::SpreadEnds && k == 1) x = std::max(x, area.left() + available - restWidth);
                     const QSize size = sizes[line[k]];

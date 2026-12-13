@@ -187,9 +187,9 @@ namespace Crown::Ui {
     int SegmentedButton::segmentAt(const QPoint &pos) const {
         if (!rect().contains(pos)) return -1;
         const auto rects = segmentRects();
-        // The 1 px gaps belong to the option on their left or above.
+        // The 1 px gaps belong to the option on their left or above (contains() takes the right and bottom edges).
         for (int i = 0; i < rects.size(); i++) {
-            if (rects[i].adjusted(-1, -1, 1, 1).contains(pos)) return i;
+            if (rects[i].adjusted(-1, -1, 0, 0).contains(pos)) return i;
         }
         return -1;
     }
