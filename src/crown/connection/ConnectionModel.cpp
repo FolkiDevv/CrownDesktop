@@ -380,7 +380,9 @@ namespace Crown {
     }
 
     void ConnectionModel::updateChecks() {
-        const bool wanted = m_phase == Phase::Protected && m_homeVisible;
+        // With the window hidden too while an auto selector reports none of its servers answering: the first check that
+        // answers ends the tray's problem then, not the selector's next recheck round (#192).
+        const bool wanted = m_phase == Phase::Protected && (m_homeVisible || m_autoExhausted);
         if (!wanted) {
             if (m_checksRunning) {
                 m_checksRunning = false;
@@ -430,6 +432,7 @@ namespace Crown {
         const bool exhausted = m_exhaustedGate.report(reported);
         if (exhausted == m_autoExhausted) return;
         m_autoExhausted = exhausted;
+        updateChecks();
         emit problemChanged();
         // The home screen's server card shows no ping of a server that does not answer.
         emit targetChanged();
@@ -486,6 +489,8 @@ namespace Crown {
             emit problemChanged();
         }
         m_checkTimer->start(m_failures > 0 ? kCheckRetryMs : kCheckIntervalMs);
+        // An answer that ended the selector's report stops the checks of a hidden window.
+        if (m_autoExhausted != exhaustedBefore) updateChecks();
     }
 
     void ConnectionModel::clearRates() {

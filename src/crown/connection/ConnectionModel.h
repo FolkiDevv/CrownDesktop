@@ -93,7 +93,8 @@ namespace Crown {
         // «Скрыть»: hides «Сервер … перестал отвечать» until a check succeeds again, or clears a start error.
         void dismissProblem();
         // The server checks run only while the home screen is on screen. An auto selector's own report that none of its
-        // servers answers counts without them, so the tray shows it with the window hidden too.
+        // servers answers counts without them, so the tray shows it with the window hidden too; while it counts, the checks
+        // run with the window hidden as well, so the first answer ends it.
         void setHomeVisible(bool visible);
 
         // `m:ss`, from an hour on `h:mm:ss`.
