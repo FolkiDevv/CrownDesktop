@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -69,8 +70,14 @@ func TestRepairRunThroughTheSocket(t *testing.T) {
 	}
 	event := events[0]
 	raw, _ := json.Marshal(event)
+	// The envelope's random id and its clocks may spell a trace by chance ("…8d2284434"): the rest is searched.
+	payload := maps.Clone(event)
+	for _, generated := range []string{"id", "t", "mono"} {
+		delete(payload, generated)
+	}
+	searched, _ := json.Marshal(payload)
 	for _, trace := range []string{"203.0.113.77", "198.51.100.9", "Foreign", "By hand", "example", "8443"} {
-		if strings.Contains(string(raw), trace) {
+		if strings.Contains(string(searched), trace) {
 			t.Errorf("%s leaked: %s", trace, raw)
 		}
 	}
