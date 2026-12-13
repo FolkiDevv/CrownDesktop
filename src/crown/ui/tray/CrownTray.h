@@ -2,11 +2,13 @@
 
 #include <functional>
 
+#include <QHash>
 #include <QIcon>
 #include <QObject>
 #include <QString>
 
 #include "src/crown/modes/TrafficModes.h"
+#include "src/crown/ui/tray/TrayLook.h"
 
 class QAction;
 class QMenu;
@@ -23,8 +25,10 @@ namespace Crown::Servers {
 
 namespace Crown::Ui {
 
-    // Crown's tray icon of the simple interface (ADR 0004, #42): the main way to control Crown. The icon and its
-    // tooltip follow ConnectionModel; the left click opens the window, the right click the menu: status, the connect
+    class TaskbarTheme;
+
+    // Crown's tray icon of the simple interface (ADR 0004, #42): the main way to control Crown. The icon (#169: the bare
+    // crown in the colour of the connection method, TrayLook) and its tooltip follow ConnectionModel; the left click opens the window, the right click the menu: status, the connect
     // action, the «Сервер ›» and «Режим трафика ›» submenus and «Добавить из буфера обмена» (#45), «Открыть Crown»,
     // «Выход». With «Авто» (#33) the mode item says what its check found, and the hint outside the whitelist zone brings
     // its two actions into the menu and a notification with sound, again every 15 minutes while it holds. Throne's tray
@@ -33,7 +37,10 @@ namespace Crown::Ui {
         Q_OBJECT
 
     public:
-        enum class State { Off, Connecting, Protected, Problem };
+        using State = TrayLook::State;
+
+        // Connecting: the crown and its dim copy take turns this often.
+        static constexpr int kBlinkMs = 500;
 
         explicit CrownTray(QObject *parent = nullptr);
 
@@ -48,6 +55,8 @@ namespace Crown::Ui {
         void showNotification(const QString &title, const QString &text, const std::function<void()> &onClick = {});
 
         State state() const { return m_state; }
+        // The method whose colour the icon shows: the one the connection applies.
+        ConnectionMethod::Method method() const { return m_method; }
         // The status line: the menu's first item and the tooltip.
         QString statusText() const;
 
@@ -82,7 +91,10 @@ namespace Crown::Ui {
         static void showError(const QString &text);
         // The server part of «Защищено · …»: «Авто · Германия» while «Авто» runs, otherwise the choice's name.
         static QString serverText();
-        static QIcon iconFor(State state);
+        // The icon of a look in every size of TrayLook::Sizes(); dim: the blink's faint frame.
+        QIcon iconFor(const TrayLook::Look &look, bool dim);
+        // The look of the state, the method and the taskbar's theme, on the icon; starts or stops the blink.
+        void applyLook();
 
 #ifdef Q_OS_MAC
         // NSStatusItem: QSystemTrayIcon of Qt 6.11.2 and older aborts on macOS 27.
@@ -104,7 +116,15 @@ namespace Crown::Ui {
         QString m_zoneShown;
         QString m_toolTip;
         State m_state = State::Off;
-        bool m_stateSet = false;
+        ConnectionMethod::Method m_method = ConnectionMethod::Method::Tun;
+        TrayLook::Look m_look;
+        bool m_lookSet = false;
+        TaskbarTheme *m_taskbar;
+        QTimer *m_blink;
+        // The blink's faint frame is on the icon.
+        bool m_blinkDim = false;
+        // The icons drawn so far, by look: a few, and the blink sets one every half second.
+        QHash<QString, QIcon> m_icons;
         // What a click on the last notification does.
         std::function<void()> m_onMessageClicked;
     };

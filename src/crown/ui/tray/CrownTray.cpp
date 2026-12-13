@@ -4,7 +4,10 @@
 
 #include <QAction>
 #include <QFont>
+#include <QHash>
 #include <QMenu>
+#include <QPainter>
+#include <QPixmap>
 #include <QTimer>
 
 #ifdef Q_OS_MAC
@@ -15,6 +18,7 @@
 
 #include "include/database/DatabaseManager.h"
 #include "include/database/ProfilesRepo.h"
+#include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/global/Utils.hpp"
 #include "src/crown/CrownSettings.h"
@@ -28,6 +32,7 @@
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/import/Importer.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/tray/TaskbarTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
@@ -112,7 +117,9 @@ namespace Crown::Ui {
           m_zoneTitle(new QAction(m_menu)),
           m_zoneAuto(new QAction(m_menu)),
           m_zoneSmart(new QAction(m_menu)),
-          m_zoneRepeat(new QTimer(this)) {
+          m_zoneRepeat(new QTimer(this)),
+          m_taskbar(new TaskbarTheme(this)),
+          m_blink(new QTimer(this)) {
         // No parent widget: a tray menu must not be a child of a hidden window. It lives as long as the app, like Throne's
         // trayMenu (mainwindow_menus.cpp): deleting a QMenu after QApplication is gone is unsafe.
 
@@ -181,6 +188,14 @@ namespace Crown::Ui {
         // Again every 15 minutes, with its sound, while the warning holds (traffic-modes «Повтор и снятие подсказки…»).
         m_zoneRepeat->setInterval(kZoneRepeatMs);
         connect(m_zoneRepeat, &QTimer::timeout, this, &CrownTray::notifyZoneWarning);
+
+        // #169: the «off» crown is dark on a light Windows taskbar, switched as the theme changes.
+        connect(m_taskbar, &TaskbarTheme::changed, this, &CrownTray::applyLook);
+        m_blink->setInterval(kBlinkMs);
+        connect(m_blink, &QTimer::timeout, this, [this] {
+            m_blinkDim = !m_blinkDim;
+            m_icon->setIcon(iconFor(m_look, m_blinkDim));
+        });
         refresh();
         onZoneWarning();
     }
@@ -259,11 +274,10 @@ namespace Crown::Ui {
                 case ConnectionModel::Phase::Disconnecting: state = State::Connecting; break;
             }
         }
-        if (!m_stateSet || state != m_state) {
-            m_state = state;
-            m_stateSet = true;
-            m_icon->setIcon(iconFor(state));
-        }
+        m_state = state;
+        const auto &settings = Configs::dataManager->settingsRepo;
+        m_method = TrayLook::Applied(settings->spmode_vpn, settings->spmode_system_proxy, ConnectionMethod::Current());
+        applyLook();
 
         const QString status = statusText();
         m_status->setText(crownTrayEscape(status));
@@ -471,14 +485,41 @@ namespace Crown::Ui {
         ConnectionMethod::BeforeConnect(nullptr, [] { ConnectionModel::instance()->connectNow(); });
     }
 
-    QIcon CrownTray::iconFor(State state) {
-        switch (state) {
-            case State::Off: return QIcon(QStringLiteral(":/Throne/Off.png"));
-            case State::Connecting: return QIcon(QStringLiteral(":/Throne/Connecting.png"));
-            case State::Protected: return QIcon(QStringLiteral(":/Throne/Tun.png"));
-            case State::Problem: return QIcon(QStringLiteral(":/crown/tray/Problem.png"));
+    void CrownTray::applyLook() {
+        const auto look = TrayLook::For(m_state, m_method, TrayLook::Current(), m_taskbar->light());
+        // Linux's tray backend sends every icon on, the same one too: only a new look is set.
+        if (m_lookSet && look == m_look) return;
+        m_look = look;
+        m_lookSet = true;
+        m_blinkDim = false;
+        m_icon->setIcon(iconFor(look, false));
+        if (look.blink) m_blink->start();
+        else m_blink->stop();
+    }
+
+    QIcon CrownTray::iconFor(const TrayLook::Look &look, bool dim) {
+        const QString key = look.name + (dim ? QStringLiteral("/dim") : QString()) + (look.mask ? QStringLiteral("/mask") : QString());
+        if (const auto it = m_icons.constFind(key); it != m_icons.cend()) return it.value();
+
+        // Every size rendered for the trays: Qt picks the one the tray asks for (16 px at 100 %, 24 px at 150 %, …).
+        QIcon icon;
+        for (const int size : TrayLook::Sizes()) {
+            const QPixmap crown(TrayLook::Resource(look.name, size));
+            if (!dim) {
+                icon.addPixmap(crown);
+                continue;
+            }
+            QPixmap faint(crown.size());
+            faint.fill(Qt::transparent);
+            QPainter painter(&faint);
+            painter.setOpacity(0.3);
+            painter.drawPixmap(0, 0, crown);
+            painter.end();
+            icon.addPixmap(faint);
         }
-        return {};
+        icon.setIsMask(look.mask);
+        m_icons.insert(key, icon);
+        return icon;
     }
 
 }
