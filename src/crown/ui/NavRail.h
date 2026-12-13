@@ -9,7 +9,8 @@ namespace Crown::Ui {
 
     class NavItem;
 
-    // The window's side navigation: «Добавить», then «Главная / Серверы / Настройки», a status line at the bottom.
+    // The window's side navigation: «Добавить», then «Главная / Серверы / Маршрутизация / Настройки», a status line at
+    // the bottom.
     // Compact (a column of icons) on a narrow window.
     class NavRail : public QWidget {
         Q_OBJECT

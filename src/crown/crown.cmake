@@ -31,6 +31,10 @@ set(CROWN_SOURCES_SKELETON
         src/crown/ui/widgets/Buttons.cpp
         src/crown/ui/widgets/Card.h
         src/crown/ui/widgets/Card.cpp
+        src/crown/ui/widgets/FlowLayout.h
+        src/crown/ui/widgets/FlowLayout.cpp
+        src/crown/ui/widgets/WrapLines.h
+        src/crown/ui/widgets/WrapLines.cpp
         src/crown/ui/widgets/Icons.h
         src/crown/ui/widgets/Icons.cpp
         src/crown/ui/widgets/Overlays.h
@@ -73,8 +77,12 @@ set(CROWN_SOURCES_IMPORT
 
 # ---- #38 Settings: the connection method, autostart, the transfer, updates ----
 set(CROWN_SOURCES_SETTINGS
+        src/crown/connection/LocalProxy.h
+        src/crown/connection/LocalProxy.cpp
         src/crown/ui/settings/ConnectionMethod.h
         src/crown/ui/settings/ConnectionMethod.cpp
+        src/crown/ui/settings/ProxyAddressRow.h
+        src/crown/ui/settings/ProxyAddressRow.cpp
         src/crown/ui/settings/SettingsSections.h
         src/crown/ui/settings/SettingsSections.cpp
 )
@@ -127,8 +135,39 @@ set(CROWN_SOURCES_MODES
         src/crown/modes/SmartRoute.cpp
         src/crown/modes/TrafficModes.h
         src/crown/modes/TrafficModes.cpp
-        src/crown/ui/modes/TrafficModeDialog.h
-        src/crown/ui/modes/TrafficModeDialog.cpp
+        src/crown/ui/modes/TrafficModeOption.h
+        src/crown/ui/modes/TrafficModeOption.cpp
+)
+
+# ---- #163 «Сервисы маршрутизации» and «Свои правила» in the profile of «Умный» ----
+# RoutingModel and RuleInput are pure (Qt Core): crown_routing_test builds them alone.
+set(CROWN_SOURCES_ROUTING_PURE
+        src/crown/routing/RoutingModel.h
+        src/crown/routing/RoutingModel.cpp
+        src/crown/routing/RuleInput.h
+        src/crown/routing/RuleInput.cpp
+)
+set(CROWN_SOURCES_ROUTING
+        ${CROWN_SOURCES_ROUTING_PURE}
+        src/crown/routing/RoutingSettings.h
+        src/crown/routing/RoutingSettings.cpp
+        # #164 the section «Маршрутизация» of the simple interface
+        src/crown/ui/routing/RoutingPage.h
+        src/crown/ui/routing/RoutingPage.cpp
+        src/crown/ui/routing/RoutingDialogs.h
+        src/crown/ui/routing/RoutingDialogs.cpp
+)
+
+# ---- #166 The onboarding: «Как подключаться?» and «Что идёт через VPN» ----
+# Onboarding is pure (Qt Core): crown_onboarding_test builds it alone.
+set(CROWN_SOURCES_ONBOARDING_PURE
+        src/crown/onboarding/Onboarding.h
+        src/crown/onboarding/Onboarding.cpp
+)
+set(CROWN_SOURCES_ONBOARDING
+        ${CROWN_SOURCES_ONBOARDING_PURE}
+        src/crown/ui/onboarding/OnboardingPage.h
+        src/crown/ui/onboarding/OnboardingPage.cpp
 )
 
 # ---- #33 «Авто» through the core: the session, the overlay, the state, the hint outside the whitelist zone ----
@@ -137,12 +176,22 @@ set(CROWN_SOURCES_AUTO_MODE
         src/crown/modes/AutoMode.cpp
         src/crown/ui/home/WhitelistZoneCard.h
         src/crown/ui/home/WhitelistZoneCard.cpp
+        src/crown/ui/home/RoutingNotice.h
+        src/crown/ui/home/RoutingNotice.cpp
 )
 
-# ---- #42, #45 Tray ----
+# ---- #42, #45, #169 Tray ----
+# The look of the icon, without Qt Widgets (crown_tray_look_test).
+set(CROWN_SOURCES_TRAY_PURE
+        src/crown/ui/tray/TrayLook.h
+        src/crown/ui/tray/TrayLook.cpp
+)
 set(CROWN_SOURCES_TRAY
         src/crown/ui/tray/CrownTray.h
         src/crown/ui/tray/CrownTray.cpp
+        src/crown/ui/tray/TaskbarTheme.h
+        src/crown/ui/tray/TaskbarTheme.cpp
+        ${CROWN_SOURCES_TRAY_PURE}
 )
 
 # ---- #43, #44 Subscriptions ----
@@ -358,6 +407,12 @@ set(CROWN_SOURCES_NOTICES
         src/crown/ui/home/SubscriptionNotice.cpp
 )
 
+# ---- #192 «Сервер … перестал отвечать» when «Авто» runs: its pick is checked, its exhausted pool counts ----
+set(CROWN_SOURCES_SERVER_HEALTH_PURE
+        src/crown/connection/ServerHealth.h
+        src/crown/connection/ServerHealth.cpp
+)
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -366,6 +421,8 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_ADVANCED}
         ${CROWN_SOURCES_SERVERS}
         ${CROWN_SOURCES_MODES}
+        ${CROWN_SOURCES_ROUTING}
+        ${CROWN_SOURCES_ONBOARDING}
         ${CROWN_SOURCES_AUTO_MODE}
         ${CROWN_SOURCES_TRAY}
         ${CROWN_SOURCES_SUBSCRIPTIONS}
@@ -384,8 +441,9 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_START_TELEMETRY}
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
         ${CROWN_SOURCES_NOTICES}
+        ${CROWN_SOURCES_SERVER_HEALTH_PURE}
 )
-target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc)
+target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 
 # The settings snapshot test (CROWN_TESTS, above), run by ctest: `cmake --build build --target crown_snapshot_test`,
 # `ctest --test-dir build`. It builds only the pure sources it covers, without the app.
@@ -431,10 +489,81 @@ if (CROWN_TESTS)
     set_property(TARGET crown_notices_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_notices_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_notices_test COMMAND crown_notices_test)
+
+    # «Сервисы маршрутизации» and «Свои правила» in «Умный» (#163): `cmake --build build --target crown_routing_test`.
+    qt_add_executable(crown_routing_test
+            src/crown/routing/tests/RoutingTest.cpp
+            ${CROWN_SOURCES_ROUTING_PURE}
+    )
+    target_include_directories(crown_routing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_routing_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_routing_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_routing_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_routing_test COMMAND crown_routing_test)
+
+    # The address «Адрес прокси» shows (#165): `cmake --build build --target crown_local_proxy_test`.
+    qt_add_executable(crown_local_proxy_test
+            src/crown/connection/tests/LocalProxyTest.cpp
+            src/crown/connection/LocalProxy.h
+            src/crown/connection/LocalProxy.cpp
+    )
+    target_include_directories(crown_local_proxy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_local_proxy_test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    set_property(TARGET crown_local_proxy_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_local_proxy_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_local_proxy_test COMMAND crown_local_proxy_test)
+
+    # The wrapping of a narrow window (#185): `cmake --build build --target crown_wrap_lines_test`.
+    qt_add_executable(crown_wrap_lines_test
+            src/crown/ui/widgets/tests/WrapLinesTest.cpp
+            src/crown/ui/widgets/WrapLines.h
+            src/crown/ui/widgets/WrapLines.cpp
+    )
+    target_include_directories(crown_wrap_lines_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_wrap_lines_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_wrap_lines_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_wrap_lines_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_wrap_lines_test COMMAND crown_wrap_lines_test)
+
+    # The tray icon's look by state, method and taskbar, and its pictures (#169): `cmake --build build --target crown_tray_look_test`.
+    qt_add_executable(crown_tray_look_test
+            src/crown/ui/tray/tests/TrayLookTest.cpp
+            ${CROWN_SOURCES_TRAY_PURE}
+            res/crown/tray/tray.qrc
+    )
+    target_include_directories(crown_tray_look_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_tray_look_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    set_property(TARGET crown_tray_look_test PROPERTY AUTOMOC ON)
+    set_property(TARGET crown_tray_look_test PROPERTY AUTORCC ON)
+    set_target_properties(crown_tray_look_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_tray_look_test COMMAND crown_tray_look_test)
+
+    # The onboarding at start (#166): `cmake --build build --target crown_onboarding_test`.
+    qt_add_executable(crown_onboarding_test
+            src/crown/onboarding/tests/OnboardingTest.cpp
+            ${CROWN_SOURCES_ONBOARDING_PURE}
+    )
+    target_include_directories(crown_onboarding_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_onboarding_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_onboarding_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_onboarding_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_onboarding_test COMMAND crown_onboarding_test)
+
+    # What «Сервер … перестал отвечать» rests on when «Авто» runs (#192): `cmake --build build --target crown_server_health_test`.
+    qt_add_executable(crown_server_health_test
+            src/crown/connection/tests/ServerHealthTest.cpp
+            ${CROWN_SOURCES_SERVER_HEALTH_PURE}
+    )
+    target_include_directories(crown_server_health_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_server_health_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_server_health_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_server_health_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_server_health_test COMMAND crown_server_health_test)
 endif ()
 
 # <windows.h> stays in its own translation unit.
 set_property(SOURCE src/crown/ui/NativeTitleBar.cpp src/crown/update/InstallerWindows.cpp src/crown/telemetry/CrashRecord.cpp
+        src/crown/ui/tray/TaskbarTheme.cpp
         PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 if (CROWN_UPDATE_TEST_SOURCE)
     target_compile_definitions(Throne PRIVATE CROWN_UPDATE_TEST_SOURCE)

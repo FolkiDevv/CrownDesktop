@@ -4,10 +4,13 @@ name: Release
 # RELEASE=preview publishes the pre-release v<VERSION_NAME>-pre.<N>, N one above the newest published preview of that
 # version, replaces the pre-release "preview" with the same assets and keeps the newest three previews; RELEASE=stable
 # publishes v<VERSION_NAME> as Latest, or nothing when it is already out. The asset names carry no version, so
-# releases/latest/download/<name> (stable) and releases/download/preview/<name> are fixed download links.
+# releases/latest/download/<name> (stable) and releases/download/preview/<name> are fixed download links. Every release
+# also carries the version file crown-update.json (script/release_version_file.py), which the updater reads at those
+# links instead of the GitHub API (#110).
 # The app is built by crown-build.yml, the same jobs as the pull request checks, with the version of the release. A
 # manual run on main publishes too; a manual run with dry-run, or on any other branch, builds and assembles the release
-# (the assets, SHA256SUMS, the notes) into the artifact release-<tag> and publishes nothing.
+# (the assets, SHA256SUMS, the version file, the notes) into the artifact release-<tag> and publishes nothing. The telemetry build values
+# come from the release environment, which admits main alone: a run on any other branch builds without telemetry.
 on:
   push:
     branches:
@@ -66,25 +69,65 @@ jobs:
             echo "publish=$PUBLISH"
           } | tee -a "$GITHUB_OUTPUT"
 
+  # The telemetry build values (#107, #172) are variables of the release environment, as Crown keeps them: not secrets
+  # (an address, the hosts' SHA-256 hashes and public keys ship in every binary). An environment's variables reach
+  # only a job that references the environment, and the job that calls a reusable workflow cannot reference one, so
+  # this job reads them and hands them to build as its outputs. The release environment admits main alone: on any
+  # other branch this job is skipped and the dry run builds without telemetry, as every pull request build does.
+  # deployment: false reads the environment without a deployment record; its branch rule still applies.
+  telemetry:
+    name: Telemetry build values
+    needs: plan
+    if: needs.plan.outputs.skip != 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: release
+      deployment: false
+    outputs:
+      url: ${{ vars.CROWN_TELEMETRY_URL }}
+      domains: ${{ vars.CROWN_TELEMETRY_DOMAINS }}
+      keys: ${{ vars.CROWN_TELEMETRY_KEYS }}
+    steps:
+      # A release published without telemetry would go out silently: stop before the build. Only whether the address
+      # is set reaches the log. script/build_go.sh checks the three values themselves.
+      - name: Checking the telemetry build values
+        env:
+          PUBLISH: ${{ needs.plan.outputs.publish }}
+          HAS_URL: ${{ vars.CROWN_TELEMETRY_URL != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_URL" = true ]; then
+            echo "CROWN_TELEMETRY_URL is set: the release is built with telemetry"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::CROWN_TELEMETRY_URL of the release environment is empty: the release would have no telemetry (docs/agents/release.md)"
+            exit 1
+          else
+            echo "::warning::CROWN_TELEMETRY_URL of the release environment is empty: this dry run builds without telemetry"
+          fi
+
   build:
     name: Build
-    needs: plan
-    if: needs.plan.outputs.skip != 'true'
+    needs: [plan, telemetry]
+    # A skipped job skips every job after it in the needs chain unless their if says otherwise, and telemetry is
+    # skipped off main: hence !cancelled() and the explicit results, here and in assemble.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' &&
+      (needs.telemetry.result == 'success' || needs.telemetry.result == 'skipped')
     uses: ./.github/workflows/crown-build.yml
     with:
       version: ${{ needs.plan.outputs.app-version }}
-      # The telemetry build values are repository variables (not secrets: an address, host hashes and public keys, as
-      # Crown keeps them); a called workflow sees no environment's. CROWN_TELEMETRY_DOMAINS holds the hosts' hashes,
-      # never the hosts: the logs show it, and the build refuses a host there. Without them the release has no telemetry
-      # (#107).
-      telemetry-url: ${{ vars.CROWN_TELEMETRY_URL }}
-      telemetry-domains: ${{ vars.CROWN_TELEMETRY_DOMAINS }}
-      telemetry-keys: ${{ vars.CROWN_TELEMETRY_KEYS }}
+      # Empty when telemetry is skipped: the release has no telemetry then. CROWN_TELEMETRY_DOMAINS holds the hosts'
+      # hashes, never the hosts: the logs show it, and the build refuses a host there.
+      telemetry-url: ${{ needs.telemetry.outputs.url }}
+      telemetry-domains: ${{ needs.telemetry.outputs.domains }}
+      telemetry-keys: ${{ needs.telemetry.outputs.keys }}
 
-  # The release as it will be published: the three assets, SHA256SUMS and the notes, in the artifact release-<tag>.
+  # The release as it will be published: the three assets, SHA256SUMS, the version file and the notes, in the artifact
+  # release-<tag>.
   assemble:
     name: Assemble the release
     needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.plan.outputs.tag }}
@@ -103,7 +146,8 @@ jobs:
           pattern: release-{windows,linux,macos}-*
           path: release/dist
           merge-multiple: true
-      - name: Checksums and notes
+      # SHA256SUMS stays for people and for clients before #110, which read the GitHub API and need it in every release.
+      - name: Checksums, notes and the version file
         run: |
           set -euo pipefail
           cd release/dist
@@ -120,6 +164,7 @@ jobs:
           cd ../..
           bash script/release_notes.sh "$CHANNEL" "$VERSION_NAME" "$TAG" > release/notes.md
           cat release/notes.md >> "$GITHUB_STEP_SUMMARY"
+          python3 script/release_version_file.py write "$CHANNEL" "$TAG" release/dist release/notes.md
       - name: Uploading the release
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -130,10 +175,10 @@ jobs:
           retention-days: 30
 
   # The only job with write access, and only on main: the release environment (docs/agents/release.md) admits main
-  # alone.
+  # alone. Its if keeps the default success(): it runs only when telemetry and assemble succeeded.
   publish:
     name: Publish
-    needs: [plan, assemble]
+    needs: [plan, telemetry, assemble]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     environment: release

@@ -24,6 +24,7 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/settings/ProxyAddressRow.h"
 #include "src/crown/ui/update/UpdateUi.h"
 #include "src/crown/update/Updater.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -84,16 +85,24 @@ namespace Crown::Ui {
         methodRow->setObjectName(QLatin1String(ConnectionMethodRowName));
         auto *method = new SegmentedButton(methodRow);
         method->setAccessibleName(tr("Connection method"));
-        method->addOption(QStringLiteral("tun"), tr("Whole computer (TUN)"), QStringLiteral("monitor"));
-        method->addOption(QStringLiteral("proxy"), tr("System proxy"), QStringLiteral("globe"));
+        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::Tun), tr("Whole computer (TUN)"), QStringLiteral("monitor"));
+        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::SystemProxy), tr("System proxy"), QStringLiteral("globe"));
+        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::ProxyOnly), tr("Proxy only"), QStringLiteral("plug"));
+        // Under the method, with every one of them (#170): the core opens the port with each.
+        auto *addressRow = new ProxyAddressRow(page);
         const auto refresh = [methodRow, method] {
-            if (ConnectionMethod::Current() == ConnectionMethod::Method::SystemProxy) {
-                method->setCurrent(QStringLiteral("proxy"));
+            const auto current = ConnectionMethod::Current();
+            method->setCurrent(ConnectionMethod::KeyOf(current));
+            if (current == ConnectionMethod::Method::SystemProxy) {
                 methodRow->setSubtitle(tr("Browsers and programs that use the system proxy go through the VPN. Games and some "
                                           "programs go directly."));
                 return;
             }
-            method->setCurrent(QStringLiteral("tun"));
+            if (current == ConnectionMethod::Method::ProxyOnly) {
+                methodRow->setSubtitle(tr("Crown changes nothing in the system. Only the programs where you entered the proxy "
+                                          "address go through the VPN."));
+                return;
+            }
             methodRow->setSubtitle(ConnectionMethod::ServiceAvailable()
                                        ? tr("All of the computer's traffic goes through the VPN. Works through the Crown service: "
                                             "connecting needs no administrator rights.")
@@ -102,8 +111,7 @@ namespace Crown::Ui {
         };
         refresh();
         connect(method, &SegmentedButton::currentChanged, methodRow, [methodRow](const QString &id) {
-            ConnectionMethod::Choose(id == QLatin1String("proxy") ? ConnectionMethod::Method::SystemProxy : ConnectionMethod::Method::Tun,
-                                     methodRow);
+            ConnectionMethod::Choose(ConnectionMethod::FromKey(id), methodRow);
         });
         connect(CrownSettings::instance(), &CrownSettings::changed, methodRow, [refresh](const QString &key) {
             if (key == ConnectionMethod::Key) refresh();
@@ -112,6 +120,7 @@ namespace Crown::Ui {
         connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, methodRow, refresh);
         methodRow->setTrailing(method);
         page->addRow(SettingsPage::Slot::ConnectionMethod, methodRow);
+        page->addRow(SettingsPage::Slot::ConnectionMethod, addressRow);
 
         auto *autostart = new SettingsRow(tr("Start Crown when you sign in"), tr("The window will not open: Crown appears in the tray"), page);
         auto *autostartSwitch = autostart->addSwitch(AutoRun_IsEnabled());

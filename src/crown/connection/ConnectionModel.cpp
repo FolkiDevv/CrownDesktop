@@ -13,6 +13,7 @@
 #include "include/engine/services/StatsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/engine/tests/TestRunner.h"
+#include "include/stats/autoselector/AutoSelectorMonitor.hpp"
 #include "src/crown/managed/ManagedProfiles.h"
 #include "src/crown/servers/ServerChoice.h"
 
@@ -51,6 +52,11 @@ namespace Crown {
         });
         connect(host->stats(), &Engine::StatsService::trafficStopped, this, &ConnectionModel::clearRates);
         connect(host->supervisor(), &Engine::CoreSupervisor::coreExited, this, &ConnectionModel::onCoreExited);
+        if (Stats::autoSelectorMonitor != nullptr) {
+            // Emitted on the monitor's poll thread: queued to this object's.
+            connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, &ConnectionModel::refreshAutoExhausted,
+                    Qt::QueuedConnection);
+        }
 
         auto *events = Engine::EngineEvents::instance();
         connect(events, &Engine::EngineEvents::profilesChanged, this, &ConnectionModel::refreshServers);
@@ -67,10 +73,11 @@ namespace Crown {
     }
 
     ConnectionModel::Problem ConnectionModel::problem() const {
-        // As HomeStatus.problem() in Crown for Android: a connected server that does not answer; otherwise a loss, which
-        // a working connection hides again.
+        // As HomeStatus.problem() in Crown for Android: a connected server that does not answer, or an auto selector none
+        // of whose servers does; otherwise a loss, which a working connection hides again.
         if (m_phase == Phase::Protected) {
-            return !m_serverProblemHidden && m_failures >= kFailuresForBanner ? Problem::ServerNotResponding : Problem::None;
+            return ServerHealth::NotResponding(m_failures, m_autoExhausted, m_serverProblemHidden) ? Problem::ServerNotResponding
+                                                                                                   : Problem::None;
         }
         if (m_lost) return Problem::ConnectionLost;
         if (!m_startError.isEmpty() && m_phase == Phase::Off) return Problem::StartFailed;
@@ -79,7 +86,12 @@ namespace Crown {
 
     QString ConnectionModel::problemText() const {
         switch (problem()) {
-            case Problem::ServerNotResponding: return m_serverName;
+            case Problem::ServerNotResponding: {
+                if (m_failures >= kFailuresForBanner) return m_serverName;
+                // An exhausted auto selector before its pick failed a check here: the server it runs now, if any.
+                const auto checked = checkedProfile();
+                return checked != nullptr ? checked->name : QString();
+            }
             case Problem::StartFailed: return m_startError;
             default: return {};
         }
@@ -306,6 +318,10 @@ namespace Crown {
             m_serverProblemHidden = false;
         }
         m_phase = phase;
+        // Read now, not at the monitor's next poll: a connection that ends drops it, a protected one may have it already.
+        m_autoExhausted = false;
+        m_exhaustedGate.reset();
+        refreshAutoExhausted();
         updateChecks();
         emit phaseChanged();
         emit problemChanged();
@@ -364,7 +380,10 @@ namespace Crown {
     }
 
     void ConnectionModel::updateChecks() {
-        const bool wanted = m_phase == Phase::Protected && m_homeVisible;
+        // With the window hidden too while an auto selector reports none of its servers answering (counted or not): the
+        // first check that answers ends the tray's problem, not the selector's next recheck round, and a check that fails
+        // again brings it back (#192).
+        const bool wanted = m_phase == Phase::Protected && (m_homeVisible || m_exhaustedGate.reported());
         if (!wanted) {
             if (m_checksRunning) {
                 m_checksRunning = false;
@@ -379,12 +398,71 @@ namespace Crown {
         m_checkTimer->start(kFirstCheckMs);
     }
 
+    ServerHealth::SelectorState ConnectionModel::selectorState() {
+        ServerHealth::SelectorState state;
+        auto *monitor = Stats::autoSelectorMonitor;
+        if (monitor == nullptr || !monitor->Active()) return state;
+        const auto view = monitor->Snapshot();
+        state.valid = view.valid;
+        state.selectorId = view.profileID;
+        state.selectedId = view.selectedProfileID;
+        state.suspended = view.suspended;
+        state.exhaustedSinceMs = view.exhaustedSinceMs;
+        return state;
+    }
+
+    std::shared_ptr<Configs::Profile> ConnectionModel::checkedProfile() const {
+        const auto running = Engine::host()->connection()->runningSnapshot();
+        if (running == nullptr) return nullptr;
+        const bool selector = running->type == QStringLiteral("autoselector");
+        if (!selector) return running;
+        // Crown's selectors: the pick the home screen shows, the whitelist rules' copy of «Авто» included.
+        auto *choice = Servers::ServerChoice::instance();
+        const auto pick = choice->isManagedSelector(running->id) ? choice->runningPick() : nullptr;
+        const int id = ServerHealth::CheckedId(running->id, true, pick != nullptr ? pick->id : -1, selectorState());
+        if (pick != nullptr && pick->id == id) return pick;
+        return id >= 0 ? Configs::dataManager->profilesRepo->GetProfile(id) : nullptr;
+    }
+
+    void ConnectionModel::refreshAutoExhausted() {
+        bool reported = false;
+        if (m_phase == Phase::Protected) {
+            const auto running = Engine::host()->connection()->runningSnapshot();
+            reported = running != nullptr && ServerHealth::Exhausted(selectorState(), running->id);
+        }
+        const bool wasReported = m_exhaustedGate.reported();
+        const bool exhausted = m_exhaustedGate.report(reported);
+        bool changed = exhausted != m_autoExhausted;
+        m_autoExhausted = exhausted;
+        // The selector found a working server (or holds the network down) while the window is hidden: the failures the
+        // hidden checks counted say nothing any more, and no check runs that could clear them.
+        if (wasReported && !reported && !m_homeVisible && m_failures > 0) {
+            m_failures = 0;
+            changed = true;
+        }
+        // The banner names the pick, which the selector may change while none of its servers answers.
+        const auto checked = m_autoExhausted ? checkedProfile() : nullptr;
+        const int pickId = checked != nullptr ? checked->id : -1;
+        if (m_autoExhausted && pickId != m_exhaustedPickId) changed = true;
+        m_exhaustedPickId = pickId;
+        updateChecks();
+        if (!changed) return;
+        emit problemChanged();
+        // The home screen's server card shows no ping of a server that does not answer.
+        emit targetChanged();
+    }
+
     void ConnectionModel::runCheck() {
         if (!m_checksRunning) return;
-        const auto running = Engine::host()->connection()->runningSnapshot();
-        if (running == nullptr) return;
+        // The running server, or the pick of a running auto selector: the engine does not URL-test a selector. One without
+        // a pick yet is checked again a little later.
+        const auto checked = checkedProfile();
+        if (checked == nullptr) {
+            m_checkTimer->start(kCheckRetryMs);
+            return;
+        }
         const quint64 gen = ++m_checkGen;
-        const int profileId = running->id;
+        const int profileId = checked->id;
         // Written by the result hook on the main thread; read once the session ended, on the main thread as well.
         auto latency = std::make_shared<std::optional<int>>();
         auto onResult = [latency, profileId](const std::shared_ptr<Configs::Profile> &profile) {
@@ -403,12 +481,20 @@ namespace Crown {
         if (gen != m_checkGen || !m_checksRunning) return;
         const int failuresBefore = m_failures;
         const bool hiddenBefore = m_serverProblemHidden;
+        const bool exhaustedBefore = m_autoExhausted;
         if (latency.has_value()) {
             if (*latency > 0) {
                 m_failures = 0;
                 m_serverProblemHidden = false;
+                // The server answers: an auto selector's report of none answering ends here, not at its next recheck
+                // round, which may be minutes away.
+                m_exhaustedGate.answered();
+                m_autoExhausted = m_exhaustedGate.counts();
             } else if (Configs::Profile::IsUnavailable(*latency)) {
                 ++m_failures;
+                // Down again within the same report of the selector.
+                m_exhaustedGate.failed();
+                m_autoExhausted = m_exhaustedGate.counts();
                 if (const auto profile = Configs::dataManager->profilesRepo->GetProfile(profileId); profile != nullptr) {
                     m_serverName = profile->name;
                 }
@@ -416,7 +502,9 @@ namespace Crown {
             // kLatencyConnectOnly: an endpoint whose tunnel is up failed the probe, which says nothing either way.
             emit targetChanged();
         }
-        if (m_failures != failuresBefore || m_serverProblemHidden != hiddenBefore) emit problemChanged();
+        if (m_failures != failuresBefore || m_serverProblemHidden != hiddenBefore || m_autoExhausted != exhaustedBefore) {
+            emit problemChanged();
+        }
         m_checkTimer->start(m_failures > 0 ? kCheckRetryMs : kCheckIntervalMs);
     }
 

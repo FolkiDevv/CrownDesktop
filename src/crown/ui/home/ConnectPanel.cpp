@@ -1,6 +1,7 @@
 #include "src/crown/ui/home/ConnectPanel.h"
 
-#include <QHBoxLayout>
+#include <algorithm>
+
 #include <QLabel>
 #include <QPainter>
 #include <QTimer>
@@ -11,11 +12,14 @@
 #include "include/database/SettingsRepo.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/ui/NavRail.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
+#include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/settings/ProxyAddressRow.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Icons.h"
 
@@ -34,6 +38,15 @@ namespace {
 
     Crown::Ui::SimpleWindow *crownHomeWindow(QWidget *widget) {
         return qobject_cast<Crown::Ui::SimpleWindow *>(widget->window());
+    }
+
+    // Throne's mode as it is, and the choice when neither is on: «Только прокси» (#165), or TUN not applied yet (no rights so
+    // far: the next connect asks).
+    Crown::Ui::ConnectionMethod::Method crownHomeMethod() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->spmode_vpn) return Crown::Ui::ConnectionMethod::Method::Tun;
+        if (settings->spmode_system_proxy) return Crown::Ui::ConnectionMethod::Method::SystemProxy;
+        return Crown::Ui::ConnectionMethod::Current();
     }
 
 }
@@ -176,6 +189,108 @@ namespace Crown::Ui {
         paintFocusRing(p, rect(), 8);
     }
 
+    // ---- HomeChipRow ----
+
+    namespace {
+        constexpr int kChipGap = 8;
+        constexpr int kChipHeight = 32;
+
+        // Shown, or will be when the panel is: before the first show every child is hidden, but only an explicit hide counts.
+        bool crownChipShown(const QWidget *chip) {
+            return !chip->isHidden() || !chip->testAttribute(Qt::WA_WState_ExplicitShowHide);
+        }
+    }
+
+    HomeChipRow::HomeChipRow(QWidget *parent) : QWidget(parent) {
+        QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
+    }
+
+    void HomeChipRow::addChip(HomeChip *chip) {
+        chip->setParent(this);
+        m_chips << chip;
+        updateGeometry();
+    }
+
+    QList<QList<HomeChip *>> HomeChipRow::rows(int width) const {
+        QList<QList<HomeChip *>> result;
+        int used = 0;
+        for (auto *chip : m_chips) {
+            if (!crownChipShown(chip)) continue;
+            const int w = chip->sizeHint().width();
+            if (result.isEmpty() || used + kChipGap + w > width) {
+                result.append({chip});
+                used = w;
+            } else {
+                result.last().append(chip);
+                used += kChipGap + w;
+            }
+        }
+        return result;
+    }
+
+    QSize HomeChipRow::sizeHint() const {
+        int width = 0;
+        for (auto *chip : m_chips) {
+            if (crownChipShown(chip)) width += (width > 0 ? kChipGap : 0) + chip->sizeHint().width();
+        }
+        return {width, kChipHeight};
+    }
+
+    QSize HomeChipRow::minimumSizeHint() const {
+        int width = 0;
+        for (auto *chip : m_chips) {
+            if (crownChipShown(chip)) width = std::max(width, chip->sizeHint().width());
+        }
+        return {width, kChipHeight};
+    }
+
+    int HomeChipRow::heightForWidth(int width) const {
+        const auto count = static_cast<int>(rows(width).size());
+        return count == 0 ? 0 : count * kChipHeight + (count - 1) * kChipGap;
+    }
+
+    void HomeChipRow::relayout() {
+        QList<int> shape;
+        for (auto *chip : m_chips) shape << (crownChipShown(chip) ? chip->sizeHint().width() : -1);
+        if (shape == m_shape) return;
+        m_shape = shape;
+        updateGeometry();
+        // Before the first show the width is Qt's default, not the layout's: the resize and Show events place the chips then.
+        if (testAttribute(Qt::WA_WState_Visible)) place();
+    }
+
+    // A chip asked for a new geometry, or the row was shown.
+    bool HomeChipRow::event(QEvent *event) {
+        if (event->type() == QEvent::LayoutRequest) relayout();
+        else if (event->type() == QEvent::Show) place();
+        return QWidget::event(event);
+    }
+
+    void HomeChipRow::resizeEvent(QResizeEvent *event) {
+        QWidget::resizeEvent(event);
+        place();
+    }
+
+    void HomeChipRow::place() {
+        // The height for this width, held as the minimum too: a parent that does not ask heightForWidth still gives it.
+        const int height = heightForWidth(width());
+        if (minimumHeight() != height) setMinimumHeight(height);
+        int y = 0;
+        for (const auto &row : rows(width())) {
+            int rowWidth = -kChipGap;
+            for (auto *chip : row) rowWidth += kChipGap + chip->sizeHint().width();
+            int x = std::max(0, (width() - rowWidth) / 2);
+            for (auto *chip : row) {
+                const QSize size = chip->sizeHint();
+                chip->setGeometry(x, y, size.width(), size.height());
+                x += size.width() + kChipGap;
+            }
+            y += kChipHeight + kChipGap;
+        }
+    }
+
     // ---- ConnectPanel ----
 
     ConnectPanel::ConnectPanel(QWidget *parent)
@@ -186,6 +301,8 @@ namespace Crown::Ui {
           m_down(new HomeChip(QStringLiteral("down"), this)),
           m_up(new HomeChip(QStringLiteral("up"), this)),
           m_method(new HomeChip(QStringLiteral("monitor"), this)),
+          m_proxy(new HomeChip(QStringLiteral("plug"), this)),
+          m_chips(new HomeChipRow(this)),
           m_clock(new QTimer(this)) {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 12, 0, 8);
@@ -200,21 +317,20 @@ namespace Crown::Ui {
         layout->addSpacing(2);
         layout->addWidget(m_subtitle);
         layout->addSpacing(16);
-        auto *chips = new QHBoxLayout;
-        chips->setSpacing(8);
-        chips->addStretch(1);
-        chips->addWidget(m_down);
-        chips->addWidget(m_up);
-        chips->addWidget(m_method);
-        chips->addStretch(1);
-        layout->addLayout(chips);
+        m_chips->addChip(m_down);
+        m_chips->addChip(m_up);
+        m_chips->addChip(m_method);
+        m_chips->addChip(m_proxy);
+        layout->addWidget(m_chips);
 
         m_down->setClickable(false);
         m_up->setClickable(false);
         m_down->setToolTip(tr("Download"));
         m_up->setToolTip(tr("Upload"));
         m_method->setToolTip(tr("Connection method"));
-        connect(m_method, &HomeChip::clicked, this, &ConnectPanel::openMethodSettings);
+        m_proxy->setVisible(false);
+        connect(m_method, &HomeChip::clicked, this, &ConnectPanel::onMethodClicked);
+        connect(m_proxy, &HomeChip::clicked, this, [this] { showProxyMenu(m_proxy); });
         connect(m_button, &ConnectButton::clicked, this, &ConnectPanel::onClicked);
 
         m_clock->setInterval(1000);
@@ -227,6 +343,9 @@ namespace Crown::Ui {
         // The method changes through a settings commit or through the engine's own mode switches (its statusChanged
         // reaches refresh() as the model's targetChanged).
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &ConnectPanel::refreshMethod);
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ConnectionMethod::Key) refreshMethod();
+        });
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &ConnectPanel::refresh);
 
         refresh();
@@ -334,20 +453,58 @@ namespace Crown::Ui {
         }
         m_down->setVisible(show);
         m_up->setVisible(show);
+        m_chips->relayout();
     }
 
+    // The method as crownHomeMethod() sees it. The local proxy's address (#170): in the method's chip with «Только прокси»,
+    // which warns when the port is off; in a chip of its own with the others, while protected.
     void ConnectPanel::refreshMethod() {
-        const auto &settings = Configs::dataManager->settingsRepo;
-        if (settings->spmode_vpn) {
-            m_method->setIconName(QStringLiteral("monitor"));
-            m_method->setText(tr("Whole computer (TUN)"));
-        } else if (settings->spmode_system_proxy) {
-            m_method->setIconName(QStringLiteral("globe"));
-            m_method->setText(tr("System proxy"));
-        } else {
-            m_method->setIconName(QStringLiteral("link"));
-            m_method->setText(tr("Local proxy only"));
+        const auto method = crownHomeMethod();
+        const QString address = ProxyAddressRow::CurrentAddress();
+        const QString proxyTip = ProxyAddressRow::OpenToNetwork()
+                                     ? tr("Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.")
+                                     : tr("Local proxy, HTTP and SOCKS5: copy a link");
+        const bool protectedNow = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
+        m_proxy->setVisible(protectedNow && method != ConnectionMethod::Method::ProxyOnly && !address.isEmpty());
+        m_proxy->setText(address);
+        m_proxy->setToolTip(proxyTip);
+        m_method->setToolTip(tr("Connection method"));
+        switch (method) {
+            case ConnectionMethod::Method::Tun:
+                m_method->setIconName(QStringLiteral("monitor"));
+                m_method->setText(tr("Whole computer (TUN)"));
+                break;
+            case ConnectionMethod::Method::SystemProxy:
+                m_method->setIconName(QStringLiteral("globe"));
+                m_method->setText(tr("System proxy"));
+                break;
+            case ConnectionMethod::Method::ProxyOnly:
+                if (address.isEmpty()) {
+                    // Nothing reaches the VPN: the settings row says where the port is turned on.
+                    m_method->setIconName(QStringLiteral("warn"));
+                    m_method->setText(tr("Proxy only · port turned off"));
+                    m_method->setToolTip(tr("The local proxy is turned off in the classic interface's settings"));
+                } else {
+                    m_method->setIconName(QStringLiteral("plug"));
+                    m_method->setText(tr("Proxy only · %1").arg(address));
+                    m_method->setToolTip(proxyTip);
+                }
+                break;
         }
+        m_chips->relayout();
+    }
+
+    // «Только прокси» with the port on opens the copy menu; otherwise the method's settings.
+    void ConnectPanel::onMethodClicked() {
+        if (crownHomeMethod() != ConnectionMethod::Method::ProxyOnly || ProxyAddressRow::CurrentAddress().isEmpty()) {
+            openMethodSettings();
+            return;
+        }
+        showProxyMenu(m_method);
+    }
+
+    void ConnectPanel::showProxyMenu(QWidget *anchor) {
+        ProxyAddressRow::ShowCopyMenu(anchor, {PopupMenu::Item{tr("Connection settings"), [this] { openMethodSettings(); }}});
     }
 
     void ConnectPanel::openMethodSettings() {

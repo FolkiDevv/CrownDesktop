@@ -11,6 +11,7 @@ import (
 	"ThroneCore/crown/auto"
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/regime"
+	"ThroneCore/crown/routing"
 	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -51,6 +52,8 @@ var (
 	wiringAccess sync.Mutex
 	watcher      Watcher
 	store        *checkconfig.Store
+	// routingStore holds the list of «Сервисы маршрутизации» (core/crown/routing), set up like store.
+	routingStore *routing.Store
 	// coreDialer is the running core's default outbound, nil while none runs: the check configuration downloads the
 	// way the apps' traffic goes, since a whitelist can close GitHub.
 	coreDialer checkconfig.DialFunc
@@ -58,20 +61,26 @@ var (
 	// and 0 while none runs. «Починка» asks DNS through it and gets past its Tun.
 	coreBox  context.Context
 	coreMark uint32
+	// coreOptionalSets are the service rule sets the running core's Start made optional, by tag, with the IDs of their
+	// services (routing.MarkOptional); nil while none runs.
+	coreOptionalSets map[string][]string
 
 	tracker stateTracker
 )
 
 // Setup starts the session's side of the core process, before it serves the socket (core/main.go): the check
-// configuration is refreshed now and every 12 hours in the background, and its downloaded copy is kept under dataDir,
-// the directory the client gives the core as XRAY_LOCATION_ASSET; in memory for an elevated core or without dataDir
-// (newStore).
+// configuration and the list of «Сервисы маршрутизации» are refreshed now and every 12 hours in the background, and
+// their downloaded copies are kept under dataDir, the directory the client gives the core as XRAY_LOCATION_ASSET; in
+// memory for an elevated core or without dataDir (newStore).
 func Setup(dataDir string) {
-	s := newStore(dataDir, privileged())
+	elevated := privileged()
+	s := newStore(dataDir, elevated)
+	r := newRoutingStore(dataDir, elevated)
 	wiringAccess.Lock()
-	store = s
+	store, routingStore = s, r
 	wiringAccess.Unlock()
 	go s.Run(context.Background())
+	go r.Run(context.Background())
 }
 
 // newStore keeps the downloaded copy under dataDir, or in memory only without dataDir or in an elevated core: the
@@ -87,6 +96,20 @@ func newStore(dataDir string, elevated bool) *checkconfig.Store {
 		s = checkconfig.NewMemoryStore()
 	default:
 		s = checkconfig.NewStore(dataDir)
+	}
+	s.Dialer = currentDialer
+	s.Log = func(format string, args ...any) { log.Printf("crown api: "+format, args...) }
+	return s
+}
+
+// newRoutingStore is newStore for the list of «Сервисы маршрутизации»: on disk under dataDir, in memory in an
+// elevated core or without dataDir, downloading the way the apps' traffic goes.
+func newRoutingStore(dataDir string, elevated bool) *routing.Store {
+	var s *routing.Store
+	if elevated || dataDir == "" {
+		s = routing.NewMemoryStore()
+	} else {
+		s = routing.NewStore(dataDir)
 	}
 	s.Dialer = currentDialer
 	s.Log = func(format string, args ...any) { log.Printf("crown api: "+format, args...) }
@@ -128,6 +151,20 @@ func currentDialer() checkconfig.DialFunc {
 	return coreDialer
 }
 
+func currentRoutingStore() *routing.Store {
+	wiringAccess.Lock()
+	defer wiringAccess.Unlock()
+	return routingStore
+}
+
+// storedRoutingServices is the list in effect: the store's after Setup, the bundled one before.
+func storedRoutingServices() routing.List {
+	if s := currentRoutingStore(); s != nil {
+		return s.Current()
+	}
+	return routing.Bundled()
+}
+
 // storedConfig is the configuration in effect: the store's after Setup, the bundled one before.
 func storedConfig() checkconfig.Config {
 	if s := currentStore(); s != nil {
@@ -152,9 +189,14 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 			dial = checkconfig.ThroughDialer(outbound)
 		}
 	}
+	var optionalSets map[string][]string
+	if start != nil {
+		optionalSets = start.optionalSets
+	}
 	wiringAccess.Lock()
 	coreDialer = dial
 	coreBox, coreMark = ctx, mark
+	coreOptionalSets = optionalSets
 	wiringAccess.Unlock()
 	currentWatcher().Attach(running)
 	var selector connection.Selector
@@ -202,6 +244,7 @@ func CoreStopping() {
 	wiringAccess.Lock()
 	coreDialer = nil
 	coreBox, coreMark = nil, 0
+	coreOptionalSets = nil
 	wiringAccess.Unlock()
 	w := currentWatcher()
 	w.Detach()

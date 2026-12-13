@@ -1,15 +1,12 @@
-#include "src/crown/ui/modes/TrafficModeDialog.h"
+#include "src/crown/ui/modes/TrafficModeOption.h"
 
-#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPointer>
 #include <QVBoxLayout>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
-#include "src/crown/ui/widgets/Overlays.h"
 
 namespace {
 
@@ -54,6 +51,12 @@ namespace Crown::Ui {
         setAccessibleDescription(option.description);
     }
 
+    void TrafficModeOption::setChecked(bool checked) {
+        if (checked == m_checked) return;
+        m_checked = checked;
+        update();
+    }
+
     void TrafficModeOption::setRoundedCorners(bool top, bool bottom) {
         m_roundTop = top;
         m_roundBottom = bottom;
@@ -83,59 +86,6 @@ namespace Crown::Ui {
             p.setBrush(Qt::NoBrush);
             p.drawPath(crownModeRowShape(QRectF(rect()).adjusted(1, 1, -1, -1), m_roundTop, m_roundBottom));
         }
-    }
-
-    void TrafficModeDialog::Open(QWidget *inWindow) {
-        auto *modes = TrafficModes::instance();
-        modes->refresh();
-        const auto current = modes->current();
-
-        auto *dialog = new InWindowDialog(inWindow);
-        dialog->setTitle(QCoreApplication::translate("Crown::Ui::TrafficModeDialog", "Traffic mode"));
-
-        auto *list = new QWidget(dialog);
-        list->setAccessibleName(QCoreApplication::translate("Crown::Ui::TrafficModeDialog", "Traffic mode"));
-        auto *rows = new QVBoxLayout(list);
-        rows->setContentsMargins(0, 4, 0, 4);
-        rows->setSpacing(2);
-        const auto options = modes->options();
-        TrafficModeOption *focus = nullptr;
-        QPointer<QWidget> window = inWindow->window();
-        for (qsizetype i = 0; i < options.size(); ++i) {
-            auto *option = new TrafficModeOption(options[i], options[i].mode == current, list);
-            option->setRoundedCorners(i == 0, i == options.size() - 1);
-            rows->addWidget(option);
-            if (options[i].mode == current || focus == nullptr) focus = option;
-            QObject::connect(option, &Pressable::clicked, dialog, [dialog, window, mode = options[i].mode] {
-                dialog->dismiss();
-                QString error;
-                if (!TrafficModes::instance()->select(mode, &error) && window != nullptr) Snackbar::Show(window, error);
-            });
-        }
-        dialog->contentLayout()->addWidget(list);
-        if (current == TrafficModes::Mode::Custom) dialog->addParagraph(TrafficModes::description(TrafficModes::Mode::Custom));
-        dialog->addParagraph(QCoreApplication::translate("Crown::Ui::TrafficModeDialog",
-                                                         "With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes."));
-        dialog->addButton(QCoreApplication::translate("Crown::Ui::TrafficModeDialog", "Done"));
-        dialog->open(focus);
-    }
-
-    TrafficModeRow::TrafficModeRow(QWidget *parent) : SettingsRow(tr("Traffic mode"), {}, parent) {
-        setChevron(true);
-        connect(this, &SettingsRow::clicked, this, [this] { TrafficModeDialog::Open(this); });
-        connect(TrafficModes::instance(), &TrafficModes::changed, this, &TrafficModeRow::refresh);
-        refresh();
-    }
-
-    void TrafficModeRow::showEvent(QShowEvent *event) {
-        SettingsRow::showEvent(event);
-        TrafficModes::instance()->refresh();
-    }
-
-    void TrafficModeRow::refresh() {
-        const auto mode = TrafficModes::instance()->current();
-        setValue(TrafficModes::title(mode));
-        setSubtitle(TrafficModes::description(mode));
     }
 
 }

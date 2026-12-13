@@ -46,8 +46,19 @@ namespace Crown::API {
     // error, and the configuration in effect stays.
     int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
 
+    // The list of «Сервисы маршрутизации» in effect for this OS (core/crown/routing): groups and services in order, each
+    // service's rules by rule sets or by process names. A rule set comes with its srslist.h name and its URL: use the
+    // name only when rule_set_list_url() knows it, else the URL. The core downloads newer copies by itself; the bundled
+    // one answers without network. Empty when the core did not answer.
+    crown::GetRoutingServicesResponse GetRoutingServices(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
+    // The services whose rules the running core cannot apply now (ADR 0012): a rule set of theirs never downloaded on
+    // this device and failed to download at the start; the core retries it. Empty while no core runs, and when the core
+    // did not answer.
+    crown::RoutingState QueryRoutingState(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+
     // Looks for a Crown release newer than request.current_version (FolkiDevv/CrownDesktop#9): found is false without
-    // one. A failed download of the release list or of SHA256SUMS is an error; the call can take up to 45 s.
+    // one. A failed or malformed version file is an error; the call can take up to 45 s.
     crown::CheckUpdateResponse CheckUpdate(::API::Client *client, bool *rpcOK, const crown::CheckUpdateRequest &request,
                                            QString *coreError = nullptr);
     // «Починка» (crown.proto, CrownRepair*): the core holds the plan, its network checks, the verdict and the report;

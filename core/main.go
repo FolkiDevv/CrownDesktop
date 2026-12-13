@@ -232,6 +232,9 @@ func main() {
 		case "--crown-update-install":
 			// Crown on Linux and macOS: an unprivileged copy of the core puts a verified release over the installation.
 			os.Exit(crownupdate.RunInstall(os.Args[2:], os.Stderr))
+		case "--crown-update-recover":
+			// Crown on Linux and macOS, at start: the same copy finishes or rolls back an update that was cut short.
+			os.Exit(crownupdate.RunRecover(os.Args[2:], os.Stderr))
 		}
 	}
 

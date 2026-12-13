@@ -19,6 +19,7 @@
 #include "src/crown/ui/pages/StubPages.h"
 #include "src/crown/ui/repair/RepairDemo.h"
 #include "src/crown/ui/repair/RepairPage.h"
+#include "src/crown/ui/routing/RoutingPage.h"
 #include "src/crown/ui/repair/RepairReportSave.h"
 #include "src/crown/ui/servers/ServersPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -54,16 +55,27 @@ namespace Crown::Ui {
         m_add = new AddPage(m_pages);
         m_home = new HomePage(m_pages);
         m_servers = new ServersPage(m_pages);
+        m_routing = new RoutingPage(m_pages);
         m_settings = new SettingsPage(m_pages);
         // In the order of Section.
         m_pages->addWidget(m_add);
         m_pages->addWidget(m_home);
         m_pages->addWidget(m_servers);
+        m_pages->addWidget(m_routing);
         m_pages->addWidget(m_settings);
         // Not a section: shown over one by showRepair().
         m_repair = new RepairPage(m_pages);
         m_pages->addWidget(m_repair);
         connect(m_repair, &RepairPage::backRequested, this, [this] { showSection(m_section); });
+        // Not a section either: over the whole window, by startOnboarding().
+        m_onboarding = new OnboardingPage(m_pages);
+        m_pages->addWidget(m_onboarding);
+        connect(m_onboarding, &OnboardingPage::finished, this, [this](bool openRouting) {
+            m_nav->show();
+            // Off the onboarding first: showSection() only remembers the section while it is on screen.
+            m_pages->setCurrentIndex(static_cast<int>(Section::Home));
+            showSection(openRouting ? Section::Routing : Section::Home);
+        });
         // The run of «Починка» (#94) answers the screen; CROWN_REPAIR_DEMO plays the scripted demonstration instead, for
         // screenshots. «Сохранить отчёт» (#95) takes the results of the last run; a demonstration has none, and the report
         // says so.
@@ -84,6 +96,7 @@ namespace Crown::Ui {
         }
         m_nav->addItem(QStringLiteral("home"), tr("Home"));
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
+        m_nav->addItem(QStringLiteral("route"), tr("Routing"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
         connect(m_nav, &NavRail::currentChanged, this, [this](int index) { showSection(static_cast<Section>(index)); });
 
@@ -95,19 +108,34 @@ namespace Crown::Ui {
 #endif
         applyTheme();
         showSection(Section::Home);
+        // After an update from a version without «Маршрутизация»: its screen, once.
+        OnboardingPage::BeginAtStart(this);
     }
 
     void SimpleWindow::showSection(Section section) {
-        if (m_pages->currentWidget() == m_repair) m_repair->leave();
         m_section = section;
+        // The tray, a notification: the window comes up with the onboarding still on it.
+        if (onboardingShown()) return;
+        if (m_pages->currentWidget() == m_repair) m_repair->leave();
         m_pages->setCurrentIndex(static_cast<int>(section));
         m_nav->setCurrent(static_cast<int>(section));
     }
 
     void SimpleWindow::showRepair() {
-        if (m_pages->currentWidget() == m_repair) return;
+        if (m_pages->currentWidget() == m_repair || onboardingShown()) return;
         m_pages->setCurrentWidget(m_repair);
         m_repair->enter();
+    }
+
+    void SimpleWindow::startOnboarding(OnboardingPage::Flow flow) {
+        if (m_pages->currentWidget() == m_repair) m_repair->leave();
+        m_nav->hide();
+        m_pages->setCurrentWidget(m_onboarding);
+        m_onboarding->start(flow);
+    }
+
+    bool SimpleWindow::onboardingShown() const {
+        return m_pages->currentWidget() == m_onboarding;
     }
 
     void SimpleWindow::applyTheme() {
@@ -145,9 +173,11 @@ namespace Crown::Ui {
         m_nav->setCompact(compact);
         m_home->setCompact(compact);
         m_servers->setCompact(compact);
+        m_routing->setCompact(compact);
         m_add->setCompact(compact);
         m_settings->setCompact(compact);
         m_repair->setCompact(compact);
+        m_onboarding->setCompact(compact);
     }
 
     void SimpleWindow::changeEvent(QEvent *event) {

@@ -6,16 +6,21 @@
 
 class QWidget;
 
-// The connection method of the simple interface (ADR 0005): TUN through the TUN service by default, or the system proxy.
-// Crown keeps the user's choice in CrownSettings and applies it to Throne through ConnectionManager::setTun and
-// setSystemProxy. Without the right to run the core elevated, a TUN connection first asks, inside the window, for the
+// The connection method of the simple interface (ADR 0005, ADR 0007): TUN through the TUN service by default, the system
+// proxy, or «Только прокси» (#165): neither, so Crown changes nothing in the system and only programs pointed at the core's
+// mixed inbound (Throne's inbound_address and inbound_socks_port, HTTP and SOCKS5) go through the VPN. Crown keeps the
+// user's choice in CrownSettings and applies it to Throne through ConnectionManager::setTun and setSystemProxy. Without the right to run the core elevated, a TUN connection first asks, inside the window, for the
 // administrator's permission once; the simple interface never offers to restart all of Crown as administrator.
 namespace Crown::Ui::ConnectionMethod {
 
-    enum class Method { Tun, SystemProxy };
+    enum class Method { Tun, SystemProxy, ProxyOnly };
 
-    // CrownSettings key: "tun" or "proxy". A profile that never chose gets "tun".
+    // CrownSettings key: "tun", "proxy" or "proxy_only". A profile that never chose gets "tun".
     extern const QString Key;
+
+    // The value of Key for a method, and back; an unknown value is TUN.
+    QString KeyOf(Method method);
+    Method FromKey(const QString &value);
 
     Method Current();
 

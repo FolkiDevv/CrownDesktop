@@ -14,22 +14,25 @@ import (
 
 const testSum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// releaseServer answers a release list with v1.0.0-pre.1, v1.0.0-pre.2 and the rolling preview, and the
-// SHA256SUMS of v1.0.0-pre.2, as GitHub would.
+// releaseServer answers the version file of the preview v1.0.0-pre.2 at the preview link and none at the stable
+// link (no stable release yet), as GitHub would.
 func releaseServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	assets := []update.Asset{{Name: "Crown-Setup-windows-x64.exe", Size: 42}, {Name: update.SumsFile}}
-	releases := []update.Release{
-		{TagName: "preview", Prerelease: true, Assets: assets},
-		{TagName: "v1.0.0-pre.2", Prerelease: true, Body: "## Что нового\n\n* Апдейтер\n\n## Установка\n", Assets: assets},
-		{TagName: "v1.0.0-pre.1", Prerelease: true, Assets: assets},
+	versionFile := map[string]any{
+		"format":  update.VersionFileFormat,
+		"version": "1.0.0-pre.2",
+		"tag":     "v1.0.0-pre.2",
+		"channel": "preview",
+		"notes":   "## Что нового\n\n* Апдейтер\n\n## Установка\n",
+		"files": []map[string]any{
+			{"name": "Crown-Setup-windows-x64.exe", "sha256": testSum, "size": 42},
+			{"name": "Crown-linux-x64.zip", "sha256": testSum, "size": 43},
+		},
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/releases":
-			_ = json.NewEncoder(w).Encode(releases)
-		case "/download/v1.0.0-pre.2/SHA256SUMS":
-			_, _ = w.Write([]byte(testSum + "  Crown-Setup-windows-x64.exe\n"))
+		case "/download/preview/" + update.VersionFile:
+			_ = json.NewEncoder(w).Encode(versionFile)
 		default:
 			http.NotFound(w, r)
 		}
@@ -77,7 +80,7 @@ func TestCheckUpdateUsesGitHubWithoutSource(t *testing.T) {
 	if err := call(t, "CrownCheckUpdate", request, &response); err != nil || response.GetVersion() != "1.0.0-pre.2" {
 		t.Errorf("response = %v, %v", &response, err)
 	}
-	if !strings.HasPrefix(previous.ReleasesURL, "https://api.github.com/repos/FolkiDevv/CrownDesktop/") {
+	if previous != update.GitHub || !strings.HasPrefix(previous.StableURL, "https://github.com/FolkiDevv/CrownDesktop/releases/") {
 		t.Errorf("default source = %+v", previous)
 	}
 }

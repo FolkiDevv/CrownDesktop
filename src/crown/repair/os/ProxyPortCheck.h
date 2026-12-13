@@ -39,7 +39,7 @@ namespace Crown::Repair::Os {
         // Crown's local mixed/socks port and its listen address (Throne's inbound_socks_port, inbound_address).
         int port = 0;
         QString address = QStringLiteral("127.0.0.1");
-        QString connectionMethod; // Method::Tun or Method::SystemProxy
+        QString connectionMethod; // Method::Tun, Method::SystemProxy or Method::ProxyOnly
         bool vpnConnected = false;
         // Crown's running core (CoreProcess::EffectivePid(), the service's core); empty while none runs. Only these pids
         // and this process are Crown's; while Crown is connected, so is a listener on `port` whose owner the OS hides (a

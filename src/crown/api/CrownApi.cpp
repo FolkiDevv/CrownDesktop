@@ -34,6 +34,20 @@ namespace Crown::API {
         return *rpcOK ? reply : crown::GetCheckConfigResponse{};
     }
 
+    crown::GetRoutingServicesResponse GetRoutingServices(::API::Client *client, bool *rpcOK, QString *coreError) {
+        crown::GetRoutingServicesRequest request;
+        crown::GetRoutingServicesResponse reply;
+        *rpcOK = Call(client, "CrownGetRoutingServices", request, reply, coreError);
+        return *rpcOK ? reply : crown::GetRoutingServicesResponse{};
+    }
+
+    crown::RoutingState QueryRoutingState(::API::Client *client, bool *rpcOK, QString *coreError) {
+        crown::QueryRoutingStateRequest request;
+        crown::RoutingState reply;
+        *rpcOK = Call(client, "CrownQueryRoutingState", request, reply, coreError);
+        return *rpcOK ? reply : crown::RoutingState{};
+    }
+
     void SetSession(::API::Client *client, bool *rpcOK, bool active, QString *coreError) {
         crown::SetSessionRequest request;
         request.active = active;

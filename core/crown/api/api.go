@@ -3,6 +3,7 @@
 // auto-selectors (core/crown/autotune), and reads the check configuration (core/crown/checkconfig) with the tier
 // patterns of the servers for whitelists (core/crown/keywords). It runs the «Авто» session of the network watcher
 // (core/crown/auto, session.go): the session, the traffic mode, the checks asked for and the watcher's state.
+// It hands the client the list of «Сервисы маршрутизации» (core/crown/routing, routing.go).
 // It also finds the Crown release a client updates to (core/crown/update, update.go).
 // It answers the CrownTelemetry methods of telemetry.proto too (telemetry.go).
 //
@@ -37,6 +38,9 @@ var (
 	NetworkSince = func() time.Time { return currentWatcher().NetworkSince() }
 	// CheckConfig is the check configuration in effect: the downloaded one after Setup, the bundled one before.
 	CheckConfig = storedConfig
+	// RoutingServices is the list of «Сервисы маршрутизации» in effect: the downloaded one after Setup, the bundled one
+	// before.
+	RoutingServices = storedRoutingServices
 )
 
 // Handler answers one method: the request's protobuf in, the response's out. An error goes to the client as the
@@ -54,6 +58,8 @@ func Handlers() map[string]Handler {
 		"CrownCheckNetwork":       handle(CheckNetwork),
 		"CrownQueryAutoState":     handle(QueryAutoState),
 		"CrownRefreshCheckConfig": handle(RefreshCheckConfig),
+		"CrownGetRoutingServices": handle(GetRoutingServices),
+		"CrownQueryRoutingState":  handle(QueryRoutingState),
 		"CrownCheckUpdate":        handle(CheckUpdate),
 		"CrownRepairPlan":         handle(answerRepairPlan),
 		"CrownRepairCheck":        handle(answerRepairCheck),

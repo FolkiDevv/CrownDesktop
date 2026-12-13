@@ -9,6 +9,7 @@
 
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Icons.h"
+#include "src/crown/ui/widgets/WrapLines.h"
 
 namespace {
 
@@ -97,7 +98,10 @@ namespace Crown::Ui {
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
         setCursor(Qt::PointingHandCursor);
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        // Narrower than its options when the place is (wrapped lines); taller then, by heightForWidth().
+        QSizePolicy policy(QSizePolicy::Maximum, QSizePolicy::Minimum);
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
     }
 
@@ -116,6 +120,9 @@ namespace Crown::Ui {
                 return;
             }
         }
+        // None of the options: nothing selected («настроены по отдельности» of a routing group).
+        m_current = -1;
+        update();
     }
 
     QString SegmentedButton::current() const {
@@ -133,21 +140,58 @@ namespace Crown::Ui {
         return widths;
     }
 
+    QVector<QVector<int>> SegmentedButton::lines(int width) const {
+        // Inside the 1 px outline; the options of a line are 1 px apart.
+        return WrapLines(segmentWidths(), width - 2, 1);
+    }
+
     QSize SegmentedButton::sizeHint() const {
         int w = 0;
         for (int sw : segmentWidths()) w += sw;
         return {w + qMax(0, int(m_options.size()) - 1) + 2, crownSegmentHeight};
     }
 
+    QSize SegmentedButton::minimumSizeHint() const {
+        int w = 0;
+        for (int sw : segmentWidths()) w = qMax(w, sw);
+        return {w + 2, crownSegmentHeight};
+    }
+
+    int SegmentedButton::heightForWidth(int width) const {
+        const int count = qMax(1, int(lines(width).size()));
+        // Lines 1 px apart, as the options.
+        return count * crownSegmentHeight + count - 1;
+    }
+
+    QVector<QRectF> SegmentedButton::segmentRects() const {
+        const auto widths = segmentWidths();
+        const auto rows = lines(width());
+        QVector<QRectF> rects(widths.size());
+        const qreal top = qMax(0, (height() - heightForWidth(width())) / 2);
+        const qreal inner = width() - 2;
+        for (int r = 0; r < rows.size(); r++) {
+            const auto &row = rows[r];
+            qreal natural = row.size() - 1;
+            for (int i : row) natural += widths[i];
+            // One line keeps the options' own widths; wrapped lines fill the width, so the outline stays a rectangle.
+            const qreal extra = rows.size() > 1 ? qMax<qreal>(0, inner - natural) / row.size() : 0;
+            qreal x = 1;
+            for (int i : row) {
+                rects[i] = QRectF(x, top + r * (crownSegmentHeight + 1), widths[i] + extra, crownSegmentHeight);
+                x += widths[i] + extra + 1;
+            }
+        }
+        return rects;
+    }
+
     int SegmentedButton::segmentAt(const QPoint &pos) const {
         if (!rect().contains(pos)) return -1;
-        int x = 1;
-        const auto widths = segmentWidths();
-        for (int i = 0; i < widths.size(); i++) {
-            x += widths[i] + 1;
-            if (pos.x() < x) return i;
+        const auto rects = segmentRects();
+        // The 1 px gaps belong to the option on their left or above (contains() takes the right and bottom edges).
+        for (int i = 0; i < rects.size(); i++) {
+            if (rects[i].adjusted(-1, -1, 0, 0).contains(pos)) return i;
         }
-        return widths.isEmpty() ? -1 : int(widths.size()) - 1;
+        return -1;
     }
 
     void SegmentedButton::choose(int index) {
@@ -162,18 +206,22 @@ namespace Crown::Ui {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         if (!isEnabled()) p.setOpacity(0.45);
-        const QRectF outer = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const qreal radius = outer.height() / 2;
+        const auto widths = segmentWidths();
+        const auto rects = segmentRects();
+        const auto rows = lines(width());
+        const int content = heightForWidth(width());
+        const qreal top = qMax(0, (height() - content) / 2);
+        const QRectF outer = QRectF(0, top, width(), content).adjusted(0.5, 0.5, -0.5, -0.5);
+        const qreal radius = crownSegmentHeight / 2.0;
         QPainterPath clip;
         clip.addRoundedRect(outer, radius, radius);
 
         p.save();
         p.setClipPath(clip);
-        const auto widths = segmentWidths();
         p.setFont(crownSegmentFont(font()));
-        qreal x = 1;
+        const QFontMetrics fm(p.font());
         for (int i = 0; i < m_options.size(); i++) {
-            const QRectF seg(x, 0, widths[i], height());
+            const QRectF seg = rects[i];
             QColor bg = Qt::transparent;
             QColor fg = c.onSurface;
             if (i == m_current) {
@@ -184,18 +232,22 @@ namespace Crown::Ui {
                 bg.setAlphaF(0.08);
             }
             p.fillRect(seg, bg);
-            qreal tx = seg.left() + crownSegmentPadding;
+            // An option widened to fill a wrapped line keeps its icon and text in the middle.
+            qreal tx = seg.left() + qMax<qreal>(0, (seg.width() - widths[i]) / 2) + crownSegmentPadding;
             if (!m_options[i].icon.isEmpty()) {
-                Icons::Paint(p, QRectF(tx, (height() - crownSegmentIcon) / 2.0, crownSegmentIcon, crownSegmentIcon), m_options[i].icon, fg);
+                Icons::Paint(p, QRectF(tx, seg.top() + (seg.height() - crownSegmentIcon) / 2.0, crownSegmentIcon, crownSegmentIcon),
+                             m_options[i].icon, fg);
                 tx += crownSegmentIcon + 6;
             }
             p.setPen(fg);
-            p.drawText(QRectF(tx, 0, seg.right() - tx, height()), Qt::AlignVCenter | Qt::AlignLeft, m_options[i].text);
-            x += widths[i];
-            if (i + 1 < m_options.size()) {
-                p.fillRect(QRectF(x, 0, 1, height()), c.outline);
-                x += 1;
-            }
+            const QRectF textRect(tx, seg.top(), seg.right() - crownSegmentPadding / 2.0 - tx, seg.height());
+            p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_options[i].text, Qt::ElideRight, int(textRect.width())));
+        }
+        // The lines between the options of a line, and between the lines.
+        for (int r = 0; r < rows.size(); r++) {
+            const auto &row = rows[r];
+            for (int k = 0; k + 1 < row.size(); k++) p.fillRect(QRectF(rects[row[k]].right(), rects[row[k]].top(), 1, crownSegmentHeight), c.outline);
+            if (r + 1 < rows.size()) p.fillRect(QRectF(0, rects[row.first()].bottom(), width(), 1), c.outline);
         }
         p.restore();
         p.setPen(QPen(c.outline, 1));

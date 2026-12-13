@@ -84,7 +84,8 @@ namespace Crown::Ui {
                 if (const auto pick = choice->runningPick(); pick != nullptr && pick->outbound != nullptr) {
                     const auto country = Servers::CountryFromName::Resolve(pick->outbound->name, pick->test_country);
                     const auto where = country.isEmpty() ? choice->displayName(pick) : Servers::Countries::Name(country);
-                    const int latency = crownCardLatency(*pick);
+                    // A stored ping says nothing once none of the servers answers (#192).
+                    const int latency = model->autoExhausted() ? 0 : crownCardLatency(*pick);
                     setContent(icon, label, tr("Auto · %1").arg(where), latency > 0 ? tr("%1 ms").arg(latency) : choice->displayName(pick));
                     return;
                 }
@@ -101,6 +102,11 @@ namespace Crown::Ui {
             int latency = 0;
             if (phase == ConnectionModel::Phase::Protected) {
                 if (const auto pick = choice->runningPick(); pick != nullptr) latency = crownCardLatency(*pick);
+            }
+            // None of the country's servers answers: no ping, not even the best one stored (#192).
+            if (model->autoExhausted()) {
+                setContent(icon, label, name, tr("Best server of the country"));
+                return;
             }
             if (latency <= 0) {
                 const auto snapshot = Servers::ServerCatalog::Load();

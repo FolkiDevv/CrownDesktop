@@ -25,3 +25,7 @@ Throne (`throneproj/Throne`, branch `dev`) is merged into `dev` with a merge com
 ### Releases
 
 A release is a `dev → main` PR merged with a merge commit; `.github/workflows/release.yml` then publishes it. Asset names are a contract for the updater. See `docs/agents/release.md`.
+
+### Local build, live checks, merge gate
+
+Before a local build, a live check of the app, or merging a PR, read the matching file in `.claude/skills/crown-swarm/reference/`: `BUILD.md` (toolchain, `build-crown.sh`), `TEST-VM.md` (the app never runs on the host: every live check, UI included, runs in a test VM), `STANDS.md` (local test servers and subscriptions), `PR-GATE.md` (CI, the PR-Agent bot, review threads, rebase). The `crown-swarm` skill runs several issues with a swarm of agents.

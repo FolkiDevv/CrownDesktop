@@ -3,8 +3,9 @@
 #
 #   release_publish.sh <stable|preview> <tag> <dist dir> <notes file>
 #
-# <dist dir> holds the three assets and SHA256SUMS. The asset names carry no version (script/pack_release.sh), so
-# releases/latest/download/<name> gives the newest stable release and releases/download/preview/<name> the newest preview.
+# <dist dir> holds the three assets, SHA256SUMS and the version file crown-update.json (script/release_version_file.py).
+# The asset names carry no version (script/pack_release.sh), so releases/latest/download/<name> gives the newest stable
+# release and releases/download/preview/<name> the newest preview: the updater reads crown-update.json there (#110).
 # Needs gh with GH_TOKEN (contents: write) and GH_REPO; the tag is created at $GITHUB_SHA.
 #   stable   the release <tag>, marked Latest.
 #   preview  the pre-release <tag>; then the pre-release $PREVIEW_TAG (preview) is replaced by one with the same files;
@@ -25,6 +26,7 @@ PREVIEW_TAG="${PREVIEW_TAG:-preview}"
 DRAFT="${RELEASE_DRAFT:-false}"
 VERSION="${TAG#v}"
 ASSETS=(Crown-Setup-windows-x64.exe Crown-linux-x64.zip Crown-macos-arm64.zip)
+VERSION_FILE=crown-update.json
 
 case "$DRAFT" in true | false) ;; *) echo "RELEASE_DRAFT must be true or false" >&2; exit 2 ;; esac
 case "$CHANNEL" in
@@ -36,12 +38,13 @@ preview) KIND=(--prerelease --latest=false) ;;
     ;;
 esac
 
-# Every asset and its checksum, before anything is published.
+# Every asset, its checksum and the version file, before anything is published.
 for asset in "${ASSETS[@]}"; do
     [ -s "$DIST/$asset" ] || { echo "::error::$DIST/$asset is missing" >&2; exit 1; }
 done
 (cd "$DIST" && sha256sum -c SHA256SUMS)
-FILES=("${ASSETS[@]/#/$DIST/}" "$DIST/SHA256SUMS")
+python3 "$(dirname "$0")/release_version_file.py" check "$CHANNEL" "$TAG" "$DIST"
+FILES=("${ASSETS[@]/#/$DIST/}" "$DIST/SHA256SUMS" "$DIST/$VERSION_FILE")
 
 # A rerun of a publish that failed after this step finds the release in place and goes on with the rest. gh creates a
 # release as a draft, uploads the files and publishes it last, so a run killed during the upload leaves a draft: it goes.

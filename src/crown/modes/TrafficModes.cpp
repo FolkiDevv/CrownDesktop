@@ -1,12 +1,14 @@
 #include "src/crown/modes/TrafficModes.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 #include <QtDebug>
 
+#include "include/configs/ProcessRules.h"
 #include "include/database/DatabaseManager.h"
 #include "include/database/GroupsRepo.h"
 #include "include/database/RoutesRepo.h"
@@ -26,6 +28,7 @@
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/ManagedRoutes.h"
 #include "src/crown/modes/SmartRoute.h"
+#include "src/crown/routing/RoutingSettings.h"
 #include "src/crown/servers/ServerChoice.h"
 
 namespace {
@@ -76,14 +79,77 @@ namespace {
         return profile;
     }
 
+    // The digest of the content of «Умный» Crown wrote last (crownSmartTemplate). A profile that still has it was not changed
+    // in the classic interface, so a new list of services, a new Bypass_Russia or a change made while Crown was closed
+    // may rewrite it without asking.
+    const QString kCrownSmartTemplateKey = QStringLiteral("routing_smart_template");
+
+    QString crownSmartDigest(const Configs::RouteProfile &profile) {
+        return QString::fromLatin1(QCryptographicHash::hash(Crown::ManagedRoutes::Fingerprint(profile), QCryptographicHash::Sha256).toHex());
+    }
+
+    // «Умный» (#163): Bypass_Russia with «Свои правила» and the «Сервисы маршрутизации» put in (Routing::ComposeRules),
+    // built through the share format as the whitelist profile is. nullptr with *error when the link of Bypass_Russia does
+    // not parse; Bypass_Russia alone when the additions do not (the mode keeps working). *note: what to log when this
+    // template is written, empty when all went in.
+    std::shared_ptr<Configs::RouteProfile> crownSmartTemplate(QString *error, QString *note = nullptr) {
+        auto base = Crown::SmartRoute::Parse(Crown::SmartRoute::CurrentLink(), crownSmartRouteName(), error);
+        if (base == nullptr) return nullptr;
+        QJsonArray baseRules;
+        for (const auto &rule : std::as_const(base->Rules)) {
+            if (const auto json = rule->to_share_json(); !json.isEmpty()) baseRules << json;
+        }
+        const Crown::Routing::ComposeHooks hooks{
+            [](const QString &name) { return !Configs::rule_set_list_url(name).isEmpty(); },
+            [](const QString &path) { return Crown::Routing::RoutingSettings::ProgramPattern(path); },
+        };
+        const auto *routing = Crown::Routing::RoutingSettings::instance();
+        const QJsonObject share{
+            {"kind", "throne-route-profile"},
+            {"v", 1},
+            {"name", crownSmartRouteName()},
+            {"default_outbound", "proxy"},
+            {"rules", Crown::Routing::ComposeRules(baseRules, routing->services(), routing->choices(), routing->ownRules(), hooks)},
+        };
+        QString fatal;
+        QString warnings;
+        bool wasOldArray = false;
+        auto profile = Configs::RouteProfile::FromShareInput(QString::fromUtf8(QJsonDocument(share).toJson(QJsonDocument::Compact)),
+                                                             &fatal, &warnings, &wasOldArray, false);
+        if (profile == nullptr) {
+            if (note != nullptr) *note = QStringLiteral("[Crown] Services and own rules left out of the smart mode: %1").arg(fatal);
+            return base;
+        }
+        // A value the core cannot match is dropped with a warning; the others only warn (a path in another letter case).
+        // The count only: the values are the user's programs and sites.
+        if (const auto count = warnings.trimmed().split(u'\n', Qt::SkipEmptyParts).size(); count > 0 && note != nullptr) {
+            *note = QStringLiteral("[Crown] Services and own rules of the smart mode: %1 warnings, values left out or adjusted").arg(count);
+        }
+        profile->id = -1;
+        return profile;
+    }
+
     Crown::ManagedRoutes::Ensured crownEnsureSmart() {
         QString error;
-        const auto desired = Crown::SmartRoute::Parse(Crown::SmartRoute::CurrentLink(), crownSmartRouteName(), &error);
+        QString note;
+        const auto desired = crownSmartTemplate(&error, &note);
         if (desired == nullptr) {
             qWarning() << "crown traffic modes: the smart routing profile does not parse:" << error;
             return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of the smart mode is damaged.")};
         }
-        return Crown::ManagedRoutes::Ensure(Crown::TrafficModes::SmartRouteKey, *desired);
+        const auto ensured = Crown::ManagedRoutes::Ensure(Crown::TrafficModes::SmartRouteKey, *desired);
+        if (ensured.id >= 0) Crown::CrownSettings::instance()->setValue(kCrownSmartTemplateKey, crownSmartDigest(*desired));
+        if (ensured.changed && !note.isEmpty()) MW_show_log(note);
+        return ensured;
+    }
+
+    // Whether the profile of «Умный» is as Crown wrote it last. One written before #163 has no digest: it is the bare
+    // Bypass_Russia of the current link.
+    bool crownSmartUntouched(const Configs::RouteProfile &existing) {
+        const QString stored = Crown::CrownSettings::instance()->stringValue(kCrownSmartTemplateKey, {});
+        if (!stored.isEmpty()) return crownSmartDigest(existing) == stored;
+        const auto bare = Crown::SmartRoute::Parse(Crown::SmartRoute::CurrentLink(), crownSmartRouteName(), nullptr);
+        return bare != nullptr && Crown::ManagedRoutes::Fingerprint(*bare) == Crown::ManagedRoutes::Fingerprint(existing);
     }
 
     Crown::ManagedRoutes::Ensured crownEnsureWhitelist() {
@@ -126,8 +192,10 @@ namespace Crown {
     }
 
     void TrafficModes::start() {
-        SmartRoute::UpdateIfDue(this, [this](const QString &previousLink) { onSmartLinkChanged(previousLink); });
+        SmartRoute::UpdateIfDue(this, [this](const QString &) { syncSmartRoute(); });
         applyFirstMode();
+        // A profile from before #163, or crown.json changed while Crown was closed.
+        syncSmartRoute();
     }
 
     bool TrafficModes::Busy() {
@@ -180,18 +248,63 @@ namespace Crown {
         if (!select(Mode::Auto, &error)) MW_show_log(QStringLiteral("[Crown] Could not set up the auto mode: %1").arg(error));
     }
 
-    void TrafficModes::onSmartLinkChanged(const QString &previousLink) {
+    void TrafficModes::syncSmartRoute() {
         const int id = SmartRouteId();
         if (id < 0) return;
         const auto existing = Configs::dataManager->routesRepo->GetRouteProfile(id);
+        if (existing == nullptr) return;
         QString error;
-        const auto previous = SmartRoute::Parse(previousLink, crownSmartRouteName(), &error);
+        const auto desired = crownSmartTemplate(&error);
+        if (desired == nullptr) return;
+        if (ManagedRoutes::Fingerprint(*existing) == ManagedRoutes::Fingerprint(*desired)) {
+            CrownSettings::instance()->setValue(kCrownSmartTemplateKey, crownSmartDigest(*desired));
+            return;
+        }
         // A profile edited in the classic interface stays as it is until the user applies a mode again.
-        if (existing == nullptr || previous == nullptr || ManagedRoutes::Fingerprint(*existing) != ManagedRoutes::Fingerprint(*previous)) return;
+        if (!crownSmartUntouched(*existing)) return;
         // Saved now, in effect from the next connection: a running core keeps its config.
         if (const auto ensured = crownEnsureSmart(); ensured.id < 0) {
             MW_show_log(QStringLiteral("[Crown] The new smart mode routing profile waits for the next application of the mode: %1").arg(ensured.error));
         }
+    }
+
+    bool TrafficModes::applyRouting(QString *error) {
+        refresh();
+        // «Белые списки» and «Свои правила» do not run on «Умный»: its profile follows, without a reconnection, if untouched.
+        if (m_current != Mode::Auto && m_current != Mode::Smart) {
+            syncSmartRoute();
+            return true;
+        }
+        auto *model = ConnectionModel::instance();
+        // A start in flight may have built its config already: applied once it settled, with a reconnection if it runs.
+        if (Busy()) {
+            if (m_routingPending) return true;
+            m_routingPending = true;
+            auto *once = new QObject(this);
+            connect(model, &ConnectionModel::phaseChanged, once, [this, once] {
+                if (Busy()) return;
+                once->deleteLater();
+                m_routingPending = false;
+                if (QString why; !applyRouting(&why)) {
+                    MW_show_log(QStringLiteral("[Crown] The routing change waits for the next application of the mode: %1").arg(why));
+                }
+            });
+            return true;
+        }
+        if (Engine::IsBeingEdited(Engine::EditTarget::Routes)) {
+            if (error != nullptr) *error = tr("Close the routing settings of the classic interface first, then choose the mode again.");
+            return false;
+        }
+        const auto ensured = crownEnsureSmart();
+        if (ensured.id < 0) {
+            if (error != nullptr) *error = ensured.error;
+            return false;
+        }
+        // New content of the routing profile in effect: the running config is stale, as on a change of the mode.
+        if (const auto running = model->targetProfile(); ensured.changed && model->phase() == ConnectionModel::Phase::Protected && running != nullptr) {
+            model->reconnect(running->id);
+        }
+        return true;
     }
 
     QList<TrafficModes::Option> TrafficModes::options() const {

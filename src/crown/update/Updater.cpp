@@ -118,18 +118,23 @@ namespace Crown::Update {
         // Any other code (3: this user cannot write the installation) left the installation as it was.
         constexpr int kCrownInstallOk = 0;
         constexpr int kCrownInstallDamaged = 4;
+        // core/crown/update RunRecover's exit codes: putting the old files back failed; the old files are back.
+        constexpr int kCrownRecoverDamaged = 4;
+        constexpr int kCrownRecoverRestored = 5;
+        // Recovery is renames and a removal; one cut short goes on at the next start.
+        constexpr int kCrownRecoverTimeoutMs = 2 * 60 * 1000;
 
         struct CrownInstallStep {
             int code = -1;
             QString output;
         };
 
-        // Puts the verified archive over the installation at target (FolkiDevv/CrownDesktop#80). A copy of ThroneCore runs
-        // the step: the copy is the user's, without the setuid bit or the capabilities the core may have for TUN, and the
-        // step refuses to run with them. It checks the SHA-256 again, on the bytes it unpacks.
-        CrownInstallStep crownUpdateInstallInPlace(const QString &archive, const Offer &offer, const QString &target) {
+        // Runs an update step of the core in a copy of ThroneCore made in dir: the copy is the user's, without the setuid
+        // bit or the capabilities the core may have for TUN, and the steps refuse to run with them. timeoutMs -1 waits
+        // as long as the step runs.
+        CrownInstallStep crownUpdateRunCoreCopy(const QString &dir, const QStringList &arguments, int timeoutMs) {
             CrownInstallStep step;
-            const QString copy = QFileInfo(archive).absolutePath() + QStringLiteral("/crown-update-installer");
+            const QString copy = dir + QStringLiteral("/crown-update-installer");
             QFile::remove(copy);
             if (!QFile::copy(Configs::FindCoreRealPath(), copy) ||
                 !QFile::setPermissions(copy, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
@@ -139,21 +144,65 @@ namespace Crown::Update {
             }
             QProcess process;
             process.setProgram(copy);
-            process.setArguments({QStringLiteral("--crown-update-install"), Updater::Platform(), QFileInfo(archive).absoluteFilePath(),
-                                  offer.sha256, target});
+            process.setArguments(arguments);
             process.setProcessChannelMode(QProcess::MergedChannels);
             process.start();
             if (!process.waitForStarted(30000)) {
                 step.output = process.errorString();
+            } else if (!process.waitForFinished(timeoutMs) && process.state() != QProcess::NotRunning) {
+                process.kill();
+                process.waitForFinished(5000);
+                step.output = QStringLiteral("the step took too long and was stopped");
             } else {
-                // No time limit: the step reads and writes local files only, and one cut short would leave the
-                // installation half replaced.
-                process.waitForFinished(-1);
                 step.output = QString::fromLocal8Bit(process.readAll()).trimmed();
                 step.code = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
             }
             QFile::remove(copy);
             return step;
+        }
+
+        // Puts the verified archive over the installation at target (FolkiDevv/CrownDesktop#80). It checks the SHA-256
+        // again, on the bytes it unpacks. No time limit: a step cut short would leave the installation half replaced
+        // until the next start recovers it.
+        CrownInstallStep crownUpdateInstallInPlace(const QString &archive, const Offer &offer, const QString &target) {
+            return crownUpdateRunCoreCopy(QFileInfo(archive).absolutePath(),
+                                          {QStringLiteral("--crown-update-install"), Updater::Platform(), QFileInfo(archive).absoluteFilePath(),
+                                           offer.sha256, target},
+                                          -1);
+        }
+
+        // What an installation cut short (power off, OOM) leaves next to what it replaces, with the names the core's step
+        // gives (FolkiDevv/CrownDesktop#121): on Linux its stage and probe files in the installation, on macOS its stage
+        // next to the bundle and a probe file in it.
+        bool crownUpdateLeftovers(const QString &target) {
+            const auto filter = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
+#ifdef Q_OS_MACOS
+            return !QDir(QFileInfo(target).absolutePath()).entryList({QStringLiteral(".Crown-update-*")}, filter).isEmpty() ||
+                   !QDir(target).entryList({QStringLiteral(".crown-update-probe-*")}, filter).isEmpty();
+#else
+            return !QDir(target).entryList({QStringLiteral(".crown-update-*")}, filter).isEmpty();
+#endif
+        }
+
+        // At start, before anything else of the updater: an installation cut short is finished, when every name of the
+        // update was in place, or rolled back (core/crown/update/recover.go). Returns true when the old files came back:
+        // this process may run from the new ones and is to restart.
+        bool crownUpdateRecover(const QString &dir) {
+            const QString target = Updater::InstallTarget();
+            if (target.isEmpty() || !crownUpdateLeftovers(target)) return false;
+            MW_show_log(QStringLiteral("Crown update: an earlier update left files next to %1, recovering").arg(target));
+            if (!QDir().mkpath(dir)) {
+                MW_show_log(QStringLiteral("Crown update: could not create %1").arg(dir));
+                return false;
+            }
+            const auto step = crownUpdateRunCoreCopy(dir, {QStringLiteral("--crown-update-recover"), Updater::Platform(), target}, kCrownRecoverTimeoutMs);
+            if (!step.output.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(step.output));
+            if (step.code == kCrownRecoverDamaged) {
+                MW_show_log(QStringLiteral("Crown update: the old files could not all be put back; the next start tries again"));
+            } else if (step.code != kCrownRecoverRestored && step.code != 0) {
+                MW_show_log(QStringLiteral("Crown update: recovery ended with code %1").arg(step.code));
+            }
+            return step.code == kCrownRecoverRestored;
         }
 #endif
 
@@ -230,6 +279,21 @@ namespace Crown::Update {
             QFile::remove(dir + file + QStringLiteral(".tmp"));
         }
         QFile::remove(dir + QStringLiteral("crown-update-installer"));
+#ifndef Q_OS_WIN
+        if (crownUpdateRecover(Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir))) {
+            // The old version is back in place: Crown restarts into it, and offers the update again.
+            MW_show_log(QStringLiteral("Crown update: the update was cut short and is rolled back, restarting Crown"));
+            QMetaObject::invokeMethod(
+                this,
+                [] {
+                    if (!Engine::host()->requestExit(Engine::ExitReason::Restart)) {
+                        MW_show_log(QStringLiteral("Crown update: Crown is closing, the next start runs the old version"));
+                    }
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+#endif
         applyPreviewDefault();
         m_autoTimer = new QTimer(this);
         m_autoTimer->setSingleShot(true);
@@ -386,7 +450,7 @@ namespace Crown::Update {
                 } else if (sum.isEmpty()) {
                     error = tr("Could not read the download");
                 } else if (sum != offer.sha256) {
-                    MW_show_log(QStringLiteral("Crown update: SHA-256 of %1 is %2, SHA256SUMS of %3 says %4")
+                    MW_show_log(QStringLiteral("Crown update: SHA-256 of %1 is %2, the version file of %3 says %4")
                                     .arg(offer.file, sum, offer.version, offer.sha256));
                     error = tr("The downloaded file does not match the checksum of the release");
                 }
@@ -411,11 +475,11 @@ namespace Crown::Update {
                     MW_show_log(QStringLiteral("Crown update: not installed in place (code %1), saving the archive instead").arg(step.code));
                     result = crownUpdateSaveToDownloads(path, offer, &error);
                     if (step.code == kCrownInstallDamaged) {
-                        // Said even when the archive could not be saved: then it is to be downloaded again.
+                        // The step kept its stage: the next start puts the old files back (FolkiDevv/CrownDesktop#121).
+                        // Unpacking the archive over Crown meanwhile would have that put the old files over the new ones.
                         if (!error.isEmpty()) MW_show_log(QStringLiteral("Crown update: %1").arg(error));
-                        error = tr("Crown could not replace all of its files and could not put the old ones back. Quit Crown and "
-                                   "unpack %1 over it; the log says where the old files are.")
-                                    .arg(error.isEmpty() ? QDir::toNativeSeparators(result) : offer.fileUrl);
+                        error = tr("Crown could not replace all of its files and could not put the old ones back. Restart Crown: at "
+                                   "start it puts the old files back.");
                     }
                 }
             }

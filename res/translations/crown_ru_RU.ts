@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru_RU">
 <context>
+    <name>Crown::AutoMode</name>
+    <message>
+        <source>Whitelists</source>
+        <translation>Белые списки</translation>
+    </message>
+</context>
+<context>
     <name>Crown::AutoSelector</name>
     <message>
         <source>[Auto selector] Every profile is failing and no other one can be built — keeping the core and rechecking.</source>
@@ -125,6 +132,60 @@
     <message>
         <source>Windows did not let this account change the TUN service. Ask an administrator of this computer to enable the «%1» task in Task Scheduler.</source>
         <translation>Windows не разрешает этой учётной записи менять службу TUN. Попросите администратора этого компьютера включить задачу «%1» в Планировщике заданий.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Routing</name>
+    <message>
+        <source>Own rules: programs direct</source>
+        <translation>Свои правила: программы напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: programs through the VPN</source>
+        <translation>Свои правила: программы через VPN</translation>
+    </message>
+    <message>
+        <source>Own rules: program folders direct</source>
+        <translation>Свои правила: папки программ напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: program folders through the VPN</source>
+        <translation>Свои правила: папки программ через VPN</translation>
+    </message>
+    <message>
+        <source>Own rules: sites direct</source>
+        <translation>Свои правила: сайты напрямую</translation>
+    </message>
+    <message>
+        <source>Own rules: sites through the VPN</source>
+        <translation>Свои правила: сайты через VPN</translation>
+    </message>
+    <message>
+        <source>Service: %1</source>
+        <translation>Сервис: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Routing::RoutingSettings</name>
+    <message>
+        <source>This service is no longer in the list.</source>
+        <translation>Этого сервиса больше нет в списке.</translation>
+    </message>
+    <message>
+        <source>Choose the program&apos;s file.</source>
+        <translation>Выберите файл программы.</translation>
+    </message>
+    <message>
+        <source>There are too many own rules. Remove some first.</source>
+        <translation>Своих правил слишком много. Сначала удалите ненужные.</translation>
+    </message>
+    <message>
+        <source>Enter a site&apos;s address, such as example.com.</source>
+        <translation>Введите адрес сайта, например example.com.</translation>
+    </message>
+    <message>
+        <source>This rule is no longer in the list.</source>
+        <translation>Этого правила больше нет в списке.</translation>
     </message>
 </context>
 <context>
@@ -522,6 +583,10 @@
         <translation>Профиль маршрутизации режима «Белые списки» повреждён.</translation>
     </message>
     <message>
+        <source>Close the routing settings of the classic interface first, then choose the mode again.</source>
+        <translation>Сначала закройте настройки маршрутизации классического интерфейса, затем снова выберите режим.</translation>
+    </message>
+    <message>
         <source>Smart</source>
         <translation>Умный</translation>
     </message>
@@ -766,6 +831,14 @@
         <translation>Останавливаем подключение</translation>
     </message>
     <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку. Порт открыт в локальную сеть.</translation>
+    </message>
+    <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку</translation>
+    </message>
+    <message>
         <source>Whole computer (TUN)</source>
         <translation>Весь компьютер (TUN)</translation>
     </message>
@@ -774,8 +847,20 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
-        <source>Local proxy only</source>
-        <translation>Только локальный прокси</translation>
+        <source>Proxy only · port turned off</source>
+        <translation>Только прокси · порт выключен</translation>
+    </message>
+    <message>
+        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
+        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
+    </message>
+    <message>
+        <source>Connection settings</source>
+        <translation>Настройки подключения</translation>
+    </message>
+    <message>
+        <source>Proxy only · %1</source>
+        <translation>Только прокси · %1</translation>
     </message>
 </context>
 <context>
@@ -848,8 +933,16 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
+    </message>
+    <message>
         <source>Browsers and programs that use the system proxy go through the VPN. Games and some programs go directly.</source>
         <translation>Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.</translation>
+    </message>
+    <message>
+        <source>Crown changes nothing in the system. Only the programs where you entered the proxy address go through the VPN.</source>
+        <translation>Crown ничего не меняет в системе. Через VPN идут только программы, в которых вы сами указали адрес прокси.</translation>
     </message>
     <message>
         <source>All of the computer&apos;s traffic goes through the VPN. Works through the Crown service: connecting needs no administrator rights.</source>
@@ -1337,6 +1430,185 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::OnboardingPage</name>
+    <message>
+        <source>Administrator permission is needed once</source>
+        <translation>Один раз понадобится разрешение администратора</translation>
+    </message>
+    <message>
+        <source>Games and downloads may go through the VPN too: «Routing» changes that</source>
+        <translation>Игры и загрузки тоже могут пойти через VPN — это правится в «Маршрутизации»</translation>
+    </message>
+    <message>
+        <source>Whole computer (TUN)</source>
+        <translation>Весь компьютер (TUN)</translation>
+    </message>
+    <message>
+        <source>All of the computer&apos;s traffic goes through the VPN.</source>
+        <translation>Через VPN идёт весь трафик компьютера.</translation>
+    </message>
+    <message>
+        <source>Every program works: browsers, messengers, games</source>
+        <translation>Работают все программы: браузеры, мессенджеры, игры</translation>
+    </message>
+    <message>
+        <source>Nothing to set up</source>
+        <translation>Ничего не нужно настраивать</translation>
+    </message>
+    <message>
+        <source>System proxy</source>
+        <translation>Системный прокси</translation>
+    </message>
+    <message>
+        <source>Programs that follow the system&apos;s proxy setting go through the VPN.</source>
+        <translation>Через VPN идут программы, которые учитывают настройку прокси в системе.</translation>
+    </message>
+    <message>
+        <source>No administrator rights needed</source>
+        <translation>Не нужны права администратора</translation>
+    </message>
+    <message>
+        <source>Games go directly: the ping does not grow</source>
+        <translation>Игры идут напрямую: пинг не растёт</translation>
+    </message>
+    <message>
+        <source>Works in browsers, but not in every program</source>
+        <translation>Работает в браузерах, но не во всех программах</translation>
+    </message>
+    <message>
+        <source>Discord voice and games go past the VPN</source>
+        <translation>Голос в Discord и игры идут мимо VPN</translation>
+    </message>
+    <message>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
+    </message>
+    <message>
+        <source>Crown waits for connections on this computer and changes nothing in the system.</source>
+        <translation>Crown ждёт подключений на этом компьютере и ничего не меняет в системе.</translation>
+    </message>
+    <message>
+        <source>Crown waits for connections at %1 and changes nothing in the system.</source>
+        <translation>Crown ждёт подключений на %1 и ничего не меняет в системе.</translation>
+    </message>
+    <message>
+        <source>Crown changes nothing in the system</source>
+        <translation>Crown ничего не меняет в системе</translation>
+    </message>
+    <message>
+        <source>You decide which program goes through the VPN</source>
+        <translation>Вы сами решаете, какая программа идёт через VPN</translation>
+    </message>
+    <message>
+        <source>Each program has to be set up by hand: enter the proxy address in it</source>
+        <translation>Каждую программу нужно настроить вручную: указать в ней адрес прокси</translation>
+    </message>
+    <message>
+        <source>Plus: %1</source>
+        <translation>Плюс: %1</translation>
+    </message>
+    <message>
+        <source>Minus: %1</source>
+        <translation>Минус: %1</translation>
+    </message>
+    <message>
+        <source>Suits most people</source>
+        <translation>Подходит большинству</translation>
+    </message>
+    <message>
+        <source>Step 1 of 2</source>
+        <translation>Шаг 1 из 2</translation>
+    </message>
+    <message>
+        <source>How to connect?</source>
+        <translation>Как подключаться?</translation>
+    </message>
+    <message>
+        <source>Choose a method. You can change it in the settings at any time.</source>
+        <translation>Выберите способ. Его можно поменять в настройках в любой момент.</translation>
+    </message>
+    <message>
+        <source>Connection method</source>
+        <translation>Способ подключения</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Далее</translation>
+    </message>
+    <message>
+        <source>New in Crown</source>
+        <translation>Новое в Crown</translation>
+    </message>
+    <message>
+        <source>Step 2 of 2</source>
+        <translation>Шаг 2 из 2</translation>
+    </message>
+    <message>
+        <source>New section «Routing»</source>
+        <translation>Новый раздел «Маршрутизация»</translation>
+    </message>
+    <message>
+        <source>What goes through the VPN</source>
+        <translation>Что идёт через VPN</translation>
+    </message>
+    <message>
+        <source>Crown splits the traffic by itself. Now it is set up like this:</source>
+        <translation>Crown сам делит трафик. Сейчас он настроен так:</translation>
+    </message>
+    <message>
+        <source>Russian sites</source>
+        <translation>Российские сайты</translation>
+    </message>
+    <message>
+        <source>Banks, public services and marketplaces open as usual</source>
+        <translation>Банки, госуслуги, маркетплейсы открываются как обычно</translation>
+    </message>
+    <message>
+        <source>Games and launchers</source>
+        <translation>Игры и лаунчеры</translation>
+    </message>
+    <message>
+        <source>Steam, Epic Games, CS2, Dota 2 and others: the ping does not grow, the subscription&apos;s traffic is not spent</source>
+        <translation>Steam, Epic Games, CS2, Dota 2 и другие: пинг не растёт, трафик подписки не тратится</translation>
+    </message>
+    <message>
+        <source>Everything else</source>
+        <translation>Всё остальное</translation>
+    </message>
+    <message>
+        <source>Sites and programs that need the VPN</source>
+        <translation>Сайты и программы, которым нужен VPN</translation>
+    </message>
+    <message>
+        <source>Through the VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>Directly</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>A game lags or a site does not open?</source>
+        <translation>Игра лагает или сайт не открывается?</translation>
+    </message>
+    <message>
+        <source>Open the «Routing» section and add the program or the site to your own rules: «Directly» goes past the VPN, «Through the VPN» always through it. A program can be picked from the running ones: on top are those that send the most through the VPN.</source>
+        <translation>Откройте раздел «Маршрутизация» и добавьте программу или сайт в свои правила: «Напрямую» — мимо VPN, «Через VPN» — всегда через него. Программу можно выбрать из списка запущенных: сверху те, что больше всего ходят через VPN.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>Open «Routing»</source>
+        <translation>Открыть «Маршрутизацию»</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Готово</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ProblemBanner</name>
     <message>
         <source>Repair</source>
@@ -1381,6 +1653,61 @@
     <message>
         <source>Try again</source>
         <translation>Повторить</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ProxyAddressRow</name>
+    <message>
+        <source>Proxy address</source>
+        <translation>Адрес прокси</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Скопировать</translation>
+    </message>
+    <message>
+        <source>Copy a link to the proxy</source>
+        <translation>Скопировать ссылку на прокси</translation>
+    </message>
+    <message>
+        <source>Link %1 with the login and password copied</source>
+        <translation>Ссылка %1 с логином и паролем скопирована</translation>
+    </message>
+    <message>
+        <source>Link %1 copied</source>
+        <translation>Ссылка %1 скопирована</translation>
+    </message>
+    <message>
+        <source>HTTP link</source>
+        <translation>Ссылка HTTP</translation>
+    </message>
+    <message>
+        <source>SOCKS5 link</source>
+        <translation>Ссылка SOCKS5</translation>
+    </message>
+    <message>
+        <source>Address without a scheme</source>
+        <translation>Адрес без схемы</translation>
+    </message>
+    <message>
+        <source>HTTP and SOCKS5, while the VPN is on. Enter it in the settings of the program you need</source>
+        <translation>HTTP и SOCKS5, пока VPN включён. Укажите адрес в настройках нужной программы</translation>
+    </message>
+    <message>
+        <source>The port asks for a login and password: the copied links carry them, the address alone does not.</source>
+        <translation>На порту включены логин и пароль: они уже в скопированных ссылках, а с адресом без схемы их нужно ввести в программе отдельно.</translation>
+    </message>
+    <message>
+        <source>The port is open to the local network: other devices can connect to it too.</source>
+        <translation>Порт открыт в локальную сеть: к нему могут подключиться и другие устройства.</translation>
+    </message>
+    <message>
+        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
+        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
+    </message>
+    <message>
+        <source>Address %1 copied</source>
+        <translation>Адрес %1 скопирован</translation>
     </message>
 </context>
 <context>
@@ -2045,6 +2372,291 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::RoutingDialogs</name>
+    <message>
+        <source>Crown&apos;s core is not running, so only programs seen before are listed.</source>
+        <translation>Ядро Crown не запущено, поэтому в списке только программы, замеченные раньше.</translation>
+    </message>
+    <message>
+        <source>The core did not answer, so running programs are not listed.</source>
+        <translation>Ядро не ответило, поэтому запущенных программ в списке нет.</translation>
+    </message>
+    <message>
+        <source>%1 B</source>
+        <translation>%1 Б</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 КБ</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 МБ</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 ГБ</translation>
+    </message>
+    <message>
+        <source>Its folder changes with updates, so the rule covers the program&apos;s whole folder</source>
+        <translation>Папка меняется при обновлении, поэтому правило — на всю папку программы</translation>
+    </message>
+    <message>
+        <source>%1 through VPN</source>
+        <translation>%1 через VPN</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Запущена</translation>
+    </message>
+    <message>
+        <source>Rule updated: %1</source>
+        <translation>Правило обновлено: %1</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>Through VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>direct</source>
+        <translation>напрямую</translation>
+    </message>
+    <message>
+        <source>through VPN</source>
+        <translation>через VPN</translation>
+    </message>
+    <message>
+        <source>Where is «%1» now?</source>
+        <translation>Где теперь «%1»?</translation>
+    </message>
+    <message>
+        <source>Add a program</source>
+        <translation>Добавить программу</translation>
+    </message>
+    <message>
+        <source>Running programs and those that went online while Crown was on. Those that send the most through the VPN are on top.</source>
+        <translation>Запущенные программы и те, что уже выходили в сеть при включённом Crown. Сверху те, что больше всего ходят через VPN.</translation>
+    </message>
+    <message>
+        <source>Where the program goes</source>
+        <translation>Куда направить программу</translation>
+    </message>
+    <message>
+        <source>Name or file name</source>
+        <translation>Название или имя файла</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Поиск</translation>
+    </message>
+    <message>
+        <source>Looking for programs…</source>
+        <translation>Ищем программы…</translation>
+    </message>
+    <message>
+        <source>Nothing found. A program not in the list can be chosen as a file.</source>
+        <translation>Ничего не нашлось. Программу, которой нет в списке, можно выбрать файлом.</translation>
+    </message>
+    <message>
+        <source>Choose a file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Programs (*.exe)</source>
+        <translation>Программы (*.exe)</translation>
+    </message>
+    <message>
+        <source>Choose a program</source>
+        <translation>Выберите программу</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>No programs yet. Choose the program&apos;s file.</source>
+        <translation>Программ пока нет. Выберите файл программы.</translation>
+    </message>
+    <message>
+        <source>Add a site</source>
+        <translation>Добавить сайт</translation>
+    </message>
+    <message>
+        <source>The rule covers the site and all its subdomains.</source>
+        <translation>Правило действует на сайт и все его поддомены.</translation>
+    </message>
+    <message>
+        <source>Where the site goes</source>
+        <translation>Куда направить сайт</translation>
+    </message>
+    <message>
+        <source>Site</source>
+        <translation>Сайт</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>This does not look like a site&apos;s address. Example: example.com</source>
+        <translation>Это не похоже на адрес сайта. Пример: example.com</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RoutingNotice</name>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 и ещё %2</translation>
+    </message>
+    <message>
+        <source>Rules of «%1» do not apply for now: their list did not download. Crown will retry by itself.</source>
+        <translation>Правила «%1» временно не действуют: их список не скачался. Crown повторит загрузку сам.</translation>
+    </message>
+    <message>
+        <source>Rules of some services do not apply for now: %1. Their lists did not download, Crown will retry by itself.</source>
+        <translation>Правила некоторых сервисов временно не действуют: %1. Их списки не скачались, Crown повторит загрузку сам.</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::RoutingPage</name>
+    <message>
+        <source>Not applied for now</source>
+        <translation>Временно не действует</translation>
+    </message>
+    <message>
+        <source>The service&apos;s rule list did not download. Until it does, the service&apos;s traffic goes by the other rules; Crown retries by itself, no reconnection needed.</source>
+        <translation>Список правил сервиса не скачался. Пока он не скачается, трафик сервиса идёт по остальным правилам. Crown повторит загрузку сам, переподключаться не нужно.</translation>
+    </message>
+    <message>
+        <source>Routing</source>
+        <translation>Маршрутизация</translation>
+    </message>
+    <message>
+        <source>What goes through the VPN and what goes direct.</source>
+        <translation>Что идёт через VPN, а что напрямую.</translation>
+    </message>
+    <message>
+        <source>Traffic mode</source>
+        <translation>Режим трафика</translation>
+    </message>
+    <message>
+        <source>«%1» mode is on</source>
+        <translation>Режим «%1» включён</translation>
+    </message>
+    <message>
+        <source>Services</source>
+        <translation>Сервисы</translation>
+    </message>
+    <message>
+        <source>Ready-made rules for popular services and games. The list updates by itself.</source>
+        <translation>Готовые правила для популярных сервисов и игр. Список обновляется сам.</translation>
+    </message>
+    <message>
+        <source>Own rules</source>
+        <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>For a program or a site that is not in the list. Own rules come before services.</source>
+        <translation>Для программы или сайта, которых нет в списке. Свои правила важнее сервисов.</translation>
+    </message>
+    <message>
+        <source>Add a program</source>
+        <translation>Добавить программу</translation>
+    </message>
+    <message>
+        <source>Add a site</source>
+        <translation>Добавить сайт</translation>
+    </message>
+    <message>
+        <source>In «Whitelists» mode all traffic goes through the VPN. Services and own rules do not apply.</source>
+        <translation>В режиме «Белые списки» весь трафик идёт через VPN. Сервисы и свои правила не действуют.</translation>
+    </message>
+    <message>
+        <source>This network has whitelists: all traffic goes through the VPN. Services and own rules apply again in an ordinary network.</source>
+        <translation>Сейчас сеть с белыми списками: весь трафик идёт через VPN. Сервисы и свои правила снова начнут действовать в обычной сети.</translation>
+    </message>
+    <message>
+        <source>Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode above.</source>
+        <translation>Маршрутизация сейчас задана в классическом интерфейсе. Сервисы и свои правила начнут действовать, когда вы выберете режим выше.</translation>
+    </message>
+    <message>
+        <source>The list appears once Crown&apos;s core has started.</source>
+        <translation>Список появится, когда запустится ядро Crown.</translation>
+    </message>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 и ещё %2</translation>
+    </message>
+    <message>
+        <source>set individually</source>
+        <translation>настроены по отдельности</translation>
+    </message>
+    <message>
+        <source>Hide the list: %1</source>
+        <translation>Скрыть список: %1</translation>
+    </message>
+    <message>
+        <source>Show the list: %1</source>
+        <translation>Показать список: %1</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Напрямую</translation>
+    </message>
+    <message>
+        <source>past the VPN</source>
+        <translation>мимо VPN</translation>
+    </message>
+    <message>
+        <source>Through VPN</source>
+        <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>always through it</source>
+        <translation>всегда через него</translation>
+    </message>
+    <message>
+        <source>Nothing here yet</source>
+        <translation>Пока пусто</translation>
+    </message>
+    <message>
+        <source>The whole folder %1</source>
+        <translation>Вся папка %1</translation>
+    </message>
+    <message>
+        <source>The site and its subdomains</source>
+        <translation>Сайт и его поддомены</translation>
+    </message>
+    <message>
+        <source>File not found</source>
+        <translation>Файл не найден</translation>
+    </message>
+    <message>
+        <source>Choose again</source>
+        <translation>Выбрать заново</translation>
+    </message>
+    <message>
+        <source>Choose again: %1</source>
+        <translation>Выбрать заново: %1</translation>
+    </message>
+    <message>
+        <source>Delete the rule: %1</source>
+        <translation>Удалить правило: %1</translation>
+    </message>
+    <message>
+        <source>Rule deleted</source>
+        <translation>Правило удалено</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ServerCard</name>
     <message>
         <source>Server</source>
@@ -2483,6 +3095,10 @@
         <translation>Серверы</translation>
     </message>
     <message>
+        <source>Routing</source>
+        <translation>Маршрутизация</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
@@ -2579,6 +3195,10 @@
     <message>
         <source>We turned on:</source>
         <translation>Мы включили:</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Далее</translation>
     </message>
     <message>
         <source>Done</source>
@@ -2765,28 +3385,6 @@
     <message>
         <source>Could not save the log</source>
         <translation>Не удалось сохранить журнал</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::TrafficModeDialog</name>
-    <message>
-        <source>Traffic mode</source>
-        <translation>Режим трафика</translation>
-    </message>
-    <message>
-        <source>With the VPN on, «Auto» and «Smart» switch to each other without a reconnect; Crown reconnects to apply the other modes.</source>
-        <translation>Если VPN включён, «Авто» и «Умный» переключаются друг на друга без переподключения, а для остальных режимов Crown переподключится.</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>Готово</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::TrafficModeRow</name>
-    <message>
-        <source>Traffic mode</source>
-        <translation>Режим трафика</translation>
     </message>
 </context>
 <context>
@@ -3038,6 +3636,29 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::WhitelistZoneCard</name>
+    <message>
+        <source>You are outside the whitelist zone</source>
+        <translation>Вы вне зоны белых списков</translation>
+    </message>
+    <message>
+        <source>Turn on «Auto»</source>
+        <translation>Включить «Авто»</translation>
+    </message>
+    <message>
+        <source>Turn on «Smart»</source>
+        <translation>Включить «Умный»</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Update::Updater</name>
     <message>
         <source>Could not save the update to %1</source>
@@ -3064,8 +3685,8 @@
         <translation>Скачанный файл не совпадает с контрольной суммой релиза</translation>
     </message>
     <message>
-        <source>Crown could not replace all of its files and could not put the old ones back. Quit Crown and unpack %1 over it; the log says where the old files are.</source>
-        <translation>Crown не смог заменить все свои файлы и вернуть старые. Закройте Crown и распакуйте %1 поверх него. Где лежат старые файлы, написано в журнале.</translation>
+        <source>Crown could not replace all of its files and could not put the old ones back. Restart Crown: at start it puts the old files back.</source>
+        <translation>Crown не смог заменить все свои файлы и вернуть старые. Перезапустите Crown: при запуске он вернёт старые файлы.</translation>
     </message>
     <message>
         <source>The update was installed, but not over this copy of Crown: start the installed Crown</source>
@@ -3086,36 +3707,6 @@
     <message>
         <source>Could not start the installer (error %1)</source>
         <translation>Не удалось запустить установщик (ошибка %1)</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::AutoMode</name>
-    <message>
-        <source>Whitelists</source>
-        <translation>Белые списки</translation>
-    </message>
-</context>
-<context>
-    <name>Crown::Ui::WhitelistZoneCard</name>
-    <message>
-        <source>You are outside the whitelist zone</source>
-        <translation>Вы вне зоны белых списков</translation>
-    </message>
-    <message>
-        <source>Turn on «Auto»</source>
-        <translation>Включить «Авто»</translation>
-    </message>
-    <message>
-        <source>Turn on «Smart»</source>
-        <translation>Включить «Умный»</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
     </message>
 </context>
 </TS>

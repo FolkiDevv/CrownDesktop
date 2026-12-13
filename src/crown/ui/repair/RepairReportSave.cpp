@@ -71,9 +71,8 @@ namespace {
 
     // The state of the connection for the report; main thread.
     Crown::Repair::Report::ClientState crownReportClientState() {
-        using Crown::Ui::ConnectionMethod::Method;
         return {
-            .method = Crown::Ui::ConnectionMethod::Current() == Method::Tun ? QStringLiteral("tun") : QStringLiteral("proxy"),
+            .method = Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Current()),
             .mode = crownReportMode(Crown::TrafficModes::instance()->current()),
             .vpn = crownReportVpn(Crown::ConnectionModel::instance()->phase()),
             .network = crownReportNetwork(),

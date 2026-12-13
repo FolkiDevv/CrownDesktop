@@ -20,6 +20,9 @@
 namespace {
 
     constexpr qreal crownServerRowRadius = 16;
+    // Below this window width the rows are tighter, as the mockup's @media(max-width:560px): the radio stays in view at
+    // the window's minimum width.
+    constexpr int crownServerRowCompactWidth = 560;
 
     QPainterPath crownServerRowShape(const QRectF &r, bool top, bool bottom) {
         const qreal t = top ? crownServerRowRadius : 0, b = bottom ? crownServerRowRadius : 0;
@@ -77,6 +80,14 @@ namespace Crown::Ui {
         update();
     }
 
+    void ServerBadge::setCompact(bool compact) {
+        if (compact == m_compact) return;
+        m_compact = compact;
+        setFixedSize(compact ? 30 : 36, compact ? 30 : 36);
+        m_flagImage = {};
+        update();
+    }
+
     void ServerBadge::paintEvent(QPaintEvent *) {
         const auto &c = Colors();
         QPainter p(this);
@@ -85,7 +96,7 @@ namespace Crown::Ui {
         p.setBrush(m_primary ? c.primary : c.containerHighest);
         p.drawEllipse(QRectF(rect()));
         if (!m_icon.isEmpty()) {
-            const QRectF box(9, 9, 18, 18);
+            const QRectF box((width() - 18) / 2.0, (height() - 18) / 2.0, 18, 18);
             Icons::Paint(p, box, m_icon, m_primary ? c.onPrimary : c.onSurfaceVariant);
         } else if (!m_flag.isEmpty()) {
             paintFlag(p);
@@ -103,7 +114,7 @@ namespace Crown::Ui {
             {
                 QPainter ip(&image);
                 QFont font = this->font();
-                font.setPixelSize(19);
+                font.setPixelSize(m_compact ? 16 : 19);
                 ip.setFont(font);
                 ip.setPen(Colors().onSurface);
                 ip.drawText(QRectF(QPointF(0, 0), canvas), Qt::AlignCenter, m_flag);
@@ -130,9 +141,41 @@ namespace Crown::Ui {
         p.drawImage(QPointF(x, y), m_flagImage);
     }
 
-    ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)) {
-        m_layout->setContentsMargins(14, 8, 6, 8);
-        m_layout->setSpacing(12);
+    ServerRadio::ServerRadio(QWidget *parent) : QWidget(parent) {
+        // As wide as an icon button, as low as the ring: a child row keeps its height.
+        setFixedSize(40, 24);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+
+    void ServerRadio::setChecked(bool checked) {
+        if (checked == m_checked) return;
+        m_checked = checked;
+        update();
+    }
+
+    void ServerRadio::setShown(bool shown) {
+        if (shown == m_shown) return;
+        m_shown = shown;
+        update();
+    }
+
+    void ServerRadio::paintEvent(QPaintEvent *) {
+        if (!m_shown) return;
+        const auto &c = Colors();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPointF centre(width() / 2.0, height() / 2.0);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_checked ? c.primary : c.outline, 2));
+        p.drawEllipse(centre, 9, 9);
+        if (!m_checked) return;
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.primary);
+        p.drawEllipse(centre, 5, 5);
+    }
+
+    ServerRow::ServerRow(QWidget *parent) : Pressable(parent), m_layout(new QHBoxLayout(this)), m_trailing(new QHBoxLayout) {
         setMinimumHeight(56);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
@@ -141,25 +184,31 @@ namespace Crown::Ui {
 
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
-        m_title = MakeText({}, TextRole::Title, this);
-        m_title->setTextFormat(Qt::PlainText);
-        m_subtitle = MakeText({}, TextRole::Sub, this);
-        m_subtitle->setTextFormat(Qt::PlainText);
+        // One line each, cut with «…» (ChoiceRow's maxLines = 1); as narrow as need be (the mockup's .rt{min-width:0}), so
+        // the ping and the radio stay in view in a narrow window.
+        m_title = new ElidedLabel(this);
+        m_title->setProperty("crownText", QStringLiteral("title"));
+        m_title->setToolTipOnlyWhenCut(true);
+        m_subtitle = new ElidedLabel(this);
+        m_subtitle->setToolTipOnlyWhenCut(true);
         m_subtitle->hide();
         texts->addWidget(m_title);
         texts->addWidget(m_subtitle);
         m_layout->addLayout(texts, 1);
 
-        m_check = new LineIcon(QStringLiteral("check"), 18, this);
-        m_check->hide();
-        m_layout->addWidget(m_check, 0, Qt::AlignVCenter);
-
         m_ping = new QLabel(this);
         m_ping->setTextFormat(Qt::PlainText);
         m_ping->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_ping->setMinimumWidth(QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4);
+        m_pingWidth = QFontMetrics(m_ping->font()).horizontalAdvance(QStringLiteral("0000 ms")) + 4;
         m_layout->addWidget(m_ping, 0, Qt::AlignVCenter);
 
+        m_trailing->setContentsMargins(0, 0, 0, 0);
+        m_trailing->setSpacing(0);
+        m_radio = new ServerRadio(this);
+        m_trailing->addWidget(m_radio, 0, Qt::AlignVCenter);
+        m_layout->addLayout(m_trailing);
+
+        applyMetrics();
         applyPingStyle();
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, [this] {
             applyPingStyle();
@@ -169,8 +218,8 @@ namespace Crown::Ui {
     }
 
     void ServerRow::setTexts(const QString &title, const QString &subtitle) {
-        m_title->setText(title);
-        m_subtitle->setText(subtitle);
+        m_title->setFullText(title);
+        m_subtitle->setFullText(subtitle);
         m_subtitle->setVisible(!subtitle.isEmpty());
         setAccessibleName(subtitle.isEmpty() ? title : title + QStringLiteral(", ") + subtitle);
     }
@@ -178,8 +227,7 @@ namespace Crown::Ui {
     void ServerRow::setSelected(bool selected) {
         const bool changed = selected != m_selected;
         m_selected = selected;
-        m_check->setVisible(selected);
-        m_check->setColor(Colors().onSecondaryContainer);
+        m_radio->setChecked(selected);
         if (changed) {
             setProperty("crownTone", selected ? QStringLiteral("selected") : QString());
             crownServerRowRepolish(this);
@@ -187,6 +235,10 @@ namespace Crown::Ui {
             updateDescription();
         }
         update();
+    }
+
+    void ServerRow::setSelectable(bool selectable) {
+        m_radio->setShown(selectable);
     }
 
     void ServerRow::updateDescription() {
@@ -199,11 +251,38 @@ namespace Crown::Ui {
     void ServerRow::setChild(bool child) {
         m_child = child;
         m_badge->setVisible(!child);
-        m_layout->setContentsMargins(child ? 62 : 14, 8, 6, 8);
+        applyMetrics();
         setMinimumHeight(child ? 46 : 56);
         m_title->setProperty("crownText", child ? QStringLiteral("body") : QStringLiteral("title"));
         crownServerRowRepolish(this);
         update();
+    }
+
+    void ServerRow::applyMetrics() {
+        const int left = m_child ? (m_compact ? 16 : 62) : (m_compact ? 10 : 14);
+        m_layout->setContentsMargins(left, 8, 6, 8);
+        m_layout->setSpacing(m_compact ? 8 : 12);
+        m_ping->setMinimumWidth(m_compact ? 0 : m_pingWidth);
+        m_badge->setCompact(m_compact);
+    }
+
+    void ServerRow::updateCompact() {
+        // The window's width, not the row's own: the row's width follows from these metrics.
+        const QWidget *top = window();
+        const bool compact = top != nullptr && top->width() < crownServerRowCompactWidth;
+        if (compact == m_compact) return;
+        m_compact = compact;
+        applyMetrics();
+    }
+
+    void ServerRow::resizeEvent(QResizeEvent *event) {
+        Pressable::resizeEvent(event);
+        updateCompact();
+    }
+
+    void ServerRow::showEvent(QShowEvent *event) {
+        Pressable::showEvent(event);
+        updateCompact();
     }
 
     void ServerRow::setPing(const Ping &ping) {
@@ -237,7 +316,7 @@ namespace Crown::Ui {
 
     IconButton *ServerRow::addTrailingButton(const QString &icon, const QString &accessibleText) {
         auto *button = new IconButton(icon, accessibleText, IconButton::Style::Standard, this);
-        m_layout->addWidget(button, 0, Qt::AlignVCenter);
+        m_trailing->insertWidget(m_trailing->indexOf(m_radio), button, 0, Qt::AlignVCenter);
         return button;
     }
 
@@ -246,7 +325,7 @@ namespace Crown::Ui {
         auto *space = new QWidget(this);
         space->setFixedSize(40, 1);
         space->setAttribute(Qt::WA_TransparentForMouseEvents);
-        m_layout->addWidget(space, 0, Qt::AlignVCenter);
+        m_trailing->insertWidget(m_trailing->indexOf(m_radio), space, 0, Qt::AlignVCenter);
     }
 
     void ServerRow::setRoundedCorners(bool top, bool bottom) {
@@ -330,9 +409,12 @@ namespace Crown::Ui {
 
     void ElidedLabel::setFullText(const QString &text) {
         m_full = text;
-        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
-        setToolTip(text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
         setAccessibleName(text);
+        elide();
+    }
+
+    void ElidedLabel::setToolTipOnlyWhenCut(bool onlyWhenCut) {
+        m_tipOnlyWhenCut = onlyWhenCut;
         elide();
     }
 
@@ -345,9 +427,18 @@ namespace Crown::Ui {
         elide();
     }
 
+    void ElidedLabel::changeEvent(QEvent *event) {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange) elide();
+    }
+
     void ElidedLabel::elide() {
         const QString shown = fontMetrics().elidedText(m_full, Qt::ElideRight, std::max(0, contentsRect().width()));
         if (shown != text()) setText(shown);
+        // As plain text: a tool tip that looks like HTML is shown as rich text, and the provider writes this one.
+        const bool tip = !m_full.isEmpty() && (!m_tipOnlyWhenCut || shown != m_full);
+        const QString toolTip = tip ? Qt::convertFromPlainText(m_full, Qt::WhiteSpaceNormal) : QString();
+        if (toolTip != this->toolTip()) setToolTip(toolTip);
     }
 
     SubscriptionMeter::SubscriptionMeter(QWidget *parent) : QWidget(parent) {
