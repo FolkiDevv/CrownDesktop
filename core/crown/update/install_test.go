@@ -655,3 +655,28 @@ func TestRunInstallArguments(t *testing.T) {
 		t.Fatalf("said %q", out.String())
 	}
 }
+
+// TestAtomicStepsWork: on Linux and macOS the tests above run the step with hard links and the swap, not with what
+// it falls back to.
+func TestAtomicStepsWork(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the installation step runs on Linux and macOS")
+	}
+	if !hardLinksWork(t) {
+		t.Error("no hard links")
+	}
+	if !swapWorks(t) {
+		t.Error("no swap of two names")
+	}
+	// A link gets a second name itself, not its target.
+	dir := t.TempDir()
+	if err := os.Symlink("target", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkName(filepath.Join(dir, "link"), filepath.Join(dir, "second")); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "second")); err != nil || target != "target" {
+		t.Fatalf("second name: %q, %v", target, err)
+	}
+}

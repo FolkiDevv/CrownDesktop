@@ -189,14 +189,14 @@ func TestRecoverLinuxAfterAKillAtEveryStep(t *testing.T) {
 			t.Fatal(err)
 		}
 		after := snapshot(t, target)
-		// The files and links the update replaces with a file or a link: Crown, ThroneCore, crown.sh and run.
+		// The files and links the update replaces with a file or a link: Crown, ThroneCore, crown.sh, run and a.so.
 		var kept []string
 		for name, content := range before {
 			if updated, ok := after[name]; ok && updated != content && !strings.HasSuffix(name, "/") {
 				kept = append(kept, name)
 			}
 		}
-		if len(kept) != 4 {
+		if len(kept) != 5 {
 			t.Fatalf("kept names %v", kept)
 		}
 		// A kill at step n of the step.
