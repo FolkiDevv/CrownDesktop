@@ -189,10 +189,10 @@ func TestRecoverLinuxAfterAKillAtEveryStep(t *testing.T) {
 			t.Fatal(err)
 		}
 		after := snapshot(t, target)
-		// The names that stay a file or a link: Crown, ThroneCore, crown.sh and run.
+		// The files and links the update replaces with a file or a link: Crown, ThroneCore, crown.sh and run.
 		var kept []string
-		for name := range before {
-			if _, ok := after[name]; ok && !strings.HasSuffix(name, "/") {
+		for name, content := range before {
+			if updated, ok := after[name]; ok && updated != content && !strings.HasSuffix(name, "/") {
 				kept = append(kept, name)
 			}
 		}
@@ -676,18 +676,27 @@ func TestRecoverAfterAKillWhileRollingBack(t *testing.T) {
 	target := killInstall(t)
 	before := snapshot(t, target)
 	linkModes(t, func(t *testing.T, _ bool) {
+		// The renames of the step; the removal of its stage is not one of them.
+		renames := 0
+		rename = func(from, to string) error {
+			renames++
+			return os.Rename(from, to)
+		}
+		if err := Install("linux-x64", archive, sum, killInstall(t)); err != nil {
+			t.Fatal(err)
+		}
+		rename = os.Rename
 		runs := 0
-		// Rename k fails, for each rename of the step in turn: once k is past them all, the step installs.
-		k := 1
-		for ; ; k++ {
-			installed := false
+		for k := 1; k <= renames; k++ {
 			for n := 1; ; n++ {
 				target := killInstall(t)
 				failRename(t, k, false)
 				killAt(t, n)
 				var err error
 				if survives(func() { err = Install("linux-x64", archive, sum, target) }) {
-					installed = err == nil
+					if err == nil {
+						t.Fatalf("rename %d failed, yet installed", k)
+					}
 					break
 				}
 				runs++
@@ -700,12 +709,9 @@ func TestRecoverAfterAKillWhileRollingBack(t *testing.T) {
 					t.Fatalf("rename %d failed, kill %d:\n%s", k, n, strings.Join(problems, "\n"))
 				}
 			}
-			if installed {
-				break
-			}
 		}
-		if k < 10 || runs < 100 {
-			t.Fatalf("only %d renames, %d runs", k-1, runs)
+		if renames < 10 || runs < 100 {
+			t.Fatalf("only %d renames, %d runs", renames, runs)
 		}
 	})
 }
