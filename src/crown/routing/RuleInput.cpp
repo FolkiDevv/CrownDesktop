@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include <QMutex>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QUrl>
@@ -28,6 +29,33 @@ namespace Crown::Routing {
         return !tag.isEmpty() && !notVpn.contains(tag);
     }
 
+    namespace VpnTraffic {
+        namespace {
+            QMutex &crownVpnTrafficMutex() {
+                static QMutex mutex;
+                return mutex;
+            }
+            // Keyed as ProgramCollector keys a program file.
+            QHash<QString, Program> &crownVpnTraffic() {
+                static QHash<QString, Program> programs;
+                return programs;
+            }
+        } // namespace
+
+        void Credit(const QString &name, const QString &path, const QString &outbound, qint64 bytes) {
+            if (path.isEmpty() || bytes <= 0 || !IsVpnOutbound(outbound)) return;
+            QMutexLocker lock(&crownVpnTrafficMutex());
+            auto &program = crownVpnTraffic()[crownProgramKey(path)];
+            if (program.path.isEmpty()) program = Program{name, path, 0};
+            program.bytes += bytes;
+        }
+
+        QList<Program> Snapshot() {
+            QMutexLocker lock(&crownVpnTrafficMutex());
+            return crownVpnTraffic().values();
+        }
+    } // namespace VpnTraffic
+
     ProgramEntry &ProgramCollector::entry(const QString &name, const QString &path) {
         const QString key = crownProgramKey(path);
         if (const auto it = m_index.constFind(key); it != m_index.constEnd()) return m_entries[it.value()];
@@ -36,13 +64,16 @@ namespace Crown::Routing {
         return m_entries.last();
     }
 
-    void ProgramCollector::addConnection(const QString &name, const QString &path, const QString &outbound, qint64 bytes, bool live,
-                                         qint64 seenSecs) {
+    void ProgramCollector::addConnection(const QString &name, const QString &path, bool live, qint64 seenSecs) {
         if (path.isEmpty()) return;
         auto &program = entry(name, path);
-        if (IsVpnOutbound(outbound)) program.vpnBytes += std::max<qint64>(0, bytes);
         if (live) program.connectedNow = true;
         program.lastSeen = std::max(program.lastSeen, seenSecs);
+    }
+
+    void ProgramCollector::addVpnBytes(const QString &name, const QString &path, qint64 bytes) {
+        if (path.isEmpty()) return;
+        entry(name, path).vpnBytes += std::max<qint64>(0, bytes);
     }
 
     void ProgramCollector::addProcess(const QString &name, const QString &path) {

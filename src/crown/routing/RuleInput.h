@@ -29,12 +29,28 @@ namespace Crown::Routing {
     // empty. "warp-bypass" is the VPN too: the user's server when WARP is in front of it.
     bool IsVpnOutbound(const QString &tag);
 
+    // The bytes each program sent and received through the VPN since Crown started. ConnectionLister credits the new
+    // bytes of every connection on each poll: the core keeps a closed connection for seconds only, so a program that has
+    // quit is still ranked by what it did. In memory only; any thread.
+    namespace VpnTraffic {
+        struct Program {
+            QString name;
+            QString path;
+            qint64 bytes = 0;
+        };
+        // Counts `bytes` for the program when `outbound` is the VPN (IsVpnOutbound) and the path is known.
+        void Credit(const QString &name, const QString &path, const QString &outbound, qint64 bytes);
+        QList<Program> Snapshot();
+    } // namespace VpnTraffic
+
     // Gathers what each source knows of a program file into one entry. Programs without a path are left out: a rule of
     // «Свои правила» is written by path.
     class ProgramCollector {
     public:
         // A connection the core keeps: live (open now) or closed at seenSecs.
-        void addConnection(const QString &name, const QString &path, const QString &outbound, qint64 bytes, bool live, qint64 seenSecs);
+        void addConnection(const QString &name, const QString &path, bool live, qint64 seenSecs);
+        // What VpnTraffic counted for the program.
+        void addVpnBytes(const QString &name, const QString &path, qint64 bytes);
         // A running process.
         void addProcess(const QString &name, const QString &path);
         // A program the traffic statistics remember.

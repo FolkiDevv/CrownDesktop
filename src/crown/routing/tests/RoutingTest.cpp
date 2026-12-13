@@ -306,16 +306,20 @@ private slots:
         ProgramCollector collector;
         collector.addProcess("notepad.exe", "C:\\Windows\\notepad.exe");
         collector.addSeen("Zoom.exe", "C:\\Users\\me\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe", 1000);
-        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", "proxy", 900, true, 2000);
-        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", "proxy", 100, false, 1900);
+        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", true, 2000);
+        collector.addConnection("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", false, 1900);
+        collector.addVpnBytes("qbittorrent.exe", "C:\\Program Files\\qBittorrent\\qbittorrent.exe", 1000);
         // The same file in another case is the same program: Windows paths ignore case.
         collector.addProcess("qBittorrent.exe", "c:\\program files\\qbittorrent\\QBITTORRENT.EXE");
-        collector.addConnection("game.exe", "D:\\Games\\game.exe", "proxy-3", 5000, false, 1500);
-        // Direct traffic does not count, but the program is still offered.
-        collector.addConnection("steam.exe", "C:\\Steam\\steam.exe", "direct", 1 << 30, true, 2000);
-        collector.addConnection("blocked.exe", "C:\\x\\blocked.exe", "block", 10, false, 1200);
+        // A program that has quit: only VpnTraffic still knows its bytes.
+        collector.addVpnBytes("game.exe", "D:\\Games\\game.exe", 5000);
+        collector.addConnection("game.exe", "D:\\Games\\game.exe", false, 1500);
+        // Direct traffic is not counted, but the program is still offered.
+        collector.addConnection("steam.exe", "C:\\Steam\\steam.exe", true, 2000);
+        collector.addConnection("blocked.exe", "C:\\x\\blocked.exe", false, 1200);
         // Without a path there is nothing to write a rule for.
-        collector.addConnection("svc", "", "proxy", 1 << 30, true, 2000);
+        collector.addConnection("svc", "", true, 2000);
+        collector.addVpnBytes("svc", "", 1 << 30);
         collector.addProcess("System", "");
 
         const auto ranked = collector.ranked();
@@ -328,6 +332,17 @@ private slots:
         QCOMPARE(ranked[1].lastSeen, qint64(2000));
         QCOMPARE(ranked[2].vpnBytes, qint64(0));
         QVERIFY(!ranked[3].connectedNow);
+
+        // VpnTraffic: VPN bytes only, one entry per program file (Windows case ignored), kept across calls.
+        VpnTraffic::Credit("t1.exe", "C:\\T\\t1.exe", "proxy", 300);
+        VpnTraffic::Credit("t1.exe", "c:\\t\\T1.EXE", "warp-bypass", 200);
+        VpnTraffic::Credit("t1.exe", "C:\\T\\t1.exe", "direct", 1 << 20);
+        VpnTraffic::Credit("t2.exe", "C:\\T\\t2.exe", "direct", 1 << 20);
+        VpnTraffic::Credit("t3.exe", "", "proxy", 1 << 20);
+        const auto counted = VpnTraffic::Snapshot();
+        QCOMPARE(counted.size(), qsizetype(1));
+        QCOMPARE(counted[0].path, QStringLiteral("C:\\T\\t1.exe"));
+        QCOMPARE(counted[0].bytes, qint64(500));
 
         QVERIFY(IsVpnOutbound("proxy"));
         QVERIFY(IsVpnOutbound("warp-bypass"));

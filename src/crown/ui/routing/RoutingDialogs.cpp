@@ -58,7 +58,6 @@ namespace {
             const auto connections = API::defaultClient->QueryConnections();
             const auto add = [&collector](const libcore::ConnectionMetaData &conn, bool live, qint64 seen) {
                 collector.addConnection(QString::fromStdString(conn.process.value_or("")), QString::fromStdString(conn.process_path.value_or("")),
-                                        QString::fromStdString(conn.outbound.value_or("")), conn.upload.value_or(0) + conn.download.value_or(0),
                                         live, seen);
             };
             for (const auto &conn : connections.active) add(conn, true, now);
@@ -73,6 +72,8 @@ namespace {
                 snapshot.problem = RoutingDialogs::tr("The core did not answer, so running programs are not listed.");
             }
         }
+        // The bytes through the VPN since Crown started, closed connections included (ConnectionLister counts them).
+        for (const auto &program : Crown::Routing::VpnTraffic::Snapshot()) collector.addVpnBytes(program.name, program.path, program.bytes);
         if (Configs::dataManager != nullptr && Configs::dataManager->trafficStatsRepo != nullptr) {
             for (const auto &row : Configs::dataManager->trafficStatsRepo->GetAllAppMeta()) {
                 collector.addSeen(row.process_name, row.last_path, row.last_seen);
