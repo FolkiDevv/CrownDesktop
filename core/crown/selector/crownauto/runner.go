@@ -235,6 +235,30 @@ func (r *runner) handle(ev selector.Event) {
 	}
 }
 
+// recheck checks every server again (NetworkChanged), unless there is no network.
+func (r *runner) recheck() {
+	r.access.Lock()
+	var after []func()
+	if r.offlineSince.IsZero() {
+		after = r.handleLocked(selector.NetworkChanged{})
+	}
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// interfaceUpdated passes sing-box's word on the interfaces on as NetworkChanged: only without a NetworkSource, and
+// only from the first crown-auto-selector of the runner, so one update is one event.
+func (r *runner) interfaceUpdated(o *Outbound) {
+	r.access.Lock()
+	forward := !r.sourced && len(r.outbounds) > 0 && r.outbounds[0] == o
+	r.access.Unlock()
+	if forward {
+		r.handle(selector.NetworkChanged{})
+	}
+}
+
 func (r *runner) handleLocked(ev selector.Event) []func() {
 	if r.machine == nil || r.closed || !r.running {
 		return nil

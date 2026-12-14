@@ -261,7 +261,10 @@ func (o *Outbound) dial(ctx context.Context, network string, open func(adapter.O
 		}
 		attempts++
 		started := o.runner.stamp()
-		_, err := open(detour)
+		closer, err := open(detour)
+		if err != nil && closer != nil {
+			closer.Close() // an outbound that returns both: keep nothing of a failed attempt
+		}
 		if err == nil {
 			o.runner.dialed(tag, started, nil)
 			keep(o.runner.connsOf(o.Tag(), tag))
@@ -298,12 +301,7 @@ func (o *Outbound) DialFailed(detour adapter.Outbound, _ string, err error) {
 // InterfaceUpdated: without a NetworkSource, sing-box's word on the interfaces is the only sign of another network.
 // One crown-auto-selector of the runner passes it on.
 func (o *Outbound) InterfaceUpdated(_ context.Context) {
-	o.runner.access.Lock()
-	forward := !o.runner.sourced && len(o.runner.outbounds) > 0 && o.runner.outbounds[0] == o
-	o.runner.access.Unlock()
-	if forward {
-		o.runner.handle(selector.NetworkChanged{})
-	}
+	o.runner.interfaceUpdated(o)
 }
 
 // URLTest checks every server now and returns the latencies of those that answered, for the clash API. The results
@@ -342,16 +340,7 @@ func (o *Outbound) PerformUpdateCheck() {}
 // a change of network, so the selected one and the backups are checked at once and the rest soon after.
 // Without a network it does nothing: NetworkChanged says a network is there, and the checks would fail for its want.
 func (o *Outbound) CheckOutbounds() {
-	r := o.runner
-	r.access.Lock()
-	var after []func()
-	if r.offlineSince.IsZero() {
-		after = r.handleLocked(selector.NetworkChanged{})
-	}
-	r.access.Unlock()
-	for _, f := range after {
-		f()
-	}
+	o.runner.recheck()
 }
 
 // SelectOutbound pins tag, "" releases the pin; false for a tag that is not a server of o.
