@@ -41,6 +41,11 @@ ap.add_argument("--switch-re", default=r"auto-selector\[(?P<group>[^\]]+)\]: aut
 ap.add_argument("--group", default="proxy", help="tag of the measured auto-select group in the log")
 ap.add_argument("--netdown-re", default=r"local network is down")
 ap.add_argument("--settle", type=int, default=300, help="max seconds to get back onto an ordinary server")
+ap.add_argument("--reconnect", default="stuck", choices=["stuck", "each", "never"],
+                help="Disconnect/Connect Crown through crown_ui.py: when it stays off the ordinary servers for "
+                     "--stuck-after s (counted per run), before every run, or never")
+ap.add_argument("--stuck-after", type=int, default=120)
+ap.add_argument("--attempt-timeout", type=float, default=10.0, help="the client's wait for one new connection")
 A = ap.parse_args()
 # The VM console is not UTF-8: a «» in a line must not stop a run.
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -217,8 +222,9 @@ def hello(s, deadline):
     return code
 
 
-def attempt(timeout=10.0):
+def attempt(timeout=None):
     """One new TCP connection: (ok, server code, start, end, error)."""
+    timeout = timeout or A.attempt_timeout
     t0 = time.time()
     try:
         s = tcp_open(timeout)
@@ -370,7 +376,7 @@ class Traffic:
             time.sleep(self.every)
 
     def one(self):
-        r = attempt(10)
+        r = attempt()
         with self.lock:
             self.results.append(r)
 
@@ -391,15 +397,33 @@ class Traffic:
 LOG = None
 
 
+RECONNECTED = []
+
+
+def reconnect():
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "crown_ui.py"),
+                        "reconnect"], capture_output=True, text=True, timeout=180)
+    say("reconnect:", (r.stdout + r.stderr).strip()[-200:])
+
+
 def settle(prefix="S"):
-    """All servers ok, then wait until a new connection lands on a server whose code starts with prefix."""
+    """All servers ok, then wait until a new connection lands on a server whose code starts with prefix.
+    RECONNECTED[-1] tells whether Crown had to be reconnected for that (it stayed elsewhere: stuck)."""
     mode("all", "ok")
-    deadline = time.time() + A.settle
-    while time.time() < deadline:
+    stuck = False
+    if A.reconnect == "each":
+        reconnect()
+    start = time.time()
+    while time.time() < start + A.settle:
         r = attempt(8)
         if r["ok"] and r["code"].startswith(prefix):
             time.sleep(3)
+            RECONNECTED.append(stuck)
             return r["code"]
+        if A.reconnect == "stuck" and not stuck and time.time() > start + A.stuck_after:
+            say("stuck: no ordinary server for", A.stuck_after, "s, last", r.get("code") or r.get("err"))
+            stuck = True
+            reconnect()
         time.sleep(3)
     raise RuntimeError(f"no ordinary server selected within {A.settle} s")
 
@@ -536,9 +560,15 @@ def fault_runs(name, title, fault, good, window=60):
             if tr:
                 with tr.lock:
                     after = [r for r in tr.results if r["t0"] >= t0 and r["t0"] <= t_ok]
+                    seen = [r["code"] for r in sorted(tr.results, key=lambda r: r["t0"])
+                            if r["ok"] and t0 - 5 <= r["t0"] <= t0 + window]
                 run["failed_attempts_until_ok"] = len([r for r in after if not r["ok"]])
+                # What the connections saw, whatever the log says: server changes among working connections.
+                run["conn_server_changes"] = sum(1 for x, y in zip(seen, seen[1:]) if x != y)
+                run["conn_servers"] = sorted(set(seen))
                 tr.stop()
             mode(who, "ok")
+            run["reconnected_before"] = RECONNECTED[-1] if RECONNECTED else False
             runs.append(run)
             say(name, var, json.dumps(run, ensure_ascii=False))
             save(f"{name}-{var}", runs, {})
@@ -549,10 +579,13 @@ def fault_runs(name, title, fault, good, window=60):
                 "probes until a working connection (all servers)": stats([r["probes_until_ok"] for r in runs]),
                 "probes to the faulty servers until then": stats([r["probes_to_faulty_until_ok"] for r in runs]),
                 "client connections sent to the faulty servers": stats([r["client_conns_to_faulty"] for r in runs]),
-                "runs without a working connection in 120-180 s": str(sum(1 for r in runs if r["time_to_new_tcp_s"] is None))}
+                "runs without a working connection in 120-180 s": str(sum(1 for r in runs if r["time_to_new_tcp_s"] is None)),
+                "runs that began after a reconnect (Crown stuck off the ordinary servers)":
+                    str(sum(1 for r in runs if r["reconnected_before"]))}
         if var == "traffic":
             rows["failed attempts until then (every 0.25 s)"] = stats([r.get("failed_attempts_until_ok") for r in runs])
             rows["long TCP connection dropped (runs)"] = str(sum(1 for r in runs if r["long_dropped"]))
+            rows["server changes seen by the connections in the window"] = stats([r["conn_server_changes"] for r in runs])
         save(f"{name}-{var}", runs, summarize(f"{name}-{var}", title, rows))
 
 
@@ -657,7 +690,8 @@ def s4():
         u.close()
         mode(srv, "ok")
         runs.append(dict(run=k + 1, server=srv, gap_s=round(t1 - (last_before or t0), 3) if t1 else None,
-                         recovered=t1 is not None, new_server=code, tcp_switches=len(sw)))
+                         recovered=t1 is not None, new_server=code, tcp_switches=len(sw),
+                         reconnected_before=RECONNECTED[-1]))
         say("s4", json.dumps(runs[-1]))
         save("s4", runs, {})
     rows = {"UDP gap, s (from the last answer before the fault)": stats([r.get("gap_s") for r in runs]),
@@ -739,7 +773,8 @@ def s6():
         runs.append(dict(run=k + 1, selected=sel, longs_on=[l.code for l in longs], attempt_ok=r["ok"],
                          attempt_server=r["code"], attempt_s=round(r["t1"] - r["t0"], 3), switches=len(sw),
                          switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
-                         next_conn_server=after["code"], longs_dropped=sum(1 for l in longs if l.dropped)))
+                         next_conn_server=after["code"], longs_dropped=sum(1 for l in longs if l.dropped),
+                         reconnected_before=RECONNECTED[-1]))
         for l in longs:
             l.close()
         say("s6", json.dumps(runs[-1], ensure_ascii=False))
@@ -748,7 +783,11 @@ def s6():
             "selection changes": stats([r["switches"] for r in runs]),
             "long connections dropped of 3": stats([r["longs_dropped"] for r in runs]),
             "the refused attempt still worked (runs, through a retry)": str(sum(1 for r in runs if r["attempt_ok"])),
-            "the refused attempt took, s": stats([r["attempt_s"] for r in runs])}
+            "the refused attempt took, s": stats([r["attempt_s"] for r in runs]),
+            "the next connection went to another server (runs)":
+                str(sum(1 for r in runs if r["next_conn_server"] and r["next_conn_server"] != r["selected"])),
+            "the next connection failed (runs)": str(sum(1 for r in runs if not r["next_conn_server"])),
+            "runs that began after a reconnect": str(sum(1 for r in runs if r["reconnected_before"]))}
     save("s6", runs, summarize("s6", "one failed connection attempt to the selected server", rows))
 
 
@@ -788,7 +827,7 @@ def s8():
             say("s8", runs[-1])
             break
         ok = wait_ok(lambda c: True, t_up, 120, every=0.25)
-        runs.append(dict(run=k + 1, ip_back_after_s=round(t_up - t_down, 3),
+        runs.append(dict(run=k + 1, reconnected_before=RECONNECTED[-1], ip_back_after_s=round(t_up - t_down, 3),
                          time_to_new_tcp_s=round(ok["t1"] - t_up, 3) if ok else None,
                          server=ok["code"] if ok else None, switches=len(LOG.tcp_switches(t_down, time.time())),
                          netdown_lines=LOG.netdowns(t_down, time.time())))
