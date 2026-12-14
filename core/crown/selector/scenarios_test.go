@@ -250,3 +250,29 @@ func TestWakeTreatsOldResultsAsStale(t *testing.T) {
 	at, _, ok := selectionAt(s, "auto", "o2", sleep)
 	require(t, s, ok && at-sleep-time.Second <= params.ProbeTimeout+100*ms, "o2 at %v", at)
 }
+
+// «Работа»: the selected server and the best backup of each tier are checked every watch interval; a server that
+// traffic just confirmed is not.
+func TestRunningWatchesTheSelectionAndOneBackupPerTier(t *testing.T) {
+	s := newSim(t, auto(names("o", 3), []string{"w1", "w2"}), map[string]sim.Behavior{"w2": sim.Answers(300 * ms)})
+	s.Run(time.Minute)
+	for _, server := range []string{"o1", "o2", "w1"} {
+		probes := probesOf(s, server)
+		for i := 1; i < len(probes); i++ {
+			require(t, s, probes[i]-probes[i-1] == params.WatchInterval, "%s checked at %v", server, probes)
+		}
+		require(t, s, len(probes) >= 11, "%s checked %d times in a minute", server, len(probes))
+	}
+	for _, server := range []string{"o3", "w2"} {
+		require(t, s, len(probesOf(s, server)) == 1, "%s checked at %v", server, probesOf(s, server))
+	}
+
+	s = newSim(t, auto(names("o", 3), []string{"w1"}), nil)
+	for at := 20 * sec; at < time.Minute; at += time.Second {
+		s.At(at, S.ConnAnswered{Server: "o1"})
+	}
+	s.Run(time.Minute)
+	for _, p := range probesOf(s, "o1") {
+		require(t, s, p < 20*sec, "o1 checked at %v while traffic confirms it", p)
+	}
+}
