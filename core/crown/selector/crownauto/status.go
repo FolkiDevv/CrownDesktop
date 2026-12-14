@@ -72,8 +72,8 @@ func (r *runner) status(o *Outbound) group.AutoSelectorStatus {
 	}
 	snap := r.machine.Snapshot()
 	policy, _ := snap.Policy(o.Tag())
-	status.Selected = r.pickLocked(o, false, nil)
-	status.SelectedUDP = r.pickLocked(o, true, nil)
+	status.Selected = r.pickLocked(o, false, nil, false)
+	status.SelectedUDP = r.pickLocked(o, true, nil, false)
 	switch {
 	case snap.Offline:
 		status.Phase = phaseSuspended

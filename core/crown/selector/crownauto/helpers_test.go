@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -27,9 +28,26 @@ type server struct {
 	dialOK  bool
 	checks  int
 	conns   []net.Conn
+	// udpOK: its UDP checks pass and its UDP flows echo what they get; packets are the flows opened through it.
+	udpOK   bool
+	packets []*fakePacket
 }
 
-func newServer(tag string) *server { return &server{tag: tag, checkOK: true, dialOK: true} }
+func newServer(tag string) *server {
+	return &server{tag: tag, checkOK: true, dialOK: true, udpOK: true}
+}
+
+func (s *server) setUDP(ok bool) {
+	s.access.Lock()
+	s.udpOK = ok
+	s.access.Unlock()
+}
+
+func (s *server) flows() []*fakePacket {
+	s.access.Lock()
+	defer s.access.Unlock()
+	return append([]*fakePacket(nil), s.packets...)
+}
 
 func (s *server) set(checkOK, dialOK bool) {
 	s.access.Lock()
@@ -66,8 +84,110 @@ func (s *server) DialContext(context.Context, string, M.Socksaddr) (net.Conn, er
 }
 
 func (s *server) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
-	return nil, E.New("no udp in the fake")
+	s.access.Lock()
+	defer s.access.Unlock()
+	if !s.dialOK {
+		return nil, E.New(s.tag, " refused")
+	}
+	p := &fakePacket{server: s, in: make(chan []byte, 64), done: make(chan struct{})}
+	s.packets = append(s.packets, p)
+	return p, nil
 }
+
+// udpCheck is the runner's UDP check over fake servers.
+func udpCheck(_ context.Context, detour adapter.Outbound) error {
+	s := detour.(*server)
+	s.access.Lock()
+	defer s.access.Unlock()
+	if !s.udpOK {
+		return E.New(s.tag, " no UDP")
+	}
+	return nil
+}
+
+// fakePacket is a UDP flow through a fake server: it echoes every datagram while its server's UDP works.
+type fakePacket struct {
+	server *server
+	in     chan []byte
+	done   chan struct{}
+	once   sync.Once
+
+	access   sync.Mutex
+	written  int
+	deadline time.Time
+}
+
+func (p *fakePacket) ReadFrom(b []byte) (int, net.Addr, error) {
+	p.access.Lock()
+	deadline := p.deadline
+	p.access.Unlock()
+	var timeout <-chan time.Time
+	if !deadline.IsZero() {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case d := <-p.in:
+		return copy(b, d), destination.UDPAddr(), nil
+	case <-p.done:
+		return 0, nil, net.ErrClosed
+	case <-timeout:
+		return 0, nil, os.ErrDeadlineExceeded
+	}
+}
+
+func (p *fakePacket) WriteTo(b []byte, _ net.Addr) (int, error) {
+	select {
+	case <-p.done:
+		return 0, net.ErrClosed
+	default:
+	}
+	p.access.Lock()
+	p.written++
+	p.access.Unlock()
+	p.server.access.Lock()
+	echo := p.server.udpOK
+	p.server.access.Unlock()
+	if echo {
+		select {
+		case p.in <- append([]byte(p.server.tag+" "), b...):
+		default:
+		}
+	}
+	return len(b), nil
+}
+
+func (p *fakePacket) wrote() int {
+	p.access.Lock()
+	defer p.access.Unlock()
+	return p.written
+}
+
+func (p *fakePacket) isClosed() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *fakePacket) Close() error {
+	p.once.Do(func() { close(p.done) })
+	return nil
+}
+func (p *fakePacket) LocalAddr() net.Addr { return &net.UDPAddr{} }
+func (p *fakePacket) SetDeadline(t time.Time) error {
+	return p.SetReadDeadline(t)
+}
+func (p *fakePacket) SetReadDeadline(t time.Time) error {
+	p.access.Lock()
+	p.deadline = t
+	p.access.Unlock()
+	return nil
+}
+func (p *fakePacket) SetWriteDeadline(time.Time) error { return nil }
 
 // probe is the runner's check over fake servers: at once, 50 ms for every server that answers.
 func probe(_ context.Context, _ string, detour adapter.Outbound) (time.Duration, error) {
@@ -159,6 +279,7 @@ func (b *testBox) add(tag string, options Options) *Outbound {
 	}
 	o := created.(*Outbound)
 	o.runner.probe = probe
+	o.runner.udpCheck = udpCheck
 	b.manager.outbounds[tag] = o
 	b.groups = append(b.groups, o)
 	return o
