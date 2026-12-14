@@ -284,7 +284,8 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 	case selector.NetworkBack:
 		r.offlineSince = time.Time{}
 	case selector.Recheck:
-		if slices.ContainsFunc(r.machine.Snapshot().Policies, func(p selector.PolicyStatus) bool { return p.State != selector.Silent }) {
+		// The machine's own test (Machine.Handle, Recheck): it starts over unless online with every policy silent.
+		if snap := r.machine.Snapshot(); snap.Offline || slices.ContainsFunc(snap.Policies, func(p selector.PolicyStatus) bool { return p.State != selector.Silent }) {
 			for _, stats := range r.stats {
 				stats.streak = 0 // the model starts every server over
 			}
