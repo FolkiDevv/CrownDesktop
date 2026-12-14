@@ -215,6 +215,8 @@
 
 `autoselector/WarmCutoff.h`, порт `S/autoselector/WarmCutoff.kt` (Crown#142). Ключи `managed_auto_selector` и `managed_auto_whitelist_selector` в `CrownSettings` — id управляемых автовыборов; их пишет клиент, который эти автовыборы создаёт (#32). Для них план ранжирует серверы только по проверкам, сделанным после `CrownQueryAutoState.network_since_ms`; без сессии «Авто» или сети — ни по одной, порядок как в группе. Лишних проверок перед подключением срез не добавляет. Тёплые результаты (`warm`) тех же автовыборов срезает ядро при Start (#28).
 
+**Свой тип автовыбора** (#205, ADR 0013). `autoselector/OwnSelector.h`: ключ `crown_auto_selector` в `CrownSettings` (`true` — включён, по умолчанию выключен) — флаг замеров эпика #201, без переключателя в интерфейсе. С ним `CrownPrepareStart` несёт `crown_auto_selector` и `country_selector_tags` (автовыбор выбранной страны, ключ `servers.country` в `Crown::Managed`), и ядро переводит «Авто», «Авто · белые списки», копию «Авто» в оверлее и страну на тип `crown-auto-selector` (`core/crown/selector/crownauto`). Состояние клиент читает тем же `QueryAutoSelectors`, без изменений. Флаг снимается, когда тип станет основным (#208).
+
 ## Способ подключения
 
 `ui/settings/ConnectionMethod.h`, ADR 0005. Выбор пользователя — ключ `connection_method` в `CrownSettings` (`tun` / `proxy` / `proxy_only`, на чистом профиле `tun`). Состояние Throne (`spmode_vpn`, `spmode_system_proxy`) меняется только через `ConnectionManager::setTun` / `setSystemProxy`.
