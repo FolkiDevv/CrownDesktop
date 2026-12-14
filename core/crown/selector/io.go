@@ -47,12 +47,12 @@ type NetworkLost struct{}
 // NetworkBack: the same physical network is available again. The health stays: no bad result was taken meanwhile.
 type NetworkBack struct{}
 
-// NetworkChanged: another physical network (the event also means it is available). Every server becomes Untested;
-// the latencies only order them.
+// NetworkChanged: another physical network (the event also means it is available; send NetworkLost after it when it is
+// not). Every server becomes Untested; the latencies only order them.
 type NetworkChanged struct{}
 
 // Woke: the device woke from sleep. Results from before the sleep are stale, whatever the clock says: it is handled as
-// NetworkChanged.
+// NetworkChanged, so it also means the network is available. Send NetworkLost after it when it is not.
 type Woke struct{}
 
 // PreferTier: the tier Tier (an index of PolicyConfig.Tiers) goes first in Policy, the others follow in their order.
