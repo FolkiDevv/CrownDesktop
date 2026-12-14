@@ -106,6 +106,10 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
   marks the next run (`--reconnect stuck|each|never`).
 - **s8 turns the adapter off**: `vm-run` keeps working (VMBus); the relay listens on all addresses, so the servers
   come back with the address.
+- **s5 waits for the return to the ordinary tier** within `--settle`. The current type takes 79-413 s for it, so
+  give s5 `--settle 600`, or most of its runs end in "did not come back".
+- **Do not edit `run.sh` while it runs**: bash reads the script as it goes, and a rewrite breaks the run at its
+  copy-back step. The data stays in `C:\testvm\measure-out\<stamp>` in the VM; copy it out with `vm-copy -FromGuest`.
 
 ## Telemetry dev stack (crown-telemetry)
 
