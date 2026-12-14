@@ -87,6 +87,11 @@ type Conn struct {
 	// Closed is when a CloseConns closed it; ClosedAt is valid only when Closed.
 	Closed   bool
 	ClosedAt time.Duration
+	// UDP: a UDP flow. CloseConns and MoveUDP move it to the server for UDP instead of closing it; Moves are the times
+	// it moved, From the servers it left.
+	UDP   bool
+	Moves []time.Duration
+	From  []string
 }
 
 // Entry is one line of the journal.
@@ -130,6 +135,7 @@ type Sim struct {
 	start     time.Time
 	now       time.Duration
 	servers   map[string]Behavior
+	udp       map[string]Behavior
 	networkUp bool
 	queue     []pending
 	seq       int
@@ -151,7 +157,7 @@ func New(cfg selector.Config, servers map[string]Behavior) (*Sim, error) {
 		servers = map[string]Behavior{}
 	}
 	s := &Sim{
-		M: m, start: Start, servers: servers, networkUp: true,
+		M: m, start: Start, servers: servers, udp: map[string]Behavior{}, networkUp: true,
 		probes: map[selector.ProbeID]bool{}, states: map[string]selector.State{},
 	}
 	for _, p := range cfg.Policies {
@@ -180,6 +186,9 @@ func (s *Sim) Do(at time.Duration, f func()) {
 
 // SetBehavior changes how server answers from now on.
 func (s *Sim) SetBehavior(server string, b Behavior) { s.servers[server] = b }
+
+// SetUDP sets how the UDP of server answers the UDP checks from now on; without it the UDP answers in 50 ms.
+func (s *Sim) SetUDP(server string, b Behavior) { s.udp[server] = b }
 
 // Blip: the physical network drops at from and comes back at to; the Crown core reports each lag later. While it is
 // down, every check and dial fails at once.
@@ -281,10 +290,61 @@ func (s *Sim) apply(a selector.Action) {
 	case selector.CloseConns:
 		for _, c := range s.Conns {
 			if c.Policy == a.Policy && c.Server == a.Server && !c.Closed {
-				c.Closed, c.ClosedAt = true, s.now
+				if !c.UDP || !s.move(c) {
+					c.Closed, c.ClosedAt = true, s.now
+				}
 			}
 		}
+	case selector.MoveUDP:
+		for _, c := range s.Conns {
+			if c.UDP && c.Policy == a.Policy && c.Server == a.Server && !c.Closed {
+				s.move(c)
+			}
+		}
+	case selector.CheckUDP:
+		r := s.udpReply(a.Server)
+		done := selector.UDPChecked{Server: a.Server, Works: r.OK && r.Latency <= a.Timeout, Started: s.Time(s.now)}
+		after := r.Latency
+		if r.Hang || (r.OK && r.Latency > a.Timeout) {
+			after, done.Works = a.Timeout, false
+		} else if !r.OK {
+			after = time.Millisecond
+		}
+		s.Do(s.now+after, func() { s.handle(done) })
 	}
+}
+
+// move moves the UDP flow c to the server for UDP of its policy; false when that is its own server.
+func (s *Sim) move(c *Conn) bool {
+	to := s.M.ForUDP(c.Policy)
+	if to == c.Server || to == "" {
+		return false
+	}
+	c.From = append(c.From, c.Server)
+	c.Moves = append(c.Moves, s.now)
+	c.Server = to
+	return true
+}
+
+func (s *Sim) udpReply(server string) Reply {
+	if !s.networkUp {
+		return Reply{}
+	}
+	if b := s.udp[server]; b != nil {
+		return b(s.now)
+	}
+	return Reply{OK: true, Latency: 50 * time.Millisecond}
+}
+
+// UDPChecks counts the UDP checks of server started in [from, to); "" counts every server.
+func (s *Sim) UDPChecks(server string, from, to time.Duration) int {
+	n := 0
+	for _, e := range s.Journal {
+		if a, ok := e.Action.(selector.CheckUDP); ok && (server == "" || a.Server == server) && e.At >= from && e.At < to {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Sim) reply(server string) Reply {
@@ -303,6 +363,13 @@ func (s *Sim) Open(policy string) *Conn { return s.OpenOn(policy, s.M.Selected(p
 // OpenOn opens a connection of policy through server, now: one a retry left on a backup.
 func (s *Sim) OpenOn(policy, server string) *Conn {
 	c := &Conn{Policy: policy, Server: server, Opened: s.now}
+	s.Conns = append(s.Conns, c)
+	return c
+}
+
+// OpenUDP opens a UDP flow of policy through its server for UDP, now.
+func (s *Sim) OpenUDP(policy string) *Conn {
+	c := &Conn{Policy: policy, Server: s.M.ForUDP(policy), Opened: s.now, UDP: true}
 	s.Conns = append(s.Conns, c)
 	return c
 }

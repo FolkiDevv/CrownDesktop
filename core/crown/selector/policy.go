@@ -55,6 +55,8 @@ type policy struct {
 	// pending are the failed servers whose connections wait to be closed, with the start of their failure. They close
 	// once the selected server has answered after that: the network works, the server does not.
 	pending map[*server]time.Time
+	// udpPending are the servers whose UDP broke: their UDP flows wait to move to another server.
+	udpPending map[*server]bool
 	// kick: check the selected server and the backups now (Start, the network is back).
 	kick bool
 	// watchAt is the next watch round in Running.
@@ -189,6 +191,7 @@ func (p *policy) evaluate() bool {
 		p.ep = nil
 	}
 	p.flush()
+	p.flushUDP()
 	return p.state != before || p.selected != selected
 }
 
@@ -226,6 +229,55 @@ func (p *policy) flush() {
 	for _, s := range closing {
 		delete(p.pending, s)
 		p.m.emit(CloseConns{Policy: p.tag, Server: s.tag})
+	}
+}
+
+// forUDP is the server for the new UDP flows (Machine.ForUDP).
+func (p *policy) forUDP() *server {
+	sel := p.selected
+	if sel.udp != UDPBroken {
+		return sel
+	}
+	if s := p.best(p.members, func(s *server) bool {
+		return s.udp != UDPBroken && (s.state == Working || s.state == Recovering)
+	}, func(a, b *server) int {
+		return cmp.Or(cmp.Compare(udpRank[a.udp], udpRank[b.udp]), p.choiceOrder(a, b))
+	}); s != nil {
+		return s
+	}
+	return sel
+}
+
+var udpRank = [...]int{UDPWorks: 0, UDPUnknown: 1, UDPBroken: 2}
+
+// udpBroke: the UDP of s was found broken. Its UDP flows wait to move to another server (flushUDP).
+func (p *policy) udpBroke(s *server) {
+	if p.udpPending == nil {
+		p.udpPending = map[*server]bool{}
+	}
+	p.udpPending[s] = true
+}
+
+// flushUDP moves the UDP flows of the servers whose UDP is broken, once another server takes the new UDP flows. A server
+// whose UDP works again, or was forgotten, keeps its flows.
+func (p *policy) flushUDP() {
+	if len(p.udpPending) == 0 {
+		return
+	}
+	target := p.forUDP()
+	var moving []*server
+	for s := range p.udpPending {
+		switch {
+		case s.udp != UDPBroken:
+			delete(p.udpPending, s)
+		case target != s && target.udp != UDPBroken:
+			moving = append(moving, s)
+		}
+	}
+	slices.SortFunc(moving, func(a, b *server) int { return a.index - b.index })
+	for _, s := range moving {
+		delete(p.udpPending, s)
+		p.m.emit(MoveUDP{Policy: p.tag, Server: s.tag})
 	}
 }
 
