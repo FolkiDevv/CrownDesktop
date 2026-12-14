@@ -55,7 +55,8 @@ type probe struct {
 	server  *server
 	started time.Time
 	class   class
-	prev    time.Time // lastProbe of the server before this check, restored when it is cancelled
+	timeout time.Duration // the deadline of the check (Machine.deadline)
+	prev    time.Time     // lastProbe of the server before this check, restored when it is cancelled
 }
 
 // want is a check a part of the model asks for.
@@ -81,7 +82,13 @@ type Machine struct {
 	// that started before then says nothing about the server.
 	down bool
 	upAt time.Time
-	out  []Action
+	// starts are the times of the checks started within the last minute, for Params.SilentChecksPerMinute; capped:
+	// the cap held a check back in the last plan.
+	starts []time.Time
+	capped bool
+	// slowedAt is the last time a server confirmed that the network grew slower (server.slowedAt).
+	slowedAt time.Time
+	out      []Action
 }
 
 // New builds a machine in «Старт». Send it an event (Tick) at once: the first actions check the selected servers and
@@ -152,7 +159,11 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 	case ProbeDone:
 		if pr := m.probes[e.ID]; pr != nil {
 			m.finish(pr)
-			m.record(pr.server, result{good: e.OK, latency: e.Latency, started: pr.started})
+			if !e.OK {
+				m.failed(pr, !m.now.Before(pr.started.Add(pr.timeout)))
+				break
+			}
+			m.record(pr.server, result{good: true, latency: e.Latency, took: m.now.Sub(pr.started), started: pr.started})
 		}
 	case DialFailed:
 		if s := m.byTag[e.Server]; s != nil {
@@ -231,7 +242,7 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 		}
 	}
 	for _, pr := range m.probes {
-		consider(pr.started.Add(m.p.ProbeTimeout + probeGrace))
+		consider(pr.started.Add(pr.timeout + probeGrace))
 	}
 	for _, s := range m.servers {
 		if !s.udpCheck.IsZero() {
@@ -251,6 +262,9 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 		if !p.udpRetryAt.IsZero() && len(p.udpRetry()) > 0 {
 			consider(p.udpRetryAt)
 		}
+	}
+	if m.capped && len(m.starts) > 0 {
+		consider(m.starts[0].Add(time.Minute))
 	}
 	for _, s := range m.servers {
 		if due, has := m.backgroundDue(s); has {
@@ -308,6 +322,9 @@ func (m *Machine) record(s *server, r result) {
 	}
 	if from := s.record(&m.p, m.now, r); s.state != from {
 		m.changed(s)
+	}
+	if s.slowedAt.After(m.slowedAt) {
+		m.slowedAt = s.slowedAt
 	}
 }
 
@@ -369,7 +386,7 @@ func (m *Machine) started(t time.Time) time.Time {
 func (m *Machine) expire() {
 	var late []*probe
 	for _, pr := range m.probes {
-		if !m.now.Before(pr.started.Add(m.p.ProbeTimeout + probeGrace)) {
+		if !m.now.Before(pr.started.Add(pr.timeout + probeGrace)) {
 			late = append(late, pr)
 		}
 	}
@@ -377,7 +394,7 @@ func (m *Machine) expire() {
 	for _, pr := range late {
 		m.finish(pr)
 		m.emit(Cancel{ID: pr.id})
-		m.record(pr.server, result{started: pr.started})
+		m.failed(pr, true)
 	}
 	// A UDP check is to be reported within its timeout: one silent past it is lost, and found nothing.
 	for _, s := range m.servers {
@@ -449,6 +466,29 @@ func (m *Machine) planUDP() {
 	}
 }
 
+// failed records a check of pr that failed; timedOut: it did not answer within its deadline. A doubtful server that
+// missed a deadline of its own is not failed by it unless another server answered quickly since the doubt: with no
+// such proof the whole network may only have grown slower, so the server is checked once more with the whole
+// ProbeTimeout.
+func (m *Machine) failed(pr *probe, timedOut bool) {
+	s := pr.server
+	if timedOut && s.state == Doubtful && pr.timeout < m.p.ProbeTimeout && !m.quickSince(s, s.failedAt) {
+		s.slow = true
+		return
+	}
+	m.record(s, result{started: pr.started})
+}
+
+// quickSince reports whether a server other than s answered a check quickly after t.
+func (m *Machine) quickSince(s *server, t time.Time) bool {
+	for _, x := range m.servers {
+		if x != s && x.lastQuick.After(t) {
+			return true
+		}
+	}
+	return false
+}
+
 // settle lets the policies react until nothing changes, then starts the checks they and the health want.
 func (m *Machine) settle() {
 	for range 8 {
@@ -468,6 +508,7 @@ func (m *Machine) settle() {
 // plan starts the checks: urgent first, then the watch, then the background, within the slots. An urgent check that
 // finds no slot takes one from a background check in flight.
 func (m *Machine) plan() {
+	m.capped = false
 	if m.down {
 		return
 	}
@@ -493,9 +534,14 @@ func (m *Machine) plan() {
 		}
 	}
 	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
+	quiet := m.quiet()
 	var waved []*episode
 	for _, w := range wants {
 		if w.server.probe == nil {
+			if quiet && !m.underCap() {
+				m.capped = true
+				continue
+			}
 			if !m.slot(w.class) && !(w.class == urgent && m.yield()) {
 				continue
 			}
@@ -577,12 +623,14 @@ func (m *Machine) selectedByAny(s *server) bool {
 
 func (m *Machine) start(s *server, c class) {
 	m.lastID++
-	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, prev: s.lastProbe}
+	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, timeout: m.deadline(s), prev: s.lastProbe}
+	m.trimStarts()
+	m.starts = append(m.starts, m.now)
 	m.probes[pr.id] = pr
 	s.probe = pr
 	s.lastProbe = m.now
 	s.stalled = false
-	m.emit(Probe{ID: pr.id, Server: s.tag, Timeout: m.p.ProbeTimeout, Urgent: c == urgent})
+	m.emit(Probe{ID: pr.id, Server: s.tag, Timeout: pr.timeout, Urgent: c == urgent})
 }
 
 // finish forgets a check whose result came.
@@ -614,3 +662,41 @@ func (m *Machine) sortedProbes() []*probe {
 }
 
 func (m *Machine) emit(a Action) { m.out = append(m.out, a) }
+
+// deadline is how long a check of s may take. A server that works or is doubtful, and whose checks answered in this
+// network, gets ProbeTimeoutFactor times how long they take, within ProbeTimeoutMin and ProbeTimeout: a hung server is
+// noticed in its own deadline. The others get ProbeTimeout: a server never measured here, and a failed or recovering
+// one, so a network that grew slower as a whole is not taken for dead servers and their checks still answer. A doubtful
+// server whose short check timed out without proof that the network answers (slow) gets ProbeTimeout too, and so does
+// a server that last answered before the network grew slower (Machine.slowedAt): its took is from before.
+func (m *Machine) deadline(s *server) time.Duration {
+	if s.took <= 0 || s.slow || s.lastGood.Before(m.slowedAt) || (s.state != Working && s.state != Doubtful) {
+		return m.p.ProbeTimeout
+	}
+	return min(max(time.Duration(m.p.ProbeTimeoutFactor)*s.took, m.p.ProbeTimeoutMin), m.p.ProbeTimeout)
+}
+
+// quiet reports whether every policy is in Silent: then the checks keep within Params.SilentChecksPerMinute.
+func (m *Machine) quiet() bool {
+	for _, p := range m.policies {
+		if p.state != Silent {
+			return false
+		}
+	}
+	return true
+}
+
+// underCap reports whether another check fits in Params.SilentChecksPerMinute.
+func (m *Machine) underCap() bool {
+	m.trimStarts()
+	return len(m.starts) < m.p.SilentChecksPerMinute
+}
+
+// trimStarts forgets the starts older than a minute.
+func (m *Machine) trimStarts() {
+	cut := 0
+	for cut < len(m.starts) && !m.now.Before(m.starts[cut].Add(time.Minute)) {
+		cut++
+	}
+	m.starts = m.starts[cut:]
+}

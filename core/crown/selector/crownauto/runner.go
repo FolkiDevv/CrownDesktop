@@ -64,7 +64,7 @@ func (h *hub) runner(ctx context.Context, logger log.ContextLogger, options *Opt
 		RefreshInterval: key.refresh,
 		Tolerance:       time.Duration(key.tolerance) * time.Millisecond,
 	}
-	r := newRunner(ctx, logger, key.link, params, warmURLTest, time.Now)
+	r := newRunner(ctx, logger, key.link, params, firstByteURLTest, time.Now)
 	h.runners[key] = r
 	return r
 }

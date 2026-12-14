@@ -13,8 +13,8 @@ const (
 	// Start: the selection follows the saved order; the selected server and the backups are checked at once. Also
 	// after a change of network or a wake, until the selected server has a result.
 	Start State = iota
-	// Running («Работа»): the selected server works. It and the best backup of each tier are checked every
-	// WatchInterval, unless they just answered; the others are refreshed in the background.
+	// Running («Работа»): the selected server works. It is checked every WatchInterval and the best backup of each tier
+	// every SpareInterval, unless they just answered; the others are refreshed in the background.
 	Running
 	// Checking («Проверка»): the selected server is doubtful. It is checked again and the backups at the same time; the
 	// selection holds, for one check at most.
@@ -69,6 +69,9 @@ type policy struct {
 	silent      bool
 	silentAt    time.Time
 	silentPause time.Duration
+	// confirmFrom: in Silent another server answered after the selected one failed, first at this time. The selection
+	// waits for a check of its own that started since then.
+	confirmFrom time.Time
 }
 
 // episode is one run of waves.
@@ -137,6 +140,7 @@ func (p *policy) evaluate() bool {
 	before, selected := p.state, p.selected
 	if m.down {
 		p.state = Offline
+		p.confirmFrom = time.Time{}
 		return p.state != before
 	}
 	sel := p.selected
@@ -158,7 +162,20 @@ func (p *policy) evaluate() bool {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
-		if s := p.freshBackup(); s != nil {
+		// Back from «Никто не отвечает»: the first answer of another server does not move the selection there and back.
+		// The selected server is checked again first (plan), and the selection moves only when that check fails too.
+		fresh := p.freshBackup()
+		if p.state == Silent {
+			if fresh == nil {
+				p.confirmFrom = time.Time{}
+			} else if p.confirmFrom.IsZero() {
+				p.confirmFrom = m.now
+			}
+			if sel.probe != nil || (fresh != nil && sel.lastProbe.Before(p.confirmFrom)) {
+				break
+			}
+		}
+		if s := fresh; s != nil {
 			p.answers()
 			if p.ep != nil {
 				p.ep.failover, p.ep.deep = true, false
@@ -191,6 +208,9 @@ func (p *policy) evaluate() bool {
 	// Done once its checks are in; in Start it waits for the selected server's first result.
 	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
+	}
+	if p.state != Silent {
+		p.confirmFrom = time.Time{}
 	}
 	p.flush()
 	p.flushUDP()
@@ -320,7 +340,12 @@ func (p *policy) freshBackup() *server {
 func (p *policy) better() (*server, Reason) {
 	m, sel := p.m, p.selected
 	if sel.state == Recovering {
-		if s := p.best(p.members, func(s *server) bool { return s.state == Working }, p.choiceOrder); s != nil {
+		// To a server that did not fail since the selected one did, and not to a lower tier: when every server comes back
+		// at once, the one that finishes recovering first would take the selection for a moment.
+		rank := p.rank(sel)
+		if s := p.best(p.members, func(s *server) bool {
+			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt)
+		}, p.choiceOrder); s != nil {
 			return s, ReasonBetter
 		}
 		return nil, ""
@@ -416,16 +441,26 @@ func (p *policy) plan(wants []want) []want {
 	case Running:
 		if !now.Before(p.watchAt) {
 			p.watchAt = now.Add(m.p.WatchInterval)
-			for _, s := range append([]*server{p.selected}, p.backups(1)...) {
+			// The best backup of each tier is watched only every SpareInterval: the first wave of «Проверка» checks it
+			// again anyway when the selected server is doubtful.
+			for i, s := range append([]*server{p.selected}, p.backups(1)...) {
+				interval := m.p.WatchInterval
+				if i > 0 {
+					interval = m.p.SpareInterval
+				}
 				// Not again when traffic just confirmed it, or a check of it started within the interval (another
 				// policy's, or a wave's).
-				recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < m.p.WatchInterval }
+				recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < interval }
 				if !recent(s.lastProbe) && !recent(s.lastTraffic) {
 					add(s, watch, nil)
 				}
 			}
 		}
 	case Silent:
+		// The check the selection waits for in evaluate.
+		if !p.confirmFrom.IsZero() && p.selected.probe == nil && p.selected.lastProbe.Before(p.confirmFrom) {
+			wants = append(wants, want{server: p.selected, class: urgent})
+		}
 		if !now.Before(p.silentAt) {
 			p.ep = newEpisode(p.selected.failedAt)
 			p.ep.round = true

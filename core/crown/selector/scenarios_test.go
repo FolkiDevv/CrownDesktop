@@ -43,9 +43,9 @@ func TestWhitelistsMidSessionMoveInOneRound(t *testing.T) {
 
 // The same, with the «Авто» watcher putting the servers for whitelists first: the selection goes up to the server that
 // answered after the change at once, without closing anything; the connections of the hung server close once its
-// failure is confirmed.
+// failure is confirmed. The verdict comes before the watch notices the hung server: within its first deadline.
 func TestWhitelistsPreferredMoveUpWithoutClosing(t *testing.T) {
-	const onset, verdict = 15 * time.Minute, 15*time.Minute + time.Second
+	const onset, verdict = 15 * time.Minute, 15*time.Minute + 500*time.Millisecond
 	ordinary := names("o", 30)
 	servers := map[string]sim.Behavior{}
 	for _, o := range ordinary {
@@ -258,17 +258,17 @@ func TestWakeTreatsOldResultsAsStale(t *testing.T) {
 	require(t, s, ok && at-sleep-time.Second <= params.ProbeTimeout+100*ms, "o2 at %v", at)
 }
 
-// «Работа»: the selected server and the best backup of each tier are checked every watch interval; a server that
-// traffic just confirmed is not.
+// «Работа»: the selected server is checked every watch interval, the best backup of each tier every spare interval; a
+// server that traffic just confirmed is not.
 func TestRunningWatchesTheSelectionAndOneBackupPerTier(t *testing.T) {
 	s := newSim(t, auto(names("o", 3), []string{"w1", "w2"}), map[string]sim.Behavior{"w2": sim.Answers(300 * ms)})
 	s.Run(time.Minute)
-	for _, server := range []string{"o1", "o2", "w1"} {
+	for server, interval := range map[string]time.Duration{"o1": params.WatchInterval, "o2": params.SpareInterval, "w1": params.SpareInterval} {
 		probes := probesOf(s, server)
 		for i := 1; i < len(probes); i++ {
-			require(t, s, probes[i]-probes[i-1] == params.WatchInterval, "%s checked at %v", server, probes)
+			require(t, s, probes[i]-probes[i-1] == interval, "%s checked at %v", server, probes)
 		}
-		require(t, s, len(probes) >= 11, "%s checked %d times in a minute", server, len(probes))
+		require(t, s, len(probes) >= int(time.Minute/interval)-1, "%s checked %d times in a minute", server, len(probes))
 	}
 	for _, server := range []string{"o3", "w2"} {
 		require(t, s, len(probesOf(s, server)) == 1, "%s checked at %v", server, probesOf(s, server))
