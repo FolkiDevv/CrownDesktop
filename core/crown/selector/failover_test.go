@@ -401,3 +401,20 @@ func TestRecheckWhileNobodyAnswersKeepsTheCap(t *testing.T) {
 		}
 	}
 }
+
+// A healthy selected server on a lossy path answers two checks in a row too late (the live s7: 1.0 s and 1.5 s
+// missed while the others answered). The selection may leave it, but its connections stay: a missed short deadline
+// may be a lost packet, and its next check, with the whole ProbeTimeout, answers.
+func TestLateAnswersCloseNothing(t *testing.T) {
+	for onset := 2 * time.Minute; onset < 2*time.Minute+params.WatchInterval; onset += 250 * ms {
+		s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+			"o1": lateFrom(80*ms, onset, onset+3*time.Second, func(time.Duration) time.Duration { return 1700 * ms }),
+			"o2": sim.Answers(90 * ms),
+			"o3": sim.Answers(120 * ms),
+		})
+		openOn(s, "auto", onset-time.Second, 3)
+		s.Run(onset + time.Minute)
+
+		require(t, s, len(closedOn(s, "o1")) == 0, "onset %v: connections of o1 closed", onset)
+	}
+}

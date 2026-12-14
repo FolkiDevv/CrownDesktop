@@ -82,7 +82,8 @@ type server struct {
 	// answer of a connection.
 	lastGood, lastBad, lastTraffic time.Time
 	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works.
-	failedAt time.Time
+	// sureAt is the last bad result that no lost packet explains (result.sure).
+	failedAt, sureAt time.Time
 	// streak is the good results in a row.
 	streak int
 	// pause is the pause before the next check of a failed server; retryAt is when it is due.
@@ -111,6 +112,7 @@ type failure struct {
 	state             ServerState
 	changedAt         time.Time
 	lastBad, failedAt time.Time
+	sureAt            time.Time
 	streak            int
 	pause             time.Duration
 	retryAt           time.Time
@@ -121,7 +123,7 @@ func (s *server) remember(now time.Time, window time.Duration) {
 	if s.before != nil && now.Sub(s.beforeAt) <= window {
 		return
 	}
-	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.streak, s.pause, s.retryAt}
+	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt, s.streak, s.pause, s.retryAt}
 	s.beforeAt = now
 }
 
@@ -132,7 +134,7 @@ func (s *server) takeBack(now time.Time, window time.Duration) bool {
 	if f == nil || now.Sub(s.beforeAt) > window {
 		return false
 	}
-	s.state, s.changedAt, s.lastBad, s.failedAt = f.state, f.changedAt, f.lastBad, f.failedAt
+	s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt = f.state, f.changedAt, f.lastBad, f.failedAt, f.sureAt
 	s.streak, s.pause, s.retryAt = f.streak, f.pause, f.retryAt
 	return true
 }
@@ -143,6 +145,9 @@ type result struct {
 	latency time.Duration // of a good check; zero for traffic
 	took    time.Duration // how long a good check took, from its start to its result; zero for traffic
 	started time.Time
+	// sure: a failure no lost packet explains: a refusal, a check that missed the whole ProbeTimeout, a failed dial. A
+	// missed short deadline may be a lost SYN on a healthy server.
+	sure bool
 }
 
 // record applies r at now and returns the state before. It is the transition table of «Сервер» in ADR 0013.
@@ -194,6 +199,9 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 		return from
 	}
 	s.lastBad = now
+	if r.sure {
+		s.sureAt = now
+	}
 	s.streak = 0
 	switch s.state {
 	case Untested:

@@ -235,7 +235,9 @@ func (p *policy) choose(s *server, why Reason) {
 	}
 }
 
-// flush closes the connections of the failed servers once the selected server answered after their failure.
+// flush closes the connections of the failed servers once the selected server answered after their failure, and the
+// failure is sure (server.sureAt): a healthy server on a lossy path that missed two short deadlines keeps its
+// connections, and answers its next check with the whole ProbeTimeout.
 func (p *policy) flush() {
 	sel := p.selected
 	if len(p.pending) == 0 || (sel.state != Working && sel.state != Recovering) {
@@ -243,7 +245,7 @@ func (p *policy) flush() {
 	}
 	var closing []*server
 	for s, failedAt := range p.pending {
-		if s != sel && sel.lastGood.After(failedAt) {
+		if s != sel && sel.lastGood.After(failedAt) && !s.sureAt.Before(failedAt) {
 			closing = append(closing, s)
 		}
 	}

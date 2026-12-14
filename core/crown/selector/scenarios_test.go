@@ -34,8 +34,11 @@ func TestWhitelistsMidSessionMoveInOneRound(t *testing.T) {
 			require(t, s, !passed(s, "auto", S.Searching, S.Silent), "went silent")
 			probes := s.Probes(onset, at+time.Millisecond)
 			require(t, s, probes <= 10, "%d checks to move, want 10 at most whatever the group", probes)
+			// Its connections close once the failure is sure: its retry misses the whole ProbeTimeout too.
 			closed := closedOn(s, "o1")
-			require(t, s, len(closed) == 3 && closed[0].ClosedAt == at, "connections of o1 closed: %d at %v", len(closed), at)
+			sure := at + params.RetryPause + params.ProbeTimeout + 10*ms
+			require(t, s, len(closed) == 3 && closed[0].ClosedAt > at && closed[0].ClosedAt <= sure,
+				"connections of o1 closed: %d, want after %v by %v", len(closed), at, sure)
 			require(t, s, len(s.Selections("auto")) == 1, "selections: %v", s.Selections("auto"))
 		})
 	}

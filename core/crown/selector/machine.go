@@ -167,7 +167,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case DialFailed:
 		if s := m.byTag[e.Server]; s != nil {
-			m.record(s, result{started: m.started(e.Started)})
+			m.record(s, result{started: m.started(e.Started), sure: true})
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
@@ -175,6 +175,11 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			m.record(s, result{good: true, started: m.now})
 		}
 	case ConnStalled:
+		// Traffic of a failed server that was silent already when its checks began to fail: no lost packet explains
+		// that, so the failure is sure and its connections may close (flush).
+		if s := m.byTag[e.Server]; s != nil && !m.down && s.state == Down && !m.started(e.Since).After(s.failedAt) {
+			s.sureAt = m.now
+		}
 		// A failed server waits for its pause: a stall does not check it again. A result after the silence began says
 		// what the check would.
 		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
@@ -489,7 +494,7 @@ func (m *Machine) failed(pr *probe, timedOut bool) {
 		s.slow = true
 		return
 	}
-	m.record(s, result{started: pr.started})
+	m.record(s, result{started: pr.started, sure: !timedOut || pr.timeout >= m.p.ProbeTimeout})
 }
 
 // quickSince reports whether a server other than s answered a check quickly after t.
