@@ -214,15 +214,14 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			}
 		}
 	case NetworkChanged, Woke:
-		m.cancelAll()
-		m.down = false
-		m.upAt = m.now
-		for _, s := range m.servers {
-			s.reset(m.now)
+		m.startOver()
+	case Recheck:
+		if m.down || !m.quiet() {
+			m.startOver()
+			break
 		}
 		for _, p := range m.policies {
-			p.pending, p.udpPending = nil, nil
-			p.start()
+			p.silentAt = m.now
 		}
 	case PreferTier:
 		if p := m.byPolicy[e.Policy]; p != nil {
@@ -232,6 +231,20 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 	m.expire()
 	m.settle()
 	return m.out
+}
+
+// startOver: a new network, every server untested.
+func (m *Machine) startOver() {
+	m.cancelAll()
+	m.down = false
+	m.upAt = m.now
+	for _, s := range m.servers {
+		s.reset(m.now)
+	}
+	for _, p := range m.policies {
+		p.pending, p.udpPending = nil, nil
+		p.start()
+	}
 }
 
 // Next is when the machine wants a Tick; ok is false when it waits for events only.

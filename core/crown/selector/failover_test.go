@@ -357,3 +357,47 @@ func TestWatchKeepsItsPaceAfterTraffic(t *testing.T) {
 		require(t, s, ok && at-answered <= limit, "traffic at %v: on o2 at %v, want within %v", answered, at, limit)
 	}
 }
+
+// The client asks to check again while nobody answers (the GUI does after 1, 2, 4… minutes of NoAnswer), with 30
+// servers and the copy for whitelists: the request starts a round, within the cap, instead of starting every server
+// over. The cap holds through the outage, and when the network comes back nothing moves and nothing closes.
+func TestRecheckWhileNobodyAnswersKeepsTheCap(t *testing.T) {
+	const down = time.Minute
+	for _, back := range []time.Duration{20*time.Minute + 3*sec, 20*time.Minute + 41*sec, 21*time.Minute + 17*sec} {
+		ordinary, whitelist := names("o", 30), names("w", 2)
+		servers := map[string]sim.Behavior{}
+		for _, tag := range append(append([]string{}, ordinary...), whitelist...) {
+			servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: down, Then: sim.Hangs()},
+				sim.Phase{From: back, Then: sim.Answers(100 * ms)})
+		}
+		cfg := S.Config{Policies: []S.PolicyConfig{
+			{Tag: "auto", Tiers: [][]string{ordinary, whitelist}},
+			{Tag: "copy", Tiers: [][]string{whitelist, ordinary}},
+		}}
+		s := newSim(t, cfg, servers)
+		for _, at := range []time.Duration{4, 5, 7, 11, 19} {
+			s.At(at*time.Minute, S.Recheck{})
+		}
+		for at := back + 2*sec; at < back+time.Minute; at += 2 * sec {
+			s.Do(at, func() { s.Open("auto"); s.Open("copy") })
+		}
+		s.Run(back + 3*time.Minute)
+
+		starts := probesOfAll(s)
+		for from := down + 3*time.Minute; from+time.Minute <= back; from += 5 * sec {
+			n := 0
+			for _, at := range starts {
+				if at >= from && at < from+time.Minute {
+					n++
+				}
+			}
+			require(t, s, n <= params.SilentChecksPerMinute, "back at %v: %d checks in the minute from %v", back, n, from)
+		}
+		for _, tag := range []string{"auto", "copy"} {
+			require(t, s, len(s.Selections(tag)) == 0, "back at %v: %s moved: %v", back, tag, s.Selections(tag))
+		}
+		for _, c := range s.Closed() {
+			require(t, s, c.Opened < down, "back at %v: a connection opened at %v through %s closed", back, c.Opened, c.Server)
+		}
+	}
+}

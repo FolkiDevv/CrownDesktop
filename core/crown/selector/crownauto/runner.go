@@ -247,12 +247,12 @@ func (r *runner) handle(ev selector.Event) {
 	}
 }
 
-// recheck checks every server again (NetworkChanged), unless there is no network.
+// recheck checks every server again (selector.Recheck), unless there is no network.
 func (r *runner) recheck() {
 	r.access.Lock()
 	var after []func()
 	if r.offlineSince.IsZero() {
-		after = r.handleLocked(selector.NetworkChanged{})
+		after = r.handleLocked(selector.Recheck{})
 	}
 	r.access.Unlock()
 	for _, f := range after {
@@ -283,6 +283,12 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 		}
 	case selector.NetworkBack:
 		r.offlineSince = time.Time{}
+	case selector.Recheck:
+		if slices.ContainsFunc(r.machine.Snapshot().Policies, func(p selector.PolicyStatus) bool { return p.State != selector.Silent }) {
+			for _, stats := range r.stats {
+				stats.streak = 0 // the model starts every server over
+			}
+		}
 	case selector.NetworkChanged, selector.Woke:
 		r.offlineSince = time.Time{}
 		for _, stats := range r.stats {
