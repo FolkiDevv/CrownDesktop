@@ -60,6 +60,20 @@ func TestTrafficTellsASilentServerFromASilentAddress(t *testing.T) {
 	if _, kept := tr.servers["a"]; kept {
 		t.Fatal("a server without connections is still watched")
 	}
+	tr.remove(u)
+
+	// A server that answers TCP and drops UDP: its silent UDP flow is reported, its answered TCP is not.
+	tcp, flow := tr.add("c", false), tr.add("c", true)
+	at(30 * time.Second)
+	flow.wrote()
+	tcp.wrote()
+	at(31 * time.Second)
+	tcp.read()
+	at(30*time.Second + stallAfter)
+	stalls = tr.stalls()
+	if len(stalls) != 1 || stalls[0].Server != "c" || !stalls[0].UDP {
+		t.Fatalf("the silent UDP of a server whose TCP answers: %+v", stalls)
+	}
 }
 
 // flowReader reads a UDP flow in the background and gives the server code of every answer.

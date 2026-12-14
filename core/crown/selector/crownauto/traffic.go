@@ -27,7 +27,8 @@ const (
 
 // traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
 // on any connection of its server, for stallAfter, the server is silent (selector.ConnStalled). A connection that waits
-// while another of its server gets answers is a silent address, not a silent server: nothing is reported.
+// while another of its server gets answers is a silent address, not a silent server: nothing is reported. UDP counts
+// apart: a UDP flow waits on the server's UDP answers only, since a server can carry TCP and drop UDP.
 type traffic struct {
 	now func() time.Time
 	// after is stallAfter, every is scanEvery: tests shorten them.
@@ -39,8 +40,9 @@ type traffic struct {
 
 type serverTraffic struct {
 	tag string
-	// lastRead is the time (unix nanoseconds) of the last answer on any connection of the server.
-	lastRead atomic.Int64
+	// lastRead is the time (unix nanoseconds) of the last answer on any connection of the server, lastUDPRead on any UDP
+	// flow.
+	lastRead, lastUDPRead atomic.Int64
 	// Under traffic.access: the open connections, and when the server was last reported silent.
 	conns    map[*track]struct{}
 	reported time.Time
@@ -119,7 +121,11 @@ func (tr *track) wrote() {
 func (tr *track) read() {
 	now := tr.t.now().UnixNano()
 	tr.waitSince.Store(0)
-	tr.server.Load().lastRead.Store(now)
+	s := tr.server.Load()
+	s.lastRead.Store(now)
+	if tr.udp {
+		s.lastUDPRead.Store(now)
+	}
 }
 
 // stalls are the servers silent now: a connection of the server has waited for stallAfter, and no connection of the
@@ -133,7 +139,7 @@ func (t *traffic) stalls() []selector.ConnStalled {
 		if !s.reported.IsZero() && now.Sub(s.reported) < t.after {
 			continue
 		}
-		lastRead := s.lastRead.Load()
+		lastRead, lastUDPRead := s.lastRead.Load(), s.lastUDPRead.Load()
 		var (
 			since   int64
 			udp     bool
@@ -143,7 +149,11 @@ func (t *traffic) stalls() []selector.ConnStalled {
 			w := tr.waitSince.Load()
 			// An answer in the same tick of the clock as the wait began is taken as before it: the clock of Windows is
 			// coarse, and a wait that never ends is worse than one check too many.
-			if w == 0 || w == tr.reported || lastRead > w || now.Sub(time.Unix(0, w)) < t.after {
+			answered := lastRead
+			if tr.udp {
+				answered = lastUDPRead
+			}
+			if w == 0 || w == tr.reported || answered > w || now.Sub(time.Unix(0, w)) < t.after {
 				continue
 			}
 			waiting = append(waiting, tr)
