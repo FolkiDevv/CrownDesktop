@@ -27,8 +27,9 @@ const (
 
 // traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
 // on any connection of its server, for stallAfter, the server is silent (selector.ConnStalled). A connection that waits
-// while another of its server gets answers is a silent address, not a silent server: nothing is reported. UDP counts
-// apart: a UDP flow waits on the server's UDP answers only, since a server can carry TCP and drop UDP.
+// while another of its server gets answers is a silent address, not a silent server: nothing is reported. TCP and UDP
+// count apart: a connection waits on the answers of its own kind, since a server (or the network on the way) can carry
+// one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
 type traffic struct {
 	now func() time.Time
 	// after is stallAfter, every is scanEvery: tests shorten them.
@@ -40,9 +41,9 @@ type traffic struct {
 
 type serverTraffic struct {
 	tag string
-	// lastRead is the time (unix nanoseconds) of the last answer on any connection of the server, lastUDPRead on any UDP
-	// flow.
-	lastRead, lastUDPRead atomic.Int64
+	// lastTCPRead and lastUDPRead are the times (unix nanoseconds) of the last answer on a TCP connection and on a UDP
+	// flow of the server.
+	lastTCPRead, lastUDPRead atomic.Int64
 	// Under traffic.access: the open connections, and when the server was last reported silent.
 	conns    map[*track]struct{}
 	reported time.Time
@@ -122,14 +123,16 @@ func (tr *track) read() {
 	now := tr.t.now().UnixNano()
 	tr.waitSince.Store(0)
 	s := tr.server.Load()
-	s.lastRead.Store(now)
 	if tr.udp {
 		s.lastUDPRead.Store(now)
+	} else {
+		s.lastTCPRead.Store(now)
 	}
 }
 
 // stalls are the servers silent now: a connection of the server has waited for stallAfter, and no connection of the
-// server got anything since it began to wait. Each wait is reported once, and a server at most once per stallAfter.
+// server of its kind (TCP or UDP) got anything since it began to wait. Each wait is reported once, and a server at most
+// once per stallAfter.
 func (t *traffic) stalls() []selector.ConnStalled {
 	now := t.now()
 	t.access.Lock()
@@ -139,7 +142,7 @@ func (t *traffic) stalls() []selector.ConnStalled {
 		if !s.reported.IsZero() && now.Sub(s.reported) < t.after {
 			continue
 		}
-		lastRead, lastUDPRead := s.lastRead.Load(), s.lastUDPRead.Load()
+		lastTCPRead, lastUDPRead := s.lastTCPRead.Load(), s.lastUDPRead.Load()
 		var (
 			since   int64
 			udp     bool
@@ -149,7 +152,7 @@ func (t *traffic) stalls() []selector.ConnStalled {
 			w := tr.waitSince.Load()
 			// An answer in the same tick of the clock as the wait began is taken as before it: the clock of Windows is
 			// coarse, and a wait that never ends is worse than one check too many.
-			answered := lastRead
+			answered := lastTCPRead
 			if tr.udp {
 				answered = lastUDPRead
 			}

@@ -74,6 +74,21 @@ func TestTrafficTellsASilentServerFromASilentAddress(t *testing.T) {
 	if len(stalls) != 1 || stalls[0].Server != "c" || !stalls[0].UDP {
 		t.Fatalf("the silent UDP of a server whose TCP answers: %+v", stalls)
 	}
+	tr.remove(tcp)
+	tr.remove(flow)
+
+	// And the other way: a server whose UDP answers while its TCP is frozen.
+	tcp, flow = tr.add("d", false), tr.add("d", true)
+	at(40 * time.Second)
+	tcp.wrote()
+	flow.wrote()
+	at(41 * time.Second)
+	flow.read()
+	at(40*time.Second + stallAfter)
+	stalls = tr.stalls()
+	if len(stalls) != 1 || stalls[0].Server != "d" || stalls[0].UDP {
+		t.Fatalf("the frozen TCP of a server whose UDP answers: %+v", stalls)
+	}
 }
 
 // flowReader reads a UDP flow in the background and gives the server code of every answer.
@@ -155,7 +170,7 @@ func TestBrokenUDPMovesTheFlowInPlace(t *testing.T) {
 			auto.runner.traffic.access.Lock()
 			for tag, s := range auto.runner.traffic.servers {
 				for tr := range s.conns {
-					t.Logf("%s lastRead %d wait %d rep %d rep %v", tag, s.lastRead.Load(), tr.waitSince.Load(), tr.reported, s.reported)
+					t.Logf("%s tcp %d udp %d wait %d rep %d rep %v", tag, s.lastTCPRead.Load(), s.lastUDPRead.Load(), tr.waitSince.Load(), tr.reported, s.reported)
 				}
 			}
 			auto.runner.traffic.access.Unlock()

@@ -29,10 +29,10 @@ type DialFailed struct {
 // ConnAnswered: a connection through Server got its first answer: a good result, with no latency.
 type ConnAnswered struct{ Server string }
 
-// ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the server (the
-// driver tells a silent server from a silent address). It is no bad result, only a reason to check the server now; a
-// result of the server after Since makes it say nothing new. UDP: the silent traffic is a UDP flow, so the server's UDP
-// is checked too. A zero Since means the time of the event.
+// ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the same kind
+// (TCP or UDP) of the server (the driver tells a silent server from a silent address). It is no bad result, only a
+// reason to check the server now; a result of the server after Since makes it say nothing new. UDP: the silent traffic
+// is UDP, so the server's UDP is checked too. A zero Since means the time of the event.
 type ConnStalled struct {
 	Server string
 	UDP    bool
