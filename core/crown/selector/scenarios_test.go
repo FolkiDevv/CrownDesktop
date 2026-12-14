@@ -84,7 +84,7 @@ func TestNobodyAnswersHoldsAndSlowsDown(t *testing.T) {
 	require(t, s, late > 0 && late*2 < early, "checks in the first 5 minutes %d, in the last 5 %d: not rarer", early, late)
 	o1 := append(probesOf(s, "o1"), onset+30*time.Minute)
 	for i := 1; i < len(o1); i++ {
-		if o1[i-1] > onset+10*time.Minute {
+		if o1[i] > onset+10*time.Minute {
 			gap := o1[i] - o1[i-1]
 			require(t, s, gap <= params.SilentPauseMax, "o1 unchecked for %v", gap)
 		}
@@ -361,8 +361,8 @@ func TestPreferredTierDuringStart(t *testing.T) {
 	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{"o1": sim.Answers(300 * ms)})
 	s.At(50*ms, S.PreferTier{Policy: "auto", Tier: 1})
 	s.Run(time.Second)
-	_, why, ok := selectionAt(s, "auto", "w1", 0)
-	require(t, s, ok && why == S.ReasonUp, "w1 not taken: %v", s.Selections("auto"))
+	at, why, ok := selectionAt(s, "auto", "w1", 0)
+	require(t, s, ok && why == S.ReasonUp && at >= 300*ms, "w1 at %v: %v", at, s.Selections("auto"))
 }
 
 // A wave the slots held back is asked for again, not lost.
