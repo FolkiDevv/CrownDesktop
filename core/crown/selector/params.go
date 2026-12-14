@@ -43,6 +43,13 @@ type Params struct {
 	// MaxInFlight caps the checks in flight; BackgroundInFlight caps the background ones among them.
 	MaxInFlight        int
 	BackgroundInFlight int
+	// UDPTimeout is how long one UDP check may take. UDPInterval is how often the UDP of the server for UDP of a policy
+	// is checked again, and the UDP of a selected server whose UDP is broken: a silent UDP flow checks it at once.
+	UDPTimeout  time.Duration
+	UDPInterval time.Duration
+	// UDPRecheck is how soon a backup whose UDP was found broken is checked again while UDP flows wait on a broken
+	// server with no other server to go to.
+	UDPRecheck time.Duration
 }
 
 // probeGrace is how long past ProbeTimeout the model waits for the result of a check before it counts the check failed
@@ -68,6 +75,9 @@ func DefaultParams() Params {
 		LossWindow:         3 * time.Second,
 		MaxInFlight:        16,
 		BackgroundInFlight: 4,
+		UDPTimeout:         3 * time.Second,
+		UDPInterval:        time.Minute,
+		UDPRecheck:         15 * time.Second,
 	}
 }
 
@@ -100,6 +110,9 @@ func (p Params) withDefaults() Params {
 	fill(&p.LossWindow, d.LossWindow)
 	fillInt(&p.MaxInFlight, d.MaxInFlight)
 	fillInt(&p.BackgroundInFlight, d.BackgroundInFlight)
+	fill(&p.UDPTimeout, d.UDPTimeout)
+	fill(&p.UDPInterval, d.UDPInterval)
+	fill(&p.UDPRecheck, d.UDPRecheck)
 	if p.RetryPauseMax < p.RetryPause {
 		p.RetryPauseMax = p.RetryPause
 	}

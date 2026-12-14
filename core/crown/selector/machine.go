@@ -164,17 +164,23 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			m.record(s, result{good: true, started: m.now})
 		}
 	case ConnStalled:
-		// A failed server waits for its pause: a stall does not check it again.
+		// A failed server waits for its pause: a stall does not check it again. A result after the silence began says
+		// what the check would.
 		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
-			s.stalled = true
+			since := m.started(e.Since)
+			if !s.lastGood.After(since) && !s.lastBad.After(since) {
+				s.stalled = true
+			}
+			if e.UDP {
+				s.udpStallAt = m.now
+				if !s.udpAt.After(since) {
+					s.udpWanted = true
+				}
+			}
 		}
 	case UDPChecked:
 		if s := m.byTag[e.Server]; s != nil {
-			if e.Works {
-				s.udp = UDPWorks
-			} else if m.countsBad(m.started(e.Started)) {
-				s.udp = UDPBroken
-			}
+			m.udpChecked(s, e.Works, m.started(e.Started))
 		}
 	case NetworkLost:
 		m.cancelAll()
@@ -204,7 +210,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			s.reset(m.now)
 		}
 		for _, p := range m.policies {
-			p.pending = nil
+			p.pending, p.udpPending = nil, nil
 			p.start()
 		}
 	case PreferTier:
@@ -227,8 +233,24 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 	for _, pr := range m.probes {
 		consider(pr.started.Add(m.p.ProbeTimeout + probeGrace))
 	}
+	for _, s := range m.servers {
+		if !s.udpCheck.IsZero() {
+			consider(s.udpCheck.Add(m.p.UDPTimeout + probeGrace))
+		}
+	}
 	if m.down {
 		return at, ok
+	}
+	retry := m.udpRetry()
+	for _, s := range m.servers {
+		if due, has := m.udpDue(s, retry); has {
+			consider(due)
+		}
+	}
+	for _, p := range m.policies {
+		if !p.udpRetryAt.IsZero() && len(p.udpRetry()) > 0 {
+			consider(p.udpRetryAt)
+		}
 	}
 	for _, s := range m.servers {
 		if due, has := m.backgroundDue(s); has {
@@ -265,22 +287,14 @@ func (m *Machine) Fallback(policy string, exclude ...string) string {
 	return s.tag
 }
 
-// ForUDP is the server a new UDP flow of policy goes through: the selected one, unless its UDP check failed and another
-// working or recovering server's did not.
+// ForUDP is the server a new UDP flow of policy goes through: the selected one while its UDP is not known broken;
+// otherwise the best working or recovering server whose UDP works, then one whose UDP is not checked yet; the selected
+// one when there is none.
 func (m *Machine) ForUDP(policy string) string {
-	p := m.byPolicy[policy]
-	if p == nil {
-		return ""
+	if p := m.byPolicy[policy]; p != nil {
+		return p.forUDP().tag
 	}
-	if p.selected.udp != UDPBroken {
-		return p.selected.tag
-	}
-	if s := p.best(p.members, func(s *server) bool {
-		return s.udp != UDPBroken && (s.state == Working || s.state == Recovering)
-	}, p.choiceOrder); s != nil {
-		return s.tag
-	}
-	return p.selected.tag
+	return ""
 }
 
 // record applies a result to s. While the network is unavailable, and for checks that started before it came back, bad
@@ -295,6 +309,40 @@ func (m *Machine) record(s *server, r result) {
 	if from := s.record(&m.p, m.now, r); s.state != from {
 		m.changed(s)
 	}
+}
+
+// udpChecked applies the result of a UDP check of s that started at started. A check from before the network came
+// back or changed says nothing, and a failed one says nothing new after a later check found the UDP working.
+func (m *Machine) udpChecked(s *server, works bool, started time.Time) {
+	if !s.udpCheck.IsZero() && !started.Before(s.udpCheck) {
+		s.udpCheck = time.Time{}
+	}
+	if started.Before(m.upAt) {
+		return
+	}
+	if works {
+		s.udp = UDPWorks
+		s.udpGood = later(s.udpGood, started)
+		return
+	}
+	if m.down || started.Before(s.udpGood) {
+		return
+	}
+	// Every failed check, not only the first, moves the UDP flows still on s: a flow may have come back to it while it
+	// was the only choice (a failover of another server).
+	s.udp = UDPBroken
+	for _, p := range m.policies {
+		if _, member := p.tierOf[s]; member {
+			p.udpBroke(s)
+		}
+	}
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // changed tells the policies over s that its state changed.
@@ -330,6 +378,74 @@ func (m *Machine) expire() {
 		m.finish(pr)
 		m.emit(Cancel{ID: pr.id})
 		m.record(pr.server, result{started: pr.started})
+	}
+	// A UDP check is to be reported within its timeout: one silent past it is lost, and found nothing.
+	for _, s := range m.servers {
+		if !s.udpCheck.IsZero() && !m.now.Before(s.udpCheck.Add(m.p.UDPTimeout+probeGrace)) {
+			s.udpCheck = time.Time{}
+		}
+	}
+}
+
+// udpDue is when the UDP of s is to be checked, and whether it is to be: at once after a silent UDP flow or while the
+// server for UDP of a policy has an unknown UDP; every UDPInterval for the server for UDP of a policy, and for a selected
+// server whose UDP is broken. Only a working or recovering server is checked, one UDP check of it at a time.
+func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, bool) {
+	if !s.udpCheck.IsZero() || (s.state != Working && s.state != Recovering) {
+		return time.Time{}, false
+	}
+	if s.udpWanted {
+		return m.now, true
+	}
+	due, has := time.Time{}, false
+	at := func(t time.Time) {
+		if !has || t.Before(due) {
+			due, has = t, true
+		}
+	}
+	for _, p := range m.policies {
+		switch {
+		case p.forUDP() == s && s.udp == UDPUnknown:
+			return m.now, true
+		case p.forUDP() == s || (p.selected == s && s.udp == UDPBroken):
+			at(s.udpAt.Add(m.p.UDPInterval))
+		}
+	}
+	// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
+	// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
+	if len(retry[s]) > 0 {
+		at(s.udpAt.Add(m.p.UDPRecheck))
+	}
+	return due, has
+}
+
+// udpRetry are the servers of the policies' policy.udpRetry whose round is due (one round of WaveSize checks per
+// UDPRecheck), taken once before the checks start: a check moves its server to the end of the list, and the next one
+// must not take its place in the same pass.
+func (m *Machine) udpRetry() map[*server][]*policy {
+	retry := map[*server][]*policy{}
+	for _, p := range m.policies {
+		if m.now.Before(p.udpRetryAt) {
+			continue
+		}
+		for _, s := range p.udpRetry() {
+			retry[s] = append(retry[s], p)
+		}
+	}
+	return retry
+}
+
+// planUDP starts the UDP checks that are due.
+func (m *Machine) planUDP() {
+	retry := m.udpRetry()
+	for _, s := range m.servers {
+		if due, has := m.udpDue(s, retry); has && !m.now.Before(due) {
+			s.udpCheck, s.udpAt, s.udpWanted = m.now, m.now, false
+			m.emit(CheckUDP{Server: s.tag, Timeout: m.p.UDPTimeout})
+			for _, p := range retry[s] {
+				p.udpRetryAt = m.now.Add(m.p.UDPRecheck)
+			}
+		}
 	}
 }
 
@@ -398,6 +514,7 @@ func (m *Machine) plan() {
 		ep.waves++
 		ep.waveAt = m.now
 	}
+	m.planUDP()
 }
 
 // slot reports whether a check of class c may start now.

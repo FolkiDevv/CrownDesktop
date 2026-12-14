@@ -17,6 +17,7 @@ Scenarios (issue #203):
   s6  one failed connection attempt to the selected server
   s7  idle for --duration (600 s)
   s8  the VM's network adapter goes down for 5 s and comes back
+  s9  the server of a long UDP stream drops UDP (relay mode noudp), its TCP works (#207)
 s1-s3 and s7 run with traffic and without (--variant). Results: <out>/<scenario>-<variant>.json after every run,
 <out>/summary.md at the end of each scenario.
 """
@@ -899,7 +900,52 @@ def s8():
     save("s8", runs, summarize("s8", "the VM's network adapter down for 5 s and back", rows))
 
 
-SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8}
+def s9():
+    runs = []
+    for k in range(A.runs):
+        def body():
+            settle()
+            longs = [LongTcp() for _ in range(2)]
+            u = UdpStream()
+            time.sleep(3)
+            srv = u.code_at(time.time())
+            if not srv:
+                raise RuntimeError("no UDP answers before the fault")
+            mode(srv, "noudp")
+            t0 = time.time()
+            while time.time() < t0 + 60 and u.first_after(t0, srv)[0] is None:
+                time.sleep(0.2)
+            t1, code = u.first_after(t0, srv)
+            last_before = max((tt for tt, _ in u.replies if tt <= t0), default=None)
+            time.sleep(2)
+            # New UDP flows after the move: none may go to the server without UDP.
+            fresh = []
+            for _ in range(3):
+                v = UdpStream()
+                time.sleep(2)
+                fresh.append(v.code_at(time.time()))
+                v.close()
+            # New TCP connections still go through the selection.
+            tcp_new = attempt(10)
+            return dict(run=k + 1, server=srv, tcp_on=[l.code for l in longs],
+                        gap_s=round(t1 - (last_before or t0), 3) if t1 else None, recovered=t1 is not None,
+                        new_server=code, fresh_udp=fresh, fresh_on_broken=sum(1 for c in fresh if c in (srv, None)),
+                        tcp_dropped=sum(1 for l in longs if l.dropped), tcp_new=tcp_new.get("code"),
+                        tcp_switches=len(LOG.tcp_switches(t0, time.time())), reconnected_before=RECONNECTED[-1])
+        runs.append(guarded(k, body))
+        say("s9", json.dumps(runs[-1]))
+        save("s9", runs, {})
+    done = [r for r in runs if "error" not in r]
+    rows = {"runs done": f"{len(done)} of {len(runs)}",
+            "UDP gap, s (from the last answer before the fault)": stats([r["gap_s"] for r in done]),
+            "runs without recovery in 60 s": str(sum(1 for r in done if not r["recovered"])),
+            "new UDP flows on the server without UDP (or unanswered), of 3 per run": stats([r["fresh_on_broken"] for r in done]),
+            "long TCP connections dropped (runs)": str(sum(1 for r in done if r["tcp_dropped"])),
+            "TCP selection changes": stats([r["tcp_switches"] for r in done])}
+    save("s9", runs, summarize("s9", "the server of a long UDP stream drops UDP, its TCP works", rows))
+
+
+SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8, "s9": s9}
 
 
 def main():

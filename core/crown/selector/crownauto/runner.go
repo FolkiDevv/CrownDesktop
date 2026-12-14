@@ -99,8 +99,15 @@ type runner struct {
 	stats     map[string]*serverStats
 	inflight  map[selector.ProbeID]context.CancelFunc
 	conns     map[connKey]*interrupt.Group
-	timer     *time.Timer
-	nextAt    time.Time
+	// flows are the UDP flows of the plain servers by policy and server: they move instead of closing.
+	flows map[connKey]map[*udpFlow]struct{}
+	// traffic watches the connections of the plain servers for silence; udpCheck checks a server's UDP.
+	traffic  *traffic
+	udpCheck udpCheckFunc
+	// forUDP is the server for UDP of each policy last logged.
+	forUDP map[string]string
+	timer  *time.Timer
+	nextAt time.Time
 	// last is the time of the last event: the clock the machine sees never stands still (clock).
 	last time.Time
 	// results counts the checks that came back, for the status's rounds.
@@ -128,6 +135,10 @@ func newRunner(ctx context.Context, logger log.ContextLogger, link string, param
 		stats:    map[string]*serverStats{},
 		inflight: map[selector.ProbeID]context.CancelFunc{},
 		conns:    map[connKey]*interrupt.Group{},
+		flows:    map[connKey]map[*udpFlow]struct{}{},
+		traffic:  newTraffic(now),
+		udpCheck: dnsUDPCheck,
+		forUDP:   map[string]string{},
 	}
 }
 
@@ -181,6 +192,7 @@ func (r *runner) run() {
 	r.access.Unlock()
 
 	r.handle(selector.Tick{})
+	go r.watchTraffic()
 	if source == nil {
 		return
 	}
@@ -259,7 +271,7 @@ func (r *runner) interfaceUpdated(o *Outbound) {
 	}
 }
 
-func (r *runner) handleLocked(ev selector.Event) []func() {
+func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 	if r.machine == nil || r.closed || !r.running {
 		return nil
 	}
@@ -277,7 +289,17 @@ func (r *runner) handleLocked(ev selector.Event) []func() {
 			stats.streak = 0 // the model starts every server over
 		}
 	}
-	var after []func()
+	// What a UDP check or a stall changed goes to the log: the stand's measurements (#207) read it.
+	switch e := ev.(type) {
+	case selector.UDPChecked:
+		before, _ := r.machine.Snapshot().Server(e.Server)
+		defer func() {
+			if status, _ := r.machine.Snapshot().Server(e.Server); status.UDP != before.UDP && len(r.outbounds) > 0 {
+				o, flag := r.outbounds[0], status.UDP.String()
+				after = append(after, func() { o.logger.Info("crown-auto-selector: UDP through ", e.Server, ": ", flag) })
+			}
+		}()
+	}
 	for _, action := range r.machine.Handle(now, ev) {
 		switch a := action.(type) {
 		case selector.Probe:
@@ -302,6 +324,7 @@ func (r *runner) handleLocked(ev selector.Event) []func() {
 			})
 		case selector.CloseConns:
 			conns, o := r.conns[connKey{a.Policy, a.Server}], r.policy(a.Policy)
+			flows := r.flowsLocked(a.Policy, a.Server)
 			after = append(after, func() {
 				if o != nil {
 					o.logger.Info("auto-selector: closing the connections of ", a.Server)
@@ -309,15 +332,155 @@ func (r *runner) handleLocked(ev selector.Event) []func() {
 				if conns != nil {
 					conns.Interrupt(false)
 				}
+				// UDP flows open again through the server for UDP; each move may wait on its dial.
+				for _, f := range flows {
+					go f.move(a.Server, true)
+				}
 			})
+		case selector.MoveUDP:
+			o := r.policy(a.Policy)
+			flows := r.flowsLocked(a.Policy, a.Server)
+			// The model asks again after every failed check: nothing to do when nothing is there, or when no other
+			// server takes the UDP flows.
+			if len(flows) == 0 || r.machine.ForUDP(a.Policy) == a.Server {
+				continue
+			}
+			after = append(after, func() {
+				if o != nil {
+					o.logger.Info("auto-selector: the UDP of ", a.Server, " is broken: moving its UDP flows")
+				}
+				for _, f := range flows {
+					go f.move(a.Server, false)
+				}
+			})
+		case selector.CheckUDP:
+			r.startUDPCheck(a, now)
 		case selector.Notify:
 			if o := r.policy(a.Policy); o != nil {
 				after = append(after, func() { o.logger.Info("auto-selector: ", string(a.Kind), " ", a.Tier) })
 			}
 		}
 	}
+	after = append(after, r.udpChoicesLocked()...)
 	r.scheduleLocked(now)
 	return after
+}
+
+// udpChoicesLocked logs the policies whose server for UDP changed, in the form of auto-selector's line.
+func (r *runner) udpChoicesLocked() []func() {
+	var after []func()
+	for _, o := range r.outbounds {
+		tag := r.machine.ForUDP(o.Tag())
+		from, known := r.forUDP[o.Tag()]
+		r.forUDP[o.Tag()] = tag
+		if !known || from == tag {
+			continue
+		}
+		after = append(after, func() { o.logger.Info("auto-selector: udp ", from, " -> ", tag, " (udp)") })
+	}
+	return after
+}
+
+// startUDPCheck runs a UDP check of a server; the result comes back as UDPChecked, started at now.
+func (r *runner) startUDPCheck(a selector.CheckUDP, now time.Time) {
+	detour := r.members[a.Server]
+	ctx, cancel := context.WithTimeout(r.ctx, a.Timeout)
+	go func() {
+		defer cancel()
+		var err error
+		if detour == nil || !common.Contains(detour.Network(), N.NetworkUDP) {
+			err = E.New("no UDP through ", a.Server)
+		} else {
+			err = r.udpCheck(ctx, detour)
+		}
+		if err != nil && r.ctx.Err() != nil {
+			return // stopped
+		}
+		r.handle(selector.UDPChecked{Server: a.Server, Works: err == nil, Started: now})
+	}()
+}
+
+// watchTraffic reports the silent servers every traffic.every until the runner stops.
+func (r *runner) watchTraffic() {
+	ticker := time.NewTicker(r.traffic.every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-ticker.C:
+			for _, st := range r.traffic.stalls() {
+				if !st.again {
+					r.logStall(st.ConnStalled)
+				}
+				r.handle(st.ConnStalled)
+			}
+		}
+	}
+}
+
+// logStall writes a new silence to the log; a flow that still waits is not written again.
+func (r *runner) logStall(e selector.ConnStalled) {
+	r.access.Lock()
+	var o *Outbound
+	if len(r.outbounds) > 0 {
+		o = r.outbounds[0]
+	}
+	r.access.Unlock()
+	if o != nil {
+		o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", r.traffic.after.String(),
+			map[bool]string{true: " (UDP)", false: ""}[e.UDP])
+	}
+}
+
+// addFlow keeps a UDP flow of policy through server; one that opened on a server that failed or lost its UDP
+// meanwhile moves at once.
+func (r *runner) addFlow(policy, server string, f *udpFlow) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	r.keepFlowLocked(policy, server, f)
+}
+
+func (r *runner) keepFlowLocked(policy, server string, f *udpFlow) {
+	key := connKey{policy, server}
+	if r.flows[key] == nil {
+		r.flows[key] = map[*udpFlow]struct{}{}
+	}
+	r.flows[key][f] = struct{}{}
+	if move, close := r.misplacedLocked(f.group, server); move {
+		go f.move(server, close)
+	}
+}
+
+// dropFlow forgets a closed flow.
+func (r *runner) dropFlow(policy, server string, f *udpFlow) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	r.dropFlowLocked(policy, server, f)
+}
+
+func (r *runner) dropFlowLocked(policy, server string, f *udpFlow) {
+	key := connKey{policy, server}
+	delete(r.flows[key], f)
+	if len(r.flows[key]) == 0 {
+		delete(r.flows, key)
+	}
+}
+
+// moveFlow keeps a flow that moved under its new server.
+func (r *runner) moveFlow(policy, from, to string, f *udpFlow) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	r.dropFlowLocked(policy, from, f)
+	r.keepFlowLocked(policy, to, f)
+}
+
+func (r *runner) flowsLocked(policy, server string) []*udpFlow {
+	var list []*udpFlow
+	for f := range r.flows[connKey{policy, server}] {
+		list = append(list, f)
+	}
+	return list
 }
 
 // scheduleLocked sets the timer to the machine's next Tick.
@@ -400,17 +563,17 @@ func (r *runner) stamp() time.Time {
 	return r.clock()
 }
 
-// pick is the server a connection of policy goes through: the first attempt takes the pinned server while it is not
-// down, else the selection (for UDP, Machine.ForUDP); a retry takes Machine.Fallback without the servers tried. ""
-// when there is none.
-func (r *runner) pick(o *Outbound, udp bool, tried []string) string {
+// pick is the server a connection of policy goes through, not one of tried: the first attempt (retry false) takes the
+// pinned server while it is not down (for UDP, while its UDP is not broken either), else the selection (for UDP,
+// Machine.ForUDP); a retry takes the server for UDP for UDP, else Machine.Fallback. "" when there is none.
+func (r *runner) pick(o *Outbound, udp bool, tried []string, retry bool) string {
 	r.access.Lock()
 	defer r.access.Unlock()
-	return r.pickLocked(o, udp, tried)
+	return r.pickLocked(o, udp, tried, retry)
 }
 
 // pickLocked is pick under r.access. For UDP it never gives a server without UDP: the router rejects such a flow.
-func (r *runner) pickLocked(o *Outbound, udp bool, tried []string) string {
+func (r *runner) pickLocked(o *Outbound, udp bool, tried []string, retry bool) string {
 	skip := tried
 	if udp {
 		skip = slices.Clone(tried)
@@ -428,22 +591,77 @@ func (r *runner) pickLocked(o *Outbound, udp bool, tried []string) string {
 		}
 		return ""
 	}
-	if len(tried) > 0 {
-		return r.machine.Fallback(o.Tag(), skip...)
+	if retry {
+		if forUDP := r.machine.ForUDP(o.Tag()); udp && !contains(skip, forUDP) {
+			if status, _ := r.machine.Snapshot().Server(forUDP); status.UDP != selector.UDPBroken {
+				return forUDP
+			}
+		}
+		return r.fallbackLocked(o, udp, skip)
 	}
 	choice := r.machine.Selected(o.Tag())
 	if udp {
 		choice = r.machine.ForUDP(o.Tag())
 	}
 	if o.pinned != "" {
-		if status, ok := r.machine.Snapshot().Server(o.pinned); ok && status.State != selector.Down {
+		if status, ok := r.machine.Snapshot().Server(o.pinned); ok && status.State != selector.Down &&
+			!(udp && status.UDP == selector.UDPBroken) {
 			choice = o.pinned
 		}
 	}
 	if contains(skip, choice) {
-		return r.machine.Fallback(o.Tag(), skip...)
+		return r.fallbackLocked(o, udp, skip)
 	}
 	return choice
+}
+
+// fallbackLocked is Machine.Fallback without skip; for UDP, a server whose UDP is known broken only when no other is
+// left.
+func (r *runner) fallbackLocked(o *Outbound, udp bool, skip []string) string {
+	if udp {
+		broken := slices.Clone(skip)
+		for _, status := range r.machine.Snapshot().Servers {
+			if status.UDP == selector.UDPBroken {
+				broken = append(broken, status.Tag)
+			}
+		}
+		if tag := r.machine.Fallback(o.Tag(), broken...); tag != "" {
+			return tag
+		}
+	}
+	return r.machine.Fallback(o.Tag(), skip...)
+}
+
+// misplaced is misplacedLocked under r.access.
+func (r *runner) misplaced(o *Outbound, server string) (move, close bool) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	return r.misplacedLocked(o, server)
+}
+
+// udpBroken reports whether the UDP of server is known broken.
+func (r *runner) udpBroken(server string) bool {
+	r.access.Lock()
+	defer r.access.Unlock()
+	if r.machine == nil {
+		return false
+	}
+	status, _ := r.machine.Snapshot().Server(server)
+	return status.UDP == selector.UDPBroken
+}
+
+// misplacedLocked reports whether a UDP flow of o through server is to move now: another server takes the UDP flows,
+// and the server failed (close) or its UDP is broken. It covers a flow kept after the MoveUDP or CloseConns of its
+// server went out. While no other server is there, the flow stays.
+func (r *runner) misplacedLocked(o *Outbound, server string) (move, close bool) {
+	if r.machine == nil {
+		return false, false
+	}
+	status, ok := r.machine.Snapshot().Server(server)
+	if !ok || r.machine.ForUDP(o.Tag()) == server {
+		return false, false
+	}
+	return status.State == selector.Down || status.UDP == selector.UDPBroken, status.State == selector.Down
 }
 
 // dialed counts a dial through server; a failed one is a bad result for it (started: when the dial began).

@@ -29,11 +29,18 @@ type DialFailed struct {
 // ConnAnswered: a connection through Server got its first answer: a good result, with no latency.
 type ConnAnswered struct{ Server string }
 
-// ConnStalled: a connection through Server went silent. It is no bad result, only a reason to check the server now.
-type ConnStalled struct{ Server string }
+// ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the same kind
+// (TCP or UDP) of the server (the driver tells a silent server from a silent address). It is no bad result, only a
+// reason to check the server now; a result of the server after Since makes it say nothing new. UDP: the silent traffic
+// is UDP, so the server's UDP is checked too. A zero Since means the time of the event.
+type ConnStalled struct {
+	Server string
+	UDP    bool
+	Since  time.Time
+}
 
-// UDPChecked is the result of a UDP check of Server, started at Started (zero: the time of the event). It sets the
-// server's UDP flag only.
+// UDPChecked is the result of a UDP check of Server (CheckUDP), started at Started (zero: the time of the event). It
+// sets the server's UDP flag only; a check that started before the network last came back or changed says nothing.
 type UDPChecked struct {
 	Server  string
 	Works   bool
@@ -92,6 +99,17 @@ type Probe struct {
 	Urgent  bool
 }
 
+// CheckUDP: check the UDP of Server now (a datagram through it that must be answered), and report the result as
+// UDPChecked within Timeout.
+type CheckUDP struct {
+	Server  string
+	Timeout time.Duration
+}
+
+// MoveUDP: the UDP of Server is broken while its TCP may work: the UDP flows of Policy through Server open again through
+// the server for UDP (Machine.ForUDP), now another one. The TCP connections stay.
+type MoveUDP struct{ Policy, Server string }
+
 // Cancel: stop the check ID. Its result is not wanted any more and is ignored if it still comes.
 type Cancel struct{ ID ProbeID }
 
@@ -103,7 +121,7 @@ type Select struct {
 }
 
 // CloseConns: close the connections of Policy through Server. TCP closes at once, so the application reconnects; UDP
-// opens again through the selection with its next packet.
+// opens again through the server for UDP (Machine.ForUDP) with its next packet.
 type CloseConns struct{ Policy, Server string }
 
 // Notify is an event of Policy for the «Авто» watcher and the client.
@@ -119,6 +137,8 @@ func (Cancel) action()     {}
 func (Select) action()     {}
 func (CloseConns) action() {}
 func (Notify) action()     {}
+func (CheckUDP) action()   {}
+func (MoveUDP) action()    {}
 
 func (a Probe) String() string {
 	urgent := ""
@@ -127,7 +147,9 @@ func (a Probe) String() string {
 	}
 	return fmt.Sprintf("probe #%d %s%s", a.ID, a.Server, urgent)
 }
-func (a Cancel) String() string { return fmt.Sprintf("cancel #%d", a.ID) }
+func (a Cancel) String() string   { return fmt.Sprintf("cancel #%d", a.ID) }
+func (a CheckUDP) String() string { return fmt.Sprintf("check udp %s", a.Server) }
+func (a MoveUDP) String() string  { return fmt.Sprintf("move udp %s: %s", a.Policy, a.Server) }
 func (a Select) String() string {
 	return fmt.Sprintf("select %s: %s -> %s (%s)", a.Policy, a.From, a.Server, a.Reason)
 }

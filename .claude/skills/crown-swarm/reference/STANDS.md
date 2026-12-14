@@ -47,7 +47,8 @@ the VM's IPv4, and a switch that makes the network look like a whitelist one.
 The servers are sing-box shadowsocks on `127.0.0.1` (`ordinary.json`, `wl.json`); `relay.py` listens on the public
 ports and relays to them. Its modes per server: `ok`; `hang` (accepts and stays silent, open connections go silent
 too: a server blocked by whitelists); `down` (port closed, open connections reset: the server process died);
-`refuse` (port closed, open connections go on); `blip` (the next n connections are reset). Control:
+`refuse` (port closed, open connections go on); `noudp` (TCP relays, UDP is dropped: a server whose UDP is blocked);
+`blip` (the next n connections are reset). Control:
 `http://127.0.0.1:18099/mode?srv=S01&m=hang`, `/state`, `/events?since=<unix time>`; every accept and close goes
 to `relay.log`, marked `probe` (Crown's URL test) or `client` (the measurement client opens with 1000 bytes).
 Port 7777 of any address through a server reaches that server's echo, which answers with the server's code
@@ -56,7 +57,9 @@ Port 7777 of any address through a server reaches that server's echo, which answ
 `wl.ps1 on` puts the ordinary servers `down` and blocks the core's direct probes to the blocked hosts of the check
 config with a firewall rule for the core exe (`block-loop.ps1`). Events go to `C:\testvm\stand\events.log`.
 
-- **Connect with «Системный прокси», not TUN.** Under TUN the stand's sing-box loses DNS and every server looks dead.
+- **Connect with «Системный прокси», not TUN.** The stand's servers resolve through DoH bound to the adapter, so TUN
+  works for traffic, but `strict_route` closes port 53 to every process but the core: under TUN Crown's UDP check
+  (a DNS query through a server) fails for every stand server.
 - **The whitelist servers have other countries than the ordinary ones** on purpose: the home server card shows only
   the country while the ping is fresh, so a switch is visible.
 - **`start-stand.ps1` hangs under `vm-run-interactive -Wait`**: the child inherits the output pipe. The stand comes up
@@ -93,6 +96,7 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 | `s6` | one refused connection to the selected server | selection change, long connections dropped, where the next connection goes |
 | `s7` | idle, `--duration` | probes per minute |
 | `s8` | the VM's adapter off for 5 s | time from the address back to a working connection |
+| `s9` | the server of a UDP stream drops UDP (`noudp`), its TCP works | the UDP gap; new UDP flows on that server; long TCP dropped; TCP selection changes |
 
 `s1`-`s3` and `s7` run with background traffic and without (`--variant traffic|idle|both`).
 

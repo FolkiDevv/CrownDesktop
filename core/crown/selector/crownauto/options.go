@@ -11,8 +11,12 @@
 //   - runner: one selector.Machine per box and per set of check settings, shared by every crown-auto-selector of the
 //     box over those settings, so a server is checked once for all of them («Авто» and the overlay's copy of it). One
 //     lock serializes the events; the checks run in goroutines and come back as events.
-//   - Outbound: one policy of the machine. New connections go through the selection; a dial that fails is tried again
-//     through Machine.Fallback; the connections are kept by server and only those of the failed server close.
+//   - Outbound: one policy of the machine. New connections go through the selection (UDP through Machine.ForUDP); a dial
+//     that fails is tried again through Machine.Fallback; the connections are kept by server and only those of the
+//     failed server close. A UDP flow does not close: it opens again through the server for UDP in place (udpFlow), when
+//     its server fails or its server's UDP breaks.
+//   - traffic: every connection of a plain server is watched; traffic through a server with no answer from it for
+//     stallAfter is selector.ConnStalled. The UDP check (udpcheck.go) is a DNS query through the server.
 //   - NetworkSource: the Crown core's word on the physical network (netwatch on the desktop).
 package crownauto
 

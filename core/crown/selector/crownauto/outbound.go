@@ -174,7 +174,7 @@ func (o *Outbound) All() []string { return o.options.Outbounds }
 // through the group, which retries a failed dial through a backup and keeps the connection by server. Nested groups
 // and flow outbounds come as they are.
 func (o *Outbound) Selected(network string) adapter.Outbound {
-	tag := o.runner.pick(o, network == N.NetworkUDP, nil)
+	tag := o.runner.pick(o, network == N.NetworkUDP, nil, false)
 	if handle := o.handles[tag]; handle != nil {
 		return handle
 	}
@@ -187,7 +187,7 @@ func (o *Outbound) Selected(network string) adapter.Outbound {
 // AttachConnection keeps a routed connection of a nested group or a flow outbound with the server it went through.
 // A plain server's connections are kept by the dial (DialContext); the router attaches those too, with nothing to do.
 func (o *Outbound) AttachConnection(closer io.Closer) func() {
-	tag := o.runner.pick(o, false, nil)
+	tag := o.runner.pick(o, false, nil, false)
 	if _, plain := o.handles[tag]; plain || tag == "" {
 		return func() {}
 	}
@@ -196,8 +196,8 @@ func (o *Outbound) AttachConnection(closer io.Closer) func() {
 
 // References are the servers carrying new connections, for the idle connections of on-demand outbounds.
 func (o *Outbound) References() ([]string, []string) {
-	tcp := o.runner.pick(o, false, nil)
-	udp := o.runner.pick(o, true, nil)
+	tcp := o.runner.pick(o, false, nil, false)
+	udp := o.runner.pick(o, true, nil, false)
 	references := []string{tcp}
 	if udp != tcp {
 		references = append(references, udp)
@@ -212,45 +212,41 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
 	var conn net.Conn
-	err := o.dial(ctx, N.NetworkName(network), func(detour adapter.Outbound) (io.Closer, error) {
+	tag, err := o.dial(ctx, N.NetworkName(network), nil, func(detour adapter.Outbound) (io.Closer, error) {
 		var err error
 		conn, err = detour.DialContext(ctx, network, destination)
 		return conn, err
-	}, func(conns connSet) { conn = conns.NewConn(conn, false) })
+	})
 	if err != nil {
 		return nil, err
 	}
-	return conn, nil
+	// The traffic of a plain server is watched for silence; a UDP «connection» (udp_connect) closes with its server
+	// like a TCP one.
+	conn = &trackedConn{Conn: conn, track: o.runner.traffic.add(tag, network == N.NetworkUDP)}
+	return o.runner.connsOf(o.Tag(), tag).NewConn(conn, false), nil
 }
 
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	var conn net.PacketConn
-	err := o.dial(ctx, N.NetworkUDP, func(detour adapter.Outbound) (io.Closer, error) {
-		var err error
-		conn, err = detour.ListenPacket(ctx, destination)
-		return conn, err
-	}, func(conns connSet) { conn = conns.NewPacketConn(conn, false) })
+	tag, conn, err := o.openPacket(ctx, destination, "")
 	if err != nil {
 		return nil, err
 	}
-	return conn, nil
+	flow := &udpFlow{group: o, ctx: ctx, destination: destination, conn: conn, server: tag,
+		track: o.runner.traffic.add(tag, true)}
+	o.runner.addFlow(o.Tag(), tag, flow)
+	return flow, nil
 }
 
-type connSet interface {
-	NewConn(conn net.Conn, isExternal bool) net.Conn
-	NewPacketConn(conn net.PacketConn, isExternal bool) net.PacketConn
-}
-
-// dial opens a connection through the selection; a failed attempt is a bad result for its server and is tried again
-// through the best other server (Machine.Fallback), up to retries more. The connection is kept with the server it
-// opened through.
-func (o *Outbound) dial(ctx context.Context, network string, open func(adapter.Outbound) (io.Closer, error), keep func(connSet)) error {
+// dial opens a connection through the selection (for UDP, Machine.ForUDP); a failed attempt is a bad result for its
+// server and is tried again through the best other server, up to retries more. The servers of skip are not tried. It
+// returns the server the connection opened through.
+func (o *Outbound) dial(ctx context.Context, network string, skip []string, open func(adapter.Outbound) (io.Closer, error)) (string, error) {
 	var (
-		tried   []string
+		tried   = slices.Clone(skip)
 		lastErr error
 	)
 	for attempts := 0; attempts <= o.retries; {
-		tag := o.runner.pick(o, network == N.NetworkUDP, tried)
+		tag := o.runner.pick(o, network == N.NetworkUDP, tried, len(tried) > len(skip))
 		if tag == "" || slices.Contains(tried, tag) {
 			break
 		}
@@ -267,8 +263,7 @@ func (o *Outbound) dial(ctx context.Context, network string, open func(adapter.O
 		}
 		if err == nil {
 			o.runner.dialed(tag, started, nil)
-			keep(o.runner.connsOf(o.Tag(), tag))
-			return nil
+			return tag, nil
 		}
 		lastErr = err
 		if ctx.Err() != nil {
@@ -281,7 +276,7 @@ func (o *Outbound) dial(ctx context.Context, network string, open func(adapter.O
 	if lastErr == nil {
 		lastErr = E.New("no usable outbound")
 	}
-	return lastErr
+	return "", lastErr
 }
 
 // DialFailed is the bad result of a server the router dials itself (a nested group or a flow outbound): a

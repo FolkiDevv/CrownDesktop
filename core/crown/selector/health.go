@@ -30,7 +30,8 @@ func (s ServerState) String() string {
 	return "unknown"
 }
 
-// UDP is what the UDP check of a server found.
+// UDP is what the UDP check of a server found («UDP работает»). It is forgotten when the network changes and when a
+// failed server answers again.
 type UDP uint8
 
 const (
@@ -78,6 +79,13 @@ type server struct {
 	lastProbe time.Time
 	// stalled: a connection went silent, so the server is to be checked now.
 	stalled bool
+	// The UDP check: udpCheck is when the one in flight started (zero for none), udpAt when the last one started,
+	// udpGood when the last one that found the UDP working started. udpWanted: a UDP flow went silent, so the UDP is to
+	// be checked now.
+	udpCheck, udpAt, udpGood time.Time
+	udpWanted                bool
+	// udpStallAt is when a UDP flow through it last went silent: the proof that UDP flows are in use.
+	udpStallAt time.Time
 	// before is the health before the first bad result since beforeAt: what NetworkLost restores when that result came
 	// within Params.LossWindow of it.
 	before   *failure
@@ -142,6 +150,8 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 			s.works(now)
 		case Down:
 			s.to(Recovering, now)
+			// What the UDP check found before the failure is stale: the server is checked again as the server for UDP.
+			s.udp = UDPUnknown
 		case Recovering:
 			if s.streak >= p.RecoverChecks && !now.Before(s.lastBad.Add(p.Settle)) {
 				s.works(now)
@@ -183,6 +193,7 @@ func (s *server) works(now time.Time) {
 
 func (s *server) fail(p *Params, now time.Time, pause time.Duration) {
 	s.to(Down, now)
+	s.stalled = false // a failed server waits for its pause
 	s.pause = max(pause, p.RetryPause)
 	s.retryAt = now.Add(s.pause)
 }

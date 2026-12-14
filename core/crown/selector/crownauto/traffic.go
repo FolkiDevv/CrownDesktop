@@ -1,0 +1,444 @@
+package crownauto
+
+import (
+	"context"
+	"io"
+	"net"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"ThroneCore/crown/selector"
+
+	"github.com/sagernet/sing-box/adapter"
+	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+)
+
+// stallAfter is how long traffic may go unanswered through a server before the server counts as silent (ADR 0013,
+// «Соединения»: a stalled connection is a reason to check the server now). scanEvery is how often the connections are
+// looked over.
+const (
+	stallAfter = 5 * time.Second
+	scanEvery  = time.Second
+	// stallAgain is how often a UDP flow that still waits is reported again: the model checks the backups' UDP sooner
+	// only while a flow proves it waits (selector.Params.UDPInterval), and a flow with nowhere to go waits for long.
+	stallAgain = 30 * time.Second
+)
+
+// traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
+// on any connection of its server, for stallAfter, the server is silent (selector.ConnStalled). A connection that waits
+// while another of its server gets answers is a silent address, not a silent server: nothing is reported. TCP and UDP
+// count apart: a connection waits on the answers of its own kind, since a server (or the network on the way) can carry
+// one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
+type traffic struct {
+	now func() time.Time
+	// after is stallAfter, every is scanEvery, again is stallAgain: tests shorten them.
+	after, every, again time.Duration
+	access              sync.Mutex
+	// servers by tag, kept while a connection of the server is open.
+	servers map[string]*serverTraffic
+}
+
+type serverTraffic struct {
+	tag string
+	// lastTCPRead and lastUDPRead are the times (unix nanoseconds) of the last answer on a TCP connection and on a UDP
+	// flow of the server.
+	lastTCPRead, lastUDPRead atomic.Int64
+	// Under traffic.access: the open connections, and when the server was last reported silent.
+	conns    map[*track]struct{}
+	reported time.Time
+}
+
+// track is one connection.
+type track struct {
+	t      *traffic
+	udp    bool
+	server atomic.Pointer[serverTraffic]
+	// waitSince is when the connection sent something with no answer since (unix nanoseconds), zero when it is not
+	// waiting.
+	waitSince atomic.Int64
+	// lastWrite is when a UDP flow last sent something (unix nanoseconds): it is reported again only while it sends.
+	lastWrite atomic.Int64
+	// reported is the waitSince already reported, reportedAt when, under traffic.access.
+	reported   int64
+	reportedAt time.Time
+}
+
+func newTraffic(now func() time.Time) *traffic {
+	return &traffic{now: now, after: stallAfter, every: scanEvery, again: stallAgain, servers: map[string]*serverTraffic{}}
+}
+
+// add starts watching a connection through server.
+func (t *traffic) add(server string, udp bool) *track {
+	tr := &track{t: t, udp: udp}
+	t.access.Lock()
+	tr.server.Store(t.serverLocked(server))
+	tr.server.Load().conns[tr] = struct{}{}
+	t.access.Unlock()
+	return tr
+}
+
+func (t *traffic) serverLocked(tag string) *serverTraffic {
+	s := t.servers[tag]
+	if s == nil {
+		s = &serverTraffic{tag: tag, conns: map[*track]struct{}{}}
+		t.servers[tag] = s
+	}
+	return s
+}
+
+// remove stops watching tr; the server is forgotten with its last connection.
+func (t *traffic) remove(tr *track) {
+	t.access.Lock()
+	t.unlinkLocked(tr)
+	t.access.Unlock()
+}
+
+func (t *traffic) unlinkLocked(tr *track) {
+	s := tr.server.Load()
+	delete(s.conns, tr)
+	if len(s.conns) == 0 && t.servers[s.tag] == s {
+		delete(t.servers, s.tag)
+	}
+}
+
+// moveTo moves tr to server: a UDP flow that opened again through another server waits for nothing yet.
+func (t *traffic) moveTo(tr *track, server string) {
+	t.access.Lock()
+	t.unlinkLocked(tr)
+	s := t.serverLocked(server)
+	s.conns[tr] = struct{}{}
+	tr.server.Store(s)
+	tr.waitSince.Store(0)
+	tr.reported, tr.reportedAt = 0, time.Time{}
+	t.access.Unlock()
+}
+
+// wrote: the connection sent something; it waits for an answer from now, unless it waits already.
+func (tr *track) wrote() {
+	if !tr.udp {
+		if tr.waitSince.Load() == 0 {
+			tr.waitSince.CompareAndSwap(0, tr.t.now().UnixNano())
+		}
+		return
+	}
+	now := tr.t.now().UnixNano()
+	tr.lastWrite.Store(now)
+	tr.waitSince.CompareAndSwap(0, now)
+}
+
+// read: an answer came.
+func (tr *track) read() {
+	now := tr.t.now().UnixNano()
+	tr.waitSince.Store(0)
+	s := tr.server.Load()
+	if tr.udp {
+		s.lastUDPRead.Store(now)
+	} else {
+		s.lastTCPRead.Store(now)
+	}
+}
+
+// stalls are the servers silent now: a connection of the server has waited for stallAfter, and no connection of the
+// server of its kind (TCP or UDP) got anything since it began to wait. Each wait is reported once, and a server at most
+// once per stallAfter.
+func (t *traffic) stalls() []stall {
+	now := t.now()
+	t.access.Lock()
+	defer t.access.Unlock()
+	var list []stall
+	for _, s := range t.servers {
+		if !s.reported.IsZero() && now.Sub(s.reported) < t.after {
+			continue
+		}
+		lastTCPRead, lastUDPRead := s.lastTCPRead.Load(), s.lastUDPRead.Load()
+		var (
+			since   int64
+			udp     bool
+			again   = true
+			waiting []*track
+		)
+		for tr := range s.conns {
+			w := tr.waitSince.Load()
+			// An answer in the same tick of the clock as the wait began is taken as before it: the clock of Windows is
+			// coarse, and a wait that never ends is worse than one check too many.
+			answered := lastTCPRead
+			if tr.udp {
+				answered = lastUDPRead
+			}
+			if w == 0 || answered > w || now.Sub(time.Unix(0, w)) < t.after {
+				continue
+			}
+			repeat := w == tr.reported
+			if repeat && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(time.Unix(0, tr.lastWrite.Load())) < t.again) {
+				continue
+			}
+			again = again && repeat
+			waiting = append(waiting, tr)
+			if since == 0 || w < since {
+				since = w
+			}
+			udp = udp || tr.udp
+		}
+		if len(waiting) == 0 {
+			continue
+		}
+		for _, tr := range waiting {
+			tr.reported, tr.reportedAt = tr.waitSince.Load(), now
+		}
+		s.reported = now
+		list = append(list, stall{ConnStalled: selector.ConnStalled{Server: s.tag, UDP: udp, Since: time.Unix(0, since)}, again: again})
+	}
+	slices.SortFunc(list, func(a, b stall) int {
+		switch {
+		case a.Server < b.Server:
+			return -1
+		case a.Server > b.Server:
+			return 1
+		}
+		return 0
+	})
+	return list
+}
+
+// stall is one report of stalls; again: every wait in it was reported before (a UDP flow that still waits).
+type stall struct {
+	selector.ConnStalled
+	again bool
+}
+
+// trackedConn is a TCP connection of a plain server, watched for silence. It hides the connection from the copy's
+// unwrapping, so every read and write passes here; Upstream still lets the router find what the connection can do
+// (a handshake on the first write).
+type trackedConn struct {
+	net.Conn
+	track *track
+	once  sync.Once
+}
+
+func (c *trackedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		c.track.read()
+	}
+	return n, err
+}
+
+func (c *trackedConn) Write(b []byte) (int, error) {
+	if len(b) > 0 {
+		c.track.wrote()
+	}
+	return c.Conn.Write(b)
+}
+
+func (c *trackedConn) Close() error {
+	c.once.Do(func() { c.track.t.remove(c.track) })
+	return c.Conn.Close()
+}
+
+func (c *trackedConn) Upstream() any { return c.Conn }
+
+// udpFlow is a UDP flow of a plain server that can move: when its server fails, or its server's UDP breaks, it opens
+// again through another server in place (ADR 0013: UDP opens again through the new server with the application's next
+// packet). The application keeps its socket and sees answers from another external address; what it does with that is
+// up to it. A flow is watched for silence like a TCP connection.
+//
+// Lock order: udpFlow.access, then runner.access, then traffic.access. Code under runner.access never takes
+// udpFlow.access: it starts a move in a goroutine instead (keepFlowLocked, CloseConns, MoveUDP). ctx is the context of
+// the routed connection the flow serves: it lives as long as the connection, and a move opens through it.
+type udpFlow struct {
+	group       *Outbound
+	ctx         context.Context
+	destination M.Socksaddr
+	track       *track
+
+	access sync.Mutex
+	conn   net.PacketConn
+	server string
+	// gen counts the moves: a read or write that fails on a connection that was replaced meanwhile goes on.
+	gen    int
+	moving bool
+	closed bool
+	// again: a move was asked for while one ran; after it, the flow moves once more if it is still misplaced.
+	again bool
+	// The deadlines set, kept for the next connection.
+	readDeadline, writeDeadline time.Time
+}
+
+var _ net.PacketConn = (*udpFlow)(nil)
+
+func (f *udpFlow) current() (net.PacketConn, int, bool) {
+	f.access.Lock()
+	defer f.access.Unlock()
+	return f.conn, f.gen, f.closed
+}
+
+// replaced reports whether the connection of gen was replaced by a move.
+func (f *udpFlow) replaced(gen int) bool {
+	f.access.Lock()
+	defer f.access.Unlock()
+	return f.gen != gen && !f.closed
+}
+
+func (f *udpFlow) ReadFrom(p []byte) (int, net.Addr, error) {
+	for {
+		conn, gen, closed := f.current()
+		if closed {
+			return 0, nil, net.ErrClosed
+		}
+		n, addr, err := conn.ReadFrom(p)
+		if err != nil && f.replaced(gen) {
+			continue
+		}
+		if err == nil {
+			f.track.read()
+		}
+		return n, addr, err
+	}
+}
+
+func (f *udpFlow) WriteTo(p []byte, addr net.Addr) (int, error) {
+	conn, gen, closed := f.current()
+	if closed {
+		return 0, net.ErrClosed
+	}
+	f.track.wrote()
+	n, err := conn.WriteTo(p, addr)
+	if err != nil && f.replaced(gen) {
+		// Lost in the move, as a datagram may be.
+		return len(p), nil
+	}
+	return n, err
+}
+
+func (f *udpFlow) Close() error {
+	f.access.Lock()
+	if f.closed {
+		f.access.Unlock()
+		return nil
+	}
+	f.closed = true
+	conn, server := f.conn, f.server
+	f.access.Unlock()
+	f.group.runner.dropFlow(f.group.Tag(), server, f)
+	f.track.t.remove(f.track)
+	return conn.Close()
+}
+
+func (f *udpFlow) LocalAddr() net.Addr {
+	conn, _, _ := f.current()
+	return conn.LocalAddr()
+}
+
+func (f *udpFlow) SetDeadline(t time.Time) error {
+	f.access.Lock()
+	f.readDeadline, f.writeDeadline = t, t
+	conn := f.conn
+	f.access.Unlock()
+	return conn.SetDeadline(t)
+}
+
+func (f *udpFlow) SetReadDeadline(t time.Time) error {
+	f.access.Lock()
+	f.readDeadline = t
+	conn := f.conn
+	f.access.Unlock()
+	return conn.SetReadDeadline(t)
+}
+
+func (f *udpFlow) SetWriteDeadline(t time.Time) error {
+	f.access.Lock()
+	f.writeDeadline = t
+	conn := f.conn
+	f.access.Unlock()
+	return conn.SetWriteDeadline(t)
+}
+
+// move opens the flow, while it is still on the server from, again through the server for UDP of its group, when that
+// is another server than its own, and closes the old connection; with no other server it closes the flow (close: the
+// server failed) or leaves it (MoveUDP). A MoveUDP never lands the flow on another server whose UDP is broken. It runs
+// outside the runner's lock: opening may take a while.
+func (f *udpFlow) move(from string, close bool) {
+	f.access.Lock()
+	if f.closed || f.server != from {
+		f.access.Unlock()
+		return
+	}
+	if f.moving {
+		f.again = true
+		f.access.Unlock()
+		return
+	}
+	f.moving = true
+	f.access.Unlock()
+	defer func() {
+		f.access.Lock()
+		again, server := f.again && !f.closed, f.server
+		f.again = false
+		f.access.Unlock()
+		if !again {
+			return
+		}
+		// What asked meanwhile may be done already: only a flow still misplaced moves on.
+		if move, close := f.group.runner.misplaced(f.group, server); move {
+			go f.move(server, close)
+		}
+	}()
+
+	tag, conn, err := f.group.openPacket(f.ctx, f.destination, from)
+	if err == nil && !close && f.group.runner.udpBroken(tag) {
+		conn.Close()
+		conn, err = nil, E.New("no server with UDP but ", from)
+	}
+	f.access.Lock()
+	f.moving = false
+	if err != nil || f.closed {
+		f.access.Unlock()
+		if conn != nil {
+			conn.Close()
+		}
+		if err != nil && close {
+			f.Close()
+		}
+		return
+	}
+	old := f.conn
+	if !f.readDeadline.IsZero() {
+		_ = conn.SetReadDeadline(f.readDeadline)
+	}
+	if !f.writeDeadline.IsZero() {
+		_ = conn.SetWriteDeadline(f.writeDeadline)
+	}
+	f.conn, f.server = conn, tag
+	f.gen++
+	// Kept under the new server before a Close can look for it there.
+	f.group.runner.moveFlow(f.group.Tag(), from, tag, f)
+	f.track.t.moveTo(f.track, tag)
+	f.access.Unlock()
+	f.group.logger.Info("crown-auto-selector: a UDP flow moved from ", from, " to ", tag)
+	old.Close()
+}
+
+// openPacket opens a UDP connection to destination through the server for UDP of o, not through the server not, with
+// the retries of a dial.
+func (o *Outbound) openPacket(ctx context.Context, destination M.Socksaddr, not string) (string, net.PacketConn, error) {
+	var (
+		conn net.PacketConn
+		skip []string
+	)
+	if not != "" {
+		skip = []string{not}
+	}
+	tag, err := o.dial(ctx, N.NetworkUDP, skip, func(detour adapter.Outbound) (io.Closer, error) {
+		var err error
+		conn, err = detour.ListenPacket(ctx, destination)
+		return conn, err
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return tag, conn, nil
+}
