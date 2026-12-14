@@ -13,10 +13,20 @@ T=$(cd "$(dirname "$0")/../../testvm" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
 stamp=$(date +%Y%m%d-%H%M%S)
 vmout="C:\\testvm\\measure-out\\$stamp"
+# The copy back replaces the folder as a whole: each batch gets its own.
+if [ -n "$(ls -A "$out" 2>/dev/null)" ]; then echo "$out is not empty: give each batch its own folder" >&2; exit 2; fi
 mkdir -p "$out"
 
+# The options go into a PowerShell command line in the VM: plain characters only.
 args=""
-for a in "$@"; do args="$args \`\"${a//\"/}\`\""; done
+for a in "$scen" "$@"; do
+  case "$a" in *[!A-Za-z0-9\ ._,:+/=\(\)-]*) echo "unsupported characters in option: $a" >&2; exit 2;; esac
+done
+for a in "$@"; do args="$args \`\"$a\`\""; done
+
+if "$T/vm-run" "if (Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | ? CommandLine -match 'measure.py') { exit 1 }"; then :; else
+  echo "measure.py already runs in the VM: wait for it or stop it first" >&2; exit 2
+fi
 
 "$T/vm-copy" "$HERE" 'C:\testvm\measure'
 "$T/vm-run-interactive" "New-Item -ItemType Directory -Force '$vmout' | Out-Null; Start-Process python -ArgumentList \"C:\\testvm\\measure\\measure.py $scen --out \`\"$vmout\`\"$args\" -WindowStyle Hidden -RedirectStandardOutput '$vmout\\console.log' -RedirectStandardError '$vmout\\console.err'"

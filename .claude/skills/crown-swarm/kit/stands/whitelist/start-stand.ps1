@@ -6,10 +6,12 @@ Get-CimInstance Win32_Process -Filter "Name='sing-box.exe' or Name='python.exe'"
 Remove-Item "$dir\relay.json", "$dir\links.txt" -ErrorAction SilentlyContinue
 $if = (Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1).Name
 $ip = (Get-NetIPAddress -InterfaceAlias $if -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-# The relay listens on all addresses: allow it once, so no firewall prompt covers the desktop.
+# The relay listens on all addresses: allow its ports once, so no firewall prompt covers the desktop.
 $py = (Get-Command python).Source
-if (-not (Get-NetFirewallRule -DisplayName 'CrownTestStand-python' -ErrorAction SilentlyContinue)) {
-  New-NetFirewallRule -DisplayName 'CrownTestStand-python' -Direction Inbound -Program $py -Action Allow | Out-Null
+foreach ($proto in 'TCP', 'UDP') {
+  if (-not (Get-NetFirewallRule -DisplayName "CrownTestStand-$proto" -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName "CrownTestStand-$proto" -Direction Inbound -Program $py -Protocol $proto -LocalPort 18501-18699 -Action Allow | Out-Null
+  }
 }
 Start-Process python -ArgumentList "$dir\stand.py --host $ip --iface `"$if`" --ordinary $Ordinary" -WindowStyle Hidden -RedirectStandardOutput "$dir\stand.out" -RedirectStandardError "$dir\stand.err"
 for ($i = 0; $i -lt 30 -and -not (Test-Path "$dir\links.txt"); $i++) { Start-Sleep 1 }

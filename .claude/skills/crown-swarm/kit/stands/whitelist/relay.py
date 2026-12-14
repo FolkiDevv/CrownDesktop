@@ -162,7 +162,7 @@ class Server:
             for c in list(self.conns):
                 rst(c.writer)
                 c.close("relay")
-        else:
+        if mode not in ("down", "refuse"):
             await self.listen()
         if mode == "hang":
             for c in self.conns:
@@ -197,7 +197,9 @@ class Server:
         emit(ev="accept", srv=self.code, cid=conn.id, mode=mode, kind=conn.kind, first=conn.first,
              frozen=conn.frozen)
         conn.up += len(first)
-        if conn.frozen or self.mode != "ok":
+        if conn.closed:  # reset by "down" while its first bytes were awaited
+            return
+        if conn.frozen or self.mode in ("hang", "down"):
             conn.frozen = True
             await self.drain(conn, reader)
             return
@@ -240,6 +242,13 @@ class Server:
                 await writer.drain()
         except (ConnectionError, OSError, asyncio.CancelledError):
             pass
+        if not upstream and conn.frozen and not conn.closed:
+            # A hung server closes nothing towards Crown: drop only the backend, the client side keeps draining.
+            writer_backend = conn.backend
+            conn.backend = None
+            if writer_backend is not None:
+                writer_backend.close()
+            return
         if not conn.closed and conn.srv.mode == "down":
             by = "relay"
         conn.close(by)

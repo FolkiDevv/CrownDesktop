@@ -246,6 +246,33 @@ def landing(tries=30, wait=2.0):
     return None
 
 
+# What a run opened (connections, streams, load): closed after every run, also when the run fails.
+OPEN = []
+
+
+def close_all():
+    while OPEN:
+        try:
+            OPEN.pop().close()
+        except Exception:
+            pass
+
+
+def guarded(k, body):
+    """One run: its result, or its error; everything it opened is closed and the stand is back to ok."""
+    try:
+        return body()
+    except Exception as e:
+        say("run", k + 1, "failed:", repr(e))
+        return dict(run=k + 1, error=repr(e))
+    finally:
+        close_all()
+        try:
+            mode("all", "ok")
+        except Exception:
+            pass
+
+
 class LongTcp(threading.Thread):
     """A long TCP connection with a line every 100 ms. Dropped = closed or reset by Crown.
     With answer=False it does not wait for the echo (a connection opened while nobody answers)."""
@@ -257,6 +284,7 @@ class LongTcp(threading.Thread):
         t0 = time.time()
         self.opened = t0
         self.s = tcp_open(10)
+        OPEN.append(self)
         if answer:
             self.code = hello(self.s, t0 + 10)
         else:
@@ -305,6 +333,7 @@ class UdpStream(threading.Thread):
     def __init__(self, pps=20):
         super().__init__(daemon=True)
         self.ctl = socks(10)
+        OPEN.append(self)
         self.ctl.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
         addr, port = socks_reply(self.ctl)
         host = socket.inet_ntoa(addr) if len(addr) == 4 else PROXY[0]
@@ -368,11 +397,15 @@ class Traffic:
         self.lock = threading.Lock()
         self.pool = concurrent.futures.ThreadPoolExecutor(64)
         self.stop_flag = threading.Event()
+        OPEN.append(self)
         threading.Thread(target=self.loop, daemon=True).start()
 
     def loop(self):
         while not self.stop_flag.is_set():
-            self.pool.submit(self.one)
+            try:
+                self.pool.submit(self.one)
+            except RuntimeError:  # the pool was shut down by stop()
+                return
             time.sleep(self.every)
 
     def one(self):
@@ -390,6 +423,8 @@ class Traffic:
         for l in self.longs:
             l.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+    close = stop
 
 
 # ---------------------------------------------------------------- helpers
@@ -522,70 +557,73 @@ def fault_runs(name, title, fault, good, window=60):
     for var in variants():
         runs = []
         for k in range(A.runs):
-            sel = settle()
-            who = fault(sel)
-            tr = Traffic(longs=1, every=0.25) if var == "traffic" else None
-            time.sleep(5)
-            mode(who, "hang")
-            t0 = time.time()  # the fault is in force from here: earlier attempts do not count
-            bad = set(fault_codes(who))
-            good_now = lambda c: good(c) and c not in bad
-            first_sw, ok = None, None
-            if tr:
-                deadline = t0 + 120
-                while time.time() < deadline and not ok:
-                    ok = tr.first_ok_after(t0, good_now)
-                    time.sleep(0.2)
-            else:
-                first_sw = wait_switch(t0, 120)
-                time.sleep(1)
-                ok = wait_ok(good_now, t0, 180, every=1.0)
-            ttfc = round(ok["t1"] - t0, 3) if ok else None
-            end = max(time.time(), t0 + window)
-            while time.time() < end:
-                time.sleep(0.5)
-            sw = LOG.tcp_switches(t0, t0 + window)
-            t_ok = ok["t1"] if ok else t0 + window
-            run = dict(run=k + 1, variant=var, selected=sel, fault=who, time_to_new_tcp_s=ttfc,
-                       landed=ok["code"] if ok else None,
-                       first_switch_s=round(sw[0]["t"] - t0, 3) if sw else None,
-                       switches=len(sw), extra_switches=max(0, len(sw) - 1),
-                       switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
-                       other_group_switches=len(LOG.tcp_switches(t0, t0 + window, None)) - len(sw),
-                       probes_until_ok=accepts(t0, t_ok, "probe"),
-                       probes_to_faulty_until_ok=accepts(t0, t_ok, "probe", fault_codes(who)),
-                       client_conns_to_faulty=accepts(t0, t_ok, "client", fault_codes(who)),
-                       long_dropped=sum(1 for l in tr.longs if l.dropped) if tr else None,
-                       netdown_lines=LOG.netdowns(t0, t0 + window))
-            if tr:
-                with tr.lock:
-                    after = [r for r in tr.results if r["t0"] >= t0 and r["t0"] <= t_ok]
-                    seen = [r["code"] for r in sorted(tr.results, key=lambda r: r["t0"])
-                            if r["ok"] and t0 - 5 <= r["t0"] <= t0 + window]
-                run["failed_attempts_until_ok"] = len([r for r in after if not r["ok"]])
-                # What the connections saw, whatever the log says: server changes among working connections.
-                run["conn_server_changes"] = sum(1 for x, y in zip(seen, seen[1:]) if x != y)
-                run["conn_servers"] = sorted(set(seen))
-                tr.stop()
-            mode(who, "ok")
-            run["reconnected_before"] = RECONNECTED[-1] if RECONNECTED else False
-            runs.append(run)
-            say(name, var, json.dumps(run, ensure_ascii=False))
+            def body():
+                sel = settle()
+                who = fault(sel)
+                tr = Traffic(longs=1, every=0.25) if var == "traffic" else None
+                time.sleep(5)
+                mode(who, "hang")
+                t0 = time.time()  # the fault is in force from here: earlier attempts do not count
+                bad = set(fault_codes(who))
+                good_now = lambda c: good(c) and c not in bad
+                ok = None
+                if tr:
+                    deadline = t0 + 120
+                    while time.time() < deadline and not ok:
+                        ok = tr.first_ok_after(t0, good_now)
+                        time.sleep(0.2)
+                else:
+                    wait_switch(t0, 120)
+                    time.sleep(1)
+                    ok = wait_ok(good_now, t0, 180, every=1.0)
+                ttfc = round(ok["t1"] - t0, 3) if ok else None
+                t_ok = ok["t1"] if ok else time.time()
+                # The window covers the way to a working server, however long, and some time after it.
+                end = max(t0 + window, t_ok + 10)
+                while time.time() < end:
+                    time.sleep(0.5)
+                sw = LOG.tcp_switches(t0, end)
+                run = dict(run=k + 1, variant=var, selected=sel, fault=who, time_to_new_tcp_s=ttfc,
+                           landed=ok["code"] if ok else None, window_s=round(end - t0, 1),
+                           first_switch_s=round(sw[0]["t"] - t0, 3) if sw else None,
+                           switches=len(sw), extra_switches=max(0, len(sw) - 1),
+                           switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
+                           other_group_switches=len(LOG.tcp_switches(t0, end, None)) - len(sw),
+                           probes_until_ok=accepts(t0, t_ok, "probe"),
+                           probes_to_faulty_until_ok=accepts(t0, t_ok, "probe", fault_codes(who)),
+                           client_conns_to_faulty=accepts(t0, t_ok, "client", fault_codes(who)),
+                           long_dropped=sum(1 for l in tr.longs if l.dropped) if tr else None,
+                           netdown_lines=LOG.netdowns(t0, end),
+                           reconnected_before=RECONNECTED[-1] if RECONNECTED else False)
+                if tr:
+                    with tr.lock:
+                        after = [r for r in tr.results if t0 <= r["t0"] <= t_ok]
+                        seen = [r["code"] for r in sorted(tr.results, key=lambda r: r["t0"])
+                                if r["ok"] and t0 - 5 <= r["t0"] <= end]
+                    run["failed_attempts_until_ok"] = len([r for r in after if not r["ok"]])
+                    # What the connections saw, whatever the log says: server changes among working connections.
+                    run["conn_server_changes"] = sum(1 for x, y in zip(seen, seen[1:]) if x != y)
+                    run["conn_servers"] = sorted(set(seen))
+                return run
+            runs.append(guarded(k, body))
+            say(name, var, json.dumps(runs[-1], ensure_ascii=False))
             save(f"{name}-{var}", runs, {})
-        rows = {"time to the first working new TCP connection, s": stats([r["time_to_new_tcp_s"] for r in runs]),
-                "first selection change after the fault, s": stats([r["first_switch_s"] for r in runs]),
-                "selection changes in the window": stats([r["switches"] for r in runs]),
-                "extra selection changes": stats([r["extra_switches"] for r in runs]),
-                "probes until a working connection (all servers)": stats([r["probes_until_ok"] for r in runs]),
-                "probes to the faulty servers until then": stats([r["probes_to_faulty_until_ok"] for r in runs]),
-                "client connections sent to the faulty servers": stats([r["client_conns_to_faulty"] for r in runs]),
-                "runs without a working connection in 120-180 s": str(sum(1 for r in runs if r["time_to_new_tcp_s"] is None)),
+        done = [r for r in runs if "error" not in r]
+        rows = {"runs done": f"{len(done)} of {len(runs)}",
+                "time to the first working new TCP connection, s": stats([r["time_to_new_tcp_s"] for r in done]),
+                "first selection change after the fault, s": stats([r["first_switch_s"] for r in done]),
+                "selection changes in the window": stats([r["switches"] for r in done]),
+                "extra selection changes": stats([r["extra_switches"] for r in done]),
+                "probes until a working connection (all servers)": stats([r["probes_until_ok"] for r in done]),
+                "probes to the faulty servers until then": stats([r["probes_to_faulty_until_ok"] for r in done]),
+                "client connections sent to the faulty servers": stats([r["client_conns_to_faulty"] for r in done]),
+                "runs without a working connection in 120-180 s": str(sum(1 for r in done if r["time_to_new_tcp_s"] is None)),
                 "runs that began after a reconnect (Crown stuck off the ordinary servers)":
-                    str(sum(1 for r in runs if r["reconnected_before"]))}
+                    str(sum(1 for r in done if r["reconnected_before"]))}
         if var == "traffic":
-            rows["failed attempts until then (every 0.25 s)"] = stats([r.get("failed_attempts_until_ok") for r in runs])
-            rows["long TCP connection dropped (runs)"] = str(sum(1 for r in runs if r["long_dropped"]))
-            rows["server changes seen by the connections in the window"] = stats([r["conn_server_changes"] for r in runs])
+            rows["failed attempts until then (every 0.25 s)"] = stats([r.get("failed_attempts_until_ok") for r in done])
+            rows["long TCP connection dropped (runs)"] = str(sum(1 for r in done if r["long_dropped"]))
+            rows["server changes seen by the connections in the window"] = stats([r.get("conn_server_changes") for r in done])
         save(f"{name}-{var}", runs, summarize(f"{name}-{var}", title, rows))
 
 
@@ -610,54 +648,66 @@ def s2():
 def per_minute(name, title, fault):
     """s3/s7: one long run, metrics per minute."""
     for var in variants():
-        settle()
-        tr = Traffic(longs=2, every=2.0 if fault else 5.0) if var == "traffic" else None
-        time.sleep(5)
-        t0 = time.time()
+        stop = threading.Event()
+        try:
+            per_minute_variant(name, title, fault, var, stop)
+        except Exception as e:
+            say(name, var, "failed:", repr(e))
+        finally:
+            stop.set()
+            close_all()
+            try:
+                mode("all", "ok")
+            except Exception:
+                pass
+
+
+def per_minute_variant(name, title, fault, var, stop):
+    settle()
+    tr = Traffic(longs=2, every=2.0 if fault else 5.0) if var == "traffic" else None
+    time.sleep(5)
+    t0 = time.time()
+    if fault:
+        mode("all", "hang")
+    holders = []
+    if tr and fault:
+        # Every 10 s one more connection that stays open: does Crown close them while nobody answers?
+        def hold():
+            while not stop.wait(10):
+                try:
+                    holders.append(LongTcp(answer=False))
+                except Exception:
+                    pass
+        th = threading.Thread(target=hold, daemon=True)
+        th.start()
+    minutes = []
+    for m in range(A.duration // 60):
+        a, b = t0 + 60 * m, t0 + 60 * (m + 1)
+        while time.time() < b:
+            time.sleep(1)
+        conns = (tr.longs if tr else []) + holders
+        minutes.append(dict(minute=m + 1, probes=accepts(a, b, "probe"), client_conns=accepts(a, b, "client"),
+                            switches=len(LOG.tcp_switches(a, b)), netdown_lines=LOG.netdowns(a, b),
+                            open_conns=len([c for c in conns if c.opened < b]),
+                            dropped=len([c for c in conns if c.dropped and a <= c.dropped < b])))
+        say(name, var, json.dumps(minutes[-1]))
+        save(f"{name}-{var}", minutes, {})
+    stop.set()
+    if tr and fault:
+        th.join(15)  # a holder still being opened lands in OPEN before close_all()
+    dropped = [l for l in tr.longs if l.dropped] if tr else []
+    rows = {"probes per minute": stats([m["probes"] for m in minutes]),
+            "selection changes per minute": stats([m["switches"] for m in minutes]),
+            "selection changes in total": str(sum(m["switches"] for m in minutes)),
+            "«local network is down» lines in total": str(sum(m["netdown_lines"] for m in minutes))}
+    if tr:
+        rows["client connections per minute"] = stats([m["client_conns"] for m in minutes])
+        rows["long TCP connections dropped by Crown"] = f"{len(dropped)} of {len(tr.longs)}"
+        rows["connections closed by Crown per minute"] = stats([m["dropped"] for m in minutes])
         if fault:
-            mode("all", "hang")
-        holders, stop = [], threading.Event()
-        if tr and fault:
-            # Every 10 s one more connection that stays open: does Crown close them while nobody answers?
-            def hold():
-                while not stop.wait(10):
-                    try:
-                        holders.append(LongTcp(answer=False))
-                    except Exception:
-                        pass
-            threading.Thread(target=hold, daemon=True).start()
-        minutes = []
-        for m in range(A.duration // 60):
-            a, b = t0 + 60 * m, t0 + 60 * (m + 1)
-            while time.time() < b:
-                time.sleep(1)
-            conns = (tr.longs if tr else []) + holders
-            minutes.append(dict(minute=m + 1, probes=accepts(a, b, "probe"), client_conns=accepts(a, b, "client"),
-                                switches=len(LOG.tcp_switches(a, b)), netdown_lines=LOG.netdowns(a, b),
-                                open_conns=len([c for c in conns if c.opened < b]),
-                                dropped=len([c for c in conns if c.dropped and a <= c.dropped < b])))
-            say(name, var, json.dumps(minutes[-1]))
-            save(f"{name}-{var}", minutes, {})
-        stop.set()
-        dropped = [l for l in tr.longs if l.dropped] if tr else []
-        if tr:
-            tr.stop()
-        for h in holders:
-            h.close()
-        if fault:
-            mode("all", "ok")
-        rows = {"probes per minute": stats([m["probes"] for m in minutes]),
-                "selection changes per minute": stats([m["switches"] for m in minutes]),
-                "selection changes in total": str(sum(m["switches"] for m in minutes)),
-                "«local network is down» lines in total": str(sum(m["netdown_lines"] for m in minutes))}
-        if tr:
-            rows["client connections per minute"] = stats([m["client_conns"] for m in minutes])
-            rows["long TCP connections dropped by Crown"] = f"{len(dropped)} of {len(tr.longs)}"
-            rows["connections closed by Crown per minute"] = stats([m["dropped"] for m in minutes])
-            if fault:
-                rows["connections closed by Crown in total / opened"] = (
-                    f"{sum(m['dropped'] for m in minutes)} / {len(holders) + len(tr.longs)}")
-        save(f"{name}-{var}", minutes, summarize(f"{name}-{var}", title, rows))
+            rows["connections closed by Crown in total / opened"] = (
+                f"{sum(m['dropped'] for m in minutes)} / {len(holders) + len(tr.longs)}")
+    save(f"{name}-{var}", minutes, summarize(f"{name}-{var}", title, rows))
 
 
 def s3():
@@ -671,31 +721,30 @@ def s7():
 def s4():
     runs = []
     for k in range(A.runs):
-        settle()
-        u = UdpStream()
-        time.sleep(3)
-        srv = u.code_at(time.time())
-        if not srv:
-            u.close()
-            runs.append(dict(run=k + 1, error="no UDP answers before the fault"))
-            say("s4", runs[-1])
-            continue
-        mode(srv, "hang")
-        t0 = time.time()
-        while time.time() < t0 + 90 and u.first_after(t0, srv)[0] is None:
-            time.sleep(0.2)
-        t1, code = u.first_after(t0, srv)
-        last_before = max((tt for tt, _ in u.replies if tt <= t0), default=None)
-        sw = LOG.tcp_switches(t0, time.time())
-        u.close()
-        mode(srv, "ok")
-        runs.append(dict(run=k + 1, server=srv, gap_s=round(t1 - (last_before or t0), 3) if t1 else None,
-                         recovered=t1 is not None, new_server=code, tcp_switches=len(sw),
-                         reconnected_before=RECONNECTED[-1]))
+        def body():
+            settle()
+            u = UdpStream()
+            time.sleep(3)
+            srv = u.code_at(time.time())
+            if not srv:
+                raise RuntimeError("no UDP answers before the fault")
+            mode(srv, "hang")
+            t0 = time.time()
+            while time.time() < t0 + 90 and u.first_after(t0, srv)[0] is None:
+                time.sleep(0.2)
+            t1, code = u.first_after(t0, srv)
+            last_before = max((tt for tt, _ in u.replies if tt <= t0), default=None)
+            sw = LOG.tcp_switches(t0, time.time())
+            return dict(run=k + 1, server=srv, gap_s=round(t1 - (last_before or t0), 3) if t1 else None,
+                        recovered=t1 is not None, new_server=code, tcp_switches=len(sw),
+                        reconnected_before=RECONNECTED[-1])
+        runs.append(guarded(k, body))
         say("s4", json.dumps(runs[-1]))
         save("s4", runs, {})
-    rows = {"UDP gap, s (from the last answer before the fault)": stats([r.get("gap_s") for r in runs]),
-            "runs without recovery in 90 s": str(sum(1 for r in runs if not r.get("recovered")))}
+    done = [r for r in runs if "error" not in r]
+    rows = {"runs done": f"{len(done)} of {len(runs)}",
+            "UDP gap, s (from the last answer before the fault)": stats([r["gap_s"] for r in done]),
+            "runs without recovery in 90 s": str(sum(1 for r in done if not r["recovered"]))}
     save("s4", runs, summarize("s4", "a long UDP stream (20 packets/s), its server dies", rows))
 
 
@@ -703,7 +752,8 @@ def s5():
     runs = []
     for k in range(A.runs):
         run = dict(run=k + 1)
-        try:
+
+        def body():
             settle()
             mode("ordinary", "hang")
             ok = wait_ok(lambda c: c.startswith("W"), time.time(), 180, every=0.5)
@@ -732,14 +782,10 @@ def s5():
                        tcp_alive_at_end=sum(1 for l in longs if not l.dropped and time.time() - l.last < 3),
                        udp_alive_at_end=time.time() - last < 3,
                        switches_after_b_died=len(LOG.tcp_switches(t_die, time.time())))
-            for l in longs:
-                l.close()
-            u.close()
-        except Exception as e:
-            run["error"] = str(e)
-        mode("all", "ok")
-        runs.append(run)
-        say("s5", json.dumps(run, ensure_ascii=False))
+            return run
+        r = guarded(k, body)
+        runs.append({**run, **r})  # a failed run keeps what it measured before the error
+        say("s5", json.dumps(runs[-1], ensure_ascii=False))
         save("s5", runs, {})
     good = [r for r in runs if "error" not in r]
     rows = {"runs done": f"{len(good)} of {len(runs)}",
@@ -754,32 +800,34 @@ def s5():
 def s6():
     runs = []
     for k in range(A.runs):
-        sel = settle()
-        longs = [LongTcp() for _ in range(3)]
-        time.sleep(3)
-        t0 = time.time()
-        mode(sel, "refuse")
-        # The port stays closed for this one attempt, at most 2 s, so that a probe rarely meets it.
-        got = []
-        th = threading.Thread(target=lambda: got.append(attempt(10)))
-        th.start()
-        th.join(2)
-        mode(sel, "ok")
-        th.join()
-        r = got[0]
-        time.sleep(15)
-        sw = LOG.tcp_switches(t0, time.time())
-        after = attempt(8)
-        runs.append(dict(run=k + 1, selected=sel, longs_on=[l.code for l in longs], attempt_ok=r["ok"],
-                         attempt_server=r["code"], attempt_s=round(r["t1"] - r["t0"], 3), switches=len(sw),
-                         switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
-                         next_conn_server=after["code"], longs_dropped=sum(1 for l in longs if l.dropped),
-                         reconnected_before=RECONNECTED[-1]))
-        for l in longs:
-            l.close()
+        def body():
+            sel = settle()
+            longs = [LongTcp() for _ in range(3)]
+            time.sleep(3)
+            t0 = time.time()
+            mode(sel, "refuse")
+            # The port stays closed for this one attempt, at most 5 s: Windows retries a refused connect for about
+            # 2 s, a shorter refusal is not seen at all.
+            got = []
+            th = threading.Thread(target=lambda: got.append(attempt(10)))
+            th.start()
+            th.join(5)
+            mode(sel, "ok")
+            th.join()
+            r = got[0]
+            time.sleep(15)
+            sw = LOG.tcp_switches(t0, time.time())
+            after = attempt(8)
+            return dict(run=k + 1, selected=sel, longs_on=[l.code for l in longs], attempt_ok=r["ok"],
+                        attempt_server=r["code"], attempt_s=round(r["t1"] - r["t0"], 3), switches=len(sw),
+                        switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
+                        next_conn_server=after["code"], longs_dropped=sum(1 for l in longs if l.dropped),
+                        reconnected_before=RECONNECTED[-1])
+        runs.append(guarded(k, body))
         say("s6", json.dumps(runs[-1], ensure_ascii=False))
         save("s6", runs, {})
-    rows = {"selection changed (runs)": str(sum(1 for r in runs if r["switches"])),
+    runs_all, runs = runs, [r for r in runs if "error" not in r]
+    rows = {"runs done": f"{len(runs)} of {len(runs_all)}","selection changed (runs)": str(sum(1 for r in runs if r["switches"])),
             "selection changes": stats([r["switches"] for r in runs]),
             "long connections dropped of 3": stats([r["longs_dropped"] for r in runs]),
             "the refused attempt still worked (runs, through a retry)": str(sum(1 for r in runs if r["attempt_ok"])),
@@ -788,7 +836,7 @@ def s6():
                 str(sum(1 for r in runs if r["next_conn_server"] and r["next_conn_server"] != r["selected"])),
             "the next connection failed (runs)": str(sum(1 for r in runs if not r["next_conn_server"])),
             "runs that began after a reconnect": str(sum(1 for r in runs if r["reconnected_before"]))}
-    save("s6", runs, summarize("s6", "one failed connection attempt to the selected server", rows))
+    save("s6", runs_all, summarize("s6", "one failed connection attempt to the selected server", rows))
 
 
 def adapter(action):

@@ -47,27 +47,45 @@ def click(name, cls=None, timeout=15, pause=1.5):
     time.sleep(pause)
 
 
-def connected():
-    return find("Disconnect", "Crown::Ui::ConnectButton", timeout=1) is not None
+def button(name, timeout=1):
+    return find(name, "Crown::Ui::ConnectButton", timeout=timeout) is not None
+
+
+def wait_for(name, timeout, cls=None):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if find(name, cls, timeout=1) is not None:
+            return True
+    return False
+
+
+def home():
+    w = window()
+    if w.get_show_state() == 2:  # minimized
+        w.restore()
+    w.set_focus()
+    click("Home", "Crown::Ui::Pressable")
 
 
 def connect():
-    click("Home", "Crown::Ui::Pressable")
-    if not connected():
+    home()
+    # "Disconnect" is also the button of Reconnecting and Disconnecting, "Cancel" the one of Connecting: wait for
+    # a state the button names for sure, then go by the title "Protected".
+    if not wait_for("Protected", 1):
+        wait_for("Connect", 30, "Crown::Ui::ConnectButton")
+    if button("Connect"):
         click("Connect", "Crown::Ui::ConnectButton")
-    deadline = time.time() + 60
-    while time.time() < deadline and not connected():
-        time.sleep(1)
-    if not connected():
-        raise SystemExit("not connected after 60 s")
+    if not wait_for("Protected", 60):
+        raise SystemExit("not Protected after 60 s")
     time.sleep(10)
 
 
 def disconnect():
-    click("Home", "Crown::Ui::Pressable")
-    if connected():
+    home()
+    if button("Disconnect"):
         click("Disconnect", "Crown::Ui::ConnectButton")
-        time.sleep(4)
+    if not wait_for("Connect", 60, "Crown::Ui::ConnectButton"):
+        raise SystemExit("still not disconnected after 60 s")
 
 
 def setup():
