@@ -37,7 +37,7 @@ type traffic struct {
 	now func() time.Time
 	// after is stallAfter, every is scanEvery, again is stallAgain: tests shorten them.
 	after, every, again time.Duration
-	access       sync.Mutex
+	access              sync.Mutex
 	// servers by tag, kept while a connection of the server is open.
 	servers map[string]*serverTraffic
 }
