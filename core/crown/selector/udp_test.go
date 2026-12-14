@@ -260,3 +260,45 @@ func TestNoUDPAnywhereChecksOnceAMinute(t *testing.T) {
 	n := s.UDPChecks("", 5*time.Minute, 15*time.Minute)
 	require(t, s, n <= 11, "%d UDP checks in 10 minutes", n)
 }
+
+// A single UDP flow with nowhere to go stays silent for minutes; the driver reports it again every 30 s. A backup whose
+// UDP comes back long after the first silence is still found, and the flow moves there.
+func TestLongWaitingFlowFindsABackupBack(t *testing.T) {
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"o1", "o2", "o3"}}}}}
+	s := newSim(t, cfg, map[string]sim.Behavior{"o2": sim.Answers(200 * ms), "o3": sim.Answers(300 * ms)})
+	s.SetUDP("o1", sim.Phases(sim.Answers(50*ms), sim.Phase{From: 30 * sec, Then: sim.Refuses()}))
+	s.SetUDP("o2", sim.Phases(sim.Refuses(), sim.Phase{From: 3 * time.Minute, Then: sim.Answers(50 * ms)}))
+	s.SetUDP("o3", sim.Refuses())
+	var udp *sim.Conn
+	s.Do(10*sec, func() { udp = s.OpenUDP("auto") })
+	since := map[string]time.Time{}
+	for at := 35 * sec; at < 8*time.Minute; at += 30 * sec {
+		s.Do(at, func() {
+			if _, ok := since[udp.Server]; !ok {
+				since[udp.Server] = s.Time(at - 5*sec)
+			}
+			s.At(s.Now(), S.ConnStalled{Server: udp.Server, UDP: true, Since: since[udp.Server]})
+		})
+	}
+	s.Run(4 * time.Minute)
+	require(t, s, udp.Server == "o2" && udpOf(s, "o2") == S.UDPWorks, "the flow on %s, o2 %s", udp.Server, udpOf(s, "o2"))
+}
+
+// The faster re-checks take WaveSize backups a round, one round per UDPRecheck, however many backups there are.
+func TestRetryRoundsAreCapped(t *testing.T) {
+	tags := names("o", 12)
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{tags}}}}
+	s := newSim(t, cfg, nil)
+	for _, tag := range tags {
+		s.SetUDP(tag, sim.Refuses())
+	}
+	s.Do(5*sec, func() { s.OpenUDP("auto") })
+	for at := 10 * sec; at < 5*time.Minute; at += 30 * sec {
+		s.At(at, S.ConnStalled{Server: "o1", UDP: true, Since: s.Time(5 * sec)})
+	}
+	s.Run(5 * time.Minute)
+	for from := 2 * time.Minute; from < 4*time.Minute; from += params.UDPRecheck {
+		n := s.UDPChecks("", from, from+params.UDPRecheck)
+		require(t, s, n <= params.WaveSize+1, "%d UDP checks in [%v, %v)", n, from, from+params.UDPRecheck)
+	}
+}

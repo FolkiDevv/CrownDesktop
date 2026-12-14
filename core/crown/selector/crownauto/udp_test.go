@@ -345,3 +345,26 @@ func TestStaleMoveLeavesTheFlow(t *testing.T) {
 		t.Fatalf("the flow on %s, closed %v", server, closed)
 	}
 }
+
+// A UDP flow that still waits is reported again every stallAgain, marked again; a waiting TCP connection is not.
+func TestTrafficReportsAWaitingUDPFlowAgain(t *testing.T) {
+	base := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	now := base
+	tr := newTraffic(func() time.Time { return now })
+	tcp, flow := tr.add("a", false), tr.add("b", true)
+	tcp.wrote()
+	flow.wrote()
+	now = base.Add(stallAfter)
+	if stalls := tr.stalls(); len(stalls) != 2 || stalls[0].again || stalls[1].again {
+		t.Fatalf("first reports %+v", stalls)
+	}
+	now = base.Add(stallAfter + stallAgain - time.Second)
+	if stalls := tr.stalls(); len(stalls) != 0 {
+		t.Fatalf("reported again too soon: %+v", stalls)
+	}
+	now = base.Add(stallAfter + stallAgain)
+	stalls := tr.stalls()
+	if len(stalls) != 1 || stalls[0].Server != "b" || !stalls[0].UDP || !stalls[0].again || !stalls[0].Since.Equal(base) {
+		t.Fatalf("the waiting UDP flow again: %+v", stalls)
+	}
+}

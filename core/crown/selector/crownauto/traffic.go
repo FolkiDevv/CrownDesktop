@@ -23,6 +23,9 @@ import (
 const (
 	stallAfter = 5 * time.Second
 	scanEvery  = time.Second
+	// stallAgain is how often a UDP flow that still waits is reported again: the model checks the backups' UDP sooner
+	// only while a flow proves it waits (selector.Params.UDPInterval), and a flow with nowhere to go waits for long.
+	stallAgain = 30 * time.Second
 )
 
 // traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
@@ -32,8 +35,8 @@ const (
 // one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
 type traffic struct {
 	now func() time.Time
-	// after is stallAfter, every is scanEvery: tests shorten them.
-	after, every time.Duration
+	// after is stallAfter, every is scanEvery, again is stallAgain: tests shorten them.
+	after, every, again time.Duration
 	access       sync.Mutex
 	// servers by tag, kept while a connection of the server is open.
 	servers map[string]*serverTraffic
@@ -57,12 +60,13 @@ type track struct {
 	// waitSince is when the connection sent something with no answer since (unix nanoseconds), zero when it is not
 	// waiting.
 	waitSince atomic.Int64
-	// reported is the waitSince already reported, under traffic.access.
-	reported int64
+	// reported is the waitSince already reported, reportedAt when, under traffic.access.
+	reported   int64
+	reportedAt time.Time
 }
 
 func newTraffic(now func() time.Time) *traffic {
-	return &traffic{now: now, after: stallAfter, every: scanEvery, servers: map[string]*serverTraffic{}}
+	return &traffic{now: now, after: stallAfter, every: scanEvery, again: stallAgain, servers: map[string]*serverTraffic{}}
 }
 
 // add starts watching a connection through server.
@@ -107,7 +111,7 @@ func (t *traffic) moveTo(tr *track, server string) {
 	s.conns[tr] = struct{}{}
 	tr.server.Store(s)
 	tr.waitSince.Store(0)
-	tr.reported = 0
+	tr.reported, tr.reportedAt = 0, time.Time{}
 	t.access.Unlock()
 }
 
@@ -133,11 +137,11 @@ func (tr *track) read() {
 // stalls are the servers silent now: a connection of the server has waited for stallAfter, and no connection of the
 // server of its kind (TCP or UDP) got anything since it began to wait. Each wait is reported once, and a server at most
 // once per stallAfter.
-func (t *traffic) stalls() []selector.ConnStalled {
+func (t *traffic) stalls() []stall {
 	now := t.now()
 	t.access.Lock()
 	defer t.access.Unlock()
-	var list []selector.ConnStalled
+	var list []stall
 	for _, s := range t.servers {
 		if !s.reported.IsZero() && now.Sub(s.reported) < t.after {
 			continue
@@ -146,6 +150,7 @@ func (t *traffic) stalls() []selector.ConnStalled {
 		var (
 			since   int64
 			udp     bool
+			again   = true
 			waiting []*track
 		)
 		for tr := range s.conns {
@@ -156,9 +161,14 @@ func (t *traffic) stalls() []selector.ConnStalled {
 			if tr.udp {
 				answered = lastUDPRead
 			}
-			if w == 0 || w == tr.reported || answered > w || now.Sub(time.Unix(0, w)) < t.after {
+			if w == 0 || answered > w || now.Sub(time.Unix(0, w)) < t.after {
 				continue
 			}
+			repeat := w == tr.reported
+			if repeat && !(tr.udp && now.Sub(tr.reportedAt) >= t.again) {
+				continue
+			}
+			again = again && repeat
 			waiting = append(waiting, tr)
 			if since == 0 || w < since {
 				since = w
@@ -169,12 +179,12 @@ func (t *traffic) stalls() []selector.ConnStalled {
 			continue
 		}
 		for _, tr := range waiting {
-			tr.reported = tr.waitSince.Load()
+			tr.reported, tr.reportedAt = tr.waitSince.Load(), now
 		}
 		s.reported = now
-		list = append(list, selector.ConnStalled{Server: s.tag, UDP: udp, Since: time.Unix(0, since)})
+		list = append(list, stall{ConnStalled: selector.ConnStalled{Server: s.tag, UDP: udp, Since: time.Unix(0, since)}, again: again})
 	}
-	slices.SortFunc(list, func(a, b selector.ConnStalled) int {
+	slices.SortFunc(list, func(a, b stall) int {
 		switch {
 		case a.Server < b.Server:
 			return -1
@@ -184,6 +194,12 @@ func (t *traffic) stalls() []selector.ConnStalled {
 		return 0
 	})
 	return list
+}
+
+// stall is one report of stalls; again: every wait in it was reported before (a UDP flow that still waits).
+type stall struct {
+	selector.ConnStalled
+	again bool
 }
 
 // trackedConn is a TCP connection of a plain server, watched for silence. It hides the connection from the copy's

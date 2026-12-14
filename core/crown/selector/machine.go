@@ -241,9 +241,15 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 	if m.down {
 		return at, ok
 	}
+	retry := m.udpRetry()
 	for _, s := range m.servers {
-		if due, has := m.udpDue(s); has {
+		if due, has := m.udpDue(s, retry); has {
 			consider(due)
+		}
+	}
+	for _, p := range m.policies {
+		if !p.udpRetryAt.IsZero() && len(p.udpRetry()) > 0 {
+			consider(p.udpRetryAt)
 		}
 	}
 	for _, s := range m.servers {
@@ -384,7 +390,7 @@ func (m *Machine) expire() {
 // udpDue is when the UDP of s is to be checked, and whether it is to be: at once after a silent UDP flow or while the
 // server for UDP of a policy has an unknown UDP; every UDPInterval for the server for UDP of a policy, and for a selected
 // server whose UDP is broken. Only a working or recovering server is checked, one UDP check of it at a time.
-func (m *Machine) udpDue(s *server) (time.Time, bool) {
+func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, bool) {
 	if !s.udpCheck.IsZero() || (s.state != Working && s.state != Recovering) {
 		return time.Time{}, false
 	}
@@ -404,21 +410,41 @@ func (m *Machine) udpDue(s *server) (time.Time, bool) {
 		case p.forUDP() == s || (p.selected == s && s.udp == UDPBroken):
 			at(s.udpAt.Add(m.p.UDPInterval))
 		}
-		// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
-		// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
-		if slices.Contains(p.udpRetry(), s) {
-			at(s.udpAt.Add(m.p.UDPRecheck))
-		}
+	}
+	// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
+	// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
+	if len(retry[s]) > 0 {
+		at(s.udpAt.Add(m.p.UDPRecheck))
 	}
 	return due, has
 }
 
+// udpRetry are the servers of the policies' policy.udpRetry whose round is due (one round of WaveSize checks per
+// UDPRecheck), taken once before the checks start: a check moves its server to the end of the list, and the next one
+// must not take its place in the same pass.
+func (m *Machine) udpRetry() map[*server][]*policy {
+	retry := map[*server][]*policy{}
+	for _, p := range m.policies {
+		if m.now.Before(p.udpRetryAt) {
+			continue
+		}
+		for _, s := range p.udpRetry() {
+			retry[s] = append(retry[s], p)
+		}
+	}
+	return retry
+}
+
 // planUDP starts the UDP checks that are due.
 func (m *Machine) planUDP() {
+	retry := m.udpRetry()
 	for _, s := range m.servers {
-		if due, has := m.udpDue(s); has && !m.now.Before(due) {
+		if due, has := m.udpDue(s, retry); has && !m.now.Before(due) {
 			s.udpCheck, s.udpAt, s.udpWanted = m.now, m.now, false
 			m.emit(CheckUDP{Server: s.tag, Timeout: m.p.UDPTimeout})
+			for _, p := range retry[s] {
+				p.udpRetryAt = m.now.Add(m.p.UDPRecheck)
+			}
 		}
 	}
 }

@@ -299,14 +299,6 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 				after = append(after, func() { o.logger.Info("crown-auto-selector: UDP through ", e.Server, ": ", flag) })
 			}
 		}()
-	case selector.ConnStalled:
-		if len(r.outbounds) > 0 {
-			o, silent := r.outbounds[0], r.traffic.after.String()
-			after = append(after, func() {
-				o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", silent,
-					map[bool]string{true: " (UDP)", false: ""}[e.UDP])
-			})
-		}
 	}
 	for _, action := range r.machine.Handle(now, ev) {
 		switch a := action.(type) {
@@ -417,10 +409,27 @@ func (r *runner) watchTraffic() {
 		case <-r.ctx.Done():
 			return
 		case <-ticker.C:
-			for _, stall := range r.traffic.stalls() {
-				r.handle(stall)
+			for _, st := range r.traffic.stalls() {
+				if !st.again {
+					r.logStall(st.ConnStalled)
+				}
+				r.handle(st.ConnStalled)
 			}
 		}
+	}
+}
+
+// logStall writes a new silence to the log; a flow that still waits is not written again.
+func (r *runner) logStall(e selector.ConnStalled) {
+	r.access.Lock()
+	var o *Outbound
+	if len(r.outbounds) > 0 {
+		o = r.outbounds[0]
+	}
+	r.access.Unlock()
+	if o != nil {
+		o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", r.traffic.after.String(),
+			map[bool]string{true: " (UDP)", false: ""}[e.UDP])
 	}
 }
 

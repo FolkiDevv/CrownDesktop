@@ -55,8 +55,10 @@ type policy struct {
 	// pending are the failed servers whose connections wait to be closed, with the start of their failure. They close
 	// once the selected server has answered after that: the network works, the server does not.
 	pending map[*server]time.Time
-	// udpPending are the servers whose UDP broke: their UDP flows wait to move to another server.
+	// udpPending are the servers whose UDP broke: their UDP flows wait to move to another server. udpRetryAt is when the
+	// next round of udpRetry checks may start.
 	udpPending map[*server]bool
+	udpRetryAt time.Time
 	// kick: check the selected server and the backups now (Start, the network is back).
 	kick bool
 	// watchAt is the next watch round in Running.
