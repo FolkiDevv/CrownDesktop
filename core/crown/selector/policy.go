@@ -166,7 +166,8 @@ func (p *policy) evaluate() bool {
 		if p.state == Silent {
 			break
 		}
-		if p.ep == nil || p.ep.upgrade || p.ep.at.Before(sel.failedAt) {
+		// A search of its own: an episode left from a failover or a round would end with its last check.
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 		p.ep.deep = true
