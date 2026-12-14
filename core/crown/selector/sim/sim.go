@@ -296,8 +296,11 @@ func (s *Sim) reply(server string) Reply {
 }
 
 // Open opens a connection of policy through its selected server, now.
-func (s *Sim) Open(policy string) *Conn {
-	c := &Conn{Policy: policy, Server: s.M.Selected(policy), Opened: s.now}
+func (s *Sim) Open(policy string) *Conn { return s.OpenOn(policy, s.M.Selected(policy)) }
+
+// OpenOn opens a connection of policy through server, now: one a retry left on a backup.
+func (s *Sim) OpenOn(policy, server string) *Conn {
+	c := &Conn{Policy: policy, Server: server, Opened: s.now}
 	s.Conns = append(s.Conns, c)
 	return c
 }

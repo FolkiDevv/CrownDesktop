@@ -276,3 +276,42 @@ func TestRunningWatchesTheSelectionAndOneBackupPerTier(t *testing.T) {
 		require(t, s, p < 20*sec, "o1 checked at %v while traffic confirms it", p)
 	}
 }
+
+// The connections of a failed server close only once the selected server has answered after the failure: while
+// everything fails, nothing is closed, even when the selected server still counts as working.
+func TestFailedServerClosesOnlyOnProof(t *testing.T) {
+	const onset = time.Minute
+	servers := map[string]sim.Behavior{}
+	for _, tag := range []string{"o1", "o2", "o3", "w1"} {
+		servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()})
+	}
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), servers)
+	s.Do(30*sec, func() { s.OpenOn("auto", "o2") })
+	// Traffic confirms o1 just before everything goes silent, so its watch skips a round.
+	s.At(onset-100*ms, S.ConnAnswered{Server: "o1"})
+	s.Run(onset + 5*time.Minute)
+	require(t, s, serverNow(s, "o2").State == S.Down, "o2 %s", serverNow(s, "o2").State)
+	require(t, s, len(s.Closed()) == 0, "closed %d without proof", len(s.Closed()))
+
+	// The same, but the selected server keeps answering: o2's connections close once it has.
+	servers = map[string]sim.Behavior{"o2": sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()})}
+	s = newSim(t, auto(names("o", 3), []string{"w1"}), servers)
+	s.Do(30*sec, func() { s.OpenOn("auto", "o2") })
+	s.Run(onset + time.Minute)
+	closed := closedOn(s, "o2")
+	require(t, s, len(closed) == 1 && len(s.Selections("auto")) == 0, "closed %d, selections %v", len(closed), s.Selections("auto"))
+}
+
+// A stalled connection is no failure, only a reason to check its server now.
+func TestStalledConnectionChecksNow(t *testing.T) {
+	const stall = 62*sec + 500*ms // between two watch rounds
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), nil)
+	s.At(stall, S.ConnStalled{Server: "o1"})
+	s.Run(2 * time.Minute)
+	checked := false
+	for _, p := range probesOf(s, "o1") {
+		checked = checked || p == stall
+	}
+	require(t, s, checked, "o1 not checked at the stall: %v", probesOf(s, "o1"))
+	require(t, s, serverNow(s, "o1").State == S.Working && serverNow(s, "o1").LastBad.IsZero(), "the stall counted as a failure")
+}
