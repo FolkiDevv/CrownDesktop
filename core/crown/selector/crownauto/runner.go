@@ -348,6 +348,9 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 		case selector.MoveUDP:
 			o := r.policy(a.Policy)
 			flows := r.flowsLocked(a.Policy, a.Server)
+			if len(flows) == 0 {
+				continue // the model asks again after every failed check: nothing to say when nothing is there
+			}
 			after = append(after, func() {
 				if o != nil {
 					o.logger.Info("auto-selector: the UDP of ", a.Server, " is broken: moving its UDP flows")
