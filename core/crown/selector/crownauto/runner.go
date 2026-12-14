@@ -271,7 +271,7 @@ func (r *runner) interfaceUpdated(o *Outbound) {
 	}
 }
 
-func (r *runner) handleLocked(ev selector.Event) []func() {
+func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 	if r.machine == nil || r.closed || !r.running {
 		return nil
 	}
@@ -289,7 +289,25 @@ func (r *runner) handleLocked(ev selector.Event) []func() {
 			stats.streak = 0 // the model starts every server over
 		}
 	}
-	var after []func()
+	// What a UDP check or a stall changed goes to the log: the stand's measurements (#207) read it.
+	switch e := ev.(type) {
+	case selector.UDPChecked:
+		before, _ := r.machine.Snapshot().Server(e.Server)
+		defer func() {
+			if status, _ := r.machine.Snapshot().Server(e.Server); status.UDP != before.UDP && len(r.outbounds) > 0 {
+				o, flag := r.outbounds[0], status.UDP.String()
+				after = append(after, func() { o.logger.Info("crown-auto-selector: UDP through ", e.Server, ": ", flag) })
+			}
+		}()
+	case selector.ConnStalled:
+		if len(r.outbounds) > 0 {
+			o, silent := r.outbounds[0], r.traffic.after.String()
+			after = append(after, func() {
+				o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", silent,
+					map[bool]string{true: " (UDP)", false: ""}[e.UDP])
+			})
+		}
+	}
 	for _, action := range r.machine.Handle(now, ev) {
 		switch a := action.(type) {
 		case selector.Probe:

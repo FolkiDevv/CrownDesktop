@@ -161,7 +161,8 @@ func TestBrokenUDPMovesTheFlowInPlace(t *testing.T) {
 	if status := auto.Status(); status.Selected != "a" || status.SelectedUDP != "b" {
 		t.Fatalf("selected %s, for UDP %s", status.Selected, status.SelectedUDP)
 	}
-	for _, line := range []string{"auto-selector: udp a -> b (udp)", "a UDP flow moved from a to b"} {
+	for _, line := range []string{"has had no answer for 150ms (UDP)", "UDP through a: broken", "auto-selector: udp a -> b (udp)",
+		"a UDP flow moved from a to b"} {
 		if !b.logged(line) {
 			t.Fatalf("no %q in the log:\n%s", line, b.logs)
 		}
