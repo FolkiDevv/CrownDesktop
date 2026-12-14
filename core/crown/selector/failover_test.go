@@ -378,6 +378,11 @@ func TestRecheckWhileNobodyAnswersKeepsTheCap(t *testing.T) {
 		for _, at := range []time.Duration{4, 5, 7, 11, 19} {
 			s.At(at*time.Minute, S.Recheck{})
 		}
+		// The traffic through the selected server is reported silent every few seconds, as on the stand: a sure failure
+		// is not checked again for it.
+		for at := down + 5*sec; at < back; at += 5 * sec {
+			s.At(at, S.ConnStalled{Server: "o1", Since: s.Time(down - sec)})
+		}
 		for at := back + 2*sec; at < back+time.Minute; at += 2 * sec {
 			s.Do(at, func() { s.Open("auto"); s.Open("copy") })
 		}
@@ -393,6 +398,19 @@ func TestRecheckWhileNobodyAnswersKeepsTheCap(t *testing.T) {
 			}
 			require(t, s, n <= params.SilentChecksPerMinute, "back at %v: %d checks in the minute from %v", back, n, from)
 		}
+		// The silent traffic does not spend the cap on the selected server: the rounds check the others.
+		o1, all := 0, 0
+		for _, at := range starts {
+			if at >= down+3*time.Minute && at < back {
+				all++
+			}
+		}
+		for _, at := range probesOf(s, "o1") {
+			if at >= down+3*time.Minute && at < back {
+				o1++
+			}
+		}
+		require(t, s, 4*o1 <= all, "back at %v: o1 checked %d times of %d in the outage", back, o1, all)
 		for _, tag := range []string{"auto", "copy"} {
 			require(t, s, len(s.Selections(tag)) == 0, "back at %v: %s moved: %v", back, tag, s.Selections(tag))
 		}
@@ -413,6 +431,27 @@ func TestLateAnswersCloseNothing(t *testing.T) {
 			"o3": sim.Answers(120 * ms),
 		})
 		openOn(s, "auto", onset-time.Second, 3)
+		s.Run(onset + time.Minute)
+
+		require(t, s, len(closedOn(s, "o1")) == 0, "onset %v: connections of o1 closed", onset)
+	}
+}
+
+// The same late server carries an upload longer than the stall threshold (the server answers only at its end): the
+// driver reports the silent traffic while the server is down. That only checks it now, with the whole ProbeTimeout:
+// it answers, and its connections stay.
+func TestStalledUploadOnALateServerClosesNothing(t *testing.T) {
+	for onset := 2 * time.Minute; onset < 2*time.Minute+params.WatchInterval; onset += 250 * ms {
+		s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+			"o1": lateFrom(80*ms, onset, onset+3*time.Second, func(time.Duration) time.Duration { return 1700 * ms }),
+			"o2": sim.Answers(90 * ms),
+			"o3": sim.Answers(120 * ms),
+		})
+		openOn(s, "auto", onset-time.Second, 3)
+		// Reported while o1 is down: after its second missed check (at most a watch interval and two deadlines after
+		// the onset), before its retry.
+		stall := onset + params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 100*ms
+		s.At(stall, S.ConnStalled{Server: "o1", Since: s.Time(onset - time.Second)})
 		s.Run(onset + time.Minute)
 
 		require(t, s, len(closedOn(s, "o1")) == 0, "onset %v: connections of o1 closed", onset)

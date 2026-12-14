@@ -175,10 +175,13 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			m.record(s, result{good: true, started: m.now})
 		}
 	case ConnStalled:
-		// Traffic of a failed server that was silent already when its checks began to fail: no lost packet explains
-		// that, so the failure is sure and its connections may close (flush).
-		if s := m.byTag[e.Server]; s != nil && !m.down && s.state == Down && !m.started(e.Since).After(s.failedAt) {
-			s.sureAt = m.now
+		// Traffic of a failed server that was silent already when its checks began to fail, while the failure is not sure
+		// yet: the server is checked now, with the whole ProbeTimeout of a failed one, instead of after its pause. A hung
+		// server is sure then, and its connections close; a healthy one answers (a long upload, a UDP flow into a dead
+		// address also go silent). A sure failure is not checked again for it: the rounds of a whole outage keep the cap.
+		if s := m.byTag[e.Server]; s != nil && !m.down && s.state == Down && s.sureAt.Before(s.failedAt) &&
+			!m.started(e.Since).After(s.failedAt) {
+			s.stalled = true
 		}
 		// A failed server waits for its pause: a stall does not check it again. A result after the silence began says
 		// what the check would.
