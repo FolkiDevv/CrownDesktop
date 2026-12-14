@@ -870,8 +870,10 @@ def s8():
         settle()
         t_down = time.time()
         adapter("Disable")
-        time.sleep(5)
-        adapter("Enable")
+        try:
+            time.sleep(5)
+        finally:
+            adapter("Enable")
         while time.time() < t_down + 120 and ipv4() != host:
             time.sleep(0.25)
         t_up = time.time()

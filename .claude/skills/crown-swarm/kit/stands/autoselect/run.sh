@@ -33,6 +33,7 @@ fi
 echo "started: $scen, VM folder $vmout"
 
 last=""
+rc=0
 while true; do
   sleep 30
   state=$("$T/vm-run" "if (Test-Path '$vmout\\done') { 'DONE' }; if (Test-Path '$vmout\\progress.log') { Get-Content '$vmout\\progress.log' -Tail 1 }; if (-not (Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | ? CommandLine -match 'measure.py')) { 'NOPROC' }" 2>&1 || true)
@@ -40,9 +41,10 @@ while true; do
   [ "$line" != "$last" ] && printf '%s\n' "$line" | cut -c1-300
   last=$line
   if printf '%s\n' "$state" | grep -q '^DONE$'; then break; fi
-  if printf '%s\n' "$state" | grep -q '^NOPROC$'; then echo "measure.py is gone before 'done'" >&2; break; fi
+  if printf '%s\n' "$state" | grep -q '^NOPROC$'; then echo "measure.py is gone before 'done'" >&2; rc=1; break; fi
 done
 
 "$T/vm-copy" -FromGuest "$vmout" "$(cygpath -w "$out")"
 [ -s "$out/console.err" ] && { echo "--- console.err"; tail -20 "$out/console.err"; }
 [ -f "$out/summary.md" ] && cat "$out/summary.md"
+exit $rc
