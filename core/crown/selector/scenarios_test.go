@@ -376,3 +376,33 @@ func TestWaveHeldBackBySlotsIsNotLost(t *testing.T) {
 	_, why, ok := selectionAt(s, "auto", "w1", 0)
 	require(t, s, ok && why == S.ReasonUp, "w1 not taken: %v", s.Selections("auto"))
 }
+
+// A failover out of Silent, between its rounds, starts no wave of its own: the search is over.
+func TestFailoverOutOfSilenceStartsNoWave(t *testing.T) {
+	const onset = 20 * sec
+	servers := map[string]sim.Behavior{}
+	for _, tag := range []string{"o1", "o2", "o3"} {
+		servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()})
+	}
+	servers["w1"] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()})
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), servers)
+	// Traffic through w1 answers right after the search gave up, before the first round of Silent.
+	answered := false
+	for at := onset; at < onset+time.Minute; at += 100 * ms {
+		s.Do(at, func() {
+			if !answered && stateNow(s, "auto").State == S.Silent {
+				answered = true
+				s.SetBehavior("w1", sim.Answers(100*ms))
+				s.At(s.Now(), S.ConnAnswered{Server: "w1"})
+			}
+		})
+	}
+	s.Run(onset + 5*time.Minute)
+	at, why, ok := selectionAt(s, "auto", "w1", onset)
+	require(t, s, ok && why == S.ReasonFailover && passed(s, "auto", S.Silent, S.Running), "w1 at %v (%s)", at, why)
+	for _, e := range s.Journal {
+		if a, isProbe := e.Action.(S.Probe); isProbe && a.Urgent && e.At >= at && e.At < at+2*time.Minute {
+			require(t, s, false, "urgent check of %s at %v after the failover at %v", a.Server, e.At, at)
+		}
+	}
+}
