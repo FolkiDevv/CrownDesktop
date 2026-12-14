@@ -867,27 +867,29 @@ def s8():
     host = json.load(open(os.path.join(A.stand, "relay.json"), encoding="utf-8"))["host"]
     runs = []
     for k in range(A.runs):
-        settle()
-        t_down = time.time()
-        adapter("Disable")
-        try:
-            time.sleep(5)
-        finally:
-            adapter("Enable")
-        while time.time() < t_down + 120 and ipv4() != host:
-            time.sleep(0.25)
-        t_up = time.time()
-        if ipv4() != host:
-            runs.append(dict(run=k + 1, error=f"the adapter came back without {host}"))
-            say("s8", runs[-1])
-            break
-        ok = wait_ok(lambda c: True, t_up, 120, every=0.25)
-        runs.append(dict(run=k + 1, reconnected_before=RECONNECTED[-1], ip_back_after_s=round(t_up - t_down, 3),
-                         time_to_new_tcp_s=round(ok["t1"] - t_up, 3) if ok else None,
-                         server=ok["code"] if ok else None, switches=len(LOG.tcp_switches(t_down, time.time())),
-                         netdown_lines=LOG.netdowns(t_down, time.time())))
+        def body():
+            settle()
+            t_down = time.time()
+            adapter("Disable")
+            try:
+                time.sleep(5)
+            finally:
+                adapter("Enable")
+            while time.time() < t_down + 120 and ipv4() != host:
+                time.sleep(0.25)
+            t_up = time.time()
+            if ipv4() != host:
+                raise RuntimeError(f"the adapter came back without {host}")
+            ok = wait_ok(lambda c: True, t_up, 120, every=0.25)
+            return dict(run=k + 1, reconnected_before=RECONNECTED[-1], ip_back_after_s=round(t_up - t_down, 3),
+                        time_to_new_tcp_s=round(ok["t1"] - t_up, 3) if ok else None,
+                        server=ok["code"] if ok else None, switches=len(LOG.tcp_switches(t_down, time.time())),
+                        netdown_lines=LOG.netdowns(t_down, time.time()))
+        runs.append(guarded(k, body))
         say("s8", json.dumps(runs[-1]))
         save("s8", runs, {})
+        if "error" in runs[-1]:
+            break
         time.sleep(20)
     rows = {"time from the address back to the first working new TCP connection, s":
                 stats([r.get("time_to_new_tcp_s") for r in runs]),
