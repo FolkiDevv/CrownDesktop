@@ -10,6 +10,7 @@ server's shadowsocks backend on 127.0.0.1. Each server has a mode:
         Connections already open go silent the same way (a server that hangs, as blocked by whitelists does);
 - down: the port is closed (connection refused); open connections are reset (the server process died);
 - refuse: the port is closed (connection refused); open connections go on (a short refusal of new connections);
+- noudp: TCP relays as ok, UDP is dropped (a server whose UDP is blocked; #207);
 - blip: the next n new TCP connections are reset after their first bytes, then the mode is ok again (a short
         refusal: one failed connection attempt).
 
@@ -17,7 +18,7 @@ It also serves each server's echo on 127.0.0.1 (TCP and UDP): a TCP line "<id> .
 datagram "<id>" gets "<code> <id>". The stand's sing-box routes port 7777 of any address there, per server.
 
 Control, on 127.0.0.1:18099 (plain HTTP GET, JSON answers):
-  /mode?srv=<S01,W02|ordinary|wl|all>&m=<ok|hang|down|refuse|blip>[&n=1]   set a mode
+  /mode?srv=<S01,W02|ordinary|wl|all>&m=<ok|hang|down|refuse|blip|noudp>[&n=1]   set a mode
   /state                                                           modes, counters, open connections
   /events?since=<unix time>                                        events after a time (accept, close, mode, udp)
 
@@ -97,7 +98,7 @@ class Udp(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         srv = self.srv
-        if srv.mode in ("hang", "down"):
+        if srv.mode in ("hang", "down", "noudp"):
             srv.udp_drop += 1
             return
         srv.udp_in += 1
@@ -116,7 +117,7 @@ class Udp(asyncio.DatagramProtocol):
 
         class Back(asyncio.DatagramProtocol):
             def datagram_received(self, data, _):
-                if outer.srv.mode in ("hang", "down"):
+                if outer.srv.mode in ("hang", "down", "noudp"):
                     outer.srv.udp_drop += 1
                     return
                 outer.srv.udp_out += 1
@@ -304,7 +305,7 @@ async def control(reader, writer):
         if url.path == "/mode":
             chosen = pick(q.get("srv", ""))
             mode = q.get("m", "")
-            if not chosen or mode not in ("ok", "hang", "down", "refuse", "blip"):
+            if not chosen or mode not in ("ok", "hang", "down", "refuse", "blip", "noudp"):
                 body, status = {"error": "srv or m"}, 400
             else:
                 for s in chosen:

@@ -67,7 +67,10 @@ def servers(ordinary):
 
 
 def backend_config(group, iface):
+    # DoH bound to the adapter: under Crown's TUN, strict_route closes port 53 to every process but the core (#207 copy).
     return {"log": {"level": "info", "timestamp": True},
+            "dns": {"servers": [{"type": "https", "tag": "phys", "server": "1.1.1.1", "bind_interface": iface}],
+                    "final": "phys"},
             "inbounds": [{"type": "shadowsocks", "tag": f"ss-{s['code']}", "listen": "127.0.0.1",
                           "listen_port": s["backend"], "method": METHOD, "password": PASSWORD} for s in group],
             "outbounds": [{"type": "direct", "tag": "direct", "bind_interface": iface},
@@ -75,7 +78,7 @@ def backend_config(group, iface):
             "route": {"rules": [{"inbound": [f"ss-{s['code']}"], "port": [ECHO_PORT], "action": "route",
                                  "outbound": "echo", "override_address": "127.0.0.1", "override_port": s["echo"]}
                                 for s in group],
-                      "final": "direct"}}
+                      "final": "direct", "default_domain_resolver": "phys"}}
 
 
 def main():
