@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"errors"
-	"net"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -45,14 +43,28 @@ func dnsUDPCheck(ctx context.Context, detour adapter.Outbound) error {
 		}
 	}
 	send()
-	next := time.Now().Add(udpCheckResend)
+	// Sent again from a timer, not from the reads: a connection may not honour read deadlines.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(udpCheckResend)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				send()
+			}
+		}
+	}()
+	if d, ok := ctx.Deadline(); ok {
+		_ = conn.SetReadDeadline(d)
+	}
 	buffer := make([]byte, 1500)
 	for {
-		deadline := next
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
-		}
-		_ = conn.SetReadDeadline(deadline)
 		n, _, err := conn.ReadFrom(buffer)
 		if err == nil && n >= 12 && binary.BigEndian.Uint16(buffer) == id {
 			return nil
@@ -60,13 +72,8 @@ func dnsUDPCheck(ctx context.Context, detour adapter.Outbound) error {
 		if ctx.Err() != nil {
 			return E.New("no UDP answer: ", ctx.Err())
 		}
-		var timeout net.Error
-		if err != nil && !(errors.As(err, &timeout) && timeout.Timeout()) {
+		if err != nil {
 			return err
-		}
-		if !time.Now().Before(next) {
-			send()
-			next = time.Now().Add(udpCheckResend)
 		}
 	}
 }

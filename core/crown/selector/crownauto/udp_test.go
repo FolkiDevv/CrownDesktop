@@ -231,3 +231,41 @@ func TestBrokenUDPWithoutAnotherServerKeepsTheFlow(t *testing.T) {
 		t.Fatalf("the flow closed: %v", err)
 	}
 }
+
+// A retried UDP dial does not fall back to a server whose UDP is known broken while another is left; a flow kept on
+// such a server after its MoveUDP went out moves at once.
+func TestUDPAvoidsBrokenServers(t *testing.T) {
+	b := newTestBox(t, "a", "b", "c")
+	b.servers["a"].setUDP(false)
+	auto := b.add("Авто", Options{Outbounds: []string{"a", "b", "c"}, Strategy: "priority"})
+	b.start()
+	ready(t, auto)
+	eventually(t, "a broken, b works", func() bool {
+		return udpOf(auto, "a") == selector.UDPBroken && udpOf(auto, "b") == selector.UDPWorks
+	})
+	b.servers["b"].set(true, false)
+	flow, err := auto.ListenPacket(context.Background(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { flow.Close() })
+	if f := flow.(*udpFlow); f.server != "c" {
+		t.Fatalf("the retried flow went to %s", f.server)
+	}
+	b.servers["b"].set(true, true)
+
+	// A flow that opened on a before a's UDP was found broken, kept after the MoveUDP.
+	conn, err := b.servers["a"].ListenPacket(context.Background(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := &udpFlow{group: auto, ctx: context.Background(), destination: destination, conn: conn, server: "a",
+		track: auto.runner.traffic.add("a", true)}
+	t.Cleanup(func() { late.Close() })
+	auto.runner.addFlow(auto.Tag(), "a", late)
+	eventually(t, "the late flow moves", func() bool {
+		late.access.Lock()
+		defer late.access.Unlock()
+		return late.server != "a"
+	})
+}

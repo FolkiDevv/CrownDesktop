@@ -201,3 +201,26 @@ func TestRecoveredServerForgetsUDP(t *testing.T) {
 		return ok && a.Server == "o1" && e.At > back
 	}) || status.UDP == S.UDPUnknown, "o1's broken UDP kept after its failure: %s", status.UDP)
 }
+
+// A UDP flow that came back to a server whose UDP is broken (the failover of the other server left nothing else) moves
+// again once a server with UDP works: the next failed check of the broken server moves it.
+func TestFlowBackOnBrokenUDPMovesAgain(t *testing.T) {
+	const down, back = 30 * sec, 60 * sec
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"o1", "o2"}}}}}
+	s := newSim(t, cfg, map[string]sim.Behavior{
+		"o2": sim.Phases(sim.Answers(200*ms), sim.Phase{From: down, Then: sim.Refuses()}, sim.Phase{From: back, Then: sim.Answers(200 * ms)}),
+	})
+	s.SetUDP("o1", sim.Refuses())
+	var udp *sim.Conn
+	s.Do(5*sec, func() { udp = s.OpenUDP("auto") })
+	s.At(6*sec, S.ConnStalled{Server: "o1", UDP: true})
+	s.Run(down - sec)
+	require(t, s, udp.Server == "o2", "the flow on %s before o2 fails", udp.Server)
+	// o2 fails: its flows reopen through the server for UDP, o1, the only one left.
+	s.Do(down+sec, func() { s.M.Handle(s.Time(s.Now()), S.DialFailed{Server: "o2"}) })
+	s.Run(back - sec)
+	require(t, s, udp.Server == "o1", "the flow on %s while o2 is down", udp.Server)
+	s.Run(back + 3*time.Minute)
+	require(t, s, udp.Server == "o2", "the flow stays on %s with broken UDP: udp choice %s, o2 %s/%s", udp.Server,
+		s.M.ForUDP("auto"), serverNow(s, "o2").State, udpOf(s, "o2"))
+}

@@ -191,6 +191,7 @@ func (s *server) works(now time.Time) {
 
 func (s *server) fail(p *Params, now time.Time, pause time.Duration) {
 	s.to(Down, now)
+	s.stalled = false // a failed server waits for its pause
 	s.pause = max(pause, p.RetryPause)
 	s.retryAt = now.Add(s.pause)
 }

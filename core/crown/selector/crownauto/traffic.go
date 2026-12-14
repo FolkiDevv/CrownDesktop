@@ -220,6 +220,9 @@ type udpFlow struct {
 	gen    int
 	moving bool
 	closed bool
+	// again: a move was asked for while one ran; it runs once more after, closing the flow if againClose and it finds
+	// no other server.
+	again, againClose bool
 	// The deadlines set, kept for the next connection.
 	readDeadline, writeDeadline time.Time
 }
@@ -318,13 +321,27 @@ func (f *udpFlow) SetWriteDeadline(t time.Time) error {
 // (MoveUDP). It runs outside the runner's lock: opening may take a while.
 func (f *udpFlow) move(close bool) {
 	f.access.Lock()
-	if f.closed || f.moving {
+	if f.closed {
+		f.access.Unlock()
+		return
+	}
+	if f.moving {
+		f.again, f.againClose = true, f.againClose || close
 		f.access.Unlock()
 		return
 	}
 	f.moving = true
 	from := f.server
 	f.access.Unlock()
+	defer func() {
+		f.access.Lock()
+		again, againClose := f.again && !f.closed, f.againClose
+		f.again, f.againClose = false, false
+		f.access.Unlock()
+		if again {
+			f.move(againClose)
+		}
+	}()
 
 	tag, conn, err := f.group.openPacket(f.ctx, f.destination, from)
 	f.access.Lock()

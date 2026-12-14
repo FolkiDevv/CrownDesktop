@@ -419,15 +419,23 @@ func (r *runner) watchTraffic() {
 	}
 }
 
-// addFlow keeps a UDP flow of policy through server.
+// addFlow keeps a UDP flow of policy through server; one that opened on a server that failed or lost its UDP
+// meanwhile moves at once.
 func (r *runner) addFlow(policy, server string, f *udpFlow) {
 	r.access.Lock()
 	defer r.access.Unlock()
+	r.keepFlowLocked(policy, server, f)
+}
+
+func (r *runner) keepFlowLocked(policy, server string, f *udpFlow) {
 	key := connKey{policy, server}
 	if r.flows[key] == nil {
 		r.flows[key] = map[*udpFlow]struct{}{}
 	}
 	r.flows[key][f] = struct{}{}
+	if move, close := r.misplacedLocked(f.group, server); move {
+		go f.move(close)
+	}
 }
 
 // dropFlow forgets a closed flow.
@@ -450,11 +458,7 @@ func (r *runner) moveFlow(policy, from, to string, f *udpFlow) {
 	r.access.Lock()
 	defer r.access.Unlock()
 	r.dropFlowLocked(policy, from, f)
-	key := connKey{policy, to}
-	if r.flows[key] == nil {
-		r.flows[key] = map[*udpFlow]struct{}{}
-	}
-	r.flows[key][f] = struct{}{}
+	r.keepFlowLocked(policy, to, f)
 }
 
 func (r *runner) flowsLocked(policy, server string) []*udpFlow {
@@ -575,9 +579,11 @@ func (r *runner) pickLocked(o *Outbound, udp bool, tried []string, retry bool) s
 	}
 	if retry {
 		if forUDP := r.machine.ForUDP(o.Tag()); udp && !contains(skip, forUDP) {
-			return forUDP
+			if status, _ := r.machine.Snapshot().Server(forUDP); status.UDP != selector.UDPBroken {
+				return forUDP
+			}
 		}
-		return r.machine.Fallback(o.Tag(), skip...)
+		return r.fallbackLocked(o, udp, skip)
 	}
 	choice := r.machine.Selected(o.Tag())
 	if udp {
@@ -590,9 +596,40 @@ func (r *runner) pickLocked(o *Outbound, udp bool, tried []string, retry bool) s
 		}
 	}
 	if contains(skip, choice) {
-		return r.machine.Fallback(o.Tag(), skip...)
+		return r.fallbackLocked(o, udp, skip)
 	}
 	return choice
+}
+
+// fallbackLocked is Machine.Fallback without skip; for UDP, a server whose UDP is known broken only when no other is
+// left.
+func (r *runner) fallbackLocked(o *Outbound, udp bool, skip []string) string {
+	if udp {
+		broken := slices.Clone(skip)
+		for _, status := range r.machine.Snapshot().Servers {
+			if status.UDP == selector.UDPBroken {
+				broken = append(broken, status.Tag)
+			}
+		}
+		if tag := r.machine.Fallback(o.Tag(), broken...); tag != "" {
+			return tag
+		}
+	}
+	return r.machine.Fallback(o.Tag(), skip...)
+}
+
+// misplacedLocked reports whether a UDP flow of o through server is to move now: another server takes the UDP flows,
+// and the server failed (close) or its UDP is broken. It covers a flow kept after the MoveUDP or CloseConns of its
+// server went out. While no other server is there, the flow stays.
+func (r *runner) misplacedLocked(o *Outbound, server string) (move, close bool) {
+	if r.machine == nil {
+		return false, false
+	}
+	status, ok := r.machine.Snapshot().Server(server)
+	if !ok || r.machine.ForUDP(o.Tag()) == server {
+		return false, false
+	}
+	return status.State == selector.Down || status.UDP == selector.UDPBroken, status.State == selector.Down
 }
 
 // dialed counts a dial through server; a failed one is a bad result for it (started: when the dial began).

@@ -316,9 +316,11 @@ func (m *Machine) udpChecked(s *server, works bool, started time.Time) {
 		s.udpGood = later(s.udpGood, started)
 		return
 	}
-	if m.down || started.Before(s.udpGood) || s.udp == UDPBroken {
+	if m.down || started.Before(s.udpGood) {
 		return
 	}
+	// Every failed check, not only the first, moves the UDP flows still on s: a flow may have come back to it while it
+	// was the only choice (a failover of another server).
 	s.udp = UDPBroken
 	for _, p := range m.policies {
 		if _, member := p.tierOf[s]; member {
