@@ -224,3 +224,26 @@ func TestFlowBackOnBrokenUDPMovesAgain(t *testing.T) {
 	require(t, s, udp.Server == "o2", "the flow stays on %s with broken UDP: udp choice %s, o2 %s/%s", udp.Server,
 		s.M.ForUDP("auto"), serverNow(s, "o2").State, udpOf(s, "o2"))
 }
+
+// UDP flows wait on a broken server and every other server's UDP was found broken before: the backups are checked
+// again sooner (UDPRecheck), so one whose UDP came back takes the flows soon, not at some later minute.
+func TestStaleBrokenBackupIsCheckedAgain(t *testing.T) {
+	const stall, back = 35 * sec, 50 * sec
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"o1", "o2"}}}}}
+	s := newSim(t, cfg, map[string]sim.Behavior{"o2": sim.Answers(200 * ms)})
+	s.SetUDP("o1", sim.Phases(sim.Answers(50*ms), sim.Phase{From: 30 * sec, Then: sim.Refuses()}))
+	s.SetUDP("o2", sim.Phases(sim.Refuses(), sim.Phase{From: back, Then: sim.Answers(50 * ms)}))
+	var udp *sim.Conn
+	s.Do(10*sec, func() { udp = s.OpenUDP("auto") })
+	s.At(stall, S.ConnStalled{Server: "o1", UDP: true})
+	s.Run(back - sec)
+	require(t, s, udpOf(s, "o1") == S.UDPBroken && udpOf(s, "o2") == S.UDPBroken, "udp %s %s", udpOf(s, "o1"), udpOf(s, "o2"))
+	s.Run(back + params.UDPRecheck + params.UDPTimeout)
+	require(t, s, s.M.ForUDP("auto") == "o2" && udpOf(s, "o2") == S.UDPWorks, "udp on %s, o2 %s", s.M.ForUDP("auto"), udpOf(s, "o2"))
+	require(t, s, udp.Server == "o2", "the flow on %s", udp.Server)
+	// Once nothing waits, the checks are back to once a minute: o2 as the server for UDP, o1 as the selected server
+	// with broken UDP.
+	s.Run(7 * time.Minute)
+	n := s.UDPChecks("", 2*time.Minute, 7*time.Minute)
+	require(t, s, n <= 10, "%d UDP checks in 5 idle minutes", n)
+}

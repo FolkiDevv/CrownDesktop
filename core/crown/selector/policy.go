@@ -250,6 +250,22 @@ func (p *policy) forUDP() *server {
 
 var udpRank = [...]int{UDPWorks: 0, UDPUnknown: 1, UDPBroken: 2}
 
+// udpRetry are the servers whose broken UDP is checked again sooner (Params.UDPRecheck): while UDP flows wait to move
+// and every working server's UDP is known broken, the best WaveSize of them.
+func (p *policy) udpRetry() []*server {
+	if len(p.udpPending) == 0 || p.forUDP().udp != UDPBroken {
+		return nil
+	}
+	var list []*server
+	for _, s := range p.members {
+		if s.udp == UDPBroken && (s.state == Working || s.state == Recovering) && s != p.selected {
+			list = append(list, s)
+		}
+	}
+	slices.SortFunc(list, p.choiceOrder)
+	return list[:min(len(list), p.m.p.WaveSize)]
+}
+
 // udpBroke: the UDP of s was found broken. Its UDP flows wait to move to another server (flushUDP).
 func (p *policy) udpBroke(s *server) {
 	if p.udpPending == nil {

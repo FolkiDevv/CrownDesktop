@@ -389,12 +389,22 @@ func (m *Machine) udpDue(s *server) (time.Time, bool) {
 		return m.now, true
 	}
 	due, has := time.Time{}, false
+	at := func(t time.Time) {
+		if !has || t.Before(due) {
+			due, has = t, true
+		}
+	}
 	for _, p := range m.policies {
 		switch {
 		case p.forUDP() == s && s.udp == UDPUnknown:
 			return m.now, true
 		case p.forUDP() == s || (p.selected == s && s.udp == UDPBroken):
-			due, has = s.udpAt.Add(m.p.UDPInterval), true
+			at(s.udpAt.Add(m.p.UDPInterval))
+		}
+		// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
+		// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
+		if slices.Contains(p.udpRetry(), s) {
+			at(s.udpAt.Add(m.p.UDPRecheck))
 		}
 	}
 	return due, has
