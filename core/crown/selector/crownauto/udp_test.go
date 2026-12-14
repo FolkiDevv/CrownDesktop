@@ -240,19 +240,35 @@ func TestUDPAvoidsBrokenServers(t *testing.T) {
 	auto := b.add("Авто", Options{Outbounds: []string{"a", "b", "c"}, Strategy: "priority"})
 	b.start()
 	ready(t, auto)
-	eventually(t, "a broken, b works", func() bool {
-		return udpOf(auto, "a") == selector.UDPBroken && udpOf(auto, "b") == selector.UDPWorks
+	t.Cleanup(func() {
+		if t.Failed() {
+			auto.runner.access.Lock()
+			t.Logf("%+v", auto.runner.machine.Snapshot())
+			auto.runner.access.Unlock()
+			t.Log(b.logs.String())
+		}
 	})
-	b.servers["b"].set(true, false)
+	// The server for UDP is b or c, whichever worked first.
+	forUDP, other := "", ""
+	eventually(t, "a broken, another works", func() bool {
+		for _, pair := range [][2]string{{"b", "c"}, {"c", "b"}} {
+			if udpOf(auto, "a") == selector.UDPBroken && udpOf(auto, pair[0]) == selector.UDPWorks {
+				forUDP, other = pair[0], pair[1]
+				return true
+			}
+		}
+		return false
+	})
+	b.servers[forUDP].set(true, false)
 	flow, err := auto.ListenPacket(context.Background(), destination)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { flow.Close() })
-	if f := flow.(*udpFlow); f.server != "c" {
-		t.Fatalf("the retried flow went to %s", f.server)
+	if f := flow.(*udpFlow); f.server != other {
+		t.Fatalf("the retried flow went to %s, not %s", f.server, other)
 	}
-	b.servers["b"].set(true, true)
+	b.servers[forUDP].set(true, true)
 
 	// A flow that opened on a before a's UDP was found broken, kept after the MoveUDP.
 	conn, err := b.servers["a"].ListenPacket(context.Background(), destination)
