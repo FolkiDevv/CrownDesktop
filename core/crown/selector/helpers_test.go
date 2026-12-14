@@ -58,9 +58,32 @@ func require(t *testing.T, s *sim.Sim, ok bool, format string, args ...any) {
 
 // passed reports whether policy went from one state straight to the other.
 func passed(s *sim.Sim, policy string, from, to selector.State) bool {
+	return passedAfter(s, policy, from, to, 0)
+}
+
+// passedAfter reports whether policy went from one state straight to the other at or after the time after.
+func passedAfter(s *sim.Sim, policy string, from, to selector.State, after time.Duration) bool {
 	states := s.States(policy)
 	for i := 1; i < len(states); i++ {
-		if states[i-1].State == from && states[i].State == to {
+		if states[i-1].State == from && states[i].State == to && states[i].At >= after {
+			return true
+		}
+	}
+	return false
+}
+
+// backupAnsweredWhileChecking reports whether a server other than o1 answered a check while «auto» was in Checking.
+func backupAnsweredWhileChecking(s *sim.Sim) bool {
+	checking := false
+	servers := map[selector.ProbeID]string{}
+	for _, e := range s.Journal {
+		if a, ok := e.Action.(selector.Probe); ok {
+			servers[a.ID] = a.Server
+		}
+		if e.Action == nil && e.Event == nil && e.Policy == "auto" {
+			checking = e.State == selector.Checking
+		}
+		if done, ok := e.Event.(selector.ProbeDone); ok && done.OK && checking && servers[done.ID] != "o1" {
 			return true
 		}
 	}

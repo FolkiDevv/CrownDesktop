@@ -24,6 +24,8 @@ func TestPolicyTransitions(t *testing.T) {
 		events   map[time.Duration]S.Event
 		until    time.Duration
 		from, to S.State
+		// after: the transition comes at or after it.
+		after time.Duration
 		// selected is the selection at the end.
 		selected string
 	}{
@@ -62,19 +64,19 @@ func TestPolicyTransitions(t *testing.T) {
 			until: 30 * sec, from: S.Running, to: S.Offline, selected: "o1"},
 		{name: "offline, the network is back: running",
 			events: map[time.Duration]S.Event{20 * sec: S.NetworkLost{}, 25 * sec: S.NetworkBack{}},
-			until:  30 * sec, from: S.Offline, to: S.Running, selected: "o1"},
+			until:  30 * sec, from: S.Offline, to: S.Running, after: 25 * sec, selected: "o1"},
 		{name: "silent, the network is lost: offline",
 			servers: map[string]sim.Behavior{
 				"o1": hangsFrom(20 * sec), "o2": hangsFrom(20 * sec), "o3": hangsFrom(20 * sec), "w1": hangsFrom(20 * sec)},
 			events: map[time.Duration]S.Event{60 * sec: S.NetworkLost{}},
-			until:  70 * sec, from: S.Silent, to: S.Offline, selected: "o1"},
+			until:  70 * sec, from: S.Silent, to: S.Offline, after: 60 * sec, selected: "o1"},
 		{name: "running, the network changes: start", events: map[time.Duration]S.Event{20 * sec: S.NetworkChanged{}},
-			until: 20 * sec, from: S.Running, to: S.Start, selected: "o1"},
+			until: 20 * sec, from: S.Running, to: S.Start, after: 20 * sec, selected: "o1"},
 		{name: "start after a change of network, the selected server answers: running",
 			events: map[time.Duration]S.Event{20 * sec: S.NetworkChanged{}},
-			until:  30 * sec, from: S.Start, to: S.Running, selected: "o1"},
+			until:  30 * sec, from: S.Start, to: S.Running, after: 20 * sec, selected: "o1"},
 		{name: "running, a wake from sleep: start", events: map[time.Duration]S.Event{20 * sec: S.Woke{}},
-			until: 20 * sec, from: S.Running, to: S.Start, selected: "o1"},
+			until: 20 * sec, from: S.Running, to: S.Start, after: 20 * sec, selected: "o1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,7 +85,7 @@ func TestPolicyTransitions(t *testing.T) {
 				s.At(at, ev)
 			}
 			s.Run(c.until)
-			require(t, s, passed(s, "auto", c.from, c.to), "no %s -> %s: %v", c.from, c.to, s.States("auto"))
+			require(t, s, passedAfter(s, "auto", c.from, c.to, c.after), "no %s -> %s after %v: %v", c.from, c.to, c.after, s.States("auto"))
 			require(t, s, s.M.Selected("auto") == c.selected, "selected %s, want %s", s.M.Selected("auto"), c.selected)
 		})
 	}
@@ -107,12 +109,14 @@ func TestCheckingLastsOneCheckAtMost(t *testing.T) {
 	require(t, s, false, "never checking: %v", states)
 }
 
-// The selection holds while the selected server is doubtful: the backup that answered first does not take it.
+// The selection holds while the selected server is doubtful: the backups that answer before its check again do not
+// take it.
 func TestCheckingHoldsTheSelection(t *testing.T) {
 	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
-		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: 20 * sec, Then: sim.Sequence(sim.Answers(100*ms), sim.Reply{Hang: true})}),
+		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: 20 * sec, Then: sim.Sequence(sim.Answers(100*ms), sim.Reply{Hang: true}, sim.Reply{OK: true, Latency: 300 * ms})}),
 	})
 	s.Run(60 * sec)
 	require(t, s, passed(s, "auto", S.Running, S.Checking), "never checking")
+	require(t, s, backupAnsweredWhileChecking(s), "no backup answered while o1 was doubtful")
 	require(t, s, len(s.Selections("auto")) == 0, "the selection moved: %v", s.Selections("auto"))
 }

@@ -150,16 +150,15 @@ func (p *policy) evaluate() bool {
 		}
 	case Doubtful:
 		p.state = Checking
-		if p.ep == nil || p.ep.at.Before(sel.failedAt) {
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
 		if s := p.freshBackup(); s != nil {
 			p.answers()
-			if p.ep == nil {
-				p.ep = newEpisode(sel.failedAt)
+			if p.ep != nil {
+				p.ep.failover, p.ep.deep = true, false
 			}
-			p.ep.failover, p.ep.deep = true, false
 			p.choose(s, ReasonFailover)
 			p.state = Running
 			break
@@ -184,7 +183,8 @@ func (p *policy) evaluate() bool {
 			p.state = Searching
 		}
 	}
-	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 {
+	// Done once its checks are in; in Start it waits for the selected server's first result.
+	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
 	}
 	p.flush()
@@ -293,8 +293,8 @@ func (p *policy) outstanding() int {
 	return n
 }
 
-// wave is the next wave of the episode: the best WaveSize servers of each tier not tried yet, the selection, doubtful
-// servers and failed ones within their pause aside (the pause too, in a Silent round). An upgrade wave takes the tiers
+// wave is the next wave of the episode: the best WaveSize servers of each tier not tried yet, the selection and failed
+// ones within their pause aside (the pause too, in a Silent round). An upgrade wave takes the tiers
 // above the selection only.
 func (p *policy) wave(anyPause bool) []*server {
 	ep, sel := p.ep, p.selected
@@ -308,7 +308,7 @@ func (p *policy) wave(anyPause bool) []*server {
 			if taken == p.m.p.WaveSize {
 				break
 			}
-			if s == sel || (ep != nil && ep.tried[s]) || s.state == Doubtful || (!anyPause && !s.retryDue(p.m.now)) {
+			if s == sel || (ep != nil && ep.tried[s]) || (!anyPause && !s.retryDue(p.m.now)) {
 				continue
 			}
 			list = append(list, s)
@@ -352,8 +352,6 @@ func (p *policy) plan(wants []want) []want {
 			for _, s := range p.wave(true) {
 				add(s, urgent, p.ep)
 			}
-			p.ep.waves++
-			p.ep.waveAt = now
 			p.silentPause = min(2*p.silentPause, m.p.SilentPauseMax)
 			p.silentAt = now.Add(p.silentPause)
 		}
@@ -365,8 +363,6 @@ func (p *policy) plan(wants []want) []want {
 				for _, s := range wave {
 					add(s, urgent, ep)
 				}
-				ep.waves++
-				ep.waveAt = now
 			} else if ep.upgrade && ep.waves == 0 {
 				// No server above the selection to check: the change of the preferred tier waits for the steady return.
 				p.ep = nil

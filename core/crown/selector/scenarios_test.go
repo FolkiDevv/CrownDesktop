@@ -81,8 +81,8 @@ func TestNobodyAnswersHoldsAndSlowsDown(t *testing.T) {
 	notifies := s.Notifies("auto")
 	require(t, s, len(notifies) == 1 && notifies[0].Kind == S.NoAnswer, "notifies %v", notifies)
 	early, late := s.Probes(onset, onset+5*time.Minute), s.Probes(onset+25*time.Minute, onset+30*time.Minute)
-	require(t, s, late*2 < early, "checks in the first 5 minutes %d, in the last 5 %d: not rarer", early, late)
-	o1 := probesOf(s, "o1")
+	require(t, s, late > 0 && late*2 < early, "checks in the first 5 minutes %d, in the last 5 %d: not rarer", early, late)
+	o1 := append(probesOf(s, "o1"), onset+30*time.Minute)
 	for i := 1; i < len(o1); i++ {
 		if o1[i-1] > onset+10*time.Minute {
 			gap := o1[i] - o1[i-1]
@@ -99,6 +99,12 @@ func TestNetworkBlipClosesNothing(t *testing.T) {
 	openOn(s, "auto", blip-time.Second, 3)
 	s.Do(blip+100*ms, func() { s.Dial("auto") })
 	s.Blip(blip, blip+3*time.Second, 200*ms)
+	s.Do(blip+300*ms, func() {
+		for _, server := range s.M.Snapshot().Servers {
+			require(t, s, server.State == S.Working && server.LastBad.IsZero(), "%s %s, failed at %v after the loss: not taken back",
+				server.Tag, server.State, server.LastBad)
+		}
+	})
 	s.Run(blip + 5*time.Minute)
 
 	require(t, s, visited(s, "auto", S.Offline), "never offline")
@@ -110,12 +116,13 @@ func TestNetworkBlipClosesNothing(t *testing.T) {
 // One bad result of a live server moves nothing.
 func TestOneBadResultMovesNothing(t *testing.T) {
 	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
-		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: time.Minute, Then: sim.Sequence(sim.Answers(100*ms), sim.Reply{Hang: true})}),
+		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: time.Minute, Then: sim.Sequence(sim.Answers(100*ms), sim.Reply{Hang: true}, sim.Reply{OK: true, Latency: 300 * ms})}),
 	})
 	openOn(s, "auto", 30*sec, 3)
 	s.Run(5 * time.Minute)
 
 	require(t, s, passed(s, "auto", S.Running, S.Checking), "the bad result went unnoticed")
+	require(t, s, backupAnsweredWhileChecking(s), "no backup answered while o1 was doubtful")
 	require(t, s, len(s.Selections("auto")) == 0 && len(s.Closed()) == 0, "selections %v, closed %d", s.Selections("auto"), len(s.Closed()))
 }
 
@@ -314,4 +321,58 @@ func TestStalledConnectionChecksNow(t *testing.T) {
 	}
 	require(t, s, checked, "o1 not checked at the stall: %v", probesOf(s, "o1"))
 	require(t, s, serverNow(s, "o1").State == S.Working && serverNow(s, "o1").LastBad.IsZero(), "the stall counted as a failure")
+}
+
+// A backup that is doubtful when the selected server fails is checked in the search, not passed over as silent.
+func TestDoubtfulBackupIsSearched(t *testing.T) {
+	const onset = 20 * sec
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"o1", "o2"}}}}}
+	s := newSim(t, cfg, map[string]sim.Behavior{
+		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+		"o2": sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Sequence(sim.Answers(100*ms), sim.Reply{Hang: true})}),
+	})
+	s.Run(onset + time.Minute)
+	_, why, ok := selectionAt(s, "auto", "o2", onset)
+	require(t, s, ok && why == S.ReasonFailover, "never on o2")
+	require(t, s, len(s.Notifies("auto")) == 0, "notifies %v", s.Notifies("auto"))
+}
+
+// The check again of a doubtful server does not wait for a check that started before the doubt.
+func TestCheckAgainDoesNotWaitForAnOlderCheck(t *testing.T) {
+	const onset = 20 * sec
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+	})
+	s.At(onset+100*ms, S.DialFailed{Server: "o1"}) // the watch check of 20 s is in flight
+	s.Run(onset + time.Minute)
+	selections := s.Selections("auto")
+	require(t, s, len(selections) == 1 && selections[0].Reason == S.ReasonFailover, "selections %v", selections)
+	var at time.Duration
+	for _, e := range s.Journal {
+		if _, ok := e.Action.(S.Select); ok {
+			at = e.At
+		}
+	}
+	require(t, s, at-onset <= params.ProbeTimeout+200*ms, "failover at +%v, want within one check of the doubt", at-onset)
+}
+
+// A change of the preferred tier during Start waits for the selected server's first result, then moves up.
+func TestPreferredTierDuringStart(t *testing.T) {
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{"o1": sim.Answers(300 * ms)})
+	s.At(50*ms, S.PreferTier{Policy: "auto", Tier: 1})
+	s.Run(time.Second)
+	_, why, ok := selectionAt(s, "auto", "w1", 0)
+	require(t, s, ok && why == S.ReasonUp, "w1 not taken: %v", s.Selections("auto"))
+}
+
+// A wave the slots held back is asked for again, not lost.
+func TestWaveHeldBackBySlotsIsNotLost(t *testing.T) {
+	cfg := auto(names("o", 3), []string{"w1"})
+	cfg.Params = S.DefaultParams()
+	cfg.Params.MaxInFlight = 1
+	s := newSim(t, cfg, map[string]sim.Behavior{"o1": sim.Answers(1 * sec)})
+	s.At(50*ms, S.PreferTier{Policy: "auto", Tier: 1})
+	s.Run(10 * sec)
+	_, why, ok := selectionAt(s, "auto", "w1", 0)
+	require(t, s, ok && why == S.ReasonUp, "w1 not taken: %v", s.Selections("auto"))
 }

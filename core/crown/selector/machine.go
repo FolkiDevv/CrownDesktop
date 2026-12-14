@@ -350,6 +350,10 @@ func (m *Machine) plan() {
 	}
 	var wants []want
 	for _, s := range m.servers {
+		// A check that started before the doubt cannot confirm the failure: the check again must not wait for it.
+		if s.state == Doubtful && s.probe != nil && s.probe.started.Before(s.changedAt) {
+			m.cancel(s.probe)
+		}
 		switch {
 		case s.stalled:
 			wants = append(wants, want{server: s, class: urgent})
@@ -373,6 +377,7 @@ func (m *Machine) plan() {
 			}
 		}
 	}
+	var waved []*episode
 	for _, w := range wants {
 		if w.server.probe == nil {
 			if !m.slot(w.class) {
@@ -380,9 +385,18 @@ func (m *Machine) plan() {
 			}
 			m.start(w.server, w.class)
 		}
-		if w.episode != nil {
-			w.episode.tried[w.server] = true
+		// A check from before the episode says nothing about it: the server stays to be tried.
+		if ep := w.episode; ep != nil && !w.server.probe.started.Before(ep.at) {
+			ep.tried[w.server] = true
+			if !slices.Contains(waved, ep) {
+				waved = append(waved, ep)
+			}
 		}
+	}
+	// A wave counts once a check of it runs: one the slots held back is asked for again.
+	for _, ep := range waved {
+		ep.waves++
+		ep.waveAt = m.now
 	}
 }
 

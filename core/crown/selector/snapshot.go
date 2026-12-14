@@ -14,7 +14,8 @@ type Snapshot struct {
 type ServerStatus struct {
 	Tag   string
 	State ServerState
-	// Latency is the smoothed latency of its good checks, zero when unknown; in Untested, the one from before.
+	// Latency is the smoothed latency of its good checks, zero when unknown; until its first check in this network,
+	// the one from before.
 	Latency time.Duration
 	UDP     UDP
 	// LastGood and LastBad are the times of its last results in this network, zero for none.

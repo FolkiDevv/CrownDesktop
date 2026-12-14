@@ -55,9 +55,11 @@ type server struct {
 	tag   string
 	index int // the order of the config, the last tie-break
 	state ServerState
-	// latency is the smoothed latency of the good checks; zero when unknown. In Untested it is the one from before.
-	latency time.Duration
-	udp     UDP
+	// latency is the smoothed latency of the good checks; zero when unknown. Until the first check of this network
+	// (measured) it is the one from before, which only orders the servers.
+	latency  time.Duration
+	measured bool
+	udp      UDP
 	// changedAt is when the state last changed, or a failed server last counted a bad result: a bad result that started
 	// before it says nothing new (a burst of failed dials from one moment is one result).
 	changedAt time.Time
@@ -126,9 +128,11 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 	if r.good {
 		s.lastGood = now
 		s.streak++
+		s.stalled = false
+		s.before = nil
 		if r.latency > 0 {
-			if s.state == Untested || s.latency == 0 {
-				s.latency = r.latency
+			if !s.measured {
+				s.latency, s.measured = r.latency, true
 			} else {
 				s.latency = (3*s.latency + r.latency) / 4
 			}

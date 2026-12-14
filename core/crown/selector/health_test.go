@@ -216,3 +216,27 @@ func TestSteadyNeedsTheHoldAfterTheLastBadResult(t *testing.T) {
 		t.Error("not steady after the hold")
 	}
 }
+
+func TestGoodResultEndsTheTakeBack(t *testing.T) {
+	p := DefaultParams()
+	s := serverIn(t, &p, Down)
+	s.remember(at(20*time.Second), p.LossWindow)
+	s.record(&p, at(20*time.Second), bad(at(20*time.Second)))
+	s.record(&p, at(21*time.Second), good(at(21*time.Second)))
+	if s.takeBack(at(22*time.Second), p.LossWindow) || s.state != Recovering {
+		t.Errorf("the loss took back a failure the server answered after: %s", s.state)
+	}
+}
+
+func TestTheFirstLatencyOfTheNetworkReplacesTheOneFromBefore(t *testing.T) {
+	p := DefaultParams()
+	s := &server{tag: "s", latency: 500 * time.Millisecond, changedAt: t0}
+	s.record(&p, at(time.Second), result{good: true, started: t0}) // traffic first: no latency
+	if s.state != Working || s.latency != 500*time.Millisecond {
+		t.Fatalf("after traffic: %s %v", s.state, s.latency)
+	}
+	s.record(&p, at(2*time.Second), result{good: true, latency: 50 * time.Millisecond, started: at(time.Second)})
+	if s.latency != 50*time.Millisecond {
+		t.Errorf("the first check of the network: %v, want 50ms", s.latency)
+	}
+}

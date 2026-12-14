@@ -6,6 +6,7 @@ package sim
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -134,25 +135,26 @@ type Sim struct {
 	seq       int
 	probes    map[selector.ProbeID]bool // the checks whose result is still to come
 	states    map[string]selector.State
-	policies  []string
 }
 
 // Start is the wall time of the simulation's zero.
 var Start = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 
-// New builds the machine of cfg over servers (a server without a behavior answers in 100 ms) and sends it its first
-// Tick.
+// New builds the machine of cfg over a copy of servers (a server without a behavior answers in 100 ms) and sends it
+// its first Tick.
 func New(cfg selector.Config, servers map[string]Behavior) (*Sim, error) {
 	m, err := selector.New(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if servers = maps.Clone(servers); servers == nil {
+		servers = map[string]Behavior{}
 	}
 	s := &Sim{
 		M: m, start: Start, servers: servers, networkUp: true,
 		probes: map[selector.ProbeID]bool{}, states: map[string]selector.State{},
 	}
 	for _, p := range cfg.Policies {
-		s.policies = append(s.policies, p.Tag)
 		s.states[p.Tag] = selector.Start
 	}
 	s.handle(selector.Tick{})
