@@ -436,9 +436,12 @@ RECONNECTED = []
 
 
 def reconnect():
-    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "crown_ui.py"),
-                        "reconnect"], capture_output=True, text=True, timeout=180)
-    say("reconnect:", (r.stdout + r.stderr).strip()[-200:])
+    try:
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "crown_ui.py"),
+                            "reconnect"], capture_output=True, text=True, timeout=300)
+        say("reconnect:", (r.stdout + r.stderr).strip()[-200:])
+    except subprocess.TimeoutExpired:
+        say("reconnect: crown_ui.py did not finish in 300 s")
 
 
 def settle(prefix="S"):
@@ -669,7 +672,7 @@ def per_minute_variant(name, title, fault, var, stop):
     t0 = time.time()
     if fault:
         mode("all", "hang")
-    holders = []
+    holders, th = [], None
     if tr and fault:
         # Every 10 s one more connection that stays open: does Crown close them while nobody answers?
         def hold():
@@ -681,20 +684,22 @@ def per_minute_variant(name, title, fault, var, stop):
         th = threading.Thread(target=hold, daemon=True)
         th.start()
     minutes = []
-    for m in range(A.duration // 60):
-        a, b = t0 + 60 * m, t0 + 60 * (m + 1)
-        while time.time() < b:
-            time.sleep(1)
-        conns = (tr.longs if tr else []) + holders
-        minutes.append(dict(minute=m + 1, probes=accepts(a, b, "probe"), client_conns=accepts(a, b, "client"),
-                            switches=len(LOG.tcp_switches(a, b)), netdown_lines=LOG.netdowns(a, b),
-                            open_conns=len([c for c in conns if c.opened < b]),
-                            dropped=len([c for c in conns if c.dropped and a <= c.dropped < b])))
-        say(name, var, json.dumps(minutes[-1]))
-        save(f"{name}-{var}", minutes, {})
-    stop.set()
-    if tr and fault:
-        th.join(15)  # a holder still being opened lands in OPEN before close_all()
+    try:
+        for m in range(A.duration // 60):
+            a, b = t0 + 60 * m, t0 + 60 * (m + 1)
+            while time.time() < b:
+                time.sleep(1)
+            conns = (tr.longs if tr else []) + holders
+            minutes.append(dict(minute=m + 1, probes=accepts(a, b, "probe"), client_conns=accepts(a, b, "client"),
+                                switches=len(LOG.tcp_switches(a, b)), netdown_lines=LOG.netdowns(a, b),
+                                open_conns=len([c for c in conns if c.opened < b]),
+                                dropped=len([c for c in conns if c.dropped and a <= c.dropped < b])))
+            say(name, var, json.dumps(minutes[-1]))
+            save(f"{name}-{var}", minutes, {})
+    finally:
+        stop.set()
+        if th:
+            th.join(15)  # a holder still being opened lands in OPEN before close_all()
     dropped = [l for l in tr.longs if l.dropped] if tr else []
     rows = {"probes per minute": stats([m["probes"] for m in minutes]),
             "selection changes per minute": stats([m["switches"] for m in minutes]),

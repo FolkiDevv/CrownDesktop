@@ -18,8 +18,9 @@ app = Application(backend="uia").connect(path="Crown.exe", timeout=60)
 def window():
     deadline = time.time() + 30
     while time.time() < deadline:
+        # Not only visible ones: a minimized window reports itself offscreen; home() restores it.
         for w in Desktop(backend="uia").windows(process=app.process):
-            if w.is_visible() and w.element_info.automation_id == "QApplication.CrownSimpleWindow":
+            if w.element_info.automation_id == "QApplication.CrownSimpleWindow":
                 return w
         time.sleep(0.5)
     raise SystemExit("the simple window is not visible")
@@ -82,8 +83,10 @@ def connect():
 
 def disconnect():
     home()
-    if button("Disconnect"):
-        click("Disconnect", "Crown::Ui::ConnectButton")
+    for name in ("Disconnect", "Cancel"):  # "Cancel" while Connecting
+        if button(name):
+            click(name, "Crown::Ui::ConnectButton")
+            break
     if not wait_for("Connect", 60, "Crown::Ui::ConnectButton"):
         raise SystemExit("still not disconnected after 60 s")
 
