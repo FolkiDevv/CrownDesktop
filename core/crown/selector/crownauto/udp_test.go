@@ -359,6 +359,8 @@ func TestTrafficReportsAWaitingUDPFlowAgain(t *testing.T) {
 		t.Fatalf("first reports %+v", stalls)
 	}
 	now = base.Add(stallAfter + stallAgain - time.Second)
+	flow.wrote() // still sending, still no answer
+	tcp.wrote()
 	if stalls := tr.stalls(); len(stalls) != 0 {
 		t.Fatalf("reported again too soon: %+v", stalls)
 	}
@@ -366,5 +368,10 @@ func TestTrafficReportsAWaitingUDPFlowAgain(t *testing.T) {
 	stalls := tr.stalls()
 	if len(stalls) != 1 || stalls[0].Server != "b" || !stalls[0].UDP || !stalls[0].again || !stalls[0].Since.Equal(base) {
 		t.Fatalf("the waiting UDP flow again: %+v", stalls)
+	}
+	// A flow that stopped sending is not reported again.
+	now = base.Add(stallAfter + 2*stallAgain)
+	if stalls := tr.stalls(); len(stalls) != 0 {
+		t.Fatalf("a flow that sends nothing reported again: %+v", stalls)
 	}
 }

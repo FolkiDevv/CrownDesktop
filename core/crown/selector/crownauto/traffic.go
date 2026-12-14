@@ -60,6 +60,8 @@ type track struct {
 	// waitSince is when the connection sent something with no answer since (unix nanoseconds), zero when it is not
 	// waiting.
 	waitSince atomic.Int64
+	// lastWrite is when a UDP flow last sent something (unix nanoseconds): it is reported again only while it sends.
+	lastWrite atomic.Int64
 	// reported is the waitSince already reported, reportedAt when, under traffic.access.
 	reported   int64
 	reportedAt time.Time
@@ -117,9 +119,15 @@ func (t *traffic) moveTo(tr *track, server string) {
 
 // wrote: the connection sent something; it waits for an answer from now, unless it waits already.
 func (tr *track) wrote() {
-	if tr.waitSince.Load() == 0 {
-		tr.waitSince.CompareAndSwap(0, tr.t.now().UnixNano())
+	if !tr.udp {
+		if tr.waitSince.Load() == 0 {
+			tr.waitSince.CompareAndSwap(0, tr.t.now().UnixNano())
+		}
+		return
 	}
+	now := tr.t.now().UnixNano()
+	tr.lastWrite.Store(now)
+	tr.waitSince.CompareAndSwap(0, now)
 }
 
 // read: an answer came.
@@ -165,7 +173,7 @@ func (t *traffic) stalls() []stall {
 				continue
 			}
 			repeat := w == tr.reported
-			if repeat && !(tr.udp && now.Sub(tr.reportedAt) >= t.again) {
+			if repeat && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(time.Unix(0, tr.lastWrite.Load())) < t.again) {
 				continue
 			}
 			again = again && repeat
