@@ -336,7 +336,10 @@ func (p *policy) plan(wants []want) []want {
 		if !now.Before(p.watchAt) {
 			p.watchAt = now.Add(m.p.WatchInterval)
 			for _, s := range append([]*server{p.selected}, p.backups(1)...) {
-				if s.lastGood.IsZero() || now.Sub(s.lastGood) >= m.p.WatchInterval {
+				// Not again when traffic just confirmed it, or a check of it started within the interval (another
+				// policy's, or a wave's).
+				recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < m.p.WatchInterval }
+				if !recent(s.lastProbe) && !recent(s.lastTraffic) {
 					add(s, watch, nil)
 				}
 			}

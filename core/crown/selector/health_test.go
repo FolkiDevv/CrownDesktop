@@ -11,8 +11,10 @@ var t0 = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 
 func at(d time.Duration) time.Time { return t0.Add(d) }
 
-func good(started time.Time) result { return result{good: true, latency: 80 * time.Millisecond, started: started} }
-func bad(started time.Time) result  { return result{started: started} }
+func good(started time.Time) result {
+	return result{good: true, latency: 80 * time.Millisecond, started: started}
+}
+func bad(started time.Time) result { return result{started: started} }
 
 // serverIn builds a server in state: its results come at 5 s and 10 s, each started a second before.
 func serverIn(t *testing.T, p *Params, state ServerState) *server {

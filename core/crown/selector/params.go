@@ -37,6 +37,9 @@ type Params struct {
 	SilentPauseMax time.Duration
 	// Tolerance is how much faster a server of the same tier must be, steadily, to take the selection.
 	Tolerance time.Duration
+	// LossWindow is how late the Crown core may report a lost network: NetworkLost takes back the bad results of that
+	// long before it.
+	LossWindow time.Duration
 	// MaxInFlight caps the checks in flight; BackgroundInFlight caps the background ones among them.
 	MaxInFlight        int
 	BackgroundInFlight int
@@ -62,6 +65,7 @@ func DefaultParams() Params {
 		SilentPause:        5 * time.Second,
 		SilentPauseMax:     2 * time.Minute,
 		Tolerance:          100 * time.Millisecond,
+		LossWindow:         3 * time.Second,
 		MaxInFlight:        16,
 		BackgroundInFlight: 4,
 	}
@@ -93,6 +97,7 @@ func (p Params) withDefaults() Params {
 	fill(&p.SilentPause, d.SilentPause)
 	fill(&p.SilentPauseMax, d.SilentPauseMax)
 	fill(&p.Tolerance, d.Tolerance)
+	fill(&p.LossWindow, d.LossWindow)
 	fillInt(&p.MaxInFlight, d.MaxInFlight)
 	fillInt(&p.BackgroundInFlight, d.BackgroundInFlight)
 	if p.RetryPauseMax < p.RetryPause {

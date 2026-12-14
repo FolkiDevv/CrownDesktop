@@ -154,6 +154,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
+			s.lastTraffic = m.now
 			m.record(s, result{good: true, started: m.now})
 		}
 	case ConnStalled:
@@ -173,6 +174,12 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		m.down = true
 		for _, p := range m.policies {
 			p.ep = nil
+		}
+		// The Crown core reports the loss late: the bad results of the moments before it are the network's.
+		for _, s := range m.servers {
+			if from := s.state; s.takeBack(m.now, m.p.LossWindow) && s.state != from {
+				m.changed(s)
+			}
 		}
 	case NetworkBack:
 		if m.down {
@@ -275,12 +282,19 @@ func (m *Machine) record(s *server, r result) {
 	if !r.good && !m.countsBad(r.started) {
 		return
 	}
-	from := s.record(&m.p, m.now, r)
-	if s.state != from {
-		for _, p := range m.policies {
-			if _, member := p.tierOf[s]; member {
-				p.changed(s)
-			}
+	if !r.good && !r.started.Before(s.changedAt) {
+		s.remember(m.now, m.p.LossWindow)
+	}
+	if from := s.record(&m.p, m.now, r); s.state != from {
+		m.changed(s)
+	}
+}
+
+// changed tells the policies over s that its state changed.
+func (m *Machine) changed(s *server) {
+	for _, p := range m.policies {
+		if _, member := p.tierOf[s]; member {
+			p.changed(s)
 		}
 	}
 }

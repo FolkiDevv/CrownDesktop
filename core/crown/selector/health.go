@@ -61,8 +61,9 @@ type server struct {
 	// changedAt is when the state last changed, or a failed server last counted a bad result: a bad result that started
 	// before it says nothing new (a burst of failed dials from one moment is one result).
 	changedAt time.Time
-	// lastGood and lastBad are the times of the last good and bad results in this network.
-	lastGood, lastBad time.Time
+	// lastGood and lastBad are the times of the last good and bad results in this network; lastTraffic of the last
+	// answer of a connection.
+	lastGood, lastBad, lastTraffic time.Time
 	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works.
 	failedAt time.Time
 	// streak is the good results in a row.
@@ -75,6 +76,41 @@ type server struct {
 	lastProbe time.Time
 	// stalled: a connection went silent, so the server is to be checked now.
 	stalled bool
+	// before is the health before the first bad result since beforeAt: what NetworkLost restores when that result came
+	// within Params.LossWindow of it.
+	before   *failure
+	beforeAt time.Time
+}
+
+// failure is the part of the health a bad result changes.
+type failure struct {
+	state             ServerState
+	changedAt         time.Time
+	lastBad, failedAt time.Time
+	streak            int
+	pause             time.Duration
+	retryAt           time.Time
+}
+
+// remember keeps the health before a bad result at now, unless it keeps one from within window already.
+func (s *server) remember(now time.Time, window time.Duration) {
+	if s.before != nil && now.Sub(s.beforeAt) <= window {
+		return
+	}
+	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.streak, s.pause, s.retryAt}
+	s.beforeAt = now
+}
+
+// takeBack restores the health from before the bad results of the last window and reports whether it did.
+func (s *server) takeBack(now time.Time, window time.Duration) bool {
+	f := s.before
+	s.before = nil
+	if f == nil || now.Sub(s.beforeAt) > window {
+		return false
+	}
+	s.state, s.changedAt, s.lastBad, s.failedAt = f.state, f.changedAt, f.lastBad, f.failedAt
+	s.streak, s.pause, s.retryAt = f.streak, f.pause, f.retryAt
+	return true
 }
 
 // result is one outcome for a server: a check, a dial, or a connection.
