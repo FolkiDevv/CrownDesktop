@@ -1,0 +1,499 @@
+package selector
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Strategy is how a policy orders the servers.
+type Strategy uint8
+
+const (
+	// ByTier: the preferred tier first, the lower latency within a tier («по уровням»).
+	ByTier Strategy = iota
+	// ByLatency: the lower latency over all servers, tiers ignored («по задержке»).
+	ByLatency
+)
+
+// PolicyConfig is one auto-selector over the shared health.
+type PolicyConfig struct {
+	// Tag names the policy in events and actions.
+	Tag string
+	// Tiers are the servers in the order of the config: tier 0 first. A server is in one tier of a policy; the first
+	// listing wins.
+	Tiers [][]string
+	// Strategy orders the servers; ByLatency ignores the tiers.
+	Strategy Strategy
+	// Preferred is the tier that goes first (PreferTier); 0 keeps the order of Tiers.
+	Preferred int
+	// Selected is the selection to start with (the one saved by the last run); "" or a server outside Tiers means the
+	// best by the order and the prior latencies.
+	Selected string
+}
+
+// Config is a machine: the servers of its policies share one health.
+type Config struct {
+	Params   Params
+	Policies []PolicyConfig
+	// Latencies are the latencies from before (the last run), to order untested servers.
+	Latencies map[string]time.Duration
+}
+
+// class is how a check competes for the slots in flight.
+type class uint8
+
+const (
+	background class = iota
+	watch
+	urgent
+)
+
+type probe struct {
+	id      ProbeID
+	server  *server
+	started time.Time
+	class   class
+	prev    time.Time // lastProbe of the server before this check, restored when it is cancelled
+}
+
+// want is a check a part of the model asks for.
+type want struct {
+	server  *server
+	class   class
+	episode *episode // the wave the check belongs to, if any
+}
+
+// Machine is the auto-select model of ADR 0013: the health of a set of servers and the policies over it. It has no
+// clock and no network: the driver passes every event with its time to Handle and carries out the actions it returns,
+// in order, and sends Tick at Next. It is not safe for concurrent use.
+type Machine struct {
+	p        Params
+	servers  []*server
+	byTag    map[string]*server
+	policies []*policy
+	byPolicy map[string]*policy
+	probes   map[ProbeID]*probe
+	lastID   ProbeID
+	now      time.Time
+	// down: the network is unavailable. upAt is when it last became available (or changed): a bad result of a check
+	// that started before then says nothing about the server.
+	down bool
+	upAt time.Time
+	out  []Action
+}
+
+// New builds a machine in «Старт». Send it an event (Tick) at once: the first actions check the selected servers and
+// their backups. It fails on a config without policies or servers, with an empty tag, or with a policy tag twice.
+func New(cfg Config) (*Machine, error) {
+	m := &Machine{
+		p:        cfg.Params.withDefaults(),
+		byTag:    map[string]*server{},
+		byPolicy: map[string]*policy{},
+		probes:   map[ProbeID]*probe{},
+	}
+	for _, pc := range cfg.Policies {
+		if pc.Tag == "" {
+			return nil, fmt.Errorf("selector: a policy without a tag")
+		}
+		if _, twice := m.byPolicy[pc.Tag]; twice {
+			return nil, fmt.Errorf("selector: policy %q twice", pc.Tag)
+		}
+		p := &policy{m: m, tag: pc.Tag, latency: pc.Strategy == ByLatency, tierOf: map[*server]int{}}
+		for i, tier := range pc.Tiers {
+			p.tiers = append(p.tiers, nil)
+			for _, tag := range tier {
+				if tag == "" {
+					return nil, fmt.Errorf("selector: policy %q has a server without a tag", pc.Tag)
+				}
+				s := m.byTag[tag]
+				if s == nil {
+					s = &server{tag: tag, index: len(m.servers), latency: cfg.Latencies[tag]}
+					m.servers = append(m.servers, s)
+					m.byTag[tag] = s
+				}
+				if _, listed := p.tierOf[s]; listed {
+					continue
+				}
+				p.tierOf[s] = i
+				p.tiers[i] = append(p.tiers[i], s)
+				p.members = append(p.members, s)
+			}
+		}
+		if len(p.members) == 0 {
+			return nil, fmt.Errorf("selector: policy %q has no servers", pc.Tag)
+		}
+		if pc.Preferred > 0 && pc.Preferred < len(p.tiers) {
+			p.preferred = pc.Preferred
+		}
+		p.selected = m.byTag[pc.Selected]
+		if _, member := p.tierOf[p.selected]; !member {
+			p.selected = p.best(p.members, func(*server) bool { return true }, p.order)
+		}
+		p.start()
+		m.policies = append(m.policies, p)
+		m.byPolicy[p.tag] = p
+	}
+	if len(m.policies) == 0 {
+		return nil, fmt.Errorf("selector: no policies")
+	}
+	return m, nil
+}
+
+// Handle applies ev at now and returns the actions to carry out. Time never goes back: an earlier now counts as the
+// last one.
+func (m *Machine) Handle(now time.Time, ev Event) []Action {
+	if now.After(m.now) {
+		m.now = now
+	}
+	m.out = nil
+	switch e := ev.(type) {
+	case ProbeDone:
+		if pr := m.probes[e.ID]; pr != nil {
+			m.finish(pr)
+			m.record(pr.server, result{good: e.OK, latency: e.Latency, started: pr.started})
+		}
+	case DialFailed:
+		if s := m.byTag[e.Server]; s != nil {
+			m.record(s, result{started: m.started(e.Started)})
+		}
+	case ConnAnswered:
+		if s := m.byTag[e.Server]; s != nil {
+			s.lastTraffic = m.now
+			m.record(s, result{good: true, started: m.now})
+		}
+	case ConnStalled:
+		// A failed server waits for its pause: a stall does not check it again.
+		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
+			s.stalled = true
+		}
+	case UDPChecked:
+		if s := m.byTag[e.Server]; s != nil {
+			if e.Works {
+				s.udp = UDPWorks
+			} else if m.countsBad(m.started(e.Started)) {
+				s.udp = UDPBroken
+			}
+		}
+	case NetworkLost:
+		m.cancelAll()
+		m.down = true
+		for _, p := range m.policies {
+			p.ep = nil
+		}
+		// The Crown core reports the loss late: the bad results of the moments before it are the network's.
+		for _, s := range m.servers {
+			if from := s.state; s.takeBack(m.now, m.p.LossWindow) && s.state != from {
+				m.changed(s)
+			}
+		}
+	case NetworkBack:
+		if m.down {
+			m.down = false
+			m.upAt = m.now
+			for _, p := range m.policies {
+				p.start()
+			}
+		}
+	case NetworkChanged, Woke:
+		m.cancelAll()
+		m.down = false
+		m.upAt = m.now
+		for _, s := range m.servers {
+			s.reset(m.now)
+		}
+		for _, p := range m.policies {
+			p.pending = nil
+			p.start()
+		}
+	case PreferTier:
+		if p := m.byPolicy[e.Policy]; p != nil {
+			p.prefer(e.Tier)
+		}
+	}
+	m.expire()
+	m.settle()
+	return m.out
+}
+
+// Next is when the machine wants a Tick; ok is false when it waits for events only.
+func (m *Machine) Next() (at time.Time, ok bool) {
+	consider := func(t time.Time) {
+		if t.After(m.now) && (!ok || t.Before(at)) {
+			at, ok = t, true
+		}
+	}
+	for _, pr := range m.probes {
+		consider(pr.started.Add(m.p.ProbeTimeout + probeGrace))
+	}
+	if m.down {
+		return at, ok
+	}
+	for _, s := range m.servers {
+		if due, has := m.backgroundDue(s); has {
+			consider(due)
+		}
+	}
+	for _, p := range m.policies {
+		p.timers(consider)
+	}
+	return at, ok
+}
+
+// Selected is the server the policy sends new connections through; "" for an unknown policy.
+func (m *Machine) Selected(policy string) string {
+	if p := m.byPolicy[policy]; p != nil {
+		return p.selected.tag
+	}
+	return ""
+}
+
+// Fallback is the server to retry a failed dial of policy through: the best one, not in exclude, that works, recovers
+// or is untested; "" when there is none.
+func (m *Machine) Fallback(policy string, exclude ...string) string {
+	p := m.byPolicy[policy]
+	if p == nil {
+		return ""
+	}
+	s := p.best(p.members, func(s *server) bool {
+		return !slices.Contains(exclude, s.tag) && (s.state == Working || s.state == Recovering || s.state == Untested)
+	}, p.choiceOrder)
+	if s == nil {
+		return ""
+	}
+	return s.tag
+}
+
+// ForUDP is the server a new UDP flow of policy goes through: the selected one, unless its UDP check failed and another
+// working or recovering server's did not.
+func (m *Machine) ForUDP(policy string) string {
+	p := m.byPolicy[policy]
+	if p == nil {
+		return ""
+	}
+	if p.selected.udp != UDPBroken {
+		return p.selected.tag
+	}
+	if s := p.best(p.members, func(s *server) bool {
+		return s.udp != UDPBroken && (s.state == Working || s.state == Recovering)
+	}, p.choiceOrder); s != nil {
+		return s.tag
+	}
+	return p.selected.tag
+}
+
+// record applies a result to s. While the network is unavailable, and for checks that started before it came back, bad
+// results do not count.
+func (m *Machine) record(s *server, r result) {
+	if !r.good && !m.countsBad(r.started) {
+		return
+	}
+	if !r.good && !r.started.Before(s.changedAt) {
+		s.remember(m.now, m.p.LossWindow)
+	}
+	if from := s.record(&m.p, m.now, r); s.state != from {
+		m.changed(s)
+	}
+}
+
+// changed tells the policies over s that its state changed.
+func (m *Machine) changed(s *server) {
+	for _, p := range m.policies {
+		if _, member := p.tierOf[s]; member {
+			p.changed(s)
+		}
+	}
+}
+
+func (m *Machine) countsBad(started time.Time) bool {
+	return !m.down && !started.Before(m.upAt)
+}
+
+func (m *Machine) started(t time.Time) time.Time {
+	if t.IsZero() {
+		return m.now
+	}
+	return t
+}
+
+// expire counts the checks silent past their timeout as failed.
+func (m *Machine) expire() {
+	var late []*probe
+	for _, pr := range m.probes {
+		if !m.now.Before(pr.started.Add(m.p.ProbeTimeout + probeGrace)) {
+			late = append(late, pr)
+		}
+	}
+	slices.SortFunc(late, func(a, b *probe) int { return cmp.Compare(a.id, b.id) })
+	for _, pr := range late {
+		m.finish(pr)
+		m.emit(Cancel{ID: pr.id})
+		m.record(pr.server, result{started: pr.started})
+	}
+}
+
+// settle lets the policies react until nothing changes, then starts the checks they and the health want.
+func (m *Machine) settle() {
+	for range 8 {
+		changed := false
+		for _, p := range m.policies {
+			if p.evaluate() {
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	m.plan()
+}
+
+// plan starts the checks: urgent first, then the watch, then the background, within the slots. An urgent check that
+// finds no slot takes one from a background check in flight.
+func (m *Machine) plan() {
+	if m.down {
+		return
+	}
+	var wants []want
+	for _, s := range m.servers {
+		// A check that started before the doubt cannot confirm the failure: the check again must not wait for it.
+		if s.state == Doubtful && s.probe != nil && s.probe.started.Before(s.changedAt) {
+			m.cancel(s.probe)
+		}
+		switch {
+		case s.stalled:
+			wants = append(wants, want{server: s, class: urgent})
+		case (s.state == Untested || s.state == Doubtful) && m.selectedByAny(s):
+			wants = append(wants, want{server: s, class: urgent})
+		}
+	}
+	for _, p := range m.policies {
+		wants = p.plan(wants)
+	}
+	for _, s := range m.servers {
+		if due, has := m.backgroundDue(s); has && !m.now.Before(due) {
+			wants = append(wants, want{server: s, class: background})
+		}
+	}
+	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
+	var waved []*episode
+	for _, w := range wants {
+		if w.server.probe == nil {
+			if !m.slot(w.class) && !(w.class == urgent && m.yield()) {
+				continue
+			}
+			m.start(w.server, w.class)
+		}
+		// A check from before the episode says nothing about it: the server stays to be tried.
+		if ep := w.episode; ep != nil && !w.server.probe.started.Before(ep.at) {
+			ep.tried[w.server] = true
+			if !slices.Contains(waved, ep) {
+				waved = append(waved, ep)
+			}
+		}
+	}
+	// A wave counts once a check of it runs: one the slots held back is asked for again.
+	for _, ep := range waved {
+		ep.waves++
+		ep.waveAt = m.now
+	}
+}
+
+// slot reports whether a check of class c may start now.
+func (m *Machine) slot(c class) bool {
+	if len(m.probes) >= m.p.MaxInFlight {
+		return false
+	}
+	if c != background {
+		return true
+	}
+	n := 0
+	for _, pr := range m.probes {
+		if pr.class == background {
+			n++
+		}
+	}
+	return n < m.p.BackgroundInFlight
+}
+
+// yield cancels the oldest background check to free a slot for an urgent one. It reports false when there is none.
+func (m *Machine) yield() bool {
+	for _, pr := range m.sortedProbes() {
+		if pr.class == background {
+			m.cancel(pr)
+			return true
+		}
+	}
+	return false
+}
+
+// backgroundDue is when s is due for a background check: a failed server at the end of its pause, a recovering one
+// every RecoverInterval, a doubtful one no policy selects at once, the others every RefreshInterval.
+func (m *Machine) backgroundDue(s *server) (time.Time, bool) {
+	if s.probe != nil {
+		return time.Time{}, false
+	}
+	switch s.state {
+	case Down:
+		return s.retryAt, true
+	case Recovering:
+		return s.lastProbe.Add(m.p.RecoverInterval), true
+	case Doubtful:
+		return m.now, true
+	default:
+		if s.lastProbe.IsZero() {
+			return m.now, true
+		}
+		return s.lastProbe.Add(m.p.RefreshInterval), true
+	}
+}
+
+func (m *Machine) selectedByAny(s *server) bool {
+	for _, p := range m.policies {
+		if p.selected == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Machine) start(s *server, c class) {
+	m.lastID++
+	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, prev: s.lastProbe}
+	m.probes[pr.id] = pr
+	s.probe = pr
+	s.lastProbe = m.now
+	s.stalled = false
+	m.emit(Probe{ID: pr.id, Server: s.tag, Timeout: m.p.ProbeTimeout, Urgent: c == urgent})
+}
+
+// finish forgets a check whose result came.
+func (m *Machine) finish(pr *probe) {
+	delete(m.probes, pr.id)
+	pr.server.probe = nil
+}
+
+// cancel stops a check whose result is not wanted.
+func (m *Machine) cancel(pr *probe) {
+	m.finish(pr)
+	pr.server.lastProbe = pr.prev
+	m.emit(Cancel{ID: pr.id})
+}
+
+func (m *Machine) cancelAll() {
+	for _, pr := range m.sortedProbes() {
+		m.cancel(pr)
+	}
+}
+
+func (m *Machine) sortedProbes() []*probe {
+	list := make([]*probe, 0, len(m.probes))
+	for _, pr := range m.probes {
+		list = append(list, pr)
+	}
+	slices.SortFunc(list, func(a, b *probe) int { return cmp.Compare(a.id, b.id) })
+	return list
+}
+
+func (m *Machine) emit(a Action) { m.out = append(m.out, a) }
