@@ -54,9 +54,16 @@ type PrepareStartRequest struct {
 	Restart bool `protobuf:"varint,11,opt,name=restart,proto3" json:"restart,omitempty"`
 	// The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
 	// pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
-	AutoRebuild   string `protobuf:"bytes,12,opt,name=auto_rebuild,json=autoRebuild,proto3" json:"auto_rebuild,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AutoRebuild string `protobuf:"bytes,12,opt,name=auto_rebuild,json=autoRebuild,proto3" json:"auto_rebuild,omitempty"`
+	// Crown's own auto-select (ADR 0013, FolkiDevv/CrownDesktop#205): the auto-selectors Crown built («Авто», «Авто · белые
+	// списки», the overlay's copy of «Авто», the chosen country) run on the outbound type crown-auto-selector
+	// (core/crown/selector/crownauto) instead of auto-selector. False leaves every one on auto-selector.
+	CrownAutoSelector bool `protobuf:"varint,13,opt,name=crown_auto_selector,json=crownAutoSelector,proto3" json:"crown_auto_selector,omitempty"`
+	// The tags of the country auto-selectors in the config. With crown_auto_selector they are tuned like the managed ones
+	// and run on crown-auto-selector; without it they are left as the client built them.
+	CountrySelectorTags []string `protobuf:"bytes,14,rep,name=country_selector_tags,json=countrySelectorTags,proto3" json:"country_selector_tags,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *PrepareStartRequest) Reset() {
@@ -171,6 +178,20 @@ func (x *PrepareStartRequest) GetAutoRebuild() string {
 		return x.AutoRebuild
 	}
 	return ""
+}
+
+func (x *PrepareStartRequest) GetCrownAutoSelector() bool {
+	if x != nil {
+		return x.CrownAutoSelector
+	}
+	return false
+}
+
+func (x *PrepareStartRequest) GetCountrySelectorTags() []string {
+	if x != nil {
+		return x.CountrySelectorTags
+	}
+	return nil
 }
 
 // An own server of the config.
@@ -2982,7 +3003,7 @@ var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
 	"\n" +
-	"\vcrown.proto\x12\x05crown\"\xb6\x04\n" +
+	"\vcrown.proto\x12\x05crown\"\x9a\x05\n" +
 	"\x13PrepareStartRequest\x12\x18\n" +
 	"\aoverlay\x18\x01 \x01(\bR\aoverlay\x12.\n" +
 	"\x13overlay_route_index\x18\x02 \x01(\x05R\x11overlayRouteIndex\x12*\n" +
@@ -2998,7 +3019,9 @@ const file_crown_proto_rawDesc = "" +
 	"server_tag\x18\n" +
 	" \x01(\tR\tserverTag\x12\x18\n" +
 	"\arestart\x18\v \x01(\bR\arestart\x12!\n" +
-	"\fauto_rebuild\x18\f \x01(\tR\vautoRebuild\"1\n" +
+	"\fauto_rebuild\x18\f \x01(\tR\vautoRebuild\x12.\n" +
+	"\x13crown_auto_selector\x18\r \x01(\bR\x11crownAutoSelector\x122\n" +
+	"\x15country_selector_tags\x18\x0e \x03(\tR\x13countrySelectorTags\"1\n" +
 	"\tOwnServer\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x96\x01\n" +

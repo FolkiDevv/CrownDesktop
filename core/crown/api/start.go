@@ -10,6 +10,7 @@ import (
 	"ThroneCore/crown/autotune"
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/routing"
+	"ThroneCore/crown/selector/crownauto"
 	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/option"
@@ -23,6 +24,10 @@ type Start struct {
 	managedTags []string
 	// The managed selectors whose state the «Авто» watcher reads for its hints.
 	autoTag, autoWhitelistTag string
+	// crownSelector: the auto-selectors Crown built run on crown-auto-selector (ADR 0013); countryTags are the country
+	// selectors among them.
+	crownSelector bool
+	countryTags   []string
 	// What telemetry's connection events know of this Start (#101).
 	telemetry connection.Plan
 	// The config's route is the managed «Умный» profile, the only one built with «Сервисы маршрутизации»: the client asks
@@ -53,6 +58,8 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 		autoWhitelistTag: request.GetAutoWhitelistSelectorTag(),
 		telemetry:        telemetryPlan(request),
 		serviceRules:     request.GetOverlay(),
+		crownSelector:    request.GetCrownAutoSelector(),
+		countryTags:      slices.Clone(request.GetCountrySelectorTags()),
 	}
 	if request.GetOverlay() {
 		tags := request.GetOverlayTags()
@@ -138,10 +145,15 @@ func (s *Start) apply(options *option.Options) error {
 	if s.serviceRules {
 		s.optionalSets = routing.MarkOptional(options, RoutingServices())
 	}
-	// The tuning first: the overlay's copy of «Авто» takes its settings as tuned.
-	if len(s.managedTags) > 0 {
+	// The tuning first: the overlay's copy of «Авто» takes its settings as tuned. The countries on Crown's own type are
+	// tuned too: their stored results of another network must not count either.
+	tuneTags := s.managedTags
+	if s.crownSelector && len(s.countryTags) > 0 {
+		tuneTags = append(slices.Clone(tuneTags), s.countryTags...)
+	}
+	if len(tuneTags) > 0 {
 		err := autotune.Apply(options, autotune.Params{
-			ManagedTags:  s.managedTags,
+			ManagedTags:  tuneTags,
 			Config:       CheckConfig(),
 			NetworkSince: NetworkSince(),
 			Now:          time.Now(),
@@ -165,6 +177,13 @@ func (s *Start) apply(options *option.Options) error {
 	}
 	if len(tuned) > 0 {
 		logTuned(options, tuned)
+	}
+	// Last: the overlay copies «Авто» as an auto-selector, and the copy moves too.
+	if s.crownSelector {
+		own := append(slices.Clone(tuned), s.countryTags...)
+		if moved := crownauto.Convert(options, own); len(moved) > 0 {
+			log.Printf("crown auto-select: %q run on %s", moved, crownauto.Type)
+		}
 	}
 	return nil
 }

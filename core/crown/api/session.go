@@ -12,6 +12,7 @@ import (
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/regime"
 	"ThroneCore/crown/routing"
+	"ThroneCore/crown/selector/crownauto"
 	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -81,6 +82,7 @@ func Setup(dataDir string) {
 	wiringAccess.Unlock()
 	go s.Run(context.Background())
 	go r.Run(context.Background())
+	crownauto.SetNetworkSource(netwatchSource{})
 }
 
 // newStore keeps the downloaded copy under dataDir, or in memory only without dataDir or in an elevated core: the

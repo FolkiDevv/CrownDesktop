@@ -33,6 +33,9 @@ namespace Crown::Connection {
     //   Start follows the Stop the engine itself made to switch the running profile (a reconnect after a change of
     //   settings, mode or server, an «Авто» rebuild), so the core goes on with the session. autoRebuild: the trigger of
     //   the «Авто» rebuild this Start is, "" for none.
+    // - With the flag of Crown's own auto-select (#205, autoselector/OwnSelector.h) crown_auto_selector is set, and
+    //   country_selector_tags names the country selector of the build: the core then runs these selectors and the
+    //   managed ones on crown-auto-selector (ADR 0013).
     // - A config built with the managed «Умный» gets the whitelist overlay (#33, modes/AutoMode); result's route rule
     //   origins then name its two rules «Белые списки».
     // A core that does not answer only logs: the Start goes on untuned, its servers foreign.

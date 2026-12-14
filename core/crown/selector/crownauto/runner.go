@@ -1,0 +1,507 @@
+package crownauto
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"ThroneCore/crown/selector"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/interrupt"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing/common"
+	E "github.com/sagernet/sing/common/exceptions"
+	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
+)
+
+// probeFunc checks a server: the latency of a request through detour to link, or why it failed. It must return by the
+// deadline of ctx.
+type probeFunc func(ctx context.Context, link string, detour adapter.Outbound) (time.Duration, error)
+
+// hub holds the runners of one box: crown-auto-selectors with the same check settings share one.
+type hub struct {
+	access  sync.Mutex
+	runners map[runnerKey]*runner
+}
+
+// runnerKey is what the policies of one machine must share: the check and the numbers of the model.
+type runnerKey struct {
+	link                    string
+	timeout, watch, refresh time.Duration
+	tolerance               uint16
+}
+
+// hubOf is the hub of the box whose context is ctx; the first crown-auto-selector of the box registers it.
+func hubOf(ctx context.Context) *hub {
+	if h := service.FromContext[*hub](ctx); h != nil {
+		return h
+	}
+	h := &hub{runners: map[runnerKey]*runner{}}
+	service.MustRegister[*hub](ctx, h)
+	return h
+}
+
+// runner returns the runner for options, a new one on the first call with them.
+func (h *hub) runner(ctx context.Context, logger log.ContextLogger, options *Options) *runner {
+	key := runnerKey{
+		link:      options.URL,
+		timeout:   time.Duration(options.Timeout),
+		watch:     time.Duration(options.WatchInterval),
+		refresh:   time.Duration(options.RefreshInterval),
+		tolerance: options.Tolerance,
+	}
+	h.access.Lock()
+	defer h.access.Unlock()
+	if r := h.runners[key]; r != nil {
+		return r
+	}
+	params := selector.Params{
+		ProbeTimeout:    key.timeout,
+		WatchInterval:   key.watch,
+		RefreshInterval: key.refresh,
+		Tolerance:       time.Duration(key.tolerance) * time.Millisecond,
+	}
+	r := newRunner(ctx, logger, key.link, params, warmURLTest, time.Now)
+	h.runners[key] = r
+	return r
+}
+
+// serverStats are the counts of one server the status reports; the model keeps no counts.
+type serverStats struct {
+	probes, good, failures int
+	streak                 int // good results in a row
+	dialTotal, dialFail    int
+	lastProbe, lastFailure time.Time
+	lastError              string
+}
+
+type connKey struct{ policy, server string }
+
+// runner drives one selector.Machine: it passes every event to it under one lock and carries out its actions. The
+// checks run in goroutines and come back as events; nothing else waits on them.
+type runner struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	logger log.ContextLogger
+	link   string
+	params selector.Params
+	probe  probeFunc
+	now    func() time.Time
+
+	access    sync.Mutex
+	outbounds []*Outbound
+	machine   *selector.Machine
+	buildErr  error
+	members   map[string]adapter.Outbound
+	stats     map[string]*serverStats
+	inflight  map[selector.ProbeID]context.CancelFunc
+	conns     map[connKey]*interrupt.Group
+	timer     *time.Timer
+	nextAt    time.Time
+	// last is the time of the last event: the clock the machine sees never stands still (clock).
+	last time.Time
+	// results counts the checks that came back, for the status's rounds.
+	results      int
+	offlineSince time.Time
+	refs         int
+	running      bool
+	closed       bool
+	// sourced: the network comes from a NetworkSource, not from InterfaceUpdated.
+	sourced     bool
+	unsubscribe func()
+}
+
+func newRunner(ctx context.Context, logger log.ContextLogger, link string, params selector.Params, probe probeFunc, now func() time.Time) *runner {
+	ctx, cancel := context.WithCancel(ctx)
+	return &runner{
+		ctx:      ctx,
+		cancel:   cancel,
+		logger:   logger,
+		link:     link,
+		params:   params,
+		probe:    probe,
+		now:      now,
+		members:  map[string]adapter.Outbound{},
+		stats:    map[string]*serverStats{},
+		inflight: map[selector.ProbeID]context.CancelFunc{},
+		conns:    map[connKey]*interrupt.Group{},
+	}
+}
+
+// add takes the policy of o; every policy is added before the first start.
+func (r *runner) add(o *Outbound) {
+	r.access.Lock()
+	r.outbounds = append(r.outbounds, o)
+	r.access.Unlock()
+}
+
+// start builds the machine over every policy added, on the first call, and counts o as running. members are o's
+// servers.
+func (r *runner) start(o *Outbound, members map[string]adapter.Outbound) error {
+	r.access.Lock()
+	defer r.access.Unlock()
+	if r.closed {
+		return E.New("crown-auto-selector: started after close")
+	}
+	for tag, member := range members {
+		r.members[tag] = member
+	}
+	r.refs++
+	if r.machine != nil || r.buildErr != nil {
+		return r.buildErr
+	}
+	config := selector.Config{Params: r.params, Latencies: map[string]time.Duration{}}
+	for _, policy := range r.outbounds {
+		config.Policies = append(config.Policies, policy.policyConfig())
+		for _, entry := range policy.options.Warm {
+			if entry.RTT > 0 {
+				config.Latencies[entry.Tag] = time.Duration(entry.RTT) * time.Millisecond
+			}
+		}
+	}
+	r.machine, r.buildErr = selector.New(config)
+	return r.buildErr
+}
+
+// run starts the events: the first Tick, the network input and the timer. Only the first call does anything.
+func (r *runner) run() {
+	r.access.Lock()
+	if r.running || r.closed || r.machine == nil {
+		r.access.Unlock()
+		return
+	}
+	r.running = true
+	r.timer = time.AfterFunc(time.Hour, func() { r.handle(selector.Tick{}) })
+	r.timer.Stop()
+	source := currentNetworkSource()
+	r.sourced = source != nil
+	r.access.Unlock()
+
+	r.handle(selector.Tick{})
+	if source == nil {
+		return
+	}
+	// Events come one at a time from the source; handle is short and never waits on the network.
+	unsubscribe := source.Subscribe(func(e NetworkEvent) { r.handle(e.event()) })
+	r.access.Lock()
+	if r.closed {
+		r.access.Unlock()
+		unsubscribe()
+		return
+	}
+	r.unsubscribe = unsubscribe
+	r.access.Unlock()
+	if !source.Available() {
+		r.handle(selector.NetworkLost{})
+	}
+}
+
+// release counts o as stopped; the last one stops the runner: no timer, no check in flight, no subscription.
+func (r *runner) release() {
+	r.access.Lock()
+	r.refs--
+	if r.refs > 0 || r.closed {
+		r.access.Unlock()
+		return
+	}
+	r.closed = true
+	r.cancel()
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	for id, cancel := range r.inflight {
+		cancel()
+		delete(r.inflight, id)
+	}
+	unsubscribe := r.unsubscribe
+	r.unsubscribe = nil
+	r.access.Unlock()
+	if unsubscribe != nil {
+		unsubscribe()
+	}
+}
+
+// handle passes ev to the machine and carries out its actions. What may take long (closing connections, the cache
+// file) runs after the lock.
+func (r *runner) handle(ev selector.Event) {
+	r.access.Lock()
+	after := r.handleLocked(ev)
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// recheck checks every server again (NetworkChanged), unless there is no network.
+func (r *runner) recheck() {
+	r.access.Lock()
+	var after []func()
+	if r.offlineSince.IsZero() {
+		after = r.handleLocked(selector.NetworkChanged{})
+	}
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// interfaceUpdated passes sing-box's word on the interfaces on as NetworkChanged: only without a NetworkSource, and
+// only from the first crown-auto-selector of the runner, so one update is one event.
+func (r *runner) interfaceUpdated(o *Outbound) {
+	r.access.Lock()
+	forward := !r.sourced && len(r.outbounds) > 0 && r.outbounds[0] == o
+	r.access.Unlock()
+	if forward {
+		r.handle(selector.NetworkChanged{})
+	}
+}
+
+func (r *runner) handleLocked(ev selector.Event) []func() {
+	if r.machine == nil || r.closed || !r.running {
+		return nil
+	}
+	now := r.clock()
+	switch ev.(type) {
+	case selector.NetworkLost:
+		if r.offlineSince.IsZero() {
+			r.offlineSince = now
+		}
+	case selector.NetworkBack:
+		r.offlineSince = time.Time{}
+	case selector.NetworkChanged, selector.Woke:
+		r.offlineSince = time.Time{}
+		for _, stats := range r.stats {
+			stats.streak = 0 // the model starts every server over
+		}
+	}
+	var after []func()
+	for _, action := range r.machine.Handle(now, ev) {
+		switch a := action.(type) {
+		case selector.Probe:
+			r.startProbe(a, now)
+		case selector.Cancel:
+			if cancel := r.inflight[a.ID]; cancel != nil {
+				cancel()
+				delete(r.inflight, a.ID)
+			}
+		case selector.Select:
+			o := r.policy(a.Policy)
+			if o == nil {
+				continue
+			}
+			o.lastSwitchAt, o.lastSwitchReason = now, string(a.Reason)
+			// Plain strings only: sing's format.ToString panics on named types (selector.Reason, NotifyKind).
+			// The line of auto-selector («auto-selector: tcp A -> B (why)»), under the policy's own tag: the
+			// measurements of the stand (#203) read both types by it.
+			after = append(after, func() {
+				o.logger.Info("auto-selector: tcp ", a.From, " -> ", a.Server, " (", string(a.Reason), ")")
+				o.storeSelected(a.Server)
+			})
+		case selector.CloseConns:
+			conns, o := r.conns[connKey{a.Policy, a.Server}], r.policy(a.Policy)
+			after = append(after, func() {
+				if o != nil {
+					o.logger.Info("auto-selector: closing the connections of ", a.Server)
+				}
+				if conns != nil {
+					conns.Interrupt(false)
+				}
+			})
+		case selector.Notify:
+			if o := r.policy(a.Policy); o != nil {
+				after = append(after, func() { o.logger.Info("auto-selector: ", string(a.Kind), " ", a.Tier) })
+			}
+		}
+	}
+	r.scheduleLocked(now)
+	return after
+}
+
+// scheduleLocked sets the timer to the machine's next Tick.
+func (r *runner) scheduleLocked(now time.Time) {
+	at, ok := r.machine.Next()
+	if !ok {
+		r.nextAt = time.Time{}
+		r.timer.Stop()
+		return
+	}
+	r.nextAt = at
+	r.timer.Reset(max(at.Sub(now), 0))
+}
+
+func (r *runner) startProbe(a selector.Probe, now time.Time) {
+	detour := r.members[a.Server]
+	ctx, cancel := context.WithTimeout(r.ctx, a.Timeout)
+	r.inflight[a.ID] = cancel
+	go func() {
+		var (
+			latency time.Duration
+			err     error
+		)
+		if detour == nil {
+			err = E.New("outbound not found: ", a.Server)
+		} else {
+			latency, err = r.probe(ctx, r.link, detour)
+		}
+		cancel()
+		r.finishProbe(a.ID, a.Server, latency, err)
+	}()
+}
+
+// finishProbe reports a check that came back; one cancelled meanwhile is dropped.
+func (r *runner) finishProbe(id selector.ProbeID, server string, latency time.Duration, err error) {
+	r.access.Lock()
+	if _, wanted := r.inflight[id]; !wanted {
+		r.access.Unlock()
+		return
+	}
+	delete(r.inflight, id)
+	r.results++
+	// Counted when the result comes back, as auto-selector does: the client's telemetry reads Probes against
+	// LastOK and LastFailure.
+	stats := r.stat(server)
+	stats.probes++
+	stats.lastProbe = r.clock()
+	if err == nil {
+		stats.good++
+		stats.streak++
+	} else {
+		stats.streak = 0
+		stats.failures++
+		stats.lastFailure = r.clock()
+		stats.lastError = err.Error()
+	}
+	after := r.handleLocked(selector.ProbeDone{ID: id, OK: err == nil, Latency: latency})
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// clock is the time of an event, under access: later than the last one by at least a microsecond. The model orders
+// events by their times (a result after a failure, a check from before a change), and the clock of Windows can give
+// two events in a row the same time.
+func (r *runner) clock() time.Time {
+	t := r.now()
+	if !t.After(r.last) {
+		t = r.last.Add(time.Microsecond)
+	}
+	r.last = t
+	return t
+}
+
+// stamp is clock for a caller without the lock: when a dial begins.
+func (r *runner) stamp() time.Time {
+	r.access.Lock()
+	defer r.access.Unlock()
+	return r.clock()
+}
+
+// pick is the server a connection of policy goes through: the first attempt takes the pinned server while it is not
+// down, else the selection (for UDP, Machine.ForUDP); a retry takes Machine.Fallback without the servers tried. ""
+// when there is none.
+func (r *runner) pick(o *Outbound, udp bool, tried []string) string {
+	r.access.Lock()
+	defer r.access.Unlock()
+	return r.pickLocked(o, udp, tried)
+}
+
+// pickLocked is pick under r.access. For UDP it never gives a server without UDP: the router rejects such a flow.
+func (r *runner) pickLocked(o *Outbound, udp bool, tried []string) string {
+	skip := tried
+	if udp {
+		skip = slices.Clone(tried)
+		for _, tag := range o.options.Outbounds {
+			if member := r.members[tag]; member != nil && !common.Contains(member.Network(), N.NetworkUDP) {
+				skip = append(skip, tag)
+			}
+		}
+	}
+	if r.machine == nil {
+		for _, tag := range o.options.Outbounds {
+			if !contains(skip, tag) {
+				return tag
+			}
+		}
+		return ""
+	}
+	if len(tried) > 0 {
+		return r.machine.Fallback(o.Tag(), skip...)
+	}
+	choice := r.machine.Selected(o.Tag())
+	if udp {
+		choice = r.machine.ForUDP(o.Tag())
+	}
+	if o.pinned != "" {
+		if status, ok := r.machine.Snapshot().Server(o.pinned); ok && status.State != selector.Down {
+			choice = o.pinned
+		}
+	}
+	if contains(skip, choice) {
+		return r.machine.Fallback(o.Tag(), skip...)
+	}
+	return choice
+}
+
+// dialed counts a dial through server; a failed one is a bad result for it (started: when the dial began).
+func (r *runner) dialed(server string, started time.Time, err error) {
+	r.access.Lock()
+	stats := r.stat(server)
+	stats.dialTotal++
+	if err == nil {
+		r.access.Unlock()
+		return
+	}
+	stats.dialFail++
+	stats.streak = 0
+	stats.lastError = err.Error()
+	stats.lastFailure = r.clock()
+	after := r.handleLocked(selector.DialFailed{Server: server, Started: started})
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// conns is the set of connections of policy through server.
+func (r *runner) connsOf(policy, server string) *interrupt.Group {
+	r.access.Lock()
+	defer r.access.Unlock()
+	key := connKey{policy, server}
+	g := r.conns[key]
+	if g == nil {
+		g = interrupt.NewGroup()
+		r.conns[key] = g
+	}
+	return g
+}
+
+func (r *runner) stat(server string) *serverStats {
+	s := r.stats[server]
+	if s == nil {
+		s = &serverStats{}
+		r.stats[server] = s
+	}
+	return s
+}
+
+func (r *runner) policy(tag string) *Outbound {
+	for _, o := range r.outbounds {
+		if o.Tag() == tag {
+			return o
+		}
+	}
+	return nil
+}
+
+func contains(list []string, tag string) bool {
+	for _, item := range list {
+		if item == tag {
+			return true
+		}
+	}
+	return false
+}

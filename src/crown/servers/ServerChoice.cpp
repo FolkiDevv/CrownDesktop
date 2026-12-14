@@ -27,6 +27,7 @@
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/servers/Countries.h"
+#include "src/crown/autoselector/OwnSelector.h"
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerRounds.h"
 #include "src/crown/servers/WhitelistKeywords.h"
@@ -35,7 +36,7 @@ namespace {
 
     const QString kCrownAutoKey = QStringLiteral("servers.auto");
     const QString kCrownAutoWhitelistKey = QStringLiteral("servers.auto_whitelist");
-    const QString kCrownCountryKey = QStringLiteral("servers.country");
+    const QString kCrownCountryKey = QString::fromLatin1(Crown::AutoSelector::kCountryProfileKey);
     const QString kCrownSelectorType = QStringLiteral("autoselector");
 
     // CrownSettings: per managed «Авто» key, the profile id whose check settings were last moved and to which version

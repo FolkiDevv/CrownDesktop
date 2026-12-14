@@ -151,6 +151,14 @@ message PrepareStartRequest {
   // The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
   // pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
   string auto_rebuild = 12;
+
+  // Crown's own auto-select (ADR 0013, FolkiDevv/CrownDesktop#205): the auto-selectors Crown built («Авто», «Авто · белые
+  // списки», the overlay's copy of «Авто», the chosen country) run on the outbound type crown-auto-selector
+  // (core/crown/selector/crownauto) instead of auto-selector. False leaves every one on auto-selector.
+  bool crown_auto_selector = 13;
+  // The tags of the country auto-selectors in the config. With crown_auto_selector they are tuned like the managed ones
+  // and run on crown-auto-selector; without it they are left as the client built them.
+  repeated string country_selector_tags = 14;
 }
 
 // An own server of the config.

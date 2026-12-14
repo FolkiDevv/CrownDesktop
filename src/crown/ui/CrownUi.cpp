@@ -23,6 +23,7 @@
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/CheckConfig.h"
 #include "src/crown/routing/RoutingSettings.h"
+#include "src/crown/autoselector/OwnSelector.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/servers/Countries.h"
@@ -88,6 +89,7 @@ namespace Crown::Ui {
         Crown::Repair::ClientRepairFixes::RecoverAtStart();
         Crown::Repair::ClientRepairFixes::DebugApplyFromEnvironment();
         Crown::AutoSelector::InstallManaged();
+        Crown::AutoSelector::InstallOwnSelector();
         // #32: the «Конфигурация проверок» follows the core, and the managed «Авто» are ensured once the engine runs.
         Crown::CheckConfig::InstallSync();
         // #163: the list of «Сервисы маршрутизации» follows the core too; «Умный» is built from it.

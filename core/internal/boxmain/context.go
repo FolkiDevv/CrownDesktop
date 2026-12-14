@@ -6,7 +6,10 @@ import (
 	"os/user"
 	"strconv"
 
+	"ThroneCore/crown/selector/crownauto"
+
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
@@ -37,6 +40,13 @@ func newBoxContext() context.Context {
 		ctx = filemanager.WithDefault(ctx, "", "", ownerUID, ownerGID)
 	}
 	ctx = service.ContextWith(ctx, deprecated.NewStderrManager(log.StdLogger()))
-	ctx = box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+	ctx = box.Context(ctx, include.InboundRegistry(), outboundRegistry(), include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	return ctx
+}
+
+// Crown: sing-box's outbounds and Crown's own auto-selector (core/crown/selector/crownauto, ADR 0013).
+func outboundRegistry() *outbound.Registry {
+	registry := include.OutboundRegistry()
+	crownauto.Register(registry)
+	return registry
 }
