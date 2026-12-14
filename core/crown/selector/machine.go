@@ -85,7 +85,7 @@ type Machine struct {
 }
 
 // New builds a machine in «Старт». Send it an event (Tick) at once: the first actions check the selected servers and
-// their backups. It fails on a config without policies or servers, or with a policy tag twice.
+// their backups. It fails on a config without policies or servers, with an empty tag, or with a policy tag twice.
 func New(cfg Config) (*Machine, error) {
 	m := &Machine{
 		p:        cfg.Params.withDefaults(),
@@ -94,6 +94,9 @@ func New(cfg Config) (*Machine, error) {
 		probes:   map[ProbeID]*probe{},
 	}
 	for _, pc := range cfg.Policies {
+		if pc.Tag == "" {
+			return nil, fmt.Errorf("selector: a policy without a tag")
+		}
 		if _, twice := m.byPolicy[pc.Tag]; twice {
 			return nil, fmt.Errorf("selector: policy %q twice", pc.Tag)
 		}
@@ -101,6 +104,9 @@ func New(cfg Config) (*Machine, error) {
 		for i, tier := range pc.Tiers {
 			p.tiers = append(p.tiers, nil)
 			for _, tag := range tier {
+				if tag == "" {
+					return nil, fmt.Errorf("selector: policy %q has a server without a tag", pc.Tag)
+				}
 				s := m.byTag[tag]
 				if s == nil {
 					s = &server{tag: tag, index: len(m.servers), latency: cfg.Latencies[tag]}
@@ -158,7 +164,8 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			m.record(s, result{good: true, started: m.now})
 		}
 	case ConnStalled:
-		if s := m.byTag[e.Server]; s != nil && !m.down {
+		// A failed server waits for its pause: a stall does not check it again.
+		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
 			s.stalled = true
 		}
 	case UDPChecked:
@@ -342,8 +349,8 @@ func (m *Machine) settle() {
 	m.plan()
 }
 
-// plan starts the checks: urgent first, then the watch, then the background, within the slots. An urgent check
-// cancels the background ones in flight.
+// plan starts the checks: urgent first, then the watch, then the background, within the slots. An urgent check that
+// finds no slot takes one from a background check in flight.
 func (m *Machine) plan() {
 	if m.down {
 		return
@@ -357,7 +364,7 @@ func (m *Machine) plan() {
 		switch {
 		case s.stalled:
 			wants = append(wants, want{server: s, class: urgent})
-		case s.state == Doubtful && m.selectedByAny(s):
+		case (s.state == Untested || s.state == Doubtful) && m.selectedByAny(s):
 			wants = append(wants, want{server: s, class: urgent})
 		}
 	}
@@ -370,17 +377,10 @@ func (m *Machine) plan() {
 		}
 	}
 	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
-	if slices.ContainsFunc(wants, func(w want) bool { return w.class == urgent && w.server.probe == nil }) {
-		for _, pr := range m.sortedProbes() {
-			if pr.class == background {
-				m.cancel(pr)
-			}
-		}
-	}
 	var waved []*episode
 	for _, w := range wants {
 		if w.server.probe == nil {
-			if !m.slot(w.class) {
+			if !m.slot(w.class) && !(w.class == urgent && m.yield()) {
 				continue
 			}
 			m.start(w.server, w.class)
@@ -410,14 +410,22 @@ func (m *Machine) slot(c class) bool {
 	}
 	n := 0
 	for _, pr := range m.probes {
-		switch pr.class {
-		case urgent:
-			return false
-		case background:
+		if pr.class == background {
 			n++
 		}
 	}
 	return n < m.p.BackgroundInFlight
+}
+
+// yield cancels the oldest background check to free a slot for an urgent one. It reports false when there is none.
+func (m *Machine) yield() bool {
+	for _, pr := range m.sortedProbes() {
+		if pr.class == background {
+			m.cancel(pr)
+			return true
+		}
+	}
+	return false
 }
 
 // backgroundDue is when s is due for a background check: a failed server at the end of its pause, a recovering one

@@ -253,7 +253,8 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at)
+			return ep.tried[s] && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
+				s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
 		}
@@ -261,9 +262,10 @@ func (p *policy) better() (*server, Reason) {
 	if s := p.best(p.members, func(s *server) bool { return p.rank(s) < rank && p.steady(s) }, p.order); s != nil {
 		return s, ReasonFailback
 	}
-	if sel.latency > 0 {
+	// Only latencies measured in this network count: the ones from before only order the servers.
+	if sel.measured {
 		if s := p.best(p.members, func(s *server) bool {
-			return s != sel && p.rank(s) == rank && p.steady(s) && s.latency > 0 &&
+			return s != sel && p.rank(s) == rank && p.steady(s) && s.measured &&
 				s.latency+m.p.Tolerance < sel.latency
 		}, p.order); s != nil {
 			return s, ReasonFaster
