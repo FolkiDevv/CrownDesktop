@@ -343,7 +343,7 @@ func (f *udpFlow) move(from string, close bool) {
 		}
 		// What asked meanwhile may be done already: only a flow still misplaced moves on.
 		if move, close := f.group.runner.misplaced(f.group, server); move {
-			f.move(server, close)
+			go f.move(server, close)
 		}
 	}()
 

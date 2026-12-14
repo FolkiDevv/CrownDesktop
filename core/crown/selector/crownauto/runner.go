@@ -348,8 +348,10 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 		case selector.MoveUDP:
 			o := r.policy(a.Policy)
 			flows := r.flowsLocked(a.Policy, a.Server)
-			if len(flows) == 0 {
-				continue // the model asks again after every failed check: nothing to say when nothing is there
+			// The model asks again after every failed check: nothing to do when nothing is there, or when no other
+			// server takes the UDP flows.
+			if len(flows) == 0 || r.machine.ForUDP(a.Policy) == a.Server {
+				continue
 			}
 			after = append(after, func() {
 				if o != nil {
