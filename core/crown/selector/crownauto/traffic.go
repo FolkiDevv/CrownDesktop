@@ -245,6 +245,10 @@ func (c *trackedConn) Upstream() any { return c.Conn }
 // again through another server in place (ADR 0013: UDP opens again through the new server with the application's next
 // packet). The application keeps its socket and sees answers from another external address; what it does with that is
 // up to it. A flow is watched for silence like a TCP connection.
+//
+// Lock order: udpFlow.access, then runner.access, then traffic.access. Code under runner.access never takes
+// udpFlow.access: it starts a move in a goroutine instead (keepFlowLocked, CloseConns, MoveUDP). ctx is the context of
+// the routed connection the flow serves: it lives as long as the connection, and a move opens through it.
 type udpFlow struct {
 	group       *Outbound
 	ctx         context.Context
