@@ -212,8 +212,8 @@ set(CROWN_SOURCES_SUBSCRIPTIONS
 set(CROWN_SOURCES_AUTOSELECTOR
         src/crown/autoselector/ExhaustedPool.h
         src/crown/autoselector/ExhaustedPool.cpp
-        src/crown/autoselector/OwnSelector.h
-        src/crown/autoselector/OwnSelector.cpp
+        src/crown/autoselector/Country.h
+        src/crown/autoselector/Country.cpp
         src/crown/autoselector/WarmCutoff.h
         src/crown/autoselector/WarmCutoff.cpp
         # #32: the managed «Авто» get the core's tuning at each Start

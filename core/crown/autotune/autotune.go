@@ -1,9 +1,11 @@
-// Package autotune tunes the managed auto-selectors («Авто» and «Авто · белые списки») of a config at Start, the way
-// Crown sets them up (ADR 0003): a shorter check timeout, a fast watch of the selected server, a network check that
-// answers in a whitelisted network, and no server results from another physical network.
+// Package autotune tunes the auto-selectors Crown builds («Авто», «Авто · белые списки», the country) at Start, the
+// way Crown sets them up (ADR 0003): no server results from another physical network. They run on crown-auto-selector
+// (ADR 0013, core/crown/selector/crownauto), whose checks, intervals and network input are the model's own, so the
+// results of the last run are all there is to tune.
 //
-// The behavior follows ManagedAuto.kt and WarmCutoff.kt of FolkiDevv/Crown (Crown#140, Crown#142 for Crown#126).
-// Other selectors and other fields of the managed ones are left as the client built them.
+// The behavior follows WarmCutoff.kt of FolkiDevv/Crown (Crown#142 for Crown#126). Other selectors and other fields of
+// the tuned ones are left as the client built them. ConnectivityURL is the network check of the check configuration
+// the client reads (CrownGetCheckConfig).
 package autotune
 
 import (
@@ -16,34 +18,20 @@ import (
 	"unicode"
 
 	"ThroneCore/crown/checkconfig"
+	"ThroneCore/crown/selector/crownauto"
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing/common/json/badoption"
 )
 
-const (
-	// ProbeTimeout is how long one check of a server (both of its requests) may take before it is given up: shorter
-	// than the core's 5 s, so a server that accepts the connection and stays silent costs less in each failover step.
-	// A working server's whole check took up to 2.84 s on a modelled `edge` link (p99, Crown#124). The direct network
-	// check keeps its own 5 s (core-patches/sing-box/0002).
-	ProbeTimeout = 3500 * time.Millisecond
-	// WatchInterval is how often the selected server alone is checked: the lowest the selector takes, instead of 15 s.
-	WatchInterval = 5 * time.Second
-	// FallbackConnectivityURL is the network check when no allowed probe passes the selector's URL check (never with
-	// the bundled config.json).
-	FallbackConnectivityURL = "https://ya.ru/"
-
-	// defaultInterval is the core's interval of an auto-selector without one (protocol/group/autoselector.go).
-	defaultInterval = time.Minute
-)
+// FallbackConnectivityURL is the network check when no allowed probe passes the selector's URL check (never with the
+// bundled config.json).
+const FallbackConnectivityURL = "https://ya.ru/"
 
 // Params are the inputs of one Start.
 type Params struct {
-	// ManagedTags are the tags of the managed auto-selectors in the config. A tag missing from the config is skipped.
-	ManagedTags []string
-	// Config is the check configuration in effect; its allowed probes give the network check.
-	Config checkconfig.Config
+	// Tags are the tags of the auto-selectors Crown built in the config. A tag missing from the config is skipped.
+	Tags []string
 	// NetworkSince is when the session first saw the physical network the device is in now. Zero: the network is new
 	// or unknown, and no stored server result counts.
 	NetworkSince time.Time
@@ -51,53 +39,53 @@ type Params struct {
 	Now time.Time
 }
 
-// Apply tunes the managed auto-selectors of options in place. It fails when a managed tag names an outbound that is
-// not an auto-selector, which is a bug of the client.
+// Apply tunes the auto-selectors of options named by p.Tags in place, after crownauto.Convert moved them onto
+// crown-auto-selector. One Convert left on auto-selector (a balancer, or one behind a hop: never one Crown builds)
+// loses its results of another network too. It fails when a tag names an outbound of another type, which is a bug of
+// the client.
 func Apply(options *option.Options, p Params) error {
-	connectivityURL := ConnectivityURL(p.Config)
 	cutoff := warmCutoff(p.NetworkSince, p.Now)
 	for i := range options.Outbounds {
 		outbound := &options.Outbounds[i]
-		if !slices.Contains(p.ManagedTags, outbound.Tag) {
+		if !slices.Contains(p.Tags, outbound.Tag) {
 			continue
 		}
-		selector, ok := outbound.Options.(*option.AutoSelectorOutboundOptions)
-		if outbound.Type != C.TypeAutoSelector || !ok {
-			return fmt.Errorf("managed selector %q is a %q outbound, not an %s", outbound.Tag, outbound.Type, C.TypeAutoSelector)
+		switch selector := outbound.Options.(type) {
+		case *crownauto.Options:
+			if warm, dropped := cut(selector.Warm, cutoff, p.Now.Unix()); dropped {
+				selector.Warm = warm
+				// The cache file's last pick is a result of the other network as well: a cold start begins from the
+				// order of the build.
+				selector.RestoreSelected = new(false)
+			}
+		case *option.AutoSelectorOutboundOptions:
+			if outbound.Type != C.TypeAutoSelector {
+				return fmt.Errorf("selector %q is a %q outbound", outbound.Tag, outbound.Type)
+			}
+			if warm, dropped := cut(selector.Warm, cutoff, p.Now.Unix()); dropped {
+				selector.Warm = warm
+			}
+		default:
+			return fmt.Errorf("selector %q is a %q outbound, not an auto-selector", outbound.Tag, outbound.Type)
 		}
-		tune(selector, connectivityURL, cutoff, p.Now.Unix())
 	}
 	return nil
 }
 
-func tune(selector *option.AutoSelectorOutboundOptions, connectivityURL string, cutoff, nowSec int64) {
-	selector.Timeout = badoption.Duration(ProbeTimeout)
-	interval := time.Duration(selector.Interval)
-	if interval <= 0 {
-		interval = defaultInterval
-	}
-	selector.WatchInterval = badoption.Duration(min(WatchInterval, interval))
-	selector.ConnectivityURL = connectivityURL
-
-	warm := selector.Warm[:0:0]
-	dropped := false
-	for _, entry := range selector.Warm {
+// cut keeps the results of warm taken at cutoff or later (nil when none is left); dropped says whether any was not.
+func cut(warm []option.AutoSelectorWarmEntry, cutoff, nowSec int64) (kept []option.AutoSelectorWarmEntry, dropped bool) {
+	for _, entry := range warm {
 		// Results are compared in whole seconds, like the stored ones of Crown.
 		if nowSec-int64(entry.Age) >= cutoff {
-			warm = append(warm, entry)
+			kept = append(kept, entry)
 		} else {
 			dropped = true
 		}
 	}
 	if !dropped {
-		return
+		return warm, false
 	}
-	if len(warm) == 0 {
-		warm = nil
-	}
-	selector.Warm = warm
-	// The cache file's last pick is a result of the other network as well: a cold start begins from the first member.
-	selector.RestoreSelected = new(false)
+	return kept, true
 }
 
 // warmCutoff returns the unix second before which a server result was taken in another network: NetworkSince, never

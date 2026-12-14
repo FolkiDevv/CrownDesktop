@@ -37,12 +37,11 @@ func ready(t *testing.T, o *Outbound) {
 }
 
 func TestConvertMovesOnlyTheNamedAutoSelectors(t *testing.T) {
-	keep := new(false)
 	options := &option.Options{Outbounds: []option.Outbound{
 		{Type: C.TypeDirect, Tag: "a", Options: &option.DirectOutboundOptions{}},
 		{Type: C.TypeAutoSelector, Tag: "Авто", Options: &option.AutoSelectorOutboundOptions{
 			Outbounds: []string{"a", "b"}, URL: "http://check/", Strategy: group.StrategyPriority, Tiers: [][]string{{"a"}},
-			Timeout: badoption.Duration(time.Second), Tolerance: 50, Pinned: "b", RestoreSelected: keep, DialRetries: 4,
+			Timeout: badoption.Duration(time.Second), Tolerance: 50, Pinned: "b", DialRetries: 4,
 			Warm: []option.AutoSelectorWarmEntry{{Tag: "a", RTT: 120, Age: 3}},
 		}},
 		{Type: C.TypeAutoSelector, Tag: "mine", Options: &option.AutoSelectorOutboundOptions{Outbounds: []string{"a"}}},
@@ -59,7 +58,7 @@ func TestConvertMovesOnlyTheNamedAutoSelectors(t *testing.T) {
 	got := options.Outbounds[1]
 	want := &Options{
 		Outbounds: []string{"a", "b"}, URL: "http://check/", Strategy: group.StrategyPriority, Tiers: [][]string{{"a"}},
-		Tolerance: 50, Pinned: "b", RestoreSelected: new(false), DialRetries: 4,
+		Tolerance: 50, Pinned: "b", DialRetries: 4,
 		Warm: []option.AutoSelectorWarmEntry{{Tag: "a", RTT: 120, Age: 3}},
 	}
 	if got.Type != Type || !reflect.DeepEqual(got.Options, want) {
@@ -169,12 +168,12 @@ func TestFailoverClosesOnlyTheFailedServersConnections(t *testing.T) {
 	}
 }
 
-// «Авто» and the overlay's copy with the tiers the other way round share one health: a server is checked once for
+// «Авто» and «Авто · белые списки», with the tiers the other way round, share one health: a server is checked once for
 // both, while each keeps its own selection.
 func TestSelectorsOfOneBoxShareTheHealth(t *testing.T) {
 	b := newTestBox(t, "a", "b")
 	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority", Tiers: [][]string{{"a"}, {"b"}}})
-	copied := b.add("Авто-whitelist", Options{Outbounds: []string{"b", "a"}, Strategy: "priority", Tiers: [][]string{{"b"}, {"a"}}})
+	copied := b.add("Авто · белые списки", Options{Outbounds: []string{"b", "a"}, Strategy: "priority", Tiers: [][]string{{"b"}, {"a"}}})
 	other := b.add("country", Options{Outbounds: []string{"a"}, URL: "http://other/"})
 	if auto.runner != copied.runner || auto.runner == other.runner {
 		t.Fatal("runners are not shared by the check settings")

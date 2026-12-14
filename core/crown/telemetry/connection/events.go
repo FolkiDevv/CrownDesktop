@@ -179,28 +179,6 @@ func ConnectAttempt(connected bool, connectMs, firstOKMs *int64, errorKind strin
 	return fields
 }
 
-// NewProbes are the probes an «Авто» member made between two polls, as successes and failures: delta new probes (the
-// core's counter; negative after a new core), whether its last success (okMoved) and last failure (failMoved) times
-// moved, and its successes in a row since the last failure (streak). The core's failures counts a sliding window, not
-// probes, so it cannot tell. With both times moved, the streak is the successes after the last failure and the rest
-// count as failures.
-func NewProbes(delta int, okMoved, failMoved bool, streak int) (successes, failures int) {
-	if delta <= 0 {
-		return 0, 0
-	}
-	switch {
-	case okMoved && failMoved:
-		ok := min(max(streak, 0), delta-1)
-		return ok, delta - ok
-	case okMoved:
-		return delta, 0
-	case failMoved:
-		return 0, delta
-	default:
-		return 0, 0
-	}
-}
-
 // SessionEnd is the end of a session that lasted durationS; restarts nil leaves them out.
 func SessionEnd(durationS int64, reason string, restarts *int) Fields {
 	fields := Fields{"duration_s": max(durationS, 0), "reason": reason}
@@ -210,9 +188,9 @@ func SessionEnd(durationS int64, reason string, restarts *int) Fields {
 	return fields
 }
 
-// SwitchReasons are the fixed reasons the pinned core gives its selector's switch (sing-box
-// protocol/group/autoselector*.go); any other text goes as "other", since a later core could build one from an error
-// with a URL or an address.
+// SwitchReasons are the reasons of auto_switch the backend knows: those of sing-box's auto-selector
+// (protocol/group/autoselector*.go), which crown-auto-selector's reasons are told in (Tracker); any other text goes as
+// "other", since a later core could build one from an error with a URL or an address.
 var SwitchReasons = map[string]bool{
 	"initial": true, "pinned by user": true, "fallback: no qualified member": true,
 	"fallback: every member is cooling down": true, "faster member": true, "best available": true,
@@ -237,7 +215,9 @@ func AutoSwitch(from, to Server, reason string, fromStats *NodeStats) Fields {
 	return fields
 }
 
-// RebuildCounts are the members of an exhausted pool: probed, alive and qualified.
+// RebuildCounts are the members of an exhausted pool: probed, alive and qualified. From crown-auto-selector (#208):
+// probed are the members whose check came back since the core started, alive those whose last check was good, and
+// qualified equals alive (the type has no threshold of its own).
 type RebuildCounts struct{ Probed, Alive, Qualified int }
 
 // AutoRebuild: a rebuild of the running «Авто» was decided. counts and hasNetwork go only for RebuildExhausted.

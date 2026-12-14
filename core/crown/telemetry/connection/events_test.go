@@ -93,30 +93,6 @@ func TestFailedStartOnOwnServerHasKindOnly(t *testing.T) {
 		ConnectAttempt(false, &connectMs, nil, ErrorRuleSet, false, own, false))
 }
 
-func TestAutoProbesBetweenPolls(t *testing.T) {
-	check := func(successes, failures, wantOK, wantFailed int) {
-		t.Helper()
-		if successes != wantOK || failures != wantFailed {
-			t.Fatalf("(%d, %d), want (%d, %d)", successes, failures, wantOK, wantFailed)
-		}
-	}
-	// A dead member with a full failure window: the window counter no longer moves, the probes do.
-	s, f := NewProbes(1, false, true, 0)
-	check(s, f, 0, 1)
-	s, f = NewProbes(3, true, false, 9)
-	check(s, f, 3, 0)
-	// A failure, then two successes.
-	s, f = NewProbes(3, true, true, 2)
-	check(s, f, 2, 1)
-	s, f = NewProbes(2, true, true, 5)
-	check(s, f, 1, 1)
-	// A new core (counter back to 0) or nothing new.
-	s, f = NewProbes(-40, true, false, 1)
-	check(s, f, 0, 0)
-	s, f = NewProbes(0, false, false, 1)
-	check(s, f, 0, 0)
-}
-
 func TestConnectedAttemptHasTimesAndNullFirstOK(t *testing.T) {
 	connectMs := int64(900)
 	fields := ConnectAttempt(true, &connectMs, nil, "", true, own, true)

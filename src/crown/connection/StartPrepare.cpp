@@ -13,7 +13,7 @@
 #include "include/database/entities/Profile.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
-#include "src/crown/autoselector/OwnSelector.h"
+#include "src/crown/autoselector/Country.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/telemetry/StartServers.h"
@@ -101,7 +101,6 @@ namespace Crown::Connection {
                       const QString &autoRebuild) {
         crown::PrepareStartRequest request;
         QStringList tuned;
-        request.crown_auto_selector = AutoSelector::OwnSelectorOn();
         for (const auto &build : result.autoSelectors) {
             if (build.profile == nullptr || build.groupTag.isEmpty()) continue;
             if (AutoSelector::IsCountry(build.profile->id)) {
@@ -145,8 +144,6 @@ namespace Crown::Connection {
                             .arg(request.overlay_dns_index.value_or(-1)));
         }
         if (!tuned.isEmpty()) MW_show_log(QStringLiteral("[Crown] The core tunes the managed «Auto» selector(s): %1").arg(tuned.join(QStringLiteral(", "))));
-        if (request.crown_auto_selector.value_or(false))
-            MW_show_log(QStringLiteral("[Crown] Crown's own auto-select is on: the core runs Crown's selectors on crown-auto-selector"));
     }
 
 }

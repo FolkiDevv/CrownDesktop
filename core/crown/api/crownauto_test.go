@@ -34,100 +34,41 @@ func withCountry(options *option.Options) {
 	})
 }
 
-// Without the flag every auto-selector stays on auto-selector, the countries untuned.
-func TestAdjustWithoutTheFlagKeepsAutoSelector(t *testing.T) {
-	setProviders(t, overlay.ModeDefault, checkconfig.Bundled())
-	forget(t)
-	request := overlayRequest()
-	request.CountrySelectorTags = []string{"DE"}
-	prepare(t, request)
-	start := TakeStart()
-	options := parse(t)
-	withCountry(options)
-	start.Adjust(options)
-	if start.err != nil {
-		t.Fatal(start.err)
-	}
-	for tag, kind := range typesOf(options) {
-		if kind == crownauto.Type {
-			t.Fatalf("%s runs on %s without the flag", tag, kind)
-		}
-	}
-	if country := selector(t, options, "DE"); country.Timeout != 0 || len(country.Warm) != 1 {
-		t.Fatalf("the country was tuned without the flag: %+v", country)
-	}
-}
-
-// With the flag «Авто», the overlay's copy of it and the country run on crown-auto-selector; the client's own selector
-// stays. The country is tuned as the managed ones: no result of another network.
-func TestAdjustWithTheFlagMovesCrownsSelectors(t *testing.T) {
-	setProviders(t, overlay.ModeWhitelist, checkconfig.Config{ProbesAllowed: []string{"http://127.0.0.1:9/check"}})
+// Every selector Crown built runs on crown-auto-selector: «Авто» and the country, the country tuned as the managed
+// ones (no result of another network); the client's own selector stays on auto-selector.
+func TestAdjustMovesCrownsSelectors(t *testing.T) {
+	setProviders(t, overlay.ModeDefault, checkconfig.Config{ProbesAllowed: []string{"http://127.0.0.1:9/check"}})
 	forget(t)
 	request := overlayRequest()
 	request.ManagedSelectorTags, request.AutoSelectorTag = []string{"proxy"}, "proxy"
-	request.CrownAutoSelector = true
 	request.CountrySelectorTags = []string{"DE"}
 	prepare(t, request)
 	start := TakeStart()
 	options := parse(t)
-	// «Авто» under the proxy tag with tiers, as the desktop emits it, so the overlay copies it.
-	var outbounds []option.Outbound
-	for _, outbound := range options.Outbounds {
-		switch outbound.Tag {
-		case "proxy":
-			continue
-		case "Авто":
-			outbound.Tag = "proxy"
-			auto := outbound.Options.(*option.AutoSelectorOutboundOptions)
-			auto.Strategy, auto.Tiers = "priority", [][]string{{"pool-0"}}
-		}
-		outbounds = append(outbounds, outbound)
-	}
-	options.Outbounds = outbounds
+	autoWithTiers(options)
 	withCountry(options)
 	start.Adjust(options)
 	if start.err != nil {
 		t.Fatal(start.err)
 	}
 	types := typesOf(options)
-	for _, tag := range []string{"proxy", "proxy-whitelist", "DE"} {
-		if types[tag] != crownauto.Type {
-			t.Fatalf("%s runs on %q: %v", tag, types[tag], types)
-		}
-	}
 	if types["mine"] != C.TypeAutoSelector {
 		t.Fatalf("the client's own selector moved: %v", types)
 	}
-	if start.whitelistSelector != "proxy-whitelist" {
-		t.Fatalf("the watcher's copy of «Авто» is %q", start.whitelistSelector)
+	if auto := own(t, options, "proxy"); auto.Strategy != "priority" || !reflect.DeepEqual(auto.Tiers, [][]string{{"pool-0"}}) ||
+		len(auto.Warm) != 0 || auto.PreferLast {
+		t.Fatalf("«Авто»: %+v", auto)
 	}
-	for _, outbound := range options.Outbounds {
-		own, ok := outbound.Options.(*crownauto.Options)
-		if !ok {
-			continue
-		}
-		switch outbound.Tag {
-		case "proxy":
-			if own.Strategy != "priority" || !reflect.DeepEqual(own.Tiers, [][]string{{"pool-0"}}) || len(own.Warm) != 0 {
-				t.Fatalf("«Авто»: %+v", own)
-			}
-		case "proxy-whitelist":
-			if !reflect.DeepEqual(own.Tiers, [][]string{{"pool-1"}, {"pool-0"}}) {
-				t.Fatalf("the copy: %+v", own)
-			}
-		case "DE":
-			if len(own.Warm) != 0 || own.RestoreSelected == nil || *own.RestoreSelected {
-				t.Fatalf("the country keeps the results of another network: %+v", own)
-			}
-		}
+	if country := own(t, options, "DE"); len(country.Warm) != 0 || country.RestoreSelected == nil || *country.RestoreSelected {
+		t.Fatalf("the country keeps the results of another network: %+v", country)
 	}
 }
 
-// The flag alone moves only what Crown built: a config without managed selectors or countries keeps its own.
-func TestAdjustWithTheFlagLeavesTheClientsSelectors(t *testing.T) {
+// A config without managed selectors or countries keeps its own selectors.
+func TestAdjustLeavesTheClientsSelectors(t *testing.T) {
 	setProviders(t, overlay.ModeDefault, checkconfig.Bundled())
 	forget(t)
-	prepare(t, &PrepareStartRequest{CrownAutoSelector: true})
+	prepare(t, &PrepareStartRequest{})
 	start := TakeStart()
 	options := parse(t)
 	start.Adjust(options)

@@ -23,7 +23,7 @@
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/CheckConfig.h"
 #include "src/crown/routing/RoutingSettings.h"
-#include "src/crown/autoselector/OwnSelector.h"
+#include "src/crown/autoselector/Country.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
 #include "src/crown/servers/Countries.h"
@@ -89,7 +89,7 @@ namespace Crown::Ui {
         Crown::Repair::ClientRepairFixes::RecoverAtStart();
         Crown::Repair::ClientRepairFixes::DebugApplyFromEnvironment();
         Crown::AutoSelector::InstallManaged();
-        Crown::AutoSelector::InstallOwnSelector();
+        Crown::AutoSelector::InstallCountry();
         // #32: the «Конфигурация проверок» follows the core, and the managed «Авто» are ensured once the engine runs.
         Crown::CheckConfig::InstallSync();
         // #163: the list of «Сервисы маршрутизации» follows the core too; «Умный» is built from it.
@@ -117,10 +117,8 @@ namespace Crown::Ui {
         // Once the engine is up (Engine::host()->init runs after Install): the subscription defaults of #43, once per profile.
         QTimer::singleShot(0, qApp, [] { Crown::Subscriptions::Defaults::ApplyOnce(); });
         Crown::Telemetry::TelemetryClient::instance()->install(s.simple);
-        // #33: «Авто» through the core: the mode and the session go to the core, its state is polled. The whitelist rules
-        // run through the core's copy of «Авто», whose pick is then the server shown.
-        QObject::connect(Crown::AutoMode::instance(), &Crown::AutoMode::stateChanged, Crown::Servers::ServerChoice::instance(),
-                         &Crown::Servers::ServerChoice::refreshRunningPick);
+        // #33: «Авто» through the core: the mode and the session go to the core, its state is polled.
+        Crown::AutoMode::instance();
     }
 
     void ApplyTrays() {

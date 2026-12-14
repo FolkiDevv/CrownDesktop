@@ -12,7 +12,7 @@
 //   - when the physical network changes;
 //   - when the client asks for one (the user chose «Авто», or a configuration for whitelists);
 //   - every 15 minutes;
-//   - on a hint of the running managed auto-selector (regime.HintDecide);
+//   - on a hint of the running managed auto-selector, from its events (crownauto.Listen, regime.HintDecide);
 //   - 5, 15, 30 and 60 s after a check without a verdict;
 //   - 3 s after an inconclusive or partial result, for a second look.
 //

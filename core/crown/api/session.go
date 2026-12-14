@@ -16,7 +16,6 @@ import (
 	"ThroneCore/crown/telemetry/connection"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/protocol/group"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
 	"google.golang.org/protobuf/proto"
@@ -183,7 +182,6 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 	running := auto.Running{Core: auto.BoxCore(ctx), Mark: mark}
 	if start != nil {
 		running.AutoTag, running.AutoWhitelistTag = start.autoTag, start.autoWhitelistTag
-		running.WhitelistSelector = start.whitelistSelector
 	}
 	var dial checkconfig.DialFunc
 	if outbounds := service.FromContext[adapter.OutboundManager](ctx); outbounds != nil {
@@ -201,30 +199,11 @@ func CoreStarted(ctx context.Context, mark uint32, start *Start) {
 	coreOptionalSets = optionalSets
 	wiringAccess.Unlock()
 	currentWatcher().Attach(running)
-	var selector connection.Selector
+	var listen connection.Listen
 	if start != nil && start.telemetry.Auto {
-		selector = autoSelector(running.Core, start.telemetry.ServerTag, start.whitelistSelector, func() bool {
-			return currentWatcher().State().WhitelistRules
-		})
+		listen = running.Core.Listen
 	}
-	connection.Std().Connected(selector)
-}
-
-// autoSelector reads the «Авто» selector tag of core for telemetry; while whitelistRules says the core routes by the
-// whitelist rules, their copy of «Авто» whitelistTag instead, which carries the traffic then ("" for none).
-func autoSelector(core auto.Core, tag, whitelistTag string, whitelistRules func() bool) connection.Selector {
-	return func() (group.AutoSelectorStatus, bool) {
-		want := tag
-		if whitelistTag != "" && whitelistRules() {
-			want = whitelistTag
-		}
-		for _, status := range core.Selectors() {
-			if status.Tag == want {
-				return status, true
-			}
-		}
-		return group.AutoSelectorStatus{}, false
-	}
+	connection.Std().Connected(listen)
 }
 
 // CurrentTested is a URL test of the running core's outbound tag: ms the delay, or failed with errText. Telemetry takes
@@ -364,22 +343,21 @@ func (t *stateTracker) observe(w Watcher) *AutoState {
 
 func autoState(s auto.State) *AutoState {
 	state := &AutoState{
-		Session:           s.Session,
-		Network:           uint64(s.Network),
-		Cellular:          s.Cellular,
-		VerdictAtMs:       unixMs(s.VerdictAt),
-		Held:              s.Held,
-		WhitelistRules:    s.WhitelistRules,
-		WhitelistSelector: s.WhitelistSelector,
-		WantedMode:        s.WantedMode,
-		Checking:          s.Checking,
-		LastCheckAtMs:     unixMs(s.LastCheckAt),
-		LastCheckReason:   s.LastCheckReason,
-		NetworkSinceMs:    unixMs(s.NetworkSince),
-		ZoneUse:           string(s.ZoneUse),
-		Warn:              s.Warn,
-		NetworkUnusable:   s.NetworkUnusable,
-		ConfigVersion:     int32(s.ConfigVersion),
+		Session:         s.Session,
+		Network:         uint64(s.Network),
+		Cellular:        s.Cellular,
+		VerdictAtMs:     unixMs(s.VerdictAt),
+		Held:            s.Held,
+		WhitelistRules:  s.WhitelistRules,
+		WantedMode:      s.WantedMode,
+		Checking:        s.Checking,
+		LastCheckAtMs:   unixMs(s.LastCheckAt),
+		LastCheckReason: s.LastCheckReason,
+		NetworkSinceMs:  unixMs(s.NetworkSince),
+		ZoneUse:         string(s.ZoneUse),
+		Warn:            s.Warn,
+		NetworkUnusable: s.NetworkUnusable,
+		ConfigVersion:   int32(s.ConfigVersion),
 	}
 	if s.Verdict != nil {
 		state.Verdict = string(*s.Verdict)

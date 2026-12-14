@@ -30,15 +30,16 @@ type PrepareStartRequest struct {
 	OverlayRouteIndex int32 `protobuf:"varint,2,opt,name=overlay_route_index,json=overlayRouteIndex,proto3" json:"overlay_route_index,omitempty"`
 	// The position in dns.rules the overlay's DNS rules go to.
 	OverlayDnsIndex int32 `protobuf:"varint,3,opt,name=overlay_dns_index,json=overlayDnsIndex,proto3" json:"overlay_dns_index,omitempty"`
-	// The tags of the managed auto-selectors («Авто», «Авто · белые списки») the Start tunes (core/crown/autotune).
-	// Empty tunes none. A tag missing from the config is skipped.
+	// The tags of the managed auto-selectors («Авто», «Авто · белые списки»): the Start runs them on Crown's own
+	// crown-auto-selector (ADR 0013) and tunes them (core/crown/autotune). A tag missing from the config is skipped.
 	ManagedSelectorTags []string `protobuf:"bytes,4,rep,name=managed_selector_tags,json=managedSelectorTags,proto3" json:"managed_selector_tags,omitempty"`
 	// The routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer AAAA queries empty.
 	OverlayRemoteDnsDisableIpv6 bool `protobuf:"varint,5,opt,name=overlay_remote_dns_disable_ipv6,json=overlayRemoteDnsDisableIpv6,proto3" json:"overlay_remote_dns_disable_ipv6,omitempty"`
 	// The config's own tags the overlay names; required with overlay.
 	OverlayTags *OverlayTags `protobuf:"bytes,6,opt,name=overlay_tags,json=overlayTags,proto3" json:"overlay_tags,omitempty"`
 	// The tags of the managed «Авто» and «Авто · белые списки» selectors in the config, "" for none: the «Авто» watcher
-	// reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
+	// hears their events for its hints (core/crown/regime HintDecide) and puts the servers for whitelists of «Авто» first
+	// while the whitelist rules run. Only managed_selector_tags says what is tuned.
 	AutoSelectorTag          string `protobuf:"bytes,7,opt,name=auto_selector_tag,json=autoSelectorTag,proto3" json:"auto_selector_tag,omitempty"`
 	AutoWhitelistSelectorTag string `protobuf:"bytes,8,opt,name=auto_whitelist_selector_tag,json=autoWhitelistSelectorTag,proto3" json:"auto_whitelist_selector_tag,omitempty"`
 	// Telemetry (core/crown/telemetry/connection, FolkiDevv/CrownDesktop#101). The events name a server only when it is
@@ -55,12 +56,8 @@ type PrepareStartRequest struct {
 	// The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
 	// pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
 	AutoRebuild string `protobuf:"bytes,12,opt,name=auto_rebuild,json=autoRebuild,proto3" json:"auto_rebuild,omitempty"`
-	// Crown's own auto-select (ADR 0013, FolkiDevv/CrownDesktop#205): the auto-selectors Crown built («Авто», «Авто · белые
-	// списки», the overlay's copy of «Авто», the chosen country) run on the outbound type crown-auto-selector
-	// (core/crown/selector/crownauto) instead of auto-selector. False leaves every one on auto-selector.
-	CrownAutoSelector bool `protobuf:"varint,13,opt,name=crown_auto_selector,json=crownAutoSelector,proto3" json:"crown_auto_selector,omitempty"`
-	// The tags of the country auto-selectors in the config. With crown_auto_selector they are tuned like the managed ones
-	// and run on crown-auto-selector; without it they are left as the client built them.
+	// The tags of the country auto-selectors in the config: they run on crown-auto-selector and are tuned like the
+	// managed ones.
 	CountrySelectorTags []string `protobuf:"bytes,14,rep,name=country_selector_tags,json=countrySelectorTags,proto3" json:"country_selector_tags,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
@@ -178,13 +175,6 @@ func (x *PrepareStartRequest) GetAutoRebuild() string {
 		return x.AutoRebuild
 	}
 	return ""
-}
-
-func (x *PrepareStartRequest) GetCrownAutoSelector() bool {
-	if x != nil {
-		return x.CrownAutoSelector
-	}
-	return false
 }
 
 func (x *PrepareStartRequest) GetCountrySelectorTags() []string {
@@ -831,11 +821,8 @@ type AutoState struct {
 	NetworkUnusable bool `protobuf:"varint,16,opt,name=network_unusable,json=networkUnusable,proto3" json:"network_unusable,omitempty"`
 	// The version of the check configuration in effect.
 	ConfigVersion int32 `protobuf:"varint,17,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
-	// The running core's copy of «Авто» with the servers for whitelists first, which the whitelist rules route through:
-	// while they run, its selected member is the server. "" when they route through the server itself.
-	WhitelistSelector string `protobuf:"bytes,18,opt,name=whitelist_selector,json=whitelistSelector,proto3" json:"whitelist_selector,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AutoState) Reset() {
@@ -985,13 +972,6 @@ func (x *AutoState) GetConfigVersion() int32 {
 		return x.ConfigVersion
 	}
 	return 0
-}
-
-func (x *AutoState) GetWhitelistSelector() string {
-	if x != nil {
-		return x.WhitelistSelector
-	}
-	return ""
 }
 
 type RefreshCheckConfigRequest struct {
@@ -3003,7 +2983,7 @@ var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
 	"\n" +
-	"\vcrown.proto\x12\x05crown\"\x9a\x05\n" +
+	"\vcrown.proto\x12\x05crown\"\x85\x05\n" +
 	"\x13PrepareStartRequest\x12\x18\n" +
 	"\aoverlay\x18\x01 \x01(\bR\aoverlay\x12.\n" +
 	"\x13overlay_route_index\x18\x02 \x01(\x05R\x11overlayRouteIndex\x12*\n" +
@@ -3019,9 +2999,8 @@ const file_crown_proto_rawDesc = "" +
 	"server_tag\x18\n" +
 	" \x01(\tR\tserverTag\x12\x18\n" +
 	"\arestart\x18\v \x01(\bR\arestart\x12!\n" +
-	"\fauto_rebuild\x18\f \x01(\tR\vautoRebuild\x12.\n" +
-	"\x13crown_auto_selector\x18\r \x01(\bR\x11crownAutoSelector\x122\n" +
-	"\x15country_selector_tags\x18\x0e \x03(\tR\x13countrySelectorTags\"1\n" +
+	"\fauto_rebuild\x18\f \x01(\tR\vautoRebuild\x122\n" +
+	"\x15country_selector_tags\x18\x0e \x03(\tR\x13countrySelectorTagsJ\x04\b\r\x10\x0eR\x13crown_auto_selector\"1\n" +
 	"\tOwnServer\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x96\x01\n" +
@@ -3055,7 +3034,7 @@ const file_crown_proto_rawDesc = "" +
 	"\x14CheckNetworkResponse\"W\n" +
 	"\x15QueryAutoStateRequest\x12%\n" +
 	"\x0eknown_revision\x18\x01 \x01(\x03R\rknownRevision\x12\x17\n" +
-	"\await_ms\x18\x02 \x01(\x05R\x06waitMs\"\xde\x04\n" +
+	"\await_ms\x18\x02 \x01(\x05R\x06waitMs\"\xc9\x04\n" +
 	"\tAutoState\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x18\n" +
 	"\asession\x18\x02 \x01(\bR\asession\x12\x18\n" +
@@ -3075,8 +3054,7 @@ const file_crown_proto_rawDesc = "" +
 	"\bzone_use\x18\x0e \x01(\tR\azoneUse\x12\x12\n" +
 	"\x04warn\x18\x0f \x01(\bR\x04warn\x12)\n" +
 	"\x10network_unusable\x18\x10 \x01(\bR\x0fnetworkUnusable\x12%\n" +
-	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersion\x12-\n" +
-	"\x12whitelist_selector\x18\x12 \x01(\tR\x11whitelistSelector\"\x1b\n" +
+	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersionJ\x04\b\x12\x10\x13R\x12whitelist_selector\"\x1b\n" +
 	"\x19RefreshCheckConfigRequest\"6\n" +
 	"\x1aRefreshCheckConfigResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\"\x1b\n" +

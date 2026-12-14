@@ -22,12 +22,10 @@ import (
 type Start struct {
 	overlay     *overlay.Params
 	managedTags []string
-	// The managed selectors whose state the «Авто» watcher reads for its hints.
+	// The managed selectors whose events the «Авто» watcher hears for its hints.
 	autoTag, autoWhitelistTag string
-	// crownSelector: the auto-selectors Crown built run on crown-auto-selector (ADR 0013); countryTags are the country
-	// selectors among them.
-	crownSelector bool
-	countryTags   []string
+	// countryTags are the country selectors: with the managed ones they run on crown-auto-selector (ADR 0013).
+	countryTags []string
 	// What telemetry's connection events know of this Start (#101).
 	telemetry connection.Plan
 	// The config's route is the managed «Умный» profile, the only one built with «Сервисы маршрутизации»: the client asks
@@ -37,11 +35,9 @@ type Start struct {
 	// Set by Adjust: the service rule sets it made optional, by tag, with the IDs of their services (routing.MarkOptional).
 	optionalSets map[string][]string
 
-	// Set by Adjust. whitelistSelector is the overlay's copy of «Авто» that the whitelist rules route through, "" when
-	// they route through the proxy itself.
-	whitelistSelector string
-	mode              string
-	err               error
+	// Set by Adjust: the clash mode the core starts in.
+	mode string
+	err  error
 }
 
 var (
@@ -58,7 +54,6 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 		autoWhitelistTag: request.GetAutoWhitelistSelectorTag(),
 		telemetry:        telemetryPlan(request),
 		serviceRules:     request.GetOverlay(),
-		crownSelector:    request.GetCrownAutoSelector(),
 		countryTags:      slices.Clone(request.GetCountrySelectorTags()),
 	}
 	if request.GetOverlay() {
@@ -145,60 +140,53 @@ func (s *Start) apply(options *option.Options) error {
 	if s.serviceRules {
 		s.optionalSets = routing.MarkOptional(options, RoutingServices())
 	}
-	// The tuning first: the overlay's copy of «Авто» takes its settings as tuned. The countries on Crown's own type are
-	// tuned too: their stored results of another network must not count either.
-	tuneTags := s.managedTags
-	if s.crownSelector && len(s.countryTags) > 0 {
-		tuneTags = append(slices.Clone(tuneTags), s.countryTags...)
-	}
-	if len(tuneTags) > 0 {
-		err := autotune.Apply(options, autotune.Params{
-			ManagedTags:  tuneTags,
-			Config:       CheckConfig(),
-			NetworkSince: NetworkSince(),
-			Now:          time.Now(),
-		})
+	// The selectors Crown built run on its own type, then lose the results of another network; the classic
+	// interface's own stay on auto-selector.
+	own := append(slices.Clone(s.managedTags), s.countryTags...)
+	if len(own) > 0 {
+		if moved := crownauto.Convert(options, own); len(moved) > 0 {
+			log.Printf("crown auto-select: %q run on %s", moved, crownauto.Type)
+		}
+		err := autotune.Apply(options, autotune.Params{Tags: own, NetworkSince: NetworkSince(), Now: time.Now()})
 		if err != nil {
 			return E.Cause(err, "auto-selector tuning")
 		}
+		logTuned(options, own)
 	}
-	tuned := s.managedTags
 	if s.overlay != nil {
 		p := *s.overlay
 		p.InitialMode = InitialMode()
-		p.AutoSelector = s.autoTag
 		if err := overlay.Apply(options, p); err != nil {
 			return err
 		}
 		s.mode = p.InitialMode
-		if s.whitelistSelector = overlay.WhitelistSelectorOf(options, p); s.whitelistSelector != "" {
-			tuned = append(slices.Clone(tuned), s.whitelistSelector)
-		}
-	}
-	if len(tuned) > 0 {
-		logTuned(options, tuned)
-	}
-	// Last: the overlay copies «Авто» as an auto-selector, and the copy moves too.
-	if s.crownSelector {
-		own := append(slices.Clone(tuned), s.countryTags...)
-		if moved := crownauto.Convert(options, own); len(moved) > 0 {
-			log.Printf("crown auto-select: %q run on %s", moved, crownauto.Type)
+		// A core that starts with the whitelist rules starts «Авто» with the servers for whitelists first; the «Авто»
+		// watcher switches them on the run (auto.Watcher.sync).
+		if s.mode == overlay.ModeWhitelist {
+			preferLast(options, s.autoTag)
 		}
 	}
 	return nil
 }
 
-// logTuned writes the check settings of each tuned selector to the core's log: the one place the tuned config shows.
+// preferLast puts the servers for whitelists of «Авто», tag, first from the start.
+func preferLast(options *option.Options, tag string) {
+	for _, outbound := range options.Outbounds {
+		if own, ok := outbound.Options.(*crownauto.Options); ok && tag != "" && outbound.Tag == tag {
+			own.PreferLast = true
+		}
+	}
+}
+
+// logTuned writes what the tuning left of the last run to the core's log: the one place the tuned config shows.
 func logTuned(options *option.Options, tags []string) {
 	for _, outbound := range options.Outbounds {
-		selector, ok := outbound.Options.(*option.AutoSelectorOutboundOptions)
+		own, ok := outbound.Options.(*crownauto.Options)
 		if !ok || !slices.Contains(tags, outbound.Tag) {
 			continue
 		}
-		passive := selector.Passive != nil && selector.Passive.Enabled
-		log.Printf("crown autotune: %q timeout %s, watch_interval %s, connectivity_url %s, passive %t, warm %d",
-			outbound.Tag, time.Duration(selector.Timeout), time.Duration(selector.WatchInterval), selector.ConnectivityURL, passive,
-			len(selector.Warm))
+		restore := own.RestoreSelected == nil || *own.RestoreSelected
+		log.Printf("crown autotune: %q warm %d, restore selected %t", outbound.Tag, len(own.Warm), restore)
 	}
 }
 

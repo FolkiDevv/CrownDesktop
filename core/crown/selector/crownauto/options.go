@@ -7,10 +7,10 @@
 // # Parts
 //
 //   - Options and Convert: the type's own options, and the step of a Start that moves the auto-selectors Crown built
-//     onto the type (core/crown/api, behind the flag of CrownPrepareStart).
+//     onto the type (core/crown/api); the selectors of the classic interface stay on auto-selector.
 //   - runner: one selector.Machine per box and per set of check settings, shared by every crown-auto-selector of the
-//     box over those settings, so a server is checked once for all of them («Авто» and the overlay's copy of it). One
-//     lock serializes the events; the checks run in goroutines and come back as events.
+//     box over those settings, so a server is checked once for all of them. One lock serializes the events; the
+//     checks run in goroutines and come back as events.
 //   - Outbound: one policy of the machine. New connections go through the selection (UDP through Machine.ForUDP); a dial
 //     that fails is tried again through Machine.Fallback; the connections are kept by server and only those of the
 //     failed server close. A UDP flow does not close: it opens again through the server for UDP in place (udpFlow), when
@@ -76,7 +76,7 @@ const defaultDialRetries = 2
 // Convert moves the auto-selectors of options whose tags are in tags onto the type, in place, and returns the tags it
 // moved. A tag that names no auto-selector, or one that balances its traffic (the type has no balancing), stays as
 // it is. The check numbers of the auto-selector are not taken: they mean other things there, and the type runs on
-// the defaults of the model.
+// the defaults of the model. RestoreSelected is the type's own (core/crown/autotune sets it).
 func Convert(options *option.Options, tags []string) []string {
 	var moved []string
 	for i := range options.Outbounds {
@@ -105,9 +105,6 @@ func FromAutoSelector(source *option.AutoSelectorOutboundOptions) *Options {
 		Warm:        slices.Clone(source.Warm),
 		Pinned:      source.Pinned,
 		DialRetries: source.DialRetries,
-	}
-	if source.RestoreSelected != nil {
-		options.RestoreSelected = new(*source.RestoreSelected)
 	}
 	if source.Strategy == group.StrategyPriority {
 		options.Strategy = group.StrategyPriority

@@ -6,8 +6,8 @@ import "time"
 // (#203, stage 2 of the epic #201). A zero field takes its default.
 type Params struct {
 	// ProbeTimeout is how long one check of a server may take at most; a server silent past it failed the check. The
-	// default is autotune.ProbeTimeout of today's «Авто». It is the deadline of a server none of whose checks answered
-	// in this network yet.
+	// default is the check timeout «Авто» had on auto-selector. It is the deadline of a server none of whose checks
+	// answered in this network yet.
 	ProbeTimeout time.Duration
 	// ProbeTimeoutMin and ProbeTimeoutFactor are the deadline of a server whose checks answered in this network:
 	// ProbeTimeoutFactor times how long they take (smoothed), within ProbeTimeoutMin and ProbeTimeout. A hung server is
