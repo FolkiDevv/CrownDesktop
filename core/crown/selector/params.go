@@ -14,6 +14,10 @@ type Params struct {
 	// then noticed within its own deadline instead of ProbeTimeout.
 	ProbeTimeoutMin    time.Duration
 	ProbeTimeoutFactor int
+	// ConfirmTimeoutMin is the floor of that deadline for a check of a doubtful server, which confirms the doubt, and
+	// for the urgent checks of a wave. A check that misses the floor of a watch only raises the doubt; the one that decides waits
+	// long enough for a resent SYN and for Windows to retry a refused connection.
+	ConfirmTimeoutMin time.Duration
 	// WatchInterval is how often, in «Работа», the selected server is checked. A server that answered within it (a check,
 	// or traffic) is not checked again.
 	WatchInterval time.Duration
@@ -73,6 +77,7 @@ func DefaultParams() Params {
 	return Params{
 		ProbeTimeout:          3500 * time.Millisecond,
 		ProbeTimeoutMin:       time.Second,
+		ConfirmTimeoutMin:     1500 * time.Millisecond,
 		ProbeTimeoutFactor:    4,
 		WatchInterval:         5 * time.Second,
 		SpareInterval:         30 * time.Second,
@@ -112,6 +117,7 @@ func (p Params) withDefaults() Params {
 	}
 	fill(&p.ProbeTimeout, d.ProbeTimeout)
 	fill(&p.ProbeTimeoutMin, d.ProbeTimeoutMin)
+	fill(&p.ConfirmTimeoutMin, d.ConfirmTimeoutMin)
 	fillInt(&p.ProbeTimeoutFactor, d.ProbeTimeoutFactor)
 	fill(&p.WatchInterval, d.WatchInterval)
 	fill(&p.SpareInterval, d.SpareInterval)
@@ -136,6 +142,7 @@ func (p Params) withDefaults() Params {
 	if p.ProbeTimeoutMin > p.ProbeTimeout {
 		p.ProbeTimeoutMin = p.ProbeTimeout
 	}
+	p.ConfirmTimeoutMin = min(max(p.ConfirmTimeoutMin, p.ProbeTimeoutMin), p.ProbeTimeout)
 	if p.RetryPauseMax < p.RetryPause {
 		p.RetryPauseMax = p.RetryPause
 	}

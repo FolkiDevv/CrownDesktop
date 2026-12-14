@@ -449,10 +449,15 @@ func (p *policy) plan(wants []want) []want {
 					interval = m.p.SpareInterval
 				}
 				// Not again when traffic just confirmed it, or a check of it started within the interval (another
-				// policy's, or a wave's).
-				recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < interval }
-				if !recent(s.lastProbe) && !recent(s.lastTraffic) {
+				// policy's, or a wave's). The selected server is then due an interval after that, not a round later.
+				last := s.lastProbe
+				if s.lastTraffic.After(last) {
+					last = s.lastTraffic
+				}
+				if last.IsZero() || now.Sub(last) >= interval {
 					add(s, watch, nil)
+				} else if i == 0 {
+					p.watchAt = last.Add(interval)
 				}
 			}
 		}

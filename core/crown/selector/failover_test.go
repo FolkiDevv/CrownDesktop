@@ -9,7 +9,7 @@ import (
 )
 
 // The failover of #206: the deadline of a check by the server's own latency, the cap on the checks while nobody
-// answers, and the spare while the selected server is doubtful.
+// answers, and the way back when the network returns.
 
 // timeoutsOf are the deadlines of the checks of server, in order.
 func timeoutsOf(s *sim.Sim, server string) []time.Duration {
@@ -47,7 +47,7 @@ func TestDeadlineFollowsTheServersOwnChecks(t *testing.T) {
 	}
 }
 
-// The selected server hangs, a neighbour of its tier works: the selection moves one deadline of the server after the
+// The selected server hangs, a neighbour of its tier works: the selection moves one confirming deadline after the
 // watch noticed it, not after two ProbeTimeouts, and nothing moves twice.
 func TestHungServerLeavesInItsOwnDeadline(t *testing.T) {
 	const onset = 2*time.Minute + 300*ms
@@ -61,10 +61,10 @@ func TestHungServerLeavesInItsOwnDeadline(t *testing.T) {
 
 	at, why, ok := selectionAt(s, "auto", "o2", onset)
 	require(t, s, ok && why == S.ReasonFailover, "never on o2")
-	limit := params.WatchInterval + 2*params.ProbeTimeoutMin + 10*ms
+	limit := params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 10*ms
 	require(t, s, at-onset <= limit, "o2 at +%v, want within %v", at-onset, limit)
 	doubt := checkingAt(s, onset)
-	require(t, s, at-doubt <= params.ProbeTimeoutMin+10*ms, "o2 %v after the doubt, want within one deadline", at-doubt)
+	require(t, s, at-doubt <= params.ConfirmTimeoutMin+10*ms, "o2 %v after the doubt, want within one deadline", at-doubt)
 	require(t, s, len(s.Selections("auto")) == 1, "selections: %v", s.Selections("auto"))
 	require(t, s, len(closedOn(s, "o1")) == 3, "connections of o1 closed: %d", len(closedOn(s, "o1")))
 }
@@ -274,5 +274,86 @@ func TestOutageEndsWithoutClosingFreshConnections(t *testing.T) {
 					"%d servers, back at %v: %s works again at %v, the first answer at %v", size, back, tag, running, answered)
 			}
 		}
+	}
+}
+
+// lateFrom answers after latency, except the checks that start within [from, to): those answer at done(start).
+func lateFrom(latency, from, to time.Duration, done func(start time.Duration) time.Duration) sim.Behavior {
+	return func(at time.Duration) sim.Reply {
+		if at >= from && at < to {
+			return sim.Reply{OK: true, Latency: done(at)}
+		}
+		return sim.Reply{OK: true, Latency: latency}
+	}
+}
+
+// A healthy selected server answers late for a moment, as in a real network: a resent SYN (1.2 s), or a port closed
+// for 2 s that Windows retries until it opens. A watch check may miss its floor, but the check that confirms the doubt
+// waits ConfirmTimeoutMin: nothing moves and nothing closes, wherever the moment falls among the checks.
+func TestLateAnswerMovesNothing(t *testing.T) {
+	for name, done := range map[string]func(onset time.Duration) func(time.Duration) time.Duration{
+		"resent SYN": func(time.Duration) func(time.Duration) time.Duration {
+			return func(time.Duration) time.Duration { return 1200 * ms }
+		},
+		"refused 2s": func(onset time.Duration) func(time.Duration) time.Duration {
+			return func(start time.Duration) time.Duration { return onset + 2100*ms - start }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for onset := 2 * time.Minute; onset < 2*time.Minute+params.WatchInterval; onset += 250 * ms {
+				window := 3 * time.Second
+				if name == "refused 2s" {
+					window = 2 * time.Second
+				}
+				s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+					"o1": lateFrom(80*ms, onset, onset+window, done(onset)),
+					"o2": sim.Answers(90 * ms),
+					"o3": sim.Answers(120 * ms),
+				})
+				openOn(s, "auto", onset-time.Second, 3)
+				s.Run(onset + time.Minute)
+
+				// The late answer raises the latency of o1: a move «faster» closes nothing and is allowed.
+				for _, sel := range s.Selections("auto") {
+					require(t, s, sel.Reason == S.ReasonFaster, "onset %v: selection %v", onset, sel)
+				}
+				require(t, s, len(closedOn(s, "o1")) == 0, "onset %v: connections of o1 closed", onset)
+			}
+		})
+	}
+}
+
+// The selected server hangs while its healthy neighbour answers a resent SYN late: the selection moves to the
+// neighbour, not down to the whitelist tier.
+func TestHungServerLeavesToItsTierThroughALateAnswer(t *testing.T) {
+	for onset := 2 * time.Minute; onset < 2*time.Minute+params.WatchInterval; onset += 250 * ms {
+		s := newSim(t, auto([]string{"o1", "o2"}, []string{"w1"}), map[string]sim.Behavior{
+			"o1": sim.Phases(sim.Answers(80*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+			"o2": lateFrom(90*ms, onset, onset+10*time.Second, func(time.Duration) time.Duration { return 1200 * ms }),
+			"w1": sim.Answers(100 * ms),
+		})
+		s.Run(onset + time.Minute)
+
+		sel := s.Selections("auto")
+		require(t, s, len(sel) == 1 && sel[0].Server == "o2", "onset %v: selections %v", onset, sel)
+	}
+}
+
+// Traffic through the selected server proves it and puts off its check, but only by an interval from that traffic,
+// not by a round: a hang right after the last answer is noticed as soon as a hang without traffic.
+func TestWatchKeepsItsPaceAfterTraffic(t *testing.T) {
+	for answered := 2 * time.Minute; answered < 2*time.Minute+params.WatchInterval; answered += 250 * ms {
+		onset := answered + 100*ms
+		s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+			"o1": sim.Phases(sim.Answers(80*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+			"o2": sim.Answers(90 * ms),
+			"o3": sim.Answers(120 * ms),
+		})
+		s.At(answered, S.ConnAnswered{Server: "o1"})
+		s.Run(onset + time.Minute)
+
+		at, _, ok := selectionAt(s, "auto", "o2", onset)
+		limit := params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 10*ms
+		require(t, s, ok && at-answered <= limit, "traffic at %v: on o2 at %v, want within %v", answered, at, limit)
 	}
 }

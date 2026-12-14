@@ -623,7 +623,7 @@ func (m *Machine) selectedByAny(s *server) bool {
 
 func (m *Machine) start(s *server, c class) {
 	m.lastID++
-	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, timeout: m.deadline(s), prev: s.lastProbe}
+	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, timeout: m.deadline(s, c), prev: s.lastProbe}
 	m.trimStarts()
 	m.starts = append(m.starts, m.now)
 	m.probes[pr.id] = pr
@@ -668,12 +668,17 @@ func (m *Machine) emit(a Action) { m.out = append(m.out, a) }
 // noticed in its own deadline. The others get ProbeTimeout: a server never measured here, and a failed or recovering
 // one, so a network that grew slower as a whole is not taken for dead servers and their checks still answer. A doubtful
 // server whose short check timed out without proof that the network answers (slow) gets ProbeTimeout too, and so does
-// a server that last answered before the network grew slower (Machine.slowedAt): its took is from before.
-func (m *Machine) deadline(s *server) time.Duration {
+// a server that last answered before the network grew slower (Machine.slowedAt): its took is from before. A check
+// of a doubtful server, and an urgent one, gets at least ConfirmTimeoutMin.
+func (m *Machine) deadline(s *server, c class) time.Duration {
 	if s.took <= 0 || s.slow || s.lastGood.Before(m.slowedAt) || (s.state != Working && s.state != Doubtful) {
 		return m.p.ProbeTimeout
 	}
-	return min(max(time.Duration(m.p.ProbeTimeoutFactor)*s.took, m.p.ProbeTimeoutMin), m.p.ProbeTimeout)
+	floor := m.p.ProbeTimeoutMin
+	if c == urgent || s.state == Doubtful {
+		floor = m.p.ConfirmTimeoutMin
+	}
+	return min(max(time.Duration(m.p.ProbeTimeoutFactor)*s.took, floor), m.p.ProbeTimeout)
 }
 
 // quiet reports whether every policy is in Silent: then the checks keep within Params.SilentChecksPerMinute.
