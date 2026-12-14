@@ -285,3 +285,34 @@ func TestUDPAvoidsBrokenServers(t *testing.T) {
 		return late.server != "a"
 	})
 }
+
+// A move asked for a server the flow has left meanwhile does nothing: MoveUDP and then CloseConns of a, while the first
+// move is still opening through b, leave the flow open on b.
+func TestStaleMoveLeavesTheFlow(t *testing.T) {
+	b := newTestBox(t, "a", "b")
+	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority"})
+	b.start()
+	ready(t, auto)
+	flow, err := auto.ListenPacket(context.Background(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { flow.Close() })
+	f := flow.(*udpFlow)
+	if f.server != "a" {
+		t.Fatalf("the flow opened on %s", f.server)
+	}
+	b.servers["b"].access.Lock()
+	b.servers["b"].listenDelay = 200 * time.Millisecond
+	b.servers["b"].access.Unlock()
+	go f.move("a", false)
+	time.Sleep(50 * time.Millisecond)
+	go f.move("a", true)
+	time.Sleep(600 * time.Millisecond)
+	f.access.Lock()
+	server, closed := f.server, f.closed
+	f.access.Unlock()
+	if server != "b" || closed {
+		t.Fatalf("the flow on %s, closed %v", server, closed)
+	}
+}

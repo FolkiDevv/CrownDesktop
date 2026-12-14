@@ -342,7 +342,7 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 				}
 				// UDP flows open again through the server for UDP; each move may wait on its dial.
 				for _, f := range flows {
-					go f.move(true)
+					go f.move(a.Server, true)
 				}
 			})
 		case selector.MoveUDP:
@@ -353,7 +353,7 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 					o.logger.Info("auto-selector: the UDP of ", a.Server, " is broken: moving its UDP flows")
 				}
 				for _, f := range flows {
-					go f.move(false)
+					go f.move(a.Server, false)
 				}
 			})
 		case selector.CheckUDP:
@@ -434,7 +434,7 @@ func (r *runner) keepFlowLocked(policy, server string, f *udpFlow) {
 	}
 	r.flows[key][f] = struct{}{}
 	if move, close := r.misplacedLocked(f.group, server); move {
-		go f.move(close)
+		go f.move(server, close)
 	}
 }
 
@@ -616,6 +616,24 @@ func (r *runner) fallbackLocked(o *Outbound, udp bool, skip []string) string {
 		}
 	}
 	return r.machine.Fallback(o.Tag(), skip...)
+}
+
+// misplaced is misplacedLocked under r.access.
+func (r *runner) misplaced(o *Outbound, server string) (move, close bool) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	return r.misplacedLocked(o, server)
+}
+
+// udpBroken reports whether the UDP of server is known broken.
+func (r *runner) udpBroken(server string) bool {
+	r.access.Lock()
+	defer r.access.Unlock()
+	if r.machine == nil {
+		return false
+	}
+	status, _ := r.machine.Snapshot().Server(server)
+	return status.UDP == selector.UDPBroken
 }
 
 // misplacedLocked reports whether a UDP flow of o through server is to move now: another server takes the UDP flows,

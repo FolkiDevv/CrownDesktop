@@ -31,6 +31,8 @@ type server struct {
 	// udpOK: its UDP checks pass and its UDP flows echo what they get; packets are the flows opened through it.
 	udpOK   bool
 	packets []*fakePacket
+	// listenDelay: opening a UDP flow through it takes that long.
+	listenDelay time.Duration
 }
 
 func newServer(tag string) *server {
@@ -84,6 +86,10 @@ func (s *server) DialContext(context.Context, string, M.Socksaddr) (net.Conn, er
 }
 
 func (s *server) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	s.access.Lock()
+	delay := s.listenDelay
+	s.access.Unlock()
+	time.Sleep(delay)
 	s.access.Lock()
 	defer s.access.Unlock()
 	if !s.dialOK {

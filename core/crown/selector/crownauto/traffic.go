@@ -12,6 +12,7 @@ import (
 	"ThroneCore/crown/selector"
 
 	"github.com/sagernet/sing-box/adapter"
+	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -220,9 +221,8 @@ type udpFlow struct {
 	gen    int
 	moving bool
 	closed bool
-	// again: a move was asked for while one ran; it runs once more after, closing the flow if againClose and it finds
-	// no other server.
-	again, againClose bool
+	// again: a move was asked for while one ran; after it, the flow moves once more if it is still misplaced.
+	again bool
 	// The deadlines set, kept for the next connection.
 	readDeadline, writeDeadline time.Time
 }
@@ -316,34 +316,42 @@ func (f *udpFlow) SetWriteDeadline(t time.Time) error {
 	return conn.SetWriteDeadline(t)
 }
 
-// move opens the flow again through the server for UDP of its group, when that is another server than its own, and
-// closes the old connection; with no other server it closes the flow (close: the server failed) or leaves it
-// (MoveUDP). It runs outside the runner's lock: opening may take a while.
-func (f *udpFlow) move(close bool) {
+// move opens the flow, while it is still on the server from, again through the server for UDP of its group, when that
+// is another server than its own, and closes the old connection; with no other server it closes the flow (close: the
+// server failed) or leaves it (MoveUDP). A MoveUDP never lands the flow on another server whose UDP is broken. It runs
+// outside the runner's lock: opening may take a while.
+func (f *udpFlow) move(from string, close bool) {
 	f.access.Lock()
-	if f.closed {
+	if f.closed || f.server != from {
 		f.access.Unlock()
 		return
 	}
 	if f.moving {
-		f.again, f.againClose = true, f.againClose || close
+		f.again = true
 		f.access.Unlock()
 		return
 	}
 	f.moving = true
-	from := f.server
 	f.access.Unlock()
 	defer func() {
 		f.access.Lock()
-		again, againClose := f.again && !f.closed, f.againClose
-		f.again, f.againClose = false, false
+		again, server := f.again && !f.closed, f.server
+		f.again = false
 		f.access.Unlock()
-		if again {
-			f.move(againClose)
+		if !again {
+			return
+		}
+		// What asked meanwhile may be done already: only a flow still misplaced moves on.
+		if move, close := f.group.runner.misplaced(f.group, server); move {
+			f.move(server, close)
 		}
 	}()
 
 	tag, conn, err := f.group.openPacket(f.ctx, f.destination, from)
+	if err == nil && !close && f.group.runner.udpBroken(tag) {
+		conn.Close()
+		conn, err = nil, E.New("no server with UDP but ", from)
+	}
 	f.access.Lock()
 	f.moving = false
 	if err != nil || f.closed {
