@@ -183,8 +183,8 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			!m.started(e.Since).After(s.failedAt) {
 			s.stalled = true
 		}
-		// A failed server waits for its pause: a stall does not check it again. A result after the silence began says
-		// what the check would.
+		// A failed server whose failure is sure waits for its pause (the block above checks one that is not sure). A
+		// result after the silence began says what the check would.
 		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
 			since := m.started(e.Since)
 			if !s.lastGood.After(since) && !s.lastBad.After(since) {
