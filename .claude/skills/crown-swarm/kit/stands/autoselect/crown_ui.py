@@ -95,7 +95,7 @@ def setup():
     link = re.search(r"throne://addsub/\S+", open(r"C:\testvm\stand\links.txt", encoding="utf-8").read()).group(0)
     window().set_focus()
     click("Enter a link", "Crown::Ui::Card")
-    edit = find("Link", timeout=15)
+    edit = find("Link", "QLineEdit", timeout=15)  # not the caption QLabel of the same name
     edit.click_input()
     send_keys(link, with_spaces=True)
     time.sleep(1)
