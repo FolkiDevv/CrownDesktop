@@ -137,7 +137,8 @@ type CloseConns struct{ Policy, Server string }
 type Notify struct {
 	Policy string
 	Kind   NotifyKind
-	// Tier is the tier (an index of PolicyConfig.Tiers) of the selection, for TierChanged.
+	// Tier is the tier (an index of PolicyConfig.Tiers) of the selection, for TierChanged; the tier that answers, for
+	// TierAnswers, or goes silent, for TierSilent.
 	Tier int
 }
 
@@ -164,7 +165,7 @@ func (a Select) String() string {
 }
 func (a CloseConns) String() string { return fmt.Sprintf("close %s: %s", a.Policy, a.Server) }
 func (a Notify) String() string {
-	if a.Kind == TierChanged {
+	if a.Kind == TierChanged || a.Kind == TierAnswers || a.Kind == TierSilent {
 		return fmt.Sprintf("notify %s: %s %d", a.Policy, a.Kind, a.Tier)
 	}
 	return fmt.Sprintf("notify %s: %s", a.Policy, a.Kind)
@@ -197,4 +198,11 @@ const (
 	NoAnswer NotifyKind = "no_answer"
 	// AnswersAgain: a server answers again after NoAnswer.
 	AnswersAgain NotifyKind = "answers_again"
+	// TierAnswers: while PreferTier put a later tier first, a server of Tier, a tier before it in PolicyConfig.Tiers,
+	// works again after no server of Tier did: in «Авто» with the servers for whitelists first, the ordinary servers
+	// answer again, so the whitelists may have ended. The selection does not move for it alone.
+	TierAnswers NotifyKind = "tier_answers"
+	// TierSilent: while PreferTier put a later tier first, no server of Tier, a tier before it, works any more after
+	// one did: the mirror of TierAnswers, so the next TierAnswers is a return again.
+	TierSilent NotifyKind = "tier_silent"
 )

@@ -18,6 +18,10 @@
 //   - traffic: every connection of a plain server is watched; traffic through a server with no answer from it for
 //     stallAfter is selector.ConnStalled. The UDP check (udpcheck.go) is a DNS query through the server.
 //   - NetworkSource: the Crown core's word on the physical network (netwatch on the desktop).
+//   - Events (events.go): what the selectors do goes out to the listeners of the box (Listen), in order: the «Авто»
+//     watcher and telemetry hear the selection, «никто не отвечает», «снова отвечают» and the checks instead of
+//     reading the status over and over. The watcher puts the servers for whitelists first with the whitelist rules
+//     (Outbound.PreferWhitelists).
 package crownauto
 
 import (
@@ -61,6 +65,9 @@ type Options struct {
 	RestoreSelected *bool `json:"restore_selected,omitempty"`
 	// DialRetries is how many more servers one dial may try after the first fails; zero takes 2.
 	DialRetries int `json:"dial_retries,omitempty"`
+	// PreferLast: the servers no tier lists go first from the start (Outbound.PreferWhitelists): «Авто» of a core
+	// that starts with the whitelist rules.
+	PreferLast bool `json:"prefer_last,omitempty"`
 }
 
 // defaultDialRetries is the auto-selector's own default (dial_retries).

@@ -72,6 +72,9 @@ type policy struct {
 	// confirmFrom: in Silent another server answered after the selected one failed, first at this time. The selection
 	// waits for a check of its own that started since then.
 	confirmFrom time.Time
+	// answering says, per tier, whether a server of it worked or recovered at the last look (watchTiers); nil before
+	// the first one.
+	answering []bool
 }
 
 // episode is one run of waves.
@@ -217,6 +220,40 @@ func (p *policy) evaluate() bool {
 	p.flush()
 	p.flushUDP()
 	return p.state != before || p.selected != selected
+}
+
+// watchTiers sends TierAnswers for each tier before the preferred one that has a working or recovering server again
+// after none of it had one.
+func (p *policy) watchTiers() {
+	if p.latency {
+		return
+	}
+	now := make([]bool, len(p.tiers))
+	for i, tier := range p.tiers {
+		now[i] = slices.ContainsFunc(tier, func(s *server) bool { return s.state == Working || s.state == Recovering })
+	}
+	if p.answering != nil {
+		for i := range min(p.preferred, len(now)) {
+			switch {
+			case now[i] && !p.answering[i]:
+				p.m.emit(Notify{Policy: p.tag, Kind: TierAnswers, Tier: i})
+			case !now[i] && p.answering[i]:
+				p.m.emit(Notify{Policy: p.tag, Kind: TierSilent, Tier: i})
+			}
+		}
+	}
+	p.answering = now
+}
+
+// answeringBefore are the tiers before the preferred one of which a server worked at the last look.
+func (p *policy) answeringBefore() []int {
+	var tiers []int
+	for i := range min(p.preferred, len(p.answering)) {
+		if p.answering[i] {
+			tiers = append(tiers, i)
+		}
+	}
+	return tiers
 }
 
 // answers sends AnswersAgain after NoAnswer.
