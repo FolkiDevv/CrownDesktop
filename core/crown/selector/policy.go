@@ -251,9 +251,17 @@ func (p *policy) forUDP() *server {
 var udpRank = [...]int{UDPWorks: 0, UDPUnknown: 1, UDPBroken: 2}
 
 // udpRetry are the servers whose broken UDP is checked again sooner (Params.UDPRecheck): while UDP flows wait to move
-// and every working server's UDP is known broken, the best WaveSize of them.
+// (a UDP flow of a member went silent within UDPInterval, and a server's UDP broke) and every working server's UDP is
+// known broken, the WaveSize of them checked longest ago. Without silent UDP flows nothing is checked sooner: a
+// subscription without UDP costs one UDP check a minute.
 func (p *policy) udpRetry() []*server {
 	if len(p.udpPending) == 0 || p.forUDP().udp != UDPBroken {
+		return nil
+	}
+	now := p.m.now
+	if !slices.ContainsFunc(p.members, func(s *server) bool {
+		return !s.udpStallAt.IsZero() && now.Sub(s.udpStallAt) < p.m.p.UDPInterval
+	}) {
 		return nil
 	}
 	var list []*server
@@ -262,7 +270,7 @@ func (p *policy) udpRetry() []*server {
 			list = append(list, s)
 		}
 	}
-	slices.SortFunc(list, p.choiceOrder)
+	slices.SortFunc(list, func(a, b *server) int { return cmp.Or(a.udpAt.Compare(b.udpAt), p.choiceOrder(a, b)) })
 	return list[:min(len(list), p.m.p.WaveSize)]
 }
 

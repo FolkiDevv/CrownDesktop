@@ -171,8 +171,11 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			if !s.lastGood.After(since) && !s.lastBad.After(since) {
 				s.stalled = true
 			}
-			if e.UDP && !s.udpAt.After(since) {
-				s.udpWanted = true
+			if e.UDP {
+				s.udpStallAt = m.now
+				if !s.udpAt.After(since) {
+					s.udpWanted = true
+				}
 			}
 		}
 	case UDPChecked:

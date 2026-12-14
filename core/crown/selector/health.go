@@ -84,6 +84,8 @@ type server struct {
 	// be checked now.
 	udpCheck, udpAt, udpGood time.Time
 	udpWanted                bool
+	// udpStallAt is when a UDP flow through it last went silent: the proof that UDP flows are in use.
+	udpStallAt time.Time
 	// before is the health before the first bad result since beforeAt: what NetworkLost restores when that result came
 	// within Params.LossWindow of it.
 	before   *failure

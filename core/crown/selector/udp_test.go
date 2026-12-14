@@ -247,3 +247,16 @@ func TestStaleBrokenBackupIsCheckedAgain(t *testing.T) {
 	n := s.UDPChecks("", 2*time.Minute, 7*time.Minute)
 	require(t, s, n <= 10, "%d UDP checks in 5 idle minutes", n)
 }
+
+// A subscription without UDP and no UDP flow: once every flag is broken, one UDP check a minute, not the faster
+// re-checks that serve waiting flows.
+func TestNoUDPAnywhereChecksOnceAMinute(t *testing.T) {
+	cfg := S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{names("o", 5)}}}}
+	s := newSim(t, cfg, nil)
+	for _, tag := range names("o", 5) {
+		s.SetUDP(tag, sim.Refuses())
+	}
+	s.Run(15 * time.Minute)
+	n := s.UDPChecks("", 5*time.Minute, 15*time.Minute)
+	require(t, s, n <= 11, "%d UDP checks in 10 minutes", n)
+}
