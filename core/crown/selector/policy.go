@@ -1,0 +1,481 @@
+package selector
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// State is the state of one auto-selector (ADR 0013, «Автовыбор»).
+type State uint8
+
+const (
+	// Start: the selection follows the saved order; the selected server and the backups are checked at once. Also
+	// after a change of network or a wake, until the selected server has a result.
+	Start State = iota
+	// Running («Работа»): the selected server works. It and the best backup of each tier are checked every
+	// WatchInterval, unless they just answered; the others are refreshed in the background.
+	Running
+	// Checking («Проверка»): the selected server is doubtful. It is checked again and the backups at the same time; the
+	// selection holds, for one check at most.
+	Checking
+	// Searching («Поиск»): the selected server failed and no backup answered since. Waves check the best servers of
+	// each tier; the first to answer takes the selection.
+	Searching
+	// Silent («Никто не отвечает»): the search found no server that answers. The selection stays, the rounds of checks
+	// grow rarer, nothing is closed.
+	Silent
+	// Offline («Сеть недоступна»): the Crown core reports no network. No checks, no bad results.
+	Offline
+)
+
+var stateNames = [...]string{"start", "running", "checking", "searching", "silent", "offline"}
+
+func (s State) String() string {
+	if int(s) < len(stateNames) {
+		return stateNames[s]
+	}
+	return "unknown"
+}
+
+// policy is one auto-selector: its tiers, its selection, and what it does with the connections.
+type policy struct {
+	m       *Machine
+	tag     string
+	latency bool // ByLatency
+	tiers   [][]*server
+	tierOf  map[*server]int
+	members []*server
+	// preferred is the tier that goes first; preferredAt is when it was last set: a return to a higher tier takes only
+	// a server that answered after it.
+	preferred   int
+	preferredAt time.Time
+	state       State
+	selected    *server
+	// pending are the failed servers whose connections wait to be closed, with the start of their failure. They close
+	// once the selected server has answered after that: the network works, the server does not.
+	pending map[*server]time.Time
+	// kick: check the selected server and the backups now (Start, the network is back).
+	kick bool
+	// watchAt is the next watch round in Running.
+	watchAt time.Time
+	// ep is the wave in progress: the checks of Checking, Searching, a Silent round, or a change of the preferred tier.
+	ep *episode
+	// silent: NoAnswer was sent and no server answered since. silentAt is the next round, silentPause the pause after it.
+	silent      bool
+	silentAt    time.Time
+	silentPause time.Duration
+}
+
+// episode is one run of waves.
+type episode struct {
+	// at is where it started: the failure of the selected server, or the change of the preferred tier. A server
+	// answered in it when its last good result is not before at.
+	at    time.Time
+	tried map[*server]bool
+	// waves counts the waves started; waveAt is when the last one started.
+	waves  int
+	waveAt time.Time
+	// deep: the waves go on down the ranking until a server answers (Searching).
+	deep bool
+	// upgrade: a change of the preferred tier; its waves check the tiers above the selection only.
+	upgrade bool
+	// failover: the selection moved to a server that answered in it. A server of a higher tier that answers in the same
+	// episode then takes the selection, without the hold.
+	failover bool
+	// round: a round of Silent; its checks skip the pauses of the failed servers.
+	round bool
+}
+
+func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]bool{}} }
+
+// start puts the policy in Start: the selection is checked again before it counts.
+func (p *policy) start() {
+	p.state = Start
+	p.ep = nil
+	p.kick = true
+	p.watchAt = time.Time{}
+}
+
+// changed tells the policy that the state of s changed.
+func (p *policy) changed(s *server) {
+	if s.state == Down {
+		if _, waits := p.pending[s]; !waits {
+			if p.pending == nil {
+				p.pending = map[*server]time.Time{}
+			}
+			p.pending[s] = s.failedAt
+		}
+		return
+	}
+	delete(p.pending, s)
+}
+
+// prefer puts tier first. A server of a tier now above the selection takes it once it answers after the change.
+func (p *policy) prefer(tier int) {
+	if tier < 0 || tier >= len(p.tiers) || tier == p.preferred {
+		return
+	}
+	p.preferred = tier
+	p.preferredAt = p.m.now
+	if p.latency || p.rank(p.selected) == 0 || p.m.down {
+		return
+	}
+	if p.state == Running || p.state == Start {
+		p.ep = newEpisode(p.m.now)
+		p.ep.upgrade = true
+	}
+}
+
+// evaluate moves the policy by the health of its selection and reports whether its state or selection changed.
+func (p *policy) evaluate() bool {
+	m := p.m
+	before, selected := p.state, p.selected
+	if m.down {
+		p.state = Offline
+		return p.state != before
+	}
+	sel := p.selected
+	switch sel.state {
+	case Untested:
+		p.state = Start
+	case Working, Recovering:
+		p.answers()
+		p.state = Running
+		if p.ep != nil && !p.ep.failover && !p.ep.upgrade {
+			p.ep = nil
+		}
+		if s, why := p.better(); s != nil {
+			p.choose(s, why)
+		}
+	case Doubtful:
+		p.state = Checking
+		if p.ep == nil || p.ep.at.Before(sel.failedAt) {
+			p.ep = newEpisode(sel.failedAt)
+		}
+	case Down:
+		if s := p.freshBackup(); s != nil {
+			p.answers()
+			if p.ep == nil {
+				p.ep = newEpisode(sel.failedAt)
+			}
+			p.ep.failover, p.ep.deep = true, false
+			p.choose(s, ReasonFailover)
+			p.state = Running
+			break
+		}
+		if p.state == Silent {
+			break
+		}
+		if p.ep == nil || p.ep.upgrade || p.ep.at.Before(sel.failedAt) {
+			p.ep = newEpisode(sel.failedAt)
+		}
+		p.ep.deep = true
+		if p.outstanding() == 0 && len(p.wave(false)) == 0 {
+			p.state = Silent
+			p.ep = nil
+			p.silentPause = m.p.SilentPause
+			p.silentAt = m.now.Add(p.silentPause)
+			if !p.silent {
+				p.silent = true
+				m.emit(Notify{Policy: p.tag, Kind: NoAnswer})
+			}
+		} else {
+			p.state = Searching
+		}
+	}
+	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 {
+		p.ep = nil
+	}
+	p.flush()
+	return p.state != before || p.selected != selected
+}
+
+// answers sends AnswersAgain after NoAnswer.
+func (p *policy) answers() {
+	if p.silent {
+		p.silent = false
+		p.m.emit(Notify{Policy: p.tag, Kind: AnswersAgain})
+	}
+}
+
+// choose moves the selection to s.
+func (p *policy) choose(s *server, why Reason) {
+	from := p.selected
+	p.selected = s
+	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why})
+	if p.tierOf[s] != p.tierOf[from] {
+		p.m.emit(Notify{Policy: p.tag, Kind: TierChanged, Tier: p.tierOf[s]})
+	}
+}
+
+// flush closes the connections of the failed servers once the selected server answered after their failure.
+func (p *policy) flush() {
+	sel := p.selected
+	if len(p.pending) == 0 || (sel.state != Working && sel.state != Recovering) {
+		return
+	}
+	var closing []*server
+	for s, failedAt := range p.pending {
+		if s != sel && sel.lastGood.After(failedAt) {
+			closing = append(closing, s)
+		}
+	}
+	slices.SortFunc(closing, func(a, b *server) int { return a.index - b.index })
+	for _, s := range closing {
+		delete(p.pending, s)
+		p.m.emit(CloseConns{Policy: p.tag, Server: s.tag})
+	}
+}
+
+// freshBackup is the best server that answered after the selected one began to fail: the proof that the network works
+// and the selected server does not.
+func (p *policy) freshBackup() *server {
+	sel := p.selected
+	return p.best(p.members, func(s *server) bool {
+		return s != sel && (s.state == Working || s.state == Recovering) && s.lastGood.After(sel.failedAt)
+	}, p.choiceOrder)
+}
+
+// better is a server to move the selection to while the selected one works or recovers, without closing anything.
+func (p *policy) better() (*server, Reason) {
+	m, sel := p.m, p.selected
+	if sel.state == Recovering {
+		if s := p.best(p.members, func(s *server) bool { return s.state == Working }, p.choiceOrder); s != nil {
+			return s, ReasonBetter
+		}
+		return nil, ""
+	}
+	if sel.state != Working {
+		return nil, ""
+	}
+	rank := p.rank(sel)
+	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
+		if s := p.best(p.members, func(s *server) bool {
+			return ep.tried[s] && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at)
+		}, p.order); s != nil {
+			return s, ReasonUp
+		}
+	}
+	if s := p.best(p.members, func(s *server) bool { return p.rank(s) < rank && p.steady(s) }, p.order); s != nil {
+		return s, ReasonFailback
+	}
+	if sel.latency > 0 {
+		if s := p.best(p.members, func(s *server) bool {
+			return s != sel && p.rank(s) == rank && p.steady(s) && s.latency > 0 &&
+				s.latency+m.p.Tolerance < sel.latency
+		}, p.order); s != nil {
+			return s, ReasonFaster
+		}
+	}
+	return nil, ""
+}
+
+// steady: s works without a bad result for Settle, answered within two watch intervals, and after the last change of
+// the preferred tier.
+func (p *policy) steady(s *server) bool {
+	m := p.m
+	return s.steady(&m.p, m.now) && !s.lastGood.Before(p.preferredAt) &&
+		!m.now.After(s.lastGood.Add(2*m.p.WatchInterval))
+}
+
+// outstanding counts the checks of the episode in flight.
+func (p *policy) outstanding() int {
+	if p.ep == nil {
+		return 0
+	}
+	n := 0
+	for s := range p.ep.tried {
+		if s.probe != nil {
+			n++
+		}
+	}
+	return n
+}
+
+// wave is the next wave of the episode: the best WaveSize servers of each tier not tried yet, the selection, doubtful
+// servers and failed ones within their pause aside (the pause too, in a Silent round). An upgrade wave takes the tiers
+// above the selection only.
+func (p *policy) wave(anyPause bool) []*server {
+	ep, sel := p.ep, p.selected
+	var list []*server
+	for i, tier := range p.ordered() {
+		if ep != nil && ep.upgrade && i >= p.rank(sel) {
+			break
+		}
+		taken := 0
+		for _, s := range tier {
+			if taken == p.m.p.WaveSize {
+				break
+			}
+			if s == sel || (ep != nil && ep.tried[s]) || s.state == Doubtful || (!anyPause && !s.retryDue(p.m.now)) {
+				continue
+			}
+			list = append(list, s)
+			taken++
+		}
+	}
+	return list
+}
+
+// plan adds the checks the policy wants now and moves its timers.
+func (p *policy) plan(wants []want) []want {
+	m := p.m
+	now := m.now
+	add := func(s *server, c class, ep *episode) { wants = append(wants, want{server: s, class: c, episode: ep}) }
+	if p.kick {
+		p.kick = false
+		add(p.selected, urgent, nil)
+		for _, s := range p.backups(m.p.WaveSize) {
+			add(s, urgent, nil)
+		}
+		p.watchAt = now.Add(m.p.WatchInterval)
+	}
+	switch p.state {
+	case Running:
+		if !now.Before(p.watchAt) {
+			p.watchAt = now.Add(m.p.WatchInterval)
+			for _, s := range append([]*server{p.selected}, p.backups(1)...) {
+				if s.lastGood.IsZero() || now.Sub(s.lastGood) >= m.p.WatchInterval {
+					add(s, watch, nil)
+				}
+			}
+		}
+	case Silent:
+		if !now.Before(p.silentAt) {
+			p.ep = newEpisode(p.selected.failedAt)
+			p.ep.round = true
+			add(p.selected, urgent, p.ep)
+			for _, s := range p.wave(true) {
+				add(s, urgent, p.ep)
+			}
+			p.ep.waves++
+			p.ep.waveAt = now
+			p.silentPause = min(2*p.silentPause, m.p.SilentPauseMax)
+			p.silentAt = now.Add(p.silentPause)
+		}
+	}
+	if ep := p.ep; ep != nil && !ep.round {
+		due := ep.waves == 0 || (ep.deep && (p.outstanding() == 0 || !now.Before(ep.waveAt.Add(m.p.WaveGap))))
+		if due {
+			if wave := p.wave(false); len(wave) > 0 {
+				for _, s := range wave {
+					add(s, urgent, ep)
+				}
+				ep.waves++
+				ep.waveAt = now
+			} else if ep.upgrade && ep.waves == 0 {
+				// No server above the selection to check: the change of the preferred tier waits for the steady return.
+				p.ep = nil
+			}
+		}
+	}
+	return wants
+}
+
+// timers reports the times the policy wants a Tick at.
+func (p *policy) timers(consider func(time.Time)) {
+	switch p.state {
+	case Running:
+		consider(p.watchAt)
+	case Silent:
+		consider(p.silentAt)
+	}
+	if ep := p.ep; ep != nil && ep.deep && ep.waves > 0 {
+		consider(ep.waveAt.Add(p.m.p.WaveGap))
+	}
+}
+
+// backups are the best n servers of each tier besides the selection, failed ones within their pause aside.
+func (p *policy) backups(n int) []*server {
+	var list []*server
+	for _, tier := range p.ordered() {
+		taken := 0
+		for _, s := range tier {
+			if taken == n {
+				break
+			}
+			if s == p.selected || s.state == Doubtful || !s.retryDue(p.m.now) {
+				continue
+			}
+			list = append(list, s)
+			taken++
+		}
+	}
+	return list
+}
+
+// rank is the place of the tier of s in the order of the policy: 0 is first. ByLatency has one tier.
+func (p *policy) rank(s *server) int { return p.tierRank(p.tierOf[s]) }
+
+// tierRank is the place of tier in the order of the policy.
+func (p *policy) tierRank(tier int) int {
+	if p.latency {
+		return 0
+	}
+	switch {
+	case tier == p.preferred:
+		return 0
+	case tier < p.preferred:
+		return tier + 1
+	default:
+		return tier
+	}
+}
+
+// ordered are the tiers in the order of the policy, each with its servers best first.
+func (p *policy) ordered() [][]*server {
+	if p.latency {
+		all := slices.Clone(p.members)
+		slices.SortStableFunc(all, health)
+		return [][]*server{all}
+	}
+	tiers := make([][]*server, len(p.tiers))
+	for i, tier := range p.tiers {
+		sorted := slices.Clone(tier)
+		slices.SortStableFunc(sorted, health)
+		tiers[p.tierRank(i)] = sorted
+	}
+	return tiers
+}
+
+// health orders servers within a tier: working, recovering, untested, doubtful, failed; then the lower latency (an
+// unknown one last); then the order of the config.
+func health(a, b *server) int {
+	return cmp.Or(
+		cmp.Compare(stateRank[a.state], stateRank[b.state]),
+		cmp.Compare(latencyKey(a), latencyKey(b)),
+		cmp.Compare(a.index, b.index),
+	)
+}
+
+var stateRank = [...]int{Working: 0, Recovering: 1, Untested: 2, Doubtful: 3, Down: 4}
+
+func latencyKey(s *server) time.Duration {
+	if s.latency <= 0 {
+		return 1<<63 - 1
+	}
+	return s.latency
+}
+
+// order is the order of the policy: the tier first, then the health within it.
+func (p *policy) order(a, b *server) int {
+	return cmp.Or(cmp.Compare(p.rank(a), p.rank(b)), health(a, b))
+}
+
+// choiceOrder is the order to take a server in when the selection must move: a working server before a recovering one
+// whatever their tiers, then the order of the policy.
+func (p *policy) choiceOrder(a, b *server) int {
+	return cmp.Or(cmp.Compare(stateRank[a.state], stateRank[b.state]), p.order(a, b))
+}
+
+// best is the first server of list by less that passes ok; nil when none does.
+func (p *policy) best(list []*server, ok func(*server) bool, less func(a, b *server) int) *server {
+	var found *server
+	for _, s := range list {
+		if ok(s) && (found == nil || less(s, found) < 0) {
+			found = s
+		}
+	}
+	return found
+}

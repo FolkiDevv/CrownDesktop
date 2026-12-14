@@ -1,0 +1,169 @@
+package selector
+
+import (
+	"fmt"
+	"time"
+)
+
+// Event is an input of the machine. Its time is the argument of Machine.Handle.
+type Event interface{ event() }
+
+// Tick: time passed. The driver sends it at Machine.Next.
+type Tick struct{}
+
+// ProbeDone is the result of the check ID: the server answered within the timeout (OK, with its latency) or not.
+type ProbeDone struct {
+	ID      ProbeID
+	OK      bool
+	Latency time.Duration
+}
+
+// DialFailed: a connection through Server failed to open. It is a bad result for the server, not a command: the dial
+// is retried through Machine.Fallback, and the selection and the other connections stay. A dial that opens is no
+// result: the server has not carried anything yet. Started is when the dial began; zero means the time of the event.
+type DialFailed struct {
+	Server  string
+	Started time.Time
+}
+
+// ConnAnswered: a connection through Server got its first answer: a good result, with no latency.
+type ConnAnswered struct{ Server string }
+
+// ConnStalled: a connection through Server went silent. It is no bad result, only a reason to check the server now.
+type ConnStalled struct{ Server string }
+
+// UDPChecked is the result of a UDP check of Server, started at Started (zero: the time of the event). It sets the
+// server's UDP flag only.
+type UDPChecked struct {
+	Server  string
+	Works   bool
+	Started time.Time
+}
+
+// NetworkLost: the Crown core reports the network unavailable (no physical network). No checks run and no bad result
+// counts until NetworkBack or NetworkChanged.
+type NetworkLost struct{}
+
+// NetworkBack: the same physical network is available again. The health stays: no bad result was taken meanwhile.
+type NetworkBack struct{}
+
+// NetworkChanged: another physical network (the event also means it is available). Every server becomes Untested;
+// the latencies only order them.
+type NetworkChanged struct{}
+
+// Woke: the device woke from sleep. Results from before the sleep are stale, whatever the clock says: it is handled as
+// NetworkChanged.
+type Woke struct{}
+
+// PreferTier: the tier Tier (an index of PolicyConfig.Tiers) goes first in Policy, the others follow in their order.
+// The «Авто» watcher sends it: ordinary servers first, or the servers for whitelists first.
+type PreferTier struct {
+	Policy string
+	Tier   int
+}
+
+func (Tick) event()           {}
+func (ProbeDone) event()      {}
+func (DialFailed) event()     {}
+func (ConnAnswered) event()   {}
+func (ConnStalled) event()    {}
+func (UDPChecked) event()     {}
+func (NetworkLost) event()    {}
+func (NetworkBack) event()    {}
+func (NetworkChanged) event() {}
+func (Woke) event()           {}
+func (PreferTier) event()     {}
+
+// Action is an output of the machine, for the driver to carry out in order.
+type Action interface {
+	action()
+	fmt.Stringer
+}
+
+// ProbeID names one check.
+type ProbeID uint64
+
+// Probe: check Server now, and report the result as ProbeDone{ID} within Timeout. Urgent checks serve a failover or a
+// start; the others keep the health fresh.
+type Probe struct {
+	ID      ProbeID
+	Server  string
+	Timeout time.Duration
+	Urgent  bool
+}
+
+// Cancel: stop the check ID. Its result is not wanted any more and is ignored if it still comes.
+type Cancel struct{ ID ProbeID }
+
+// Select: Policy now sends new connections through Server instead of From (the event «выбор сменился»). It moves no
+// connection: those that must go come as CloseConns.
+type Select struct {
+	Policy, Server, From string
+	Reason               Reason
+}
+
+// CloseConns: close the connections of Policy through Server. TCP closes at once, so the application reconnects; UDP
+// opens again through the selection with its next packet.
+type CloseConns struct{ Policy, Server string }
+
+// Notify is an event of Policy for the «Авто» watcher and the client.
+type Notify struct {
+	Policy string
+	Kind   NotifyKind
+	// Tier is the tier (an index of PolicyConfig.Tiers) of the selection, for TierChanged.
+	Tier int
+}
+
+func (Probe) action()      {}
+func (Cancel) action()     {}
+func (Select) action()     {}
+func (CloseConns) action() {}
+func (Notify) action()     {}
+
+func (a Probe) String() string {
+	urgent := ""
+	if a.Urgent {
+		urgent = " urgent"
+	}
+	return fmt.Sprintf("probe #%d %s%s", a.ID, a.Server, urgent)
+}
+func (a Cancel) String() string { return fmt.Sprintf("cancel #%d", a.ID) }
+func (a Select) String() string {
+	return fmt.Sprintf("select %s: %s -> %s (%s)", a.Policy, a.From, a.Server, a.Reason)
+}
+func (a CloseConns) String() string { return fmt.Sprintf("close %s: %s", a.Policy, a.Server) }
+func (a Notify) String() string {
+	if a.Kind == TierChanged {
+		return fmt.Sprintf("notify %s: %s %d", a.Policy, a.Kind, a.Tier)
+	}
+	return fmt.Sprintf("notify %s: %s", a.Policy, a.Kind)
+}
+
+// Reason is why a selection changed.
+type Reason string
+
+const (
+	// ReasonFailover: the selected server failed, and Server answered after the failure.
+	ReasonFailover Reason = "failover"
+	// ReasonUp: a server of a higher tier answered in the same wave as the failover, or after a change of the preferred
+	// tier.
+	ReasonUp Reason = "up"
+	// ReasonFailback: a server of a higher tier works steadily again.
+	ReasonFailback Reason = "failback"
+	// ReasonFaster: a server of the same tier is steadily faster by more than Params.Tolerance.
+	ReasonFaster Reason = "faster"
+	// ReasonBetter: the selected server is recovering, and Server works.
+	ReasonBetter Reason = "better"
+)
+
+// NotifyKind is an event of a policy besides Select.
+type NotifyKind string
+
+const (
+	// TierChanged: the selection moved to another tier.
+	TierChanged NotifyKind = "tier_changed"
+	// NoAnswer: no server answers; the selection stays, the checks grow rarer, nothing is closed.
+	NoAnswer NotifyKind = "no_answer"
+	// AnswersAgain: a server answers again after NoAnswer.
+	AnswersAgain NotifyKind = "answers_again"
+)
