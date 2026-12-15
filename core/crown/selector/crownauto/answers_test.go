@@ -50,6 +50,26 @@ func TestActiveTrafficChecksEarly(t *testing.T) {
 	}
 }
 
+// An upload can start before the last answer of another tab. Its later writes still
+// show that traffic continued after the next request went unanswered.
+func TestActiveUploadAcrossAnotherTabsReply(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	upload, tab := tr.add("s", false), tr.add("s", false)
+	upload.wrote()
+	now = now.Add(time.Second)
+	tab.read()
+	now = now.Add(time.Millisecond)
+	start := now
+	tab.wrote()
+	now = start.Add(600 * time.Millisecond)
+	upload.wrote()
+	now = start.Add(time.Second)
+	if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
+		t.Fatalf("missed the new wait during the upload: %+v", got)
+	}
+}
+
 func TestActiveStallNeedsContinuedSilenceOfItsProtocol(t *testing.T) {
 	now := time.Unix(100, 0)
 	tr := newTraffic(func() time.Time { return now })

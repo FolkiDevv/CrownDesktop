@@ -138,20 +138,16 @@ func (t *traffic) moveTo(tr *track, server string) {
 
 // wrote: the connection sent something; it waits for an answer from now, unless it waits already.
 func (tr *track) wrote() {
-	if !tr.udp {
-		s := tr.server.Load()
-		if w := tr.waitSince.Load(); w != 0 && s.lastTCPWrite.Load()-w >= int64(activeStallAfter/2) {
-			// Once we know requests continued, a bulk upload needs no more clock reads.
-			return
-		}
-		now := tr.t.now().UnixNano()
-		tr.waitSince.CompareAndSwap(0, now)
-		s.lastTCPWrite.Store(now)
-		return
-	}
 	now := tr.t.now().UnixNano()
-	tr.lastWrite.Store(now)
-	tr.waitSince.CompareAndSwap(0, now)
+	if tr.udp {
+		tr.lastWrite.Store(now)
+	} else {
+		// An upload may outlive another connection's reply and subsequent wait.
+		tr.server.Load().lastTCPWrite.Store(now)
+	}
+	if tr.waitSince.Load() == 0 {
+		tr.waitSince.CompareAndSwap(0, now)
+	}
 }
 
 // read: an answer came.
@@ -216,7 +212,6 @@ func (t *traffic) stalls() []stall {
 			st.again = st.again && repeat
 			if st.Since.IsZero() || since.Before(st.Since) {
 				st.ConnStalled = selector.ConnStalled{Server: s.tag, UDP: tr.udp, Since: since}
-				st.after = after
 			}
 		}
 		if !tcp.Since.IsZero() {
@@ -256,7 +251,6 @@ func (t *traffic) answers() []selector.ConnAnswered {
 type stall struct {
 	selector.ConnStalled
 	again bool
-	after time.Duration
 }
 
 // trackedConn is a TCP connection of a plain server, watched for silence. It hides the connection from the copy's
