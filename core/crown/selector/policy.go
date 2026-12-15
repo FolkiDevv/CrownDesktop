@@ -13,8 +13,8 @@ const (
 	// Start: the selection follows the saved order; the selected server and the backups are checked at once. Also
 	// after a change of network or a wake, until the selected server has a result.
 	Start State = iota
-	// Running («Работа»): the selected server works. It and the best backup of each tier are checked every
-	// WatchInterval, unless they just answered; the others are refreshed in the background.
+	// Running («Работа»): the selected server works. It is checked every WatchInterval and the best backup of each tier
+	// every SpareInterval, unless they just answered; the others are refreshed in the background.
 	Running
 	// Checking («Проверка»): the selected server is doubtful. It is checked again and the backups at the same time; the
 	// selection holds, for one check at most.
@@ -69,14 +69,19 @@ type policy struct {
 	silent      bool
 	silentAt    time.Time
 	silentPause time.Duration
+	// confirmFrom: in Silent another server answered after the selected one failed, first at this time. The selection
+	// waits for a check of its own that started since then.
+	confirmFrom time.Time
 }
 
 // episode is one run of waves.
 type episode struct {
 	// at is where it started: the failure of the selected server, or the change of the preferred tier. A server
 	// answered in it when its last good result is not before at.
-	at    time.Time
-	tried map[*server]bool
+	at time.Time
+	// tried: the servers checked in it, each with its check; a later check of a tried server (a retry after its pause)
+	// is not the episode's.
+	tried map[*server]*probe
 	// waves counts the waves started; waveAt is when the last one started.
 	waves  int
 	waveAt time.Time
@@ -91,7 +96,7 @@ type episode struct {
 	round bool
 }
 
-func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]bool{}} }
+func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]*probe{}} }
 
 // start puts the policy in Start: the selection is checked again before it counts.
 func (p *policy) start() {
@@ -137,6 +142,7 @@ func (p *policy) evaluate() bool {
 	before, selected := p.state, p.selected
 	if m.down {
 		p.state = Offline
+		p.confirmFrom = time.Time{}
 		return p.state != before
 	}
 	sel := p.selected
@@ -158,7 +164,20 @@ func (p *policy) evaluate() bool {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
-		if s := p.freshBackup(); s != nil {
+		// Back from «Никто не отвечает»: the first answer of another server does not move the selection there and back.
+		// The selected server is checked again first (plan), and the selection moves only when that check fails too.
+		fresh := p.freshBackup()
+		if p.state == Silent {
+			if fresh == nil {
+				p.confirmFrom = time.Time{}
+			} else if p.confirmFrom.IsZero() {
+				p.confirmFrom = m.now
+			}
+			if sel.probe != nil || (fresh != nil && sel.lastProbe.Before(p.confirmFrom)) {
+				break
+			}
+		}
+		if s := fresh; s != nil {
 			p.answers()
 			if p.ep != nil {
 				p.ep.failover, p.ep.deep = true, false
@@ -192,6 +211,9 @@ func (p *policy) evaluate() bool {
 	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
 	}
+	if p.state != Silent {
+		p.confirmFrom = time.Time{}
+	}
 	p.flush()
 	p.flushUDP()
 	return p.state != before || p.selected != selected
@@ -215,7 +237,9 @@ func (p *policy) choose(s *server, why Reason) {
 	}
 }
 
-// flush closes the connections of the failed servers once the selected server answered after their failure.
+// flush closes the connections of the failed servers once the selected server answered after their failure, and the
+// failure is sure (server.sureAt): a healthy server on a lossy path that missed two short deadlines keeps its
+// connections, and answers its next check with the whole ProbeTimeout.
 func (p *policy) flush() {
 	sel := p.selected
 	if len(p.pending) == 0 || (sel.state != Working && sel.state != Recovering) {
@@ -223,7 +247,7 @@ func (p *policy) flush() {
 	}
 	var closing []*server
 	for s, failedAt := range p.pending {
-		if s != sel && sel.lastGood.After(failedAt) {
+		if s != sel && sel.lastGood.After(failedAt) && !s.sureAt.Before(failedAt) {
 			closing = append(closing, s)
 		}
 	}
@@ -320,7 +344,12 @@ func (p *policy) freshBackup() *server {
 func (p *policy) better() (*server, Reason) {
 	m, sel := p.m, p.selected
 	if sel.state == Recovering {
-		if s := p.best(p.members, func(s *server) bool { return s.state == Working }, p.choiceOrder); s != nil {
+		// To a server that did not fail since the selected one did, and not to a lower tier: when every server comes back
+		// at once, the one that finishes recovering first would take the selection for a moment.
+		rank := p.rank(sel)
+		if s := p.best(p.members, func(s *server) bool {
+			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt)
+		}, p.choiceOrder); s != nil {
 			return s, ReasonBetter
 		}
 		return nil, ""
@@ -331,7 +360,7 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
+			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
 				s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
@@ -366,8 +395,10 @@ func (p *policy) outstanding() int {
 		return 0
 	}
 	n := 0
-	for s := range p.ep.tried {
-		if s.probe != nil {
+	for s, pr := range p.ep.tried {
+		// A doubtful server is checked again at once (its check from before the doubt is cancelled): that check is the
+		// episode's too.
+		if s.probe != nil && (s.probe == pr || s.state == Doubtful) {
 			n++
 		}
 	}
@@ -389,7 +420,7 @@ func (p *policy) wave(anyPause bool) []*server {
 			if taken == p.m.p.WaveSize {
 				break
 			}
-			if s == sel || (ep != nil && ep.tried[s]) || (!anyPause && !s.retryDue(p.m.now)) {
+			if s == sel || (ep != nil && ep.tried[s] != nil) || (!anyPause && !s.retryDue(p.m.now)) {
 				continue
 			}
 			list = append(list, s)
@@ -416,16 +447,31 @@ func (p *policy) plan(wants []want) []want {
 	case Running:
 		if !now.Before(p.watchAt) {
 			p.watchAt = now.Add(m.p.WatchInterval)
-			for _, s := range append([]*server{p.selected}, p.backups(1)...) {
+			// The best backup of each tier is watched only every SpareInterval: the first wave of «Проверка» checks it
+			// again anyway when the selected server is doubtful.
+			for i, s := range append([]*server{p.selected}, p.backups(1)...) {
+				interval := m.p.WatchInterval
+				if i > 0 {
+					interval = m.p.SpareInterval
+				}
 				// Not again when traffic just confirmed it, or a check of it started within the interval (another
-				// policy's, or a wave's).
-				recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < m.p.WatchInterval }
-				if !recent(s.lastProbe) && !recent(s.lastTraffic) {
+				// policy's, or a wave's). The selected server is then due an interval after that, not a round later.
+				last := s.lastProbe
+				if s.lastTraffic.After(last) {
+					last = s.lastTraffic
+				}
+				if last.IsZero() || now.Sub(last) >= interval {
 					add(s, watch, nil)
+				} else if i == 0 {
+					p.watchAt = last.Add(interval)
 				}
 			}
 		}
 	case Silent:
+		// The check the selection waits for in evaluate.
+		if !p.confirmFrom.IsZero() && p.selected.probe == nil && p.selected.lastProbe.Before(p.confirmFrom) {
+			wants = append(wants, want{server: p.selected, class: urgent})
+		}
 		if !now.Before(p.silentAt) {
 			p.ep = newEpisode(p.selected.failedAt)
 			p.ep.round = true

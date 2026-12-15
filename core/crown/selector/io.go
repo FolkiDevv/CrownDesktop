@@ -62,6 +62,11 @@ type NetworkChanged struct{}
 // NetworkChanged, so it also means the network is available. Send NetworkLost after it when it is not.
 type Woke struct{}
 
+// Recheck: the client asks to check the servers again now («recheck»). It is NetworkChanged, except while every
+// policy is in «Никто не отвечает»: then the next round starts now, within the cap, and the failures stay. The client
+// asks it while nothing answers, and starting every server over would search them all again, past the cap.
+type Recheck struct{}
+
 // PreferTier: the tier Tier (an index of PolicyConfig.Tiers) goes first in Policy, the others follow in their order.
 // The «Авто» watcher sends it: ordinary servers first, or the servers for whitelists first.
 type PreferTier struct {
@@ -78,6 +83,7 @@ func (UDPChecked) event()     {}
 func (NetworkLost) event()    {}
 func (NetworkBack) event()    {}
 func (NetworkChanged) event() {}
+func (Recheck) event()        {}
 func (Woke) event()           {}
 func (PreferTier) event()     {}
 

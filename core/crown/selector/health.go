@@ -60,7 +60,21 @@ type server struct {
 	// (measured) it is the one from before, which only orders the servers.
 	latency  time.Duration
 	measured bool
-	udp      UDP
+	// took is how long its good checks take in this network, smoothed; zero before the first one. It sets the
+	// deadline of its checks (Machine.deadline).
+	took time.Duration
+	// pace is its usual pace: took, except that one answer slower than ProbeTimeoutFactor times it does not move it,
+	// two in a row do (lagging: the last one did not). So when the whole network grows slower, its next answer at the
+	// new pace is not quick either. slowedAt is when two slow answers in a row moved it: the network grew slower.
+	pace     time.Duration
+	lagging  bool
+	slowedAt time.Time
+	// lastQuick is when a check of it last answered within ProbeTimeoutFactor times its pace: the proof that the
+	// network answers as usual. slow: its short check timed out with no such proof from another server, so its next
+	// check gets the whole ProbeTimeout.
+	lastQuick time.Time
+	slow      bool
+	udp       UDP
 	// changedAt is when the state last changed, or a failed server last counted a bad result: a bad result that started
 	// before it says nothing new (a burst of failed dials from one moment is one result).
 	changedAt time.Time
@@ -68,7 +82,8 @@ type server struct {
 	// answer of a connection.
 	lastGood, lastBad, lastTraffic time.Time
 	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works.
-	failedAt time.Time
+	// sureAt is the last bad result that no lost packet explains (result.sure).
+	failedAt, sureAt time.Time
 	// streak is the good results in a row.
 	streak int
 	// pause is the pause before the next check of a failed server; retryAt is when it is due.
@@ -97,6 +112,7 @@ type failure struct {
 	state             ServerState
 	changedAt         time.Time
 	lastBad, failedAt time.Time
+	sureAt            time.Time
 	streak            int
 	pause             time.Duration
 	retryAt           time.Time
@@ -107,7 +123,7 @@ func (s *server) remember(now time.Time, window time.Duration) {
 	if s.before != nil && now.Sub(s.beforeAt) <= window {
 		return
 	}
-	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.streak, s.pause, s.retryAt}
+	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt, s.streak, s.pause, s.retryAt}
 	s.beforeAt = now
 }
 
@@ -118,7 +134,7 @@ func (s *server) takeBack(now time.Time, window time.Duration) bool {
 	if f == nil || now.Sub(s.beforeAt) > window {
 		return false
 	}
-	s.state, s.changedAt, s.lastBad, s.failedAt = f.state, f.changedAt, f.lastBad, f.failedAt
+	s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt = f.state, f.changedAt, f.lastBad, f.failedAt, f.sureAt
 	s.streak, s.pause, s.retryAt = f.streak, f.pause, f.retryAt
 	return true
 }
@@ -127,17 +143,37 @@ func (s *server) takeBack(now time.Time, window time.Duration) bool {
 type result struct {
 	good    bool
 	latency time.Duration // of a good check; zero for traffic
+	took    time.Duration // how long a good check took, from its start to its result; zero for traffic
 	started time.Time
+	// sure: a failure no lost packet explains: a refusal, a check that missed the whole ProbeTimeout, a failed dial. A
+	// missed short deadline may be a lost SYN on a healthy server.
+	sure bool
 }
 
 // record applies r at now and returns the state before. It is the transition table of «Сервер» in ADR 0013.
 func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 	from = s.state
+	s.slow = false
 	if r.good {
 		s.lastGood = now
 		s.streak++
 		s.stalled = false
 		s.before = nil
+		if r.took > 0 {
+			s.took = smooth(s.took, r.took)
+			quick := s.pace > 0 && r.took <= time.Duration(p.ProbeTimeoutFactor)*s.pace
+			if quick {
+				s.lastQuick = now
+			}
+			if quick || s.pace == 0 || s.lagging {
+				if !quick && s.lagging {
+					s.slowedAt = now
+				}
+				s.pace, s.lagging = smooth(s.pace, r.took), false
+			} else {
+				s.lagging = true
+			}
+		}
 		if r.latency > 0 {
 			if !s.measured {
 				s.latency, s.measured = r.latency, true
@@ -163,6 +199,9 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 		return from
 	}
 	s.lastBad = now
+	if r.sure {
+		s.sureAt = now
+	}
 	s.streak = 0
 	switch s.state {
 	case Untested:
@@ -196,6 +235,14 @@ func (s *server) fail(p *Params, now time.Time, pause time.Duration) {
 	s.stalled = false // a failed server waits for its pause
 	s.pause = max(pause, p.RetryPause)
 	s.retryAt = now.Add(s.pause)
+}
+
+// smooth adds d to the smoothed duration avg; the first one sets it.
+func smooth(avg, d time.Duration) time.Duration {
+	if avg == 0 {
+		return d
+	}
+	return (3*avg + d) / 4
 }
 
 // reset forgets this network: a change of the physical network, or a wake from sleep.

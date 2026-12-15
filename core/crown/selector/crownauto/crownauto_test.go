@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"ThroneCore/crown/selector"
+
+	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/group"
@@ -355,5 +358,40 @@ func TestProbesCountResults(t *testing.T) {
 	member := auto.Status().Members[0]
 	if member.Probes != member.Samples || member.Probes == 0 || member.Streak != member.Probes {
 		t.Fatalf("probes %d, samples %d, streak %d", member.Probes, member.Samples, member.Streak)
+	}
+}
+
+// Each check runs within the deadline the model gives it: the whole timeout at first, the server's own deadline once
+// its checks answered (#206).
+func TestChecksRunWithinTheirOwnDeadline(t *testing.T) {
+	b := newTestBox(t, "a", "b")
+	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority", WatchInterval: badoption.Duration(200 * time.Millisecond)})
+	var (
+		access sync.Mutex
+		budget []time.Duration
+	)
+	auto.runner.probe = func(ctx context.Context, link string, detour adapter.Outbound) (time.Duration, error) {
+		if deadline, ok := ctx.Deadline(); ok && detour.Tag() == "a" {
+			access.Lock()
+			budget = append(budget, time.Until(deadline))
+			access.Unlock()
+		}
+		return probe(ctx, link, detour)
+	}
+	b.start()
+	ready(t, auto)
+	params := selector.DefaultParams()
+	eventually(t, "a checked a few times", func() bool {
+		access.Lock()
+		defer access.Unlock()
+		return len(budget) >= 3
+	})
+	access.Lock()
+	defer access.Unlock()
+	if first := budget[0]; first <= params.ProbeTimeoutMin || first > params.ProbeTimeout {
+		t.Fatalf("the first check had %v, want the whole %v", first, params.ProbeTimeout)
+	}
+	if last := budget[len(budget)-1]; last > params.ProbeTimeoutMin {
+		t.Fatalf("a check of a measured server had %v, want %v at most", last, params.ProbeTimeoutMin)
 	}
 }

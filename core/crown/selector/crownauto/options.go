@@ -47,7 +47,7 @@ type Options struct {
 	URL string `json:"url,omitempty"`
 	// Timeout is how long one check may take (selector.Params.ProbeTimeout).
 	Timeout badoption.Duration `json:"timeout,omitempty"`
-	// WatchInterval is how often the selected server and the best backup of each tier are checked.
+	// WatchInterval is how often the selected server is checked (selector.Params.WatchInterval).
 	WatchInterval badoption.Duration `json:"watch_interval,omitempty"`
 	// RefreshInterval is how often every other server is checked, in the background.
 	RefreshInterval badoption.Duration `json:"refresh_interval,omitempty"`
