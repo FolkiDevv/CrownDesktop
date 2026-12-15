@@ -453,6 +453,32 @@ func TestStaleAnswerDoesNotHideAHang(t *testing.T) {
 	}
 }
 
+// Traffic answers through the selected server until it hangs, so its watch is put off and its traffic is reported
+// silent before it fails. The silence still counts once it fails: it is checked at once with the whole time, and its
+// connections close then, not after its pause (#222).
+func TestSilenceBeforeTheFailureStillCounts(t *testing.T) {
+	const onset = time.Minute + 30*ms
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+		"o1": sim.Phases(sim.Answers(80*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+		"o2": sim.Answers(90 * ms),
+	})
+	s.Do(30*sec, func() { s.OpenOn("auto", "o1") })
+	for at := 40 * sec; at < onset; at += 100 * ms {
+		s.At(at, S.ConnAnswered{Server: "o1", Sent: s.Time(at - 50*ms), At: s.Time(at)})
+	}
+	s.At(onset+stallAfter, S.ConnStalled{Server: "o1", Since: s.Time(onset)})
+	s.Run(onset + time.Minute)
+
+	at, _, moved := selectionAt(s, "auto", "o2", onset)
+	closed := closedOn(s, "o1")
+	require(t, s, moved && len(closed) == 1, "moved %v at %v, closed %d", moved, at, len(closed))
+	require(t, s, closed[0].ClosedAt-at <= params.ProbeTimeout+100*ms, "o1's connection closed at %v, %v after the move at %v",
+		closed[0].ClosedAt, closed[0].ClosedAt-at, at)
+}
+
+// stallAfter is the driver's: how long its traffic waits before it reports a silence.
+const stallAfter = 5 * sec
+
 // An answer to what was sent before the network changed, or while there is none, is from the old network: the server
 // stays untested. One to what was sent after the change is a result (#222).
 func TestAnswerFromBeforeTheNetworkIsStale(t *testing.T) {
