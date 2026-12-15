@@ -456,7 +456,8 @@ func (r *runner) startUDPCheck(a selector.CheckUDP, now time.Time) {
 	}()
 }
 
-// watchTraffic reports the silent servers every traffic.every until the runner stops.
+// watchTraffic reports the servers whose traffic got answers and the silent ones every traffic.every until the runner
+// stops.
 func (r *runner) watchTraffic() {
 	ticker := time.NewTicker(r.traffic.every)
 	defer ticker.Stop()
@@ -465,6 +466,9 @@ func (r *runner) watchTraffic() {
 		case <-r.ctx.Done():
 			return
 		case <-ticker.C:
+			for _, a := range r.traffic.answers() {
+				r.handle(a)
+			}
 			for _, st := range r.traffic.stalls() {
 				if !st.again {
 					r.logStall(st.ConnStalled)

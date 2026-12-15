@@ -391,6 +391,68 @@ func TestWatchKeepsItsPaceAfterTraffic(t *testing.T) {
 	}
 }
 
+// The watch is put off from the time the traffic was answered, not from the time the driver reported it (#222).
+func TestWatchIsPutOffFromTheAnswer(t *testing.T) {
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), nil)
+	s.At(22*sec+900*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(22*sec - 50*ms), At: s.Time(22 * sec)})
+	s.Run(40 * sec)
+	var after []time.Duration
+	for _, p := range probesOf(s, "o1") {
+		if p > 22*sec {
+			after = append(after, p)
+		}
+	}
+	require(t, s, len(after) > 0 && after[0] == 22*sec+params.WatchInterval, "o1 checked at %v after the answer", after)
+}
+
+// An answer to what was sent before the selected server's check failed may have come before it hung: it neither makes
+// the doubtful server work again nor puts its failover off (#222). An answer to what was sent after the failed check
+// does: the server works.
+func TestStaleAnswerDoesNotHideAHang(t *testing.T) {
+	const onset = 2*time.Minute + 2*sec
+	for _, stale := range []bool{true, false} {
+		phases := []sim.Phase{{From: onset, Then: sim.Hangs()}}
+		if !stale {
+			// The checks of o1 miss for a while (the check host, not the server), and its traffic is answered meanwhile.
+			phases = append(phases, sim.Phase{From: onset + 8*sec, Then: sim.Answers(80 * ms)})
+		}
+		s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+			"o1": sim.Phases(sim.Answers(80*ms), phases...),
+			"o2": sim.Answers(90 * ms),
+		})
+		injected := false
+		for at := onset; at < onset+20*sec; at += 50 * ms {
+			s.Do(at, func() {
+				if injected || serverNow(s, "o1").State != S.Doubtful {
+					return
+				}
+				injected = true
+				sent := s.Time(onset - 200*ms)
+				if !stale {
+					sent = s.Time(s.Now() - 10*ms)
+				}
+				s.At(s.Now(), S.ConnAnswered{Server: "o1", Sent: sent, At: s.Time(s.Now())})
+				s.Do(s.Now(), func() {
+					want := S.Doubtful
+					if !stale {
+						want = S.Working
+					}
+					require(t, s, serverNow(s, "o1").State == want, "stale %v: o1 %s after the answer", stale, serverNow(s, "o1").State)
+				})
+			})
+		}
+		s.Run(onset + time.Minute)
+		require(t, s, injected, "stale %v: o1 never doubtful", stale)
+		at, _, moved := selectionAt(s, "auto", "o2", onset)
+		if stale {
+			limit := params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 10*ms
+			require(t, s, moved && at-onset <= limit, "on o2 at %v, want within %v of the hang", at, limit)
+		} else {
+			require(t, s, !moved, "moved to o2 at %v though o1's traffic answered", at)
+		}
+	}
+}
+
 // The client asks to check again while nobody answers (the GUI does after 1, 2, 4… minutes of NoAnswer), with 30
 // servers and the copy for whitelists: the request starts a round, within the cap, instead of starting every server
 // over. The cap holds through the outage, and when the network comes back nothing moves and nothing closes.

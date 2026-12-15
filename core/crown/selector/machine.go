@@ -172,8 +172,18 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
-			s.lastTraffic = m.now
-			m.record(s, result{good: true, started: m.now})
+			sent := m.started(e.Sent)
+			if !s.lastBad.IsZero() && !sent.After(s.lastBad) {
+				break
+			}
+			at := m.started(e.At)
+			if at.After(m.now) {
+				at = m.now
+			}
+			if at.After(s.lastTraffic) {
+				s.lastTraffic = at
+			}
+			m.record(s, result{good: true, started: sent})
 		}
 	case ConnStalled:
 		// Traffic of a failed server that was silent already when its checks began to fail, while the failure is not sure

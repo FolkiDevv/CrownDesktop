@@ -29,8 +29,14 @@ type DialFailed struct {
 	TimedOut bool
 }
 
-// ConnAnswered: a connection through Server got its first answer: a good result, with no latency.
-type ConnAnswered struct{ Server string }
+// ConnAnswered: a connection through Server got an answer to what it sent: a good result, with no latency, that puts
+// off the next watch of the server (ADR 0013, «Работа»). Sent is when what was answered was sent: an answer to
+// something sent no later than the last bad result of the server may have come from before the failure, and says
+// nothing. At is when the answer came, the time the watch is put off from. Zero means the time of the event.
+type ConnAnswered struct {
+	Server   string
+	Sent, At time.Time
+}
 
 // ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the same kind
 // (TCP or UDP) of the server (the driver tells a silent server from a silent address). It is no bad result, only a
