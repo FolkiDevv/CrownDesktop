@@ -115,10 +115,13 @@ func (t *traffic) unlinkLocked(tr *track) {
 	t.forgetLocked(s)
 }
 
-// forgetLocked forgets s when it has no connections and no answer to report: a connection that got its answer and
-// closed before answers ran still counts.
+// forgetLocked forgets s when it has no connections, no answer to report and no stall cooldown running: a connection
+// that got its answer and closed before answers ran still counts, and the next connection of a server reported silent
+// keeps its cooldown (scanStalls forgets the server once the cooldown is over).
 func (t *traffic) forgetLocked(s *serverTraffic) {
-	if len(s.conns) == 0 && s.answered.Load() <= s.reportedAnswer && t.servers[s.tag] == s {
+	now := t.now()
+	if len(s.conns) == 0 && s.answered.Load() <= s.reportedAnswer && t.servers[s.tag] == s &&
+		now.Sub(s.reported) >= t.after && now.Sub(s.reportedUDP) >= t.after {
 		delete(t.servers, s.tag)
 	}
 }
@@ -181,6 +184,10 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 	defer t.access.Unlock()
 	var list []stall
 	for _, s := range t.servers {
+		if len(s.conns) == 0 {
+			t.forgetLocked(s)
+			continue
+		}
 		lastTCPRead, lastUDPRead, lastTCPWrite := s.lastTCPRead.Load(), s.lastUDPRead.Load(), s.lastTCPWrite.Load()
 		tcp, udp := stall{again: true}, stall{again: true}
 		for tr := range s.conns {

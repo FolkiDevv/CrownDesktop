@@ -103,6 +103,48 @@ func TestActiveTrafficChecksEarly(t *testing.T) {
 	}
 }
 
+// The cooldown of a server reported silent outlives its connection: short connections one after another must not
+// bring a check every second. The server is forgotten once the cooldown is over.
+func TestStallCooldownOutlivesConnection(t *testing.T) {
+	for _, udp := range []bool{false, true} {
+		now := time.Unix(100, 0)
+		tr := newTraffic(func() time.Time { return now })
+		stalledWait := func() (*track, time.Time) {
+			c := tr.add("s", udp)
+			c.wrote()
+			c.read()
+			start := now
+			c.wrote()
+			now = start.Add(600 * time.Millisecond)
+			c.wrote()
+			now = start.Add(time.Second)
+			return c, start
+		}
+		c, _ := stalledWait()
+		if got := tr.stalls(); len(got) != 1 {
+			t.Fatalf("udp %v: missing first stall: %+v", udp, got)
+		}
+		reported := now
+		tr.answers() // as the runner does before each scan: an answer not yet reported keeps the server anyway
+		tr.remove(c)
+		c, start := stalledWait()
+		if got := tr.stalls(); len(got) != 0 {
+			t.Fatalf("udp %v: a new connection skipped the cooldown: %+v", udp, got)
+		}
+		now = reported.Add(tr.after)
+		if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
+			t.Fatalf("udp %v: no report after the cooldown: %+v", udp, got)
+		}
+		tr.answers()
+		tr.remove(c)
+		now = now.Add(tr.after)
+		tr.stalls()
+		if len(tr.servers) != 0 {
+			t.Fatalf("udp %v: server kept after its cooldown", udp)
+		}
+	}
+}
+
 // An upload can start before the last answer of another tab. Its later writes still
 // show that traffic continued after the next request went unanswered.
 func TestActiveUploadAcrossAnotherTabsReply(t *testing.T) {
