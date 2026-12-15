@@ -105,6 +105,7 @@ func (n *androidNetwork) deliver() {
 	for {
 		n.access.Lock()
 		if len(n.queue) == 0 {
+			n.queue = nil // let a burst's array go
 			n.delivering = false
 			n.access.Unlock()
 			return
