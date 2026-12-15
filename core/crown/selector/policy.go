@@ -50,8 +50,13 @@ type policy struct {
 	// a server that answered after it.
 	preferred   int
 	preferredAt time.Time
-	state       State
-	selected    *server
+	// After a failover, an answer from before the failure cannot win the selection back.
+	// A backup whose check is still in flight can otherwise look steady for two watch intervals.
+	failoverAt time.Time
+	state      State
+	selected   *server
+	// udpTarget is the choice for new UDP flows, recomputed once after each event settles.
+	udpTarget *server
 	// pending are the failed servers whose connections wait to be closed, with the start of their failure. They close
 	// once the selected server has answered after that: the network works, the server does not.
 	pending map[*server]time.Time
@@ -218,7 +223,6 @@ func (p *policy) evaluate() bool {
 		p.confirmFrom = time.Time{}
 	}
 	p.flush()
-	p.flushUDP()
 	return p.state != before || p.selected != selected
 }
 
@@ -267,6 +271,9 @@ func (p *policy) answers() {
 // choose moves the selection to s.
 func (p *policy) choose(s *server, why Reason) {
 	from := p.selected
+	if why == ReasonFailover {
+		p.failoverAt = from.failedAt
+	}
 	p.selected = s
 	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why})
 	if p.tierOf[s] != p.tierOf[from] {
@@ -318,7 +325,7 @@ var udpRank = [...]int{UDPWorks: 0, UDPUnknown: 1, UDPBroken: 2}
 // known broken, the WaveSize of them checked longest ago. Without silent UDP flows nothing is checked sooner: a
 // subscription without UDP costs one UDP check a minute.
 func (p *policy) udpRetry() []*server {
-	if len(p.udpPending) == 0 || p.forUDP().udp != UDPBroken {
+	if len(p.udpPending) == 0 || p.udpTarget.udp != UDPBroken {
 		return nil
 	}
 	now := p.m.now
@@ -351,7 +358,7 @@ func (p *policy) flushUDP() {
 	if len(p.udpPending) == 0 {
 		return
 	}
-	target := p.forUDP()
+	target := p.udpTarget
 	var moving []*server
 	for s := range p.udpPending {
 		switch {
@@ -385,7 +392,7 @@ func (p *policy) better() (*server, Reason) {
 		// at once, the one that finishes recovering first would take the selection for a moment.
 		rank := p.rank(sel)
 		if s := p.best(p.members, func(s *server) bool {
-			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt)
+			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt) && s.lastGood.After(p.failoverAt)
 		}, p.choiceOrder); s != nil {
 			return s, ReasonBetter
 		}
@@ -397,8 +404,8 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
-				s.lastBad.Before(ep.at)
+			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank &&
+				s.lastGood.After(p.failoverAt) && !s.lastGood.Before(ep.at) && s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
 		}
@@ -419,10 +426,10 @@ func (p *policy) better() (*server, Reason) {
 }
 
 // steady: s works without a bad result for Settle, answered within two watch intervals, and after the last change of
-// the preferred tier.
+// the preferred tier and the failure that triggered the last failover.
 func (p *policy) steady(s *server) bool {
 	m := p.m
-	return s.steady(&m.p, m.now) && !s.lastGood.Before(p.preferredAt) &&
+	return s.steady(&m.p, m.now) && s.lastGood.After(p.failoverAt) && !s.lastGood.Before(p.preferredAt) &&
 		!m.now.After(s.lastGood.Add(2*m.p.WatchInterval))
 }
 

@@ -471,7 +471,7 @@ func (r *runner) watchTraffic() {
 			}
 			for _, st := range r.traffic.stalls() {
 				if !st.again {
-					r.logStall(st.ConnStalled)
+					r.logStall(st)
 				}
 				r.handle(st.ConnStalled)
 			}
@@ -480,7 +480,7 @@ func (r *runner) watchTraffic() {
 }
 
 // logStall writes a new silence to the log; a flow that still waits is not written again.
-func (r *runner) logStall(e selector.ConnStalled) {
+func (r *runner) logStall(e stall) {
 	r.access.Lock()
 	var o *Outbound
 	if len(r.outbounds) > 0 {
@@ -488,7 +488,7 @@ func (r *runner) logStall(e selector.ConnStalled) {
 	}
 	r.access.Unlock()
 	if o != nil {
-		o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", r.traffic.after.String(),
+		o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", e.after.String(),
 			map[bool]string{true: " (UDP)", false: ""}[e.UDP])
 	}
 }

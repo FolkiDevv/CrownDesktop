@@ -11,6 +11,99 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 )
 
+func TestActiveTrafficChecksEarly(t *testing.T) {
+	for _, mode := range []string{"tcp", "parallel tcp", "udp"} {
+		t.Run(mode, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			tr := newTraffic(func() time.Time { return now })
+			c := tr.add("s", mode == "udp")
+			next := c
+			if mode == "parallel tcp" {
+				next = tr.add("s", false)
+			}
+			c.wrote()
+			c.read()
+			start := now.Add(2 * time.Second) // a pause between buffered video segments
+			now = start
+			c.wrote()
+			now = start.Add(600 * time.Millisecond)
+			next.wrote()
+			now = start.Add(time.Second - time.Millisecond)
+			if got := tr.stalls(); len(got) != 0 {
+				t.Fatalf("too early: %+v", got)
+			}
+			now = start.Add(time.Second)
+			got := tr.stalls()
+			if len(got) != 1 || got[0].UDP != c.udp || !got[0].Since.Equal(start) || got[0].again {
+				t.Fatalf("missing active stall: %+v", got)
+			}
+			// A second interruption within the normal cooldown cannot cause another probe.
+			next.read()
+			next.wrote()
+			now = now.Add(600 * time.Millisecond)
+			next.wrote()
+			now = now.Add(time.Second)
+			if got := tr.stalls(); len(got) != 0 {
+				t.Fatalf("repeated within cooldown: %+v", got)
+			}
+		})
+	}
+}
+
+func TestActiveStallNeedsContinuedSilenceOfItsProtocol(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	a, b := tr.add("s", false), tr.add("s", false)
+	a.read()
+	a.wrote()
+	now = now.Add(2 * time.Second)
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("one slow request: %+v", got)
+	}
+	b.wrote()
+	now = now.Add(time.Millisecond)
+	b.read()
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("another address is answering: %+v", got)
+	}
+	b.wrote()
+	now = now.Add(stallAfter)
+	if got := tr.stalls(); len(got) != 1 || got[0].UDP {
+		t.Fatalf("ordinary TCP stall: %+v", got)
+	}
+	u := tr.add("s", true)
+	u.read()
+	u.wrote()
+	now = now.Add(time.Second)
+	u.wrote()
+	if got := tr.stalls(); len(got) != 1 || !got[0].UDP {
+		t.Fatalf("TCP cooldown hid stalled UDP: %+v", got)
+	}
+}
+
+// A burst of requests after an idle period still gives the server its normal time to answer.
+func TestTrafficAfterIdleWaitsForNormalCheck(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	tcp, udp := tr.add("s", false), tr.add("s", true)
+	tcp.read()
+	udp.read()
+	now = now.Add(time.Minute)
+	start := now
+	tcp.wrote()
+	udp.wrote()
+	now = start.Add(time.Second)
+	tcp.wrote()
+	udp.wrote()
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("checked an idle server too early: %+v", got)
+	}
+	now = start.Add(stallAfter)
+	if got := tr.stalls(); len(got) != 2 || got[0].UDP || !got[1].UDP {
+		t.Fatalf("expected both protocols to report: %+v", got)
+	}
+}
+
 // Only an answer to what a connection sent is reported, once, with when it was sent and when the server last answered;
 // data that only goes on coming is not (#222).
 func TestTrafficReportsAnswers(t *testing.T) {
