@@ -209,8 +209,8 @@ namespace Crown::Ui {
 
         auto *choice = Servers::ServerChoice::instance();
         connect(choice, &Servers::ServerChoice::changed, this, &ServersPage::updateSelection);
-        connect(choice, &Servers::ServerChoice::runningPickChanged, this, &ServersPage::updateSelection);
-        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &ServersPage::updateSelection);
+        connect(choice, &Servers::ServerChoice::runningPickChanged, this, &ServersPage::updateAutoRow);
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &ServersPage::updateAutoRow);
     }
 
     void ServersPage::showEvent(QShowEvent *event) {
@@ -586,47 +586,48 @@ namespace Crown::Ui {
     }
 
     void ServersPage::updateSelection() {
-        auto *choice = Servers::ServerChoice::instance();
-        const auto current = choice->current();
-        auto *model = ConnectionModel::instance();
-        const bool connected = model->phase() == ConnectionModel::Phase::Protected;
-        const auto target = connected ? model->targetProfile() : nullptr;
-        const auto countryPick = target != nullptr && target->id == choice->countryProfileId() ? choice->runningPick() : nullptr;
-        if (m_autoRow != nullptr) m_autoRow->setSelected(current.kind == Choice::Kind::Auto);
+        const auto choice = Servers::ServerChoice::instance()->current();
+        if (m_autoRow != nullptr) m_autoRow->setSelected(choice.kind == Choice::Kind::Auto);
         for (const auto &ref : std::as_const(m_countryRows)) {
-            const bool selected = current.kind == Choice::Kind::Country && current.groupId == ref.groupId && current.code == ref.code;
+            const bool selected = choice.kind == Choice::Kind::Country && choice.groupId == ref.groupId && choice.code == ref.code;
             ref.row->setSelected(selected);
             const QString name = ref.code.isEmpty() ? tr("Other") : Servers::Countries::Name(ref.code);
-            QString subtitle;
-            if (selected) {
-                subtitle = countryPick != nullptr
-                    ? tr("Now: %1").arg(Servers::CountryFromName::WithoutLeadingFlag(choice->displayName(countryPick)))
-                    : tr("Best server of the country");
-            } else {
-                subtitle = tr("%n server(s)", "", static_cast<int>(ref.members.size()));
-            }
-            ref.row->setTexts(name, subtitle);
+            ref.row->setTexts(name, selected ? tr("Best server of the country") : tr("%n server(s)", "", static_cast<int>(ref.members.size())));
         }
         for (auto it = m_serverRows.cbegin(); it != m_serverRows.cend(); ++it) {
-            it.value()->setSelected(current.kind == Choice::Kind::Server && current.serverId == it.key());
+            it.value()->setSelected(choice.kind == Choice::Kind::Server && choice.serverId == it.key());
         }
         updateAutoRow();
     }
 
     void ServersPage::updateAutoRow() {
-        if (m_autoRow == nullptr) return;
         auto *choice = Servers::ServerChoice::instance();
+        const auto current = choice->current();
         auto *model = ConnectionModel::instance();
-        QString subtitle = tr("The best working server is chosen by itself");
-        if (choice->current().kind == Choice::Kind::Auto && model->phase() == ConnectionModel::Phase::Protected) {
-            const auto target = model->targetProfile();
-            if (target != nullptr && choice->isAutoSelector(target->id)) {
+        const bool connected = model->phase() == ConnectionModel::Phase::Protected;
+        const auto target = connected ? model->targetProfile() : nullptr;
+
+        if (m_autoRow != nullptr) {
+            QString subtitle = tr("The best working server is chosen by itself");
+            if (current.kind == Choice::Kind::Auto && target != nullptr && choice->isAutoSelector(target->id)) {
                 if (const auto pick = choice->runningPick(); pick != nullptr) {
                     subtitle = tr("Now: %1").arg(choice->displayName(pick));
                 }
             }
+            m_autoRow->setTexts(tr("Auto"), subtitle);
         }
-        m_autoRow->setTexts(tr("Auto"), subtitle);
+
+        if (current.kind == Choice::Kind::Country) {
+            const auto key = Servers::CountryRow{current.groupId, current.code, {}}.key();
+            if (const auto it = m_countryRows.constFind(key); it != m_countryRows.constEnd()) {
+                const auto pick = target != nullptr && target->id == choice->countryProfileId() ? choice->runningPick() : nullptr;
+                const QString name = it->code.isEmpty() ? tr("Other") : Servers::Countries::Name(it->code);
+                const QString subtitle = pick != nullptr
+                    ? tr("Now: %1").arg(Servers::CountryFromName::WithoutLeadingFlag(choice->displayName(pick)))
+                    : tr("Best server of the country");
+                it->row->setTexts(name, subtitle);
+            }
+        }
     }
 
     int ServersPage::shownLatency(const Servers::ServerEntry &server) const {
