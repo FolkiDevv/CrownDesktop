@@ -2,6 +2,9 @@ package crownauto
 
 import (
 	"context"
+	"errors"
+	"net"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -684,11 +687,19 @@ func (r *runner) dialed(server string, started time.Time, err error) {
 	stats.streak = 0
 	stats.lastError = err.Error()
 	stats.lastFailure = r.clock()
-	after := r.handleLocked(selector.DialFailed{Server: server, Started: started})
+	after := r.handleLocked(selector.DialFailed{Server: server, Started: started, TimedOut: dialTimedOut(err)})
 	r.access.Unlock()
 	for _, f := range after {
 		f()
 	}
+}
+
+// dialTimedOut: the dial ran out of time (the connect timeout of sing-box, a deadline) instead of being refused or
+// reset. In a stall of the whole path every dial does: such a failure needs a proof from another server (#219).
+func dialTimedOut(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) ||
+		(errors.As(err, &netErr) && netErr.Timeout())
 }
 
 // conns is the set of connections of policy through server.
