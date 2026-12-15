@@ -81,7 +81,8 @@ type server struct {
 	// lastGood and lastBad are the times of the last good and bad results in this network; lastTraffic of the last
 	// answer of a connection.
 	lastGood, lastBad, lastTraffic time.Time
-	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works.
+	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works. A
+	// bad result of a recovering server starts a new failure.
 	// sureAt is the last bad result that neither a lost packet nor a stall of the whole path explains: a refusal
 	// (result.sure), or a miss another server proved.
 	failedAt, sureAt time.Time
