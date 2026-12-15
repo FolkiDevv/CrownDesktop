@@ -52,7 +52,7 @@ func TestPolicyTransitions(t *testing.T) {
 			until:   40 * sec, from: S.Searching, to: S.Running, selected: "o2"},
 		{name: "searching, nobody answers: silent",
 			servers: map[string]sim.Behavior{
-				"o1": hangsFrom(20 * sec), "o2": hangsFrom(20 * sec), "o3": hangsFrom(20 * sec), "w1": hangsFrom(20 * sec)},
+				"o1": refusesFrom(20 * sec), "o2": hangsFrom(20 * sec), "o3": hangsFrom(20 * sec), "w1": hangsFrom(20 * sec)},
 			until: 60 * sec, from: S.Searching, to: S.Silent, selected: "o1"},
 		{name: "silent, a server answers again: running",
 			servers: map[string]sim.Behavior{

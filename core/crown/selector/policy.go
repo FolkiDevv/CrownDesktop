@@ -78,8 +78,10 @@ type policy struct {
 type episode struct {
 	// at is where it started: the failure of the selected server, or the change of the preferred tier. A server
 	// answered in it when its last good result is not before at.
-	at    time.Time
-	tried map[*server]bool
+	at time.Time
+	// tried: the servers checked in it, each with its check; a later check of a tried server (a retry after its pause)
+	// is not the episode's.
+	tried map[*server]*probe
 	// waves counts the waves started; waveAt is when the last one started.
 	waves  int
 	waveAt time.Time
@@ -94,7 +96,7 @@ type episode struct {
 	round bool
 }
 
-func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]bool{}} }
+func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]*probe{}} }
 
 // start puts the policy in Start: the selection is checked again before it counts.
 func (p *policy) start() {
@@ -358,7 +360,7 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
+			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank && !s.lastGood.Before(ep.at) &&
 				s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
@@ -393,8 +395,8 @@ func (p *policy) outstanding() int {
 		return 0
 	}
 	n := 0
-	for s := range p.ep.tried {
-		if s.probe != nil {
+	for s, pr := range p.ep.tried {
+		if s.probe == pr {
 			n++
 		}
 	}
@@ -416,7 +418,7 @@ func (p *policy) wave(anyPause bool) []*server {
 			if taken == p.m.p.WaveSize {
 				break
 			}
-			if s == sel || (ep != nil && ep.tried[s]) || (!anyPause && !s.retryDue(p.m.now)) {
+			if s == sel || (ep != nil && ep.tried[s] != nil) || (!anyPause && !s.retryDue(p.m.now)) {
 				continue
 			}
 			list = append(list, s)

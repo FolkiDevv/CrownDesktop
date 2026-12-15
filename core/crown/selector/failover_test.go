@@ -151,8 +151,8 @@ func TestSlowerWithinTheFloorMovesNothing(t *testing.T) {
 	require(t, s, len(s.Closed()) == 0, "%d connections closed", len(s.Closed()))
 }
 
-// Nobody answers in a big group: once every policy is silent, no minute starts more than SilentChecksPerMinute
-// checks, and every server is still checked within a few minutes.
+// Nobody answers in a big group: every policy is silent within a minute, then no minute starts more than
+// SilentChecksPerMinute checks, and the rounds still check the first tier of each policy.
 func TestNobodyAnswersKeepsUnderTheCap(t *testing.T) {
 	const onset = time.Minute
 	ordinary, whitelist := names("o", 30), names("w", 2)
@@ -180,6 +180,9 @@ func TestNobodyAnswersKeepsUnderTheCap(t *testing.T) {
 		}
 	}
 	require(t, s, quiet > 0, "never silent")
+	// The search tries each server once: the retries of the servers it tried, after their pauses, do not hold it open,
+	// so the cap holds from the second minute (the live s3 with 30 servers: 4 minutes without it).
+	require(t, s, quiet <= onset+time.Minute, "silent only at %v", quiet)
 	starts := probesOfAll(s)
 	for from := quiet; from+time.Minute <= onset+15*time.Minute; from += 5 * sec {
 		n := 0

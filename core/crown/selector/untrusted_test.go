@@ -149,7 +149,7 @@ func TestUpNeedsNoFailureInTheWave(t *testing.T) {
 	steadyServer(m, "o1", now, 100*time.Millisecond, true)
 	h1 := steadyServer(m, "h1", now, 100*time.Millisecond, true)
 	h1.streak = 1
-	p.ep = &episode{at: wave, failover: true, tried: map[*server]bool{h1: true}}
+	p.ep = &episode{at: wave, failover: true, tried: map[*server]*probe{h1: {}}}
 	if s, why := p.better(); s != h1 || why != ReasonUp {
 		t.Fatalf("setup: h1 does not go up: %v %s", s, why)
 	}

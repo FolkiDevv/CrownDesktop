@@ -549,13 +549,13 @@ func (m *Machine) plan() {
 	for _, p := range m.policies {
 		wants = p.plan(wants)
 	}
+	quiet := m.quiet()
 	for _, s := range m.servers {
 		if due, has := m.backgroundDue(s); has && !m.now.Before(due) {
 			wants = append(wants, want{server: s, class: background})
 		}
 	}
 	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
-	quiet := m.quiet()
 	var waved []*episode
 	for _, w := range wants {
 		if w.server.probe == nil {
@@ -570,7 +570,7 @@ func (m *Machine) plan() {
 		}
 		// A check from before the episode says nothing about it: the server stays to be tried.
 		if ep := w.episode; ep != nil && !w.server.probe.started.Before(ep.at) {
-			ep.tried[w.server] = true
+			ep.tried[w.server] = w.server.probe
 			if !slices.Contains(waved, ep) {
 				waved = append(waved, ep)
 			}
@@ -620,6 +620,10 @@ func (m *Machine) backgroundDue(s *server) (time.Time, bool) {
 	}
 	switch s.state {
 	case Down:
+		// While nobody answers, the rounds check the failed servers: their own retries would take the cap from the rounds.
+		if m.quiet() {
+			return time.Time{}, false
+		}
 		return s.retryAt, true
 	case Recovering:
 		return s.lastProbe.Add(m.p.RecoverInterval), true
