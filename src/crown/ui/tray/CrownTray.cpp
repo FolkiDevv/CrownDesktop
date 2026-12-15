@@ -26,7 +26,6 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/servers/Countries.h"
-#include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerChoice.h"
 #include "src/crown/servers/ServerRounds.h"
 #include "src/crown/ui/CrownUi.h"
@@ -88,13 +87,11 @@ namespace {
         ActivateWindow(window);
     }
 
-    // Where a running «Авто» is now: the country of its server, or the server's name; empty while unknown.
-    QString crownTrayAutoPick() {
+    // The server a running managed selector uses now; empty while unknown.
+    QString crownTrayRunningPick() {
         auto *choice = Crown::Servers::ServerChoice::instance();
         const auto pick = choice->runningPick();
-        if (pick == nullptr || pick->outbound == nullptr) return {};
-        const auto country = Crown::Servers::CountryFromName::Resolve(pick->outbound->name, pick->test_country);
-        return country.isEmpty() ? choice->displayName(pick) : Crown::Servers::Countries::Name(country);
+        return pick != nullptr ? choice->displayName(pick) : QString();
     }
 
 }
@@ -256,10 +253,15 @@ namespace Crown::Ui {
         const auto target = ConnectionModel::instance()->targetProfile();
         if (target == nullptr) return {};
         auto *choice = Servers::ServerChoice::instance();
-        // The managed «Авто» (either of the two, #32) is named by the server it runs now, as the home card does.
+        // The managed «Авто» (either of the two, #32) and country selector are named by the server they run now, as the
+        // home card does.
         if (choice->isAutoSelector(target->id)) {
-            const QString pick = crownTrayAutoPick();
+            const QString pick = crownTrayRunningPick();
             if (!pick.isEmpty()) return tr("Auto · %1").arg(pick);
+        }
+        if (target->id == choice->countryProfileId()) {
+            const QString pick = crownTrayRunningPick();
+            if (!pick.isEmpty()) return pick;
         }
         return choice->displayName(target);
     }
@@ -412,9 +414,9 @@ namespace Crown::Ui {
             QString value;
             switch (option.section) {
                 case Section::Auto:
-                    // Connected through «Авто»: where it went.
+                    // Connected through «Авто»: which server it runs now.
                     if (option.selected && ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected) {
-                        value = crownTrayAutoPick();
+                        value = crownTrayRunningPick();
                     }
                     break;
                 case Section::Country:

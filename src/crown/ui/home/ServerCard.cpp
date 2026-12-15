@@ -81,12 +81,12 @@ namespace Crown::Ui {
                 return;
             }
             if (phase == ConnectionModel::Phase::Protected) {
-                if (const auto pick = choice->runningPick(); pick != nullptr && pick->outbound != nullptr) {
-                    const auto country = Servers::CountryFromName::Resolve(pick->outbound->name, pick->test_country);
-                    const auto where = country.isEmpty() ? choice->displayName(pick) : Servers::Countries::Name(country);
+                if (const auto pick = choice->runningPick(); pick != nullptr) {
+                    const auto name = choice->displayName(pick);
                     // A stored ping says nothing once none of the servers answers (#192).
                     const int latency = model->autoExhausted() ? 0 : crownCardLatency(*pick);
-                    setContent(icon, label, tr("Auto · %1").arg(where), latency > 0 ? tr("%1 ms").arg(latency) : choice->displayName(pick));
+                    setContent(icon, label, tr("Auto · %1").arg(name),
+                               latency > 0 ? tr("%1 ms").arg(latency) : tr("The best working server"));
                     return;
                 }
                 setContent(icon, label, tr("Auto"), tr("The best working server"));
@@ -99,20 +99,25 @@ namespace Crown::Ui {
 
         if (countryCard) {
             const auto name = Servers::Countries::Name(current.code);
-            int latency = 0;
             if (phase == ConnectionModel::Phase::Protected) {
-                if (const auto pick = choice->runningPick(); pick != nullptr) latency = crownCardLatency(*pick);
+                if (const auto pick = choice->runningPick(); pick != nullptr) {
+                    const auto pickedName = Servers::CountryFromName::WithoutLeadingFlag(choice->displayName(pick));
+                    // A stored ping says nothing once none of the servers answers (#192).
+                    const int latency = model->autoExhausted() ? 0 : crownCardLatency(*pick);
+                    setContent(icon, label, name,
+                               latency > 0 ? QStringLiteral("%1 · %2").arg(pickedName, tr("%1 ms").arg(latency)) : pickedName);
+                    return;
+                }
             }
             // None of the country's servers answers: no ping, not even the best one stored (#192).
             if (model->autoExhausted()) {
                 setContent(icon, label, name, tr("Best server of the country"));
                 return;
             }
-            if (latency <= 0) {
-                const auto snapshot = Servers::ServerCatalog::Load();
-                if (const auto *row = snapshot.sections.findCountry(current.groupId, current.code); row != nullptr) {
-                    latency = row->bestLatency().value_or(0);
-                }
+            int latency = 0;
+            const auto snapshot = Servers::ServerCatalog::Load();
+            if (const auto *row = snapshot.sections.findCountry(current.groupId, current.code); row != nullptr) {
+                latency = row->bestLatency().value_or(0);
             }
             setContent(icon, label, name,
                        latency > 0 ? tr("Best server of the country · %1 ms").arg(latency) : tr("Best server of the country"));
