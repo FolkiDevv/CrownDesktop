@@ -213,8 +213,9 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 	}
 	s.lastBad = now
 	s.streak = 0
-	if s.state == Untested || s.state == Working {
-		// A new failure: what proved the last one says nothing about it.
+	if s.state == Untested || s.state == Working || s.state == Recovering {
+		// A new failure (a recovering server answered again, so it is one too): what proved the last one says nothing
+		// about it.
 		s.failedAt = now
 		s.missedAt, s.proofAt = time.Time{}, time.Time{}
 	}

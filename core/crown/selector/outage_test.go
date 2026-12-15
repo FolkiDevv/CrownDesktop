@@ -29,16 +29,21 @@ func pathStall(latencies map[string]time.Duration, from, to time.Duration, lost 
 
 // stallTraffic is what the driver reports while the path stalls: the traffic through the servers of conns has had no
 // answer since from (every 5 s, as the driver does), and the dials through the selected server, one every 250 ms, time
-// out after the 5 s connect timeout of sing-box.
+// out after the 5 s connect timeout of sing-box, also after the stall ended. Every other one comes without its start, as
+// the router reports the dials of a nested group.
 func stallTraffic(s *sim.Sim, conns []string, from, to time.Duration) {
 	for at := from + 5*sec; at < to; at += 5 * sec {
 		for _, tag := range conns {
 			s.At(at, S.ConnStalled{Server: tag, Since: s.Time(from)})
 		}
 	}
-	for start := from; start+5*sec <= to; start += 250 * ms {
+	for start, known := from, true; start < to; start, known = start+250*ms, !known {
 		s.Do(start+5*sec, func() {
-			s.At(s.Now(), S.DialFailed{Server: s.M.Selected("auto"), Started: s.Time(start), TimedOut: true})
+			e := S.DialFailed{Server: s.M.Selected("auto"), TimedOut: true}
+			if known {
+				e.Started = s.Time(start)
+			}
+			s.At(s.Now(), e)
 		})
 	}
 }
@@ -110,6 +115,29 @@ func TestHungServerStillClosesItsConnections(t *testing.T) {
 				require(t, s, c.ClosedAt-onset <= limit, "stalls %v, onset %v: closed after %v, want within %v", stalls,
 					onset, c.ClosedAt-onset, limit)
 			}
+		}
+	}
+}
+
+// A server that failed for good, then answers again (recovering) and carries connections, meets a stall of the whole
+// path. Its check with the whole ProbeTimeout misses in it. The proof of its first failure says nothing about this one:
+// its new connections stay.
+func TestRecoveringServerKeepsItsConnectionsInAStall(t *testing.T) {
+	const hang, back, stall = 2 * time.Minute, 2*time.Minute + 30*sec, 2*time.Minute + 50*sec
+	for onset := stall; onset < stall+params.RecoverInterval; onset += 250 * ms {
+		servers := pathStall(map[string]time.Duration{"o2": 90 * ms, "o3": 120 * ms}, onset, onset+9*sec, true)
+		// o1 comes back slower than the others: after the stall the selected o2 answers before o1 does.
+		servers["o1"] = sim.Phases(sim.Answers(80*ms), sim.Phase{From: hang, Then: sim.Hangs()},
+			sim.Phase{From: back, Then: pathStall(map[string]time.Duration{"o1": 300 * ms}, onset, onset+9*sec, true)["o1"]})
+		s := newSim(t, auto(names("o", 3), nil), servers)
+		openOn(s, "auto", hang-10*sec, 2)
+		s.Do(back+5*sec, func() { s.OpenOn("auto", "o1") })
+		s.Run(onset + 2*time.Minute)
+
+		require(t, s, serverNow(s, "o1").State != S.Down, "onset %v: o1 is down at the end", onset)
+		for _, c := range closedOn(s, "o1") {
+			require(t, s, c.Opened < hang, "onset %v: a connection opened on o1 at %v, after its first failure, closed at %v",
+				onset, c.Opened, c.ClosedAt)
 		}
 	}
 }

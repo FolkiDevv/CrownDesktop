@@ -387,7 +387,8 @@ async def control(reader, writer):
                 secs, wait = float(q.get("s", "")), float(q.get("wait", "30"))
             except ValueError:
                 secs = wait = -1
-            if not chosen or secs < 0 or wait < 0 or new not in ("lost", "late") or (on and on not in SERVERS):
+            if not chosen or not (0 <= secs < 3600) or not (0 <= wait < 3600) or new not in ("lost", "late") \
+                    or (on and on not in SERVERS):
                 body, status = {"error": "srv, s, wait, new or on"}, 400
             else:
                 stall(chosen, secs, on, wait, new == "lost")
