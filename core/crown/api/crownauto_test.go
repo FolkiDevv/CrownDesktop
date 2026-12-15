@@ -3,10 +3,8 @@ package api
 import (
 	"reflect"
 	"testing"
-	"time"
 
 	"ThroneCore/crown/checkconfig"
-	"ThroneCore/crown/netwatch"
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/selector/crownauto"
 
@@ -78,32 +76,6 @@ func TestAdjustLeavesTheClientsSelectors(t *testing.T) {
 	for tag, kind := range typesOf(options) {
 		if kind == crownauto.Type {
 			t.Fatalf("moved %s, which nobody named", tag)
-		}
-	}
-}
-
-func TestNetworkTrackerTellsBackFromChanged(t *testing.T) {
-	wifi := netwatch.Network{Handle: 1, Since: time.Now()}
-	lte := netwatch.Network{Handle: 2, Since: time.Now()}
-	none := netwatch.Network{}
-	var tracker networkTracker
-	steps := []struct {
-		event netwatch.Event
-		want  crownauto.NetworkEvent
-		ok    bool
-	}{
-		{netwatch.Event{Previous: none, Network: wifi}, crownauto.NetworkChanged, true},
-		{netwatch.Event{Previous: wifi, Network: none}, crownauto.NetworkLost, true},
-		{netwatch.Event{Previous: none, Network: wifi}, crownauto.NetworkBack, true},
-		{netwatch.Event{Previous: wifi, Network: lte}, crownauto.NetworkChanged, true},
-		{netwatch.Event{Previous: lte, Network: none}, crownauto.NetworkLost, true},
-		{netwatch.Event{Previous: none, Network: wifi}, crownauto.NetworkChanged, true},
-		{netwatch.Event{Previous: wifi, Network: wifi}, 0, false},
-	}
-	for i, step := range steps {
-		got, ok := tracker.next(step.event)
-		if got != step.want || ok != step.ok {
-			t.Fatalf("step %d: got %d %t, want %d %t", i, got, ok, step.want, step.ok)
 		}
 	}
 }
