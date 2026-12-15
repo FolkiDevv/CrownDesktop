@@ -11,6 +11,59 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 )
 
+func (t *traffic) stalls() []stall {
+	stalls, _ := t.scanStalls()
+	return stalls
+}
+
+// A tab opened just after a scan need not wait for the following whole second.
+// The extra look must recheck the evidence, including replies to other tabs.
+func TestActiveTrafficBetweenScans(t *testing.T) {
+	for _, outcome := range []string{"hang", "answered", "closed", "single"} {
+		t.Run(outcome, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			tr := newTraffic(func() time.Time { return now })
+			a, b := tr.add("s", false), tr.add("s", false)
+			a.read()
+			now = now.Add(200 * time.Millisecond)
+			start := now
+			a.wrote()
+			now = start.Add(400 * time.Millisecond)
+			got, delay := tr.scanStalls()
+			if len(got) != 0 || delay != 600*time.Millisecond {
+				t.Fatalf("premature report or late scan: %v, %v", got, delay)
+			}
+			now = start.Add(800 * time.Millisecond)
+			if outcome != "single" {
+				b.wrote()
+			}
+			if outcome == "answered" {
+				b.read()
+			}
+			if outcome == "closed" {
+				tr.remove(a)
+			}
+			now = start.Add(time.Second)
+			got = tr.stalls()
+			if outcome == "hang" {
+				if len(got) != 1 || !got[0].Since.Equal(start) {
+					t.Fatalf("missed the active wait: %v", got)
+				}
+			} else if len(got) != 0 {
+				t.Fatalf("unexpected report: %v", got)
+			}
+			now = start.Add(1600 * time.Millisecond)
+			want := tr.every
+			if outcome == "closed" {
+				want = 200 * time.Millisecond // the second tab is still waiting
+			}
+			if got, delay := tr.scanStalls(); len(got) != 0 || delay != want {
+				t.Fatalf("repeat report or unnecessary wake: %v, %v", got, delay)
+			}
+		})
+	}
+}
+
 func TestActiveTrafficChecksEarly(t *testing.T) {
 	for _, mode := range []string{"tcp", "parallel tcp", "udp"} {
 		t.Run(mode, func(t *testing.T) {

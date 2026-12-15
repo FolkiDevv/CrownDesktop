@@ -456,25 +456,34 @@ func (r *runner) startUDPCheck(a selector.CheckUDP, now time.Time) {
 	}()
 }
 
-// watchTraffic reports the servers whose traffic got answers and the silent ones every traffic.every until the runner
-// stops.
+// Keep the regular scan even when a pending request merits one extra look
+// between ticks. A write just after that look must not delay the next scan.
 func (r *runner) watchTraffic() {
 	ticker := time.NewTicker(r.traffic.every)
 	defer ticker.Stop()
+	var early <-chan time.Time
 	for {
+		regular := false
 		select {
 		case <-r.ctx.Done():
 			return
 		case <-ticker.C:
-			for _, a := range r.traffic.answers() {
-				r.handle(a)
+			regular = true
+		case <-early:
+		}
+		early = nil
+		for _, a := range r.traffic.answers() {
+			r.handle(a)
+		}
+		stalls, next := r.traffic.scanStalls()
+		if regular && next < r.traffic.every {
+			early = time.After(next)
+		}
+		for _, st := range stalls {
+			if !st.again {
+				r.logStall(st.ConnStalled)
 			}
-			for _, st := range r.traffic.stalls() {
-				if !st.again {
-					r.logStall(st.ConnStalled)
-				}
-				r.handle(st.ConnStalled)
-			}
+			r.handle(st.ConnStalled)
 		}
 	}
 }

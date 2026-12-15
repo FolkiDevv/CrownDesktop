@@ -170,10 +170,13 @@ func (tr *track) read() {
 	}
 }
 
+// scanStalls also returns when a recently active connection could first reach the
+// fast threshold. A later write on another tab may qualify it between scans.
 // Each protocol has its own cooldown: a slow TCP request must not delay a newly stalled UDP stream.
 // A fast report only brings the check forward. It never shortens the cooldown or proves a failure.
-func (t *traffic) stalls() []stall {
+func (t *traffic) scanStalls() ([]stall, time.Duration) {
 	now := t.now()
+	next := t.every
 	t.access.Lock()
 	defer t.access.Unlock()
 	var list []stall
@@ -194,14 +197,20 @@ func (t *traffic) stalls() []stall {
 			if answered > w || (!reported.IsZero() && now.Sub(reported) < t.after) {
 				continue
 			}
+			since := time.Unix(0, w)
+			waited := now.Sub(since)
 			after := t.after
 			// A browser may pause between video segments. Keep the last reply relevant for
 			// the normal stall window, but require continued requests during the silence.
-			if answered != 0 && w-answered <= int64(t.after) && sent-w >= int64(activeStallAfter/2) {
-				after = min(after, activeStallAfter)
+			if answered != 0 && w-answered <= int64(t.after) && t.after > activeStallAfter {
+				if waited < activeStallAfter {
+					next = min(next, activeStallAfter-waited)
+				}
+				if sent-w >= int64(activeStallAfter/2) {
+					after = activeStallAfter
+				}
 			}
-			since := time.Unix(0, w)
-			if now.Sub(since) < after {
+			if waited < after {
 				continue
 			}
 			repeat := w == tr.reported
@@ -224,7 +233,7 @@ func (t *traffic) stalls() []stall {
 		}
 	}
 	slices.SortStableFunc(list, func(a, b stall) int { return strings.Compare(a.Server, b.Server) })
-	return list
+	return list, next
 }
 
 // answers are the servers whose TCP connections got an answer to what they sent since the last call, at most one per
