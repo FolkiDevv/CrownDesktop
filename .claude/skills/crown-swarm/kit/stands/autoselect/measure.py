@@ -18,6 +18,8 @@ Scenarios (issue #203):
   s7  idle for --duration (600 s)
   s8  the VM's network adapter goes down for 5 s and comes back
   s9  the server of a long UDP stream drops UDP (relay mode noudp), its TCP works (#207)
+  s10 the path to every server stalls for 5, 9 and 15 s (--stalls), starting with a check of the selected server;
+      long TCP connections and a new one every 2 s on the selection (#219)
 s1-s3 and s7 run with traffic and without (--variant). Results: <out>/<scenario>-<variant>.json after every run,
 <out>/summary.md at the end of each scenario.
 """
@@ -41,6 +43,12 @@ ap.add_argument("--switch-re", default=r"auto-selector\[(?P<group>[^\]]+)\]: aut
                                        r"(?P<src>\S+) -> (?P<dst>\S+) \((?P<why>[^)]*)\)")
 ap.add_argument("--group", default="proxy", help="tag of the measured auto-select group in the log")
 ap.add_argument("--netdown-re", default=r"local network is down")
+ap.add_argument("--close-re", default=r"auto-selector: closing the connections of (?P<srv>\S+)",
+                help="Crown's log line of connections it closes on a server (crown-auto-selector)")
+ap.add_argument("--stalls", default="5,9,15", help="s10: stall lengths in seconds, comma separated")
+ap.add_argument("--stall-new", default="lost", choices=["lost", "late"],
+                help="s10: what opens during the stall never answers (lost) or answers when it ends (late)")
+ap.add_argument("--after", type=int, default=60, help="s10: seconds watched after the stall ends")
 ap.add_argument("--settle", type=int, default=300, help="max seconds to get back onto an ordinary server")
 ap.add_argument("--reconnect", default="stuck", choices=["stuck", "each", "never"],
                 help="Disconnect/Connect Crown through crown_ui.py: when it stays off the ordinary servers for "
@@ -55,6 +63,7 @@ PROXY = (A.proxy.split(":")[0], int(A.proxy.split(":")[1]))
 TARGET = (A.target.split(":")[0], int(A.target.split(":")[1]))
 SWITCH = re.compile(A.switch_re)
 NETDOWN = re.compile(A.netdown_re)
+CLOSE = re.compile(A.close_re)
 os.makedirs(A.out, exist_ok=True)
 PROGRESS = open(os.path.join(A.out, "progress.log"), "a", encoding="utf-8", buffering=1)
 
@@ -100,7 +109,7 @@ class CrownLog:
     def __init__(self):
         self.path = A.crown_log
         self.pos = os.path.getsize(self.path) if os.path.exists(self.path) else 0
-        self.switches, self.netdown = [], []
+        self.switches, self.netdown, self.closes = [], [], []
         self.lock = threading.Lock()
         self.rest = b""
         threading.Thread(target=self.loop, daemon=True).start()
@@ -136,6 +145,9 @@ class CrownLog:
                     self.switches.append(dict(t=t, **s.groupdict()))
                 if NETDOWN.search(line):
                     self.netdown.append(t)
+                c = CLOSE.search(line)
+                if c:
+                    self.closes.append(dict(t=t, **c.groupdict()))
 
     def tcp_switches(self, t0, t1, group=A.group):
         with self.lock:
@@ -145,6 +157,11 @@ class CrownLog:
     def netdowns(self, t0, t1):
         with self.lock:
             return len([t for t in self.netdown if t0 <= t <= t1])
+
+    def closed_on(self, t0, t1):
+        """The servers whose connections Crown closed between t0 and t1, in order (all groups: the line has none)."""
+        with self.lock:
+            return [c.get("srv", "?") for c in self.closes if t0 <= c["t"] <= t1]
 
 
 def autotune_lines():
@@ -945,7 +962,72 @@ def s9():
     save("s9", runs, summarize("s9", "the server of a long UDP stream drops UDP, its TCP works", rows))
 
 
-SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8, "s9": s9}
+def stall_events(t0, phase):
+    return [e for e in relay(f"/events?since={t0}") if e["ev"] == "stall" and e["phase"] == phase]
+
+
+def s10():
+    """The path to every server stalls for each of --stalls seconds, starting with a check of the selected server (#219):
+    the relay holds what the open connections send, and what opens in the stall gets no answer (--stall-new)."""
+    lengths = [float(x) for x in A.stalls.split(",") if x]
+    runs = []
+    for secs in lengths:
+        for k in range(A.runs):
+            run = dict(run=k + 1, stall_s=secs)
+
+            def body():
+                sel = settle()
+                tr = Traffic(longs=2, every=2.0)  # two long connections on the selection, a new one every 2 s
+                time.sleep(3)
+                t_arm = time.time()
+                relay(f"/stall?srv=all&s={secs:g}&on={sel}&wait=30&new={A.stall_new}")
+                try:
+                    started = []
+                    while time.time() < t_arm + 40 and not started:
+                        time.sleep(0.5)
+                        started = stall_events(t_arm, "start")
+                    if not started:
+                        raise RuntimeError("the stall did not start")
+                    t0 = started[0]["t"]
+                    while time.time() < t0 + secs + A.after:
+                        time.sleep(0.5)
+                finally:
+                    relay("/stall?srv=all&s=0")
+                end = time.time()
+                sw = LOG.tcp_switches(t0, end)
+                closed = LOG.closed_on(t0, end)
+                run.update(selected=sel, longs_on=[l.code for l in tr.longs], started_by=started[0].get("by"),
+                           long_dropped=sum(1 for l in tr.longs if l.dropped),
+                           long_dropped_after_s=[round(l.dropped - t0, 1) for l in tr.longs if l.dropped],
+                           long_alive_at_end=sum(1 for l in tr.longs if not l.dropped and end - l.last < 3),
+                           closed_by_crown=closed, closed_selected=sum(1 for c in closed if c == sel),
+                           switches=len(sw), switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
+                           first_switch_s=round(sw[0]["t"] - t0, 3) if sw else None,
+                           probes_in_stall=accepts(t0, t0 + secs, "probe"),
+                           new_conn_ok_after=bool(tr.first_ok_after(t0 + secs + 1)),
+                           reconnected_before=RECONNECTED[-1] if RECONNECTED else False)
+                return run
+            r = guarded(k, body)
+            runs.append({**run, **r})
+            say("s10", json.dumps(runs[-1], ensure_ascii=False))
+            save("s10", runs, {})
+    rows = {}
+    for secs in lengths:
+        done = [r for r in runs if r["stall_s"] == secs and "error" not in r]
+        p = f"stall {secs:g} s: "
+        rows[p + "runs done (started by a probe of the selected server)"] = (
+            f"{len(done)} of {len([r for r in runs if r['stall_s'] == secs])} "
+            f"({sum(1 for r in done if r['started_by'] == 'probe')})")
+        rows[p + "runs with a long TCP connection dropped by Crown"] = str(sum(1 for r in done if r["long_dropped"]))
+        rows[p + "runs where Crown closed connections (log)"] = str(sum(1 for r in done if r["closed_by_crown"]))
+        rows[p + "long TCP connections alive at the end, of 2"] = stats([r["long_alive_at_end"] for r in done])
+        rows[p + "selection changes"] = stats([r["switches"] for r in done])
+        rows[p + "a new connection works after the stall (runs)"] = str(sum(1 for r in done if r["new_conn_ok_after"]))
+    save("s10", runs, summarize("s10", f"the path to every server stalls ({A.stalls} s, new connections "
+                                       f"{A.stall_new}) during a check of the selected server", rows))
+
+
+SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8, "s9": s9, "s10": s10}
 
 
 def main():

@@ -14,13 +14,23 @@ server's shadowsocks backend on 127.0.0.1. Each server has a mode:
 - blip: the next n new TCP connections are reset after their first bytes, then the mode is ok again (a short
         refusal: one failed connection attempt).
 
+Apart from the modes, the path to servers can stall for some seconds (#219): a stall of the whole path or of the check
+host, which every server's traffic goes through. Nothing passes meanwhile: the data of the open TCP connections waits
+and goes on when the stall ends (TCP resends it), UDP is dropped. A TCP connection that opens during the stall is lost
+(new=lost: it never gets an answer, as a request whose packets are resent too late) or waits like the others
+(new=late). With on=<code> the stall is armed and starts when that server accepts its next probe (Crown's check): a
+stall during a check of the selected server. It starts anyway after wait seconds (default 30).
+
 It also serves each server's echo on 127.0.0.1 (TCP and UDP): a TCP line "<id> ..." gets "<code> <id>"; a UDP
 datagram "<id>" gets "<code> <id>". The stand's sing-box routes port 7777 of any address there, per server.
 
 Control, on 127.0.0.1:18099 (plain HTTP GET, JSON answers):
   /mode?srv=<S01,W02|ordinary|wl|all>&m=<ok|hang|down|refuse|blip|noudp>[&n=1]   set a mode
+  /stall?srv=<S01,W02|ordinary|wl|all>&s=<seconds>[&on=<code>][&wait=30][&new=lost|late]
+                                                                   stall the path for s seconds (s=0 ends one)
   /state                                                           modes, counters, open connections
-  /events?since=<unix time>                                        events after a time (accept, close, mode, udp)
+  /events?since=<unix time>                                        events after a time (accept, close, mode, udp,
+                                                                   stall: phase armed, start, end)
 
 Every event also goes to relay.log (one JSON object a line). An accepted connection is classified by the size of
 its first bytes: "client" when it is at least CLIENT_FIRST bytes (the measurement client opens with a 1000-byte
@@ -98,7 +108,7 @@ class Udp(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         srv = self.srv
-        if srv.mode in ("hang", "down", "noudp"):
+        if srv.mode in ("hang", "down", "noudp") or srv.stalled:
             srv.udp_drop += 1
             return
         srv.udp_in += 1
@@ -117,7 +127,7 @@ class Udp(asyncio.DatagramProtocol):
 
         class Back(asyncio.DatagramProtocol):
             def datagram_received(self, data, _):
-                if outer.srv.mode in ("hang", "down", "noudp"):
+                if outer.srv.mode in ("hang", "down", "noudp") or outer.srv.stalled:
                     outer.srv.udp_drop += 1
                     return
                 outer.srv.udp_out += 1
@@ -137,6 +147,10 @@ class Server:
         self.port, self.backend, self.echo = s["port"], s["backend"], s["echo"]
         self.mode = "ok"
         self.blip_left = 0
+        # A stall of the path (STALL): resume is set when it ends; lost: connections opened in it never answer.
+        self.stalled = False
+        self.stall_lost = True
+        self.resume = None
         self.listener = None
         self.udp = None
         self.conns = set()
@@ -195,11 +209,18 @@ class Server:
             return
         first = await self.classify(conn, reader)
         self.accepts[conn.kind] += 1
+        if conn.kind == "probe" and STALL.get("on") == self.code:
+            start_stall()  # armed: this check of the server is sent into the stall
+        stalled = self.stalled
         emit(ev="accept", srv=self.code, cid=conn.id, mode=mode, kind=conn.kind, first=conn.first,
-             frozen=conn.frozen)
+             frozen=conn.frozen, stalled=stalled or None)
         conn.up += len(first)
         if conn.closed:  # reset by "down" while its first bytes were awaited
             return
+        if stalled and self.stall_lost:
+            conn.frozen = True  # its packets are resent too late: it never gets an answer
+        elif stalled:
+            await self.resume.wait()
         if conn.frozen or self.mode in ("hang", "down"):
             conn.frozen = True
             await self.drain(conn, reader)
@@ -235,6 +256,10 @@ class Server:
                     break
                 if conn.frozen:
                     continue
+                if conn.srv.stalled:
+                    await conn.srv.resume.wait()  # the path stalls: the data goes on when it ends
+                    if conn.frozen or conn.closed:
+                        continue
                 if upstream:
                     conn.up += len(data)
                 else:
@@ -257,10 +282,53 @@ class Server:
     def state(self):
         return {"name": self.name, "group": self.group, "mode": self.mode, "open": len(self.conns),
                 "accepts": dict(self.accepts), "udp_in": self.udp_in, "udp_out": self.udp_out,
-                "udp_drop": self.udp_drop}
+                "udp_drop": self.udp_drop, "stalled": self.stalled}
 
 
 SERVERS = {s["code"]: Server(s) for s in cfg["servers"]}
+
+# The stall armed or in force: its servers, seconds, new=lost, the server whose probe starts it (on), and the timers.
+STALL = {}
+
+
+def stall(chosen, secs, on=None, wait=30.0, lost=True):
+    """Arms a stall of chosen for secs (on: at the next probe of that server, wait at most) or starts it now."""
+    end_stall("replaced")
+    if secs <= 0:
+        return
+    STALL.update(servers=chosen, secs=secs, lost=lost, on=on)
+    if on:
+        STALL["timer"] = asyncio.get_running_loop().call_later(wait, start_stall, "wait")
+        emit(ev="stall", phase="armed", srv=",".join(s.code for s in chosen), s=secs, on=on, new="lost" if lost else "late")
+    else:
+        start_stall("now")
+
+
+def start_stall(by="probe"):
+    if not STALL or STALL.get("started"):
+        return
+    if STALL.get("timer"):
+        STALL["timer"].cancel()
+    STALL.update(started=True, on=None)
+    for s in STALL["servers"]:
+        s.stalled, s.stall_lost, s.resume = True, STALL["lost"], asyncio.Event()
+    STALL["timer"] = asyncio.get_running_loop().call_later(STALL["secs"], end_stall, "time")
+    emit(ev="stall", phase="start", srv=",".join(s.code for s in STALL["servers"]), s=STALL["secs"], by=by,
+         new="lost" if STALL["lost"] else "late")
+
+
+def end_stall(by):
+    if not STALL:
+        return
+    if STALL.get("timer"):
+        STALL["timer"].cancel()
+    started, servers = STALL.get("started"), STALL["servers"]
+    STALL.clear()
+    for s in servers:
+        if s.stalled:
+            s.stalled = False
+            s.resume.set()
+    emit(ev="stall", phase="end" if started else "disarmed", srv=",".join(s.code for s in servers), by=by)
 
 
 def pick(who):
@@ -311,6 +379,19 @@ async def control(reader, writer):
                 for s in chosen:
                     await s.set_mode(mode, int(q.get("n", "1")))
                 body, status = {"ok": [s.code for s in chosen], "mode": mode}, 200
+        elif url.path == "/stall":
+            chosen = pick(q.get("srv", "all"))
+            on = q.get("on") or None
+            new = q.get("new", "lost")
+            try:
+                secs, wait = float(q.get("s", "")), float(q.get("wait", "30"))
+            except ValueError:
+                secs = wait = -1
+            if not chosen or secs < 0 or wait < 0 or new not in ("lost", "late") or (on and on not in SERVERS):
+                body, status = {"error": "srv, s, wait, new or on"}, 400
+            else:
+                stall(chosen, secs, on, wait, new == "lost")
+                body, status = {"ok": [s.code for s in chosen], "s": secs, "on": on, "new": new}, 200
         elif url.path == "/state":
             body, status = {"t": time.time(), "servers": {c: s.state() for c, s in SERVERS.items()}}, 200
         elif url.path == "/events":

@@ -48,7 +48,11 @@ The servers are sing-box shadowsocks on `127.0.0.1` (`ordinary.json`, `wl.json`)
 ports and relays to them. Its modes per server: `ok`; `hang` (accepts and stays silent, open connections go silent
 too: a server blocked by whitelists); `down` (port closed, open connections reset: the server process died);
 `refuse` (port closed, open connections go on); `noudp` (TCP relays, UDP is dropped: a server whose UDP is blocked);
-`blip` (the next n connections are reset). Control:
+`blip` (the next n connections are reset). Apart from the modes, `/stall?srv=all&s=9&on=S01` stalls the path to the
+servers for 9 s (#219), starting when S01 accepts its next probe (Crown's check), or after `wait` (30 s): the data of the
+open connections waits and goes on after it, UDP is dropped, and a connection opened in the stall never gets an answer
+(`new=lost`; `new=late` answers it when the stall ends). Every check goes through the relay, so this is also a stall
+of the path to the check host. `s=0` ends a stall. Control:
 `http://127.0.0.1:18099/mode?srv=S01&m=hang`, `/state`, `/events?since=<unix time>`; every accept and close goes
 to `relay.log`, marked `probe` (Crown's URL test) or `client` (the measurement client opens with 1000 bytes).
 Port 7777 of any address through a server reaches that server's echo, which answers with the server's code
@@ -97,6 +101,7 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 | `s7` | idle, `--duration` | probes per minute |
 | `s8` | the VM's adapter off for 5 s | time from the address back to a working connection |
 | `s9` | the server of a UDP stream drops UDP (`noudp`), its TCP works | the UDP gap; new UDP flows on that server; long TCP dropped; TCP selection changes |
+| `s10` | the path to every server stalls for 5, 9 and 15 s (`--stalls`), starting with a check of the selected server; 2 long TCP and a new connection every 2 s | long TCP dropped by Crown; connections Crown closed (`--close-re`, the line of `crown-auto-selector`); selection changes; a new connection after the stall |
 
 `s1`-`s3` and `s7` run with background traffic and without (`--variant traffic|idle|both`).
 
@@ -112,6 +117,10 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
   come back with the address.
 - **s5 waits for the return to the ordinary tier** within `--settle`. The current type takes 79-413 s for it, so
   give s5 `--settle 600`, or most of its runs end in "did not come back".
+- **s10 shows what a stall of the whole path does** (#219), which the stand otherwise meets only by chance (a 9 s
+  stall of the check host in s7 of #206, s5 of #207). `--runs` counts per stall length: `--runs 5` takes about 25 minutes. Before
+  #219 the healthy selected server lost its connections when its check sent into the stall missed and the backups
+  checked after it answered.
 - **Do not edit `run.sh` while it runs**: bash reads the script as it goes, and a rewrite breaks the run at its
   copy-back step. The data stays in `C:\testvm\measure-out\<stamp>` in the VM; copy it out with `vm-copy -FromGuest`.
 
