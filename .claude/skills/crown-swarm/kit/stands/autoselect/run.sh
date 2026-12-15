@@ -6,7 +6,7 @@
 # Crown is connected through «Авто» with the stand's subscription (STANDS.md). The run goes on in the VM's user
 # session, so a lost host shell does not stop it; this script polls every 30 s until it is done.
 set -euo pipefail
-scen=${1:?scenarios: s1..s8, comma separated, or all}
+scen=${1:?scenarios: s1..s11, comma separated, or all (all leaves out s10)}
 out=${2:?results folder on the host}
 shift 2
 T=$(cd "$(dirname "$0")/../../testvm" && pwd)
