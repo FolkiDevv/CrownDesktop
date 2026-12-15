@@ -43,7 +43,8 @@ ap.add_argument("--switch-re", default=r"auto-selector\[(?P<group>[^\]]+)\]: aut
                                        r"(?P<src>\S+) -> (?P<dst>\S+) \((?P<why>[^)]*)\)")
 ap.add_argument("--group", default="proxy", help="tag of the measured auto-select group in the log")
 ap.add_argument("--netdown-re", default=r"local network is down")
-ap.add_argument("--close-re", default=r"auto-selector: closing the connections of (?P<srv>\S+)",
+ap.add_argument("--close-re", default=r"auto-selector\[(?P<group>[^\]]+)\]: auto-selector: "
+                                      r"closing the connections of (?P<srv>\S+)",
                 help="Crown's log line of connections it closes on a server (crown-auto-selector)")
 ap.add_argument("--stalls", default="5,9,15", help="s11: stall lengths in seconds, comma separated")
 ap.add_argument("--stall-new", default="lost", choices=["lost", "late"],
@@ -158,10 +159,11 @@ class CrownLog:
         with self.lock:
             return len([t for t in self.netdown if t0 <= t <= t1])
 
-    def closed_on(self, t0, t1):
-        """The servers whose connections Crown closed between t0 and t1, in order (all groups: the line has none)."""
+    def closed_on(self, t0, t1, group=A.group):
+        """The servers whose connections the group closed between t0 and t1, in order (a pool may be in both groups)."""
         with self.lock:
-            return [c.get("srv", "?") for c in self.closes if t0 <= c["t"] <= t1]
+            return [c.get("srv", "?") for c in self.closes
+                    if t0 <= c["t"] <= t1 and (group is None or c.get("group", group) == group)]
 
 
 def autotune_lines():
@@ -997,7 +999,7 @@ def s11():
                 sw = LOG.tcp_switches(t0, end)
                 closed = LOG.closed_on(t0, end)
                 # the log names pools (pool-0-0), not stand codes (S01): the closes that matter are of the servers
-                # the client group's TCP selection left; the whitelist group closes its own pools too
+                # the client group's TCP selection left
                 left = {s["src"] for s in sw}
                 run.update(selected=sel, longs_on=[l.code for l in tr.longs], started_by=started[0].get("by"),
                            long_dropped=sum(1 for l in tr.longs if l.dropped),
