@@ -559,7 +559,9 @@ func (m *Machine) plan() {
 	var waved []*episode
 	for _, w := range wants {
 		if w.server.probe == nil {
-			if quiet && !m.underCap() {
+			// While nobody answers, the background checks (the retries of the failed servers) take half the cap at most:
+			// the rest is for the rounds, which check the selected server and the first servers of each tier.
+			if quiet && (!m.underCap() || (w.class == background && 2*len(m.starts) >= m.p.SilentChecksPerMinute)) {
 				m.capped = true
 				continue
 			}
@@ -620,10 +622,6 @@ func (m *Machine) backgroundDue(s *server) (time.Time, bool) {
 	}
 	switch s.state {
 	case Down:
-		// While nobody answers, the rounds check the failed servers: their own retries would take the cap from the rounds.
-		if m.quiet() {
-			return time.Time{}, false
-		}
 		return s.retryAt, true
 	case Recovering:
 		return s.lastProbe.Add(m.p.RecoverInterval), true

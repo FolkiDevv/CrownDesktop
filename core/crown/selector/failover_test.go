@@ -199,6 +199,24 @@ func TestNobodyAnswersKeepsUnderTheCap(t *testing.T) {
 	require(t, s, len(w1) > 0 && w1[len(w1)-1] > onset+10*time.Minute, "w1 last checked at %v", w1)
 }
 
+// Nobody answers in a big tier, then one server outside the first of the tier answers again (a block of some addresses
+// only): the retries of the failed servers, within their half of the cap, still find it. The rounds alone check the
+// same first servers of the tier every time.
+func TestNobodyAnswersThenOneServerFarDownTheTier(t *testing.T) {
+	const down, back = time.Minute, 6 * time.Minute
+	ordinary := names("o", 30)
+	servers := map[string]sim.Behavior{}
+	for _, tag := range ordinary {
+		servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: down, Then: sim.Hangs()})
+	}
+	servers["o10"] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: down, Then: sim.Hangs()},
+		sim.Phase{From: back, Then: sim.Answers(100 * ms)})
+	s := newSim(t, S.Config{Policies: []S.PolicyConfig{{Tag: "auto", Tiers: [][]string{ordinary}}}}, servers)
+	s.Run(back + params.RetryPauseMax + time.Minute)
+
+	require(t, s, s.M.Selected("auto") == "o10", "selected %s, o10 checked at %v", s.M.Selected("auto"), probesOf(s, "o10"))
+}
+
 // probesOfAll are the times every check started.
 func probesOfAll(s *sim.Sim) []time.Duration {
 	var list []time.Duration

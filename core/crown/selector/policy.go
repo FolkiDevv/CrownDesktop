@@ -396,7 +396,9 @@ func (p *policy) outstanding() int {
 	}
 	n := 0
 	for s, pr := range p.ep.tried {
-		if s.probe == pr {
+		// A doubtful server is checked again at once (its check from before the doubt is cancelled): that check is the
+		// episode's too.
+		if s.probe != nil && (s.probe == pr || s.state == Doubtful) {
 			n++
 		}
 	}
