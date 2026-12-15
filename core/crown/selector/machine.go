@@ -550,10 +550,17 @@ func (m *Machine) plan() {
 		wants = p.plan(wants)
 	}
 	quiet := m.quiet()
+	var due []*server
 	for _, s := range m.servers {
-		if due, has := m.backgroundDue(s); has && !m.now.Before(due) {
-			wants = append(wants, want{server: s, class: background})
+		if at, has := m.backgroundDue(s); has && !m.now.Before(at) {
+			due = append(due, s)
 		}
+	}
+	// The server checked longest ago first (never checked: before all): when the slots or the cap hold some back, the
+	// servers at the head of the list do not take every free one.
+	slices.SortStableFunc(due, func(a, b *server) int { return a.lastProbe.Compare(b.lastProbe) })
+	for _, s := range due {
+		wants = append(wants, want{server: s, class: background})
 	}
 	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
 	var waved []*episode
