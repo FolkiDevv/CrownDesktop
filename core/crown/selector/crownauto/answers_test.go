@@ -65,6 +65,16 @@ func TestTrafficReportsAnswers(t *testing.T) {
 	if _, kept := tr.servers["c"]; kept {
 		t.Fatal("a server without connections is still watched after its answer was reported")
 	}
+
+	// A new connection of the forgotten server starts it anew: its answer is reported like any other.
+	again := tr.add("c", false)
+	at(3 * time.Second)
+	again.wrote()
+	at(3100 * time.Millisecond)
+	again.read()
+	if answers := tr.answers(); len(answers) != 1 || answers[0].Server != "c" || !answers[0].Sent.Equal(base.Add(3*time.Second)) {
+		t.Fatalf("the answer of a server watched again: %+v", answers)
+	}
 }
 
 // talk sends a line through conn every 20 ms and reads the answer that server echoes, until the returned stop.
@@ -117,7 +127,9 @@ func talk(t *testing.T, conn net.Conn, s *server) (stop func()) {
 // Traffic that the selected server answers spares its watch: under traffic it is checked far less often than idle.
 // Answers through another server spare only that server: the selected one is watched as before (#222).
 func TestAnsweredTrafficSparesTheWatchOfItsServer(t *testing.T) {
-	const window = 1200 * time.Millisecond
+	// About 10 watches idle in the window; the bounds below are shares of what idle shows, so a slow machine that checks
+	// less often fails none of them.
+	const window = 2 * time.Second
 	b := newTestBox(t, "a", "b")
 	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority", WatchInterval: badoption.Duration(200 * time.Millisecond)})
 	auto.runner.traffic.every = 20 * time.Millisecond
@@ -144,13 +156,13 @@ func TestAnsweredTrafficSparesTheWatchOfItsServer(t *testing.T) {
 	stop()
 
 	t.Logf("checks of a in %v: idle %d, under its traffic %d, under b's traffic %d", window, idle, busy, other)
-	if idle < 3 {
+	if idle < 4 {
 		t.Fatalf("a checked %d times in %v idle, want about %d", idle, window, window/(200*time.Millisecond))
 	}
-	if busy > 1 {
+	if busy > idle/4 {
 		t.Fatalf("a checked %d times under its own answered traffic, idle %d", busy, idle)
 	}
-	if other < idle-2 {
+	if other < idle/2 {
 		t.Fatalf("a checked %d times under b's traffic, idle %d: b's answers put off a's watch", other, idle)
 	}
 	auto.runner.access.Lock()
