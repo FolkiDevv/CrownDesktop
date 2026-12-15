@@ -11,6 +11,214 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 )
 
+func (t *traffic) stalls() []stall {
+	stalls, _ := t.scanStalls()
+	return stalls
+}
+
+// A tab opened just after a scan need not wait for the following whole second.
+// The extra look must recheck the evidence, including replies to other tabs.
+func TestActiveTrafficBetweenScans(t *testing.T) {
+	for _, outcome := range []string{"hang", "answered", "closed", "single"} {
+		t.Run(outcome, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			tr := newTraffic(func() time.Time { return now })
+			a, b := tr.add("s", false), tr.add("s", false)
+			a.read()
+			now = now.Add(200 * time.Millisecond)
+			start := now
+			a.wrote()
+			now = start.Add(400 * time.Millisecond)
+			got, delay := tr.scanStalls()
+			if len(got) != 0 || delay != 600*time.Millisecond {
+				t.Fatalf("premature report or late scan: %v, %v", got, delay)
+			}
+			now = start.Add(800 * time.Millisecond)
+			if outcome != "single" {
+				b.wrote()
+			}
+			if outcome == "answered" {
+				b.read()
+			}
+			if outcome == "closed" {
+				tr.remove(a)
+			}
+			now = start.Add(time.Second)
+			got = tr.stalls()
+			if outcome == "hang" {
+				if len(got) != 1 || !got[0].Since.Equal(start) {
+					t.Fatalf("missed the active wait: %v", got)
+				}
+			} else if len(got) != 0 {
+				t.Fatalf("unexpected report: %v", got)
+			}
+			now = start.Add(1600 * time.Millisecond)
+			want := tr.every
+			if outcome == "closed" {
+				want = 200 * time.Millisecond // the second tab is still waiting
+			}
+			if got, delay := tr.scanStalls(); len(got) != 0 || delay != want {
+				t.Fatalf("repeat report or unnecessary wake: %v, %v", got, delay)
+			}
+		})
+	}
+}
+
+func TestActiveTrafficChecksEarly(t *testing.T) {
+	for _, mode := range []string{"tcp", "parallel tcp", "udp"} {
+		t.Run(mode, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			tr := newTraffic(func() time.Time { return now })
+			c := tr.add("s", mode == "udp")
+			next := c
+			if mode == "parallel tcp" {
+				next = tr.add("s", false)
+			}
+			c.wrote()
+			c.read()
+			start := now.Add(2 * time.Second) // a pause between buffered video segments
+			now = start
+			c.wrote()
+			now = start.Add(600 * time.Millisecond)
+			next.wrote()
+			now = start.Add(time.Second - time.Millisecond)
+			if got := tr.stalls(); len(got) != 0 {
+				t.Fatalf("too early: %+v", got)
+			}
+			now = start.Add(time.Second)
+			got := tr.stalls()
+			if len(got) != 1 || got[0].UDP != c.udp || !got[0].Since.Equal(start) || got[0].again {
+				t.Fatalf("missing active stall: %+v", got)
+			}
+			// A second interruption within the normal cooldown cannot cause another probe.
+			next.read()
+			next.wrote()
+			now = now.Add(600 * time.Millisecond)
+			next.wrote()
+			now = now.Add(time.Second)
+			if got := tr.stalls(); len(got) != 0 {
+				t.Fatalf("repeated within cooldown: %+v", got)
+			}
+		})
+	}
+}
+
+// The cooldown of a server reported silent outlives its connection: short connections one after another must not
+// bring a check every second. The server is forgotten once the cooldown is over.
+func TestStallCooldownOutlivesConnection(t *testing.T) {
+	for _, udp := range []bool{false, true} {
+		now := time.Unix(100, 0)
+		tr := newTraffic(func() time.Time { return now })
+		stalledWait := func() (*track, time.Time) {
+			c := tr.add("s", udp)
+			c.wrote()
+			c.read()
+			start := now
+			c.wrote()
+			now = start.Add(600 * time.Millisecond)
+			c.wrote()
+			now = start.Add(time.Second)
+			return c, start
+		}
+		c, _ := stalledWait()
+		if got := tr.stalls(); len(got) != 1 {
+			t.Fatalf("udp %v: missing first stall: %+v", udp, got)
+		}
+		reported := now
+		tr.answers() // as the runner does before each scan: an answer not yet reported keeps the server anyway
+		tr.remove(c)
+		c, start := stalledWait()
+		if got := tr.stalls(); len(got) != 0 {
+			t.Fatalf("udp %v: a new connection skipped the cooldown: %+v", udp, got)
+		}
+		now = reported.Add(tr.after)
+		if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
+			t.Fatalf("udp %v: no report after the cooldown: %+v", udp, got)
+		}
+		tr.answers()
+		tr.remove(c)
+		now = now.Add(tr.after)
+		tr.stalls()
+		if len(tr.servers) != 0 {
+			t.Fatalf("udp %v: server kept after its cooldown", udp)
+		}
+	}
+}
+
+// An upload can start before the last answer of another tab. Its later writes still
+// show that traffic continued after the next request went unanswered.
+func TestActiveUploadAcrossAnotherTabsReply(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	upload, tab := tr.add("s", false), tr.add("s", false)
+	upload.wrote()
+	now = now.Add(time.Second)
+	tab.read()
+	now = now.Add(time.Millisecond)
+	start := now
+	tab.wrote()
+	now = start.Add(600 * time.Millisecond)
+	upload.wrote()
+	now = start.Add(time.Second)
+	if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
+		t.Fatalf("missed the new wait during the upload: %+v", got)
+	}
+}
+
+func TestActiveStallNeedsContinuedSilenceOfItsProtocol(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	a, b := tr.add("s", false), tr.add("s", false)
+	a.read()
+	a.wrote()
+	now = now.Add(2 * time.Second)
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("one slow request: %+v", got)
+	}
+	b.wrote()
+	now = now.Add(time.Millisecond)
+	b.read()
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("another address is answering: %+v", got)
+	}
+	b.wrote()
+	now = now.Add(stallAfter)
+	if got := tr.stalls(); len(got) != 1 || got[0].UDP {
+		t.Fatalf("ordinary TCP stall: %+v", got)
+	}
+	u := tr.add("s", true)
+	u.read()
+	u.wrote()
+	now = now.Add(time.Second)
+	u.wrote()
+	if got := tr.stalls(); len(got) != 1 || !got[0].UDP {
+		t.Fatalf("TCP cooldown hid stalled UDP: %+v", got)
+	}
+}
+
+// A burst of requests after an idle period still gives the server its normal time to answer.
+func TestTrafficAfterIdleWaitsForNormalCheck(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	tcp, udp := tr.add("s", false), tr.add("s", true)
+	tcp.read()
+	udp.read()
+	now = now.Add(time.Minute)
+	start := now
+	tcp.wrote()
+	udp.wrote()
+	now = start.Add(time.Second)
+	tcp.wrote()
+	udp.wrote()
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("checked an idle server too early: %+v", got)
+	}
+	now = start.Add(stallAfter)
+	if got := tr.stalls(); len(got) != 2 || got[0].UDP || !got[1].UDP {
+		t.Fatalf("expected both protocols to report: %+v", got)
+	}
+}
+
 // Only an answer to what a connection sent is reported, once, with when it was sent and when the server last answered;
 // data that only goes on coming is not (#222).
 func TestTrafficReportsAnswers(t *testing.T) {

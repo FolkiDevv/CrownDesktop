@@ -482,6 +482,38 @@ func TestSilenceBeforeTheFailureStillCounts(t *testing.T) {
 // stallAfter is the driver's: how long its traffic waits before it reports a silence.
 const stallAfter = 5 * sec
 
+// At worst the next scan sees the active stream after two seconds. Even with the watch postponed
+// by the last answer, a measured, fast server then has time for both checks within five seconds.
+func TestActiveHangChecksEarlyAndStillConfirms(t *testing.T) {
+	const onset = 62 * sec
+	ordinary := names("o", 3)
+	for _, allOrdinary := range []bool{false, true} {
+		servers := map[string]sim.Behavior{}
+		for _, tag := range ordinary {
+			if tag == "o1" || allOrdinary {
+				servers[tag] = sim.Phases(sim.Answers(80*ms), sim.Phase{From: onset, Then: sim.Hangs()})
+			}
+		}
+		target := "o2"
+		if allOrdinary {
+			target = "w1"
+		}
+		s := newSim(t, auto(ordinary, names("w", 2)), servers)
+		openOn(s, "auto", onset-sec, 1)
+		s.At(onset-50*ms, S.ConnAnswered{Server: "o1"})
+		s.At(onset+2*sec, S.ConnStalled{Server: "o1", Since: s.Time(onset)})
+		s.Run(onset + 10*sec)
+		at, why, ok := selectionAt(s, "auto", target, onset)
+		require(t, s, ok && why == S.ReasonFailover && at-onset <= 4500*ms,
+			"failover to %s at +%v", target, at-onset)
+		require(t, s, checkingAt(s, onset) == onset+3*sec && at-checkingAt(s, onset) >= params.ConfirmTimeoutMin,
+			"selection changed before the confirming check")
+		require(t, s, len(s.Selections("auto")) == 1, "extra switches: %v", s.Selections("auto"))
+		closed := closedOn(s, "o1")
+		require(t, s, len(closed) == 1 && closed[0].ClosedAt == at+params.ProbeTimeout, "missing full confirmation")
+	}
+}
+
 // An answer to what was sent before the network changed, or while there is none, is from the old network: the server
 // stays untested. One to what was sent after the change is a result (#222).
 func TestAnswerFromBeforeTheNetworkIsStale(t *testing.T) {

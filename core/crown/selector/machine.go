@@ -139,6 +139,7 @@ func New(cfg Config) (*Machine, error) {
 			p.selected = p.best(p.members, func(*server) bool { return true }, p.order)
 		}
 		p.start()
+		p.udpTarget = p.selected
 		m.policies = append(m.policies, p)
 		m.byPolicy[p.tag] = p
 	}
@@ -348,7 +349,7 @@ func (m *Machine) Fallback(policy string, exclude ...string) string {
 // one when there is none.
 func (m *Machine) ForUDP(policy string) string {
 	if p := m.byPolicy[policy]; p != nil {
-		return p.forUDP().tag
+		return p.udpTarget.tag
 	}
 	return ""
 }
@@ -468,9 +469,13 @@ func (m *Machine) expire() {
 
 // udpDue is when the UDP of s is to be checked, and whether it is to be: at once after a silent UDP flow or while the
 // server for UDP of a policy has an unknown UDP; every UDPInterval for the server for UDP of a policy, and for a selected
-// server whose UDP is broken. Only a working or recovering server is checked, one UDP check of it at a time.
+// server whose UDP is broken. A stalled stream also gets a check while TCP is being confirmed: otherwise
+// missing a watch just before the stall delays UDP until the full TCP failure is proven.
 func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, bool) {
-	if !s.udpCheck.IsZero() || (s.state != Working && s.state != Recovering) {
+	if !s.udpCheck.IsZero() {
+		return time.Time{}, false
+	}
+	if s.state != Working && s.state != Recovering && !(s.state == Doubtful && s.udpWanted) {
 		return time.Time{}, false
 	}
 	if s.udpWanted {
@@ -482,13 +487,11 @@ func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, boo
 			due, has = t, true
 		}
 	}
-	for _, p := range m.policies {
-		switch {
-		case p.forUDP() == s && s.udp == UDPUnknown:
+	if s.watchUDP {
+		if s.udp == UDPUnknown {
 			return m.now, true
-		case p.forUDP() == s || (p.selected == s && s.udp == UDPBroken):
-			at(s.udpAt.Add(m.p.UDPInterval))
 		}
+		at(s.udpAt.Add(m.p.UDPInterval))
 	}
 	// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
 	// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
@@ -502,12 +505,15 @@ func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, boo
 // UDPRecheck), taken once before the checks start: a check moves its server to the end of the list, and the next one
 // must not take its place in the same pass.
 func (m *Machine) udpRetry() map[*server][]*policy {
-	retry := map[*server][]*policy{}
+	var retry map[*server][]*policy
 	for _, p := range m.policies {
 		if m.now.Before(p.udpRetryAt) {
 			continue
 		}
 		for _, s := range p.udpRetry() {
+			if retry == nil {
+				retry = make(map[*server][]*policy)
+			}
 			retry[s] = append(retry[s], p)
 		}
 	}
@@ -564,7 +570,18 @@ func (m *Machine) settle() {
 			break
 		}
 	}
+	// Choosing a UDP backup can scan the whole group. Do it once for both the checks and Next,
+	// after any TCP selection changes, instead of repeating it for each server in udpDue.
+	for _, s := range m.servers {
+		s.watchUDP = false
+	}
 	for _, p := range m.policies {
+		p.udpTarget = p.forUDP()
+		p.udpTarget.watchUDP = true
+		p.selected.watchUDP = true
+		if !m.down {
+			p.flushUDP()
+		}
 		p.watchTiers()
 	}
 	m.plan()
@@ -743,13 +760,15 @@ func (m *Machine) emit(a Action) { m.out = append(m.out, a) }
 // one, so a network that grew slower as a whole is not taken for dead servers and their checks still answer. A doubtful
 // server whose short check timed out without proof that the network answers (slow) gets ProbeTimeout too, and so does
 // a server that last answered before the network grew slower (Machine.slowedAt): its took is from before. A check
-// of a doubtful server, and an urgent one, gets at least ConfirmTimeoutMin.
+// of a doubtful server and the urgent backups get at least ConfirmTimeoutMin. Silence brings the first
+// watch forward, with the same deadline it would have had on its regular timer.
 func (m *Machine) deadline(s *server, c class) time.Duration {
 	if s.took <= 0 || s.slow || s.lastGood.Before(m.slowedAt) || (s.state != Working && s.state != Doubtful) {
 		return m.p.ProbeTimeout
 	}
 	floor := m.p.ProbeTimeoutMin
-	if c == urgent || s.state == Doubtful {
+	earlyWatch := s.stalled && m.selectedByAny(s)
+	if s.state == Doubtful || (c == urgent && !earlyWatch) {
 		floor = m.p.ConfirmTimeoutMin
 	}
 	return min(max(time.Duration(m.p.ProbeTimeoutFactor)*s.took, floor), m.p.ProbeTimeout)

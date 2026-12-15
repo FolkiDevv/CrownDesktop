@@ -150,6 +150,23 @@ func TestHungServerUDPFlowMoves(t *testing.T) {
 	require(t, s, s.M.Selected("auto") == "o2", "selected %s", s.M.Selected("auto"))
 }
 
+// Even when a watch just missed, UDP can be checked in parallel with TCP confirmation.
+func TestActiveUDPStallOverlappingWatch(t *testing.T) {
+	for onset := 60 * sec; onset < 65*sec; onset += 250 * ms {
+		hang := func() sim.Behavior {
+			return sim.Phases(sim.Answers(100*ms), sim.Phase{From: onset, Then: sim.Hangs()})
+		}
+		s := newSim(t, auto(names("o", 3), names("w", 2)), map[string]sim.Behavior{"o1": hang()})
+		s.SetUDP("o1", hang())
+		var flow *sim.Conn
+		s.Do(onset-sec, func() { flow = s.OpenUDP("auto") })
+		s.At(onset+2*sec, S.ConnStalled{Server: "o1", UDP: true, Since: s.Time(onset)})
+		s.Run(onset + 12*sec)
+		require(t, s, !flow.Closed && len(flow.Moves) == 1 && flow.Moves[0]-onset <= 5*sec,
+			"onset %v: moved at %v, closed %v", onset, flow.Moves, flow.Closed)
+	}
+}
+
 // A stall says nothing new after a result of the server since the silence began: no extra check.
 func TestStallAfterAResultChecksNothing(t *testing.T) {
 	s := newSim(t, auto(names("o", 3), []string{"w1"}), nil)
