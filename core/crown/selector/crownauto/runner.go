@@ -477,7 +477,8 @@ func (r *runner) watchTraffic() {
 		}
 		stalls, next := r.traffic.scanStalls()
 		if regular && next < r.traffic.every {
-			early = time.After(next)
+			// A step of the clock late rather than a hair early: an early look would leave the wait to the next tick.
+			early = time.After(next + clockStep)
 		}
 		for _, st := range stalls {
 			if !st.again {

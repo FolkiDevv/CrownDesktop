@@ -27,6 +27,9 @@ const (
 	// A recently responsive server that keeps receiving requests is worth checking before the next watch.
 	// An isolated slow request still gets the usual stallAfter.
 	activeStallAfter = time.Second
+	// clockStep is one step of the wall clock the waits are stamped with: on Windows it moves in steps of up to
+	// 15.6 ms, so a look timed to the exact threshold may still see the wait a step short of it.
+	clockStep = 16 * time.Millisecond
 	// stallAgain is how often a UDP flow that still waits is reported again: the model checks the backups' UDP sooner
 	// only while a flow proves it waits (selector.Params.UDPInterval), and a flow with nowhere to go waits for long.
 	stallAgain = 30 * time.Second
