@@ -50,6 +50,7 @@ func TestTrafficTellsASilentServerFromASilentAddress(t *testing.T) {
 	// A UDP flow of another server; a closed connection is not watched.
 	u := tr.add("b", true)
 	u.wrote()
+	tr.answers() // as the runner's scan does: a server is kept until its answers are reported
 	tr.remove(a1)
 	tr.remove(a2)
 	at(20*time.Second + stallAfter)

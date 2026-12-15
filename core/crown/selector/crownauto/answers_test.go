@@ -39,13 +39,19 @@ func TestTrafficReportsAnswers(t *testing.T) {
 		t.Fatalf("the same answer reported twice: %+v", answers)
 	}
 
-	// Two answers between the calls are one report, of the latest; a flow of another server reports its own.
+	// Two answers between the calls are one report, of the latest. A UDP flow's answer is no result of its server (its
+	// check is TCP); a short connection of another server that got its answer and closed before the call still counts,
+	// and its server is forgotten once that is reported.
 	u := tr.add("b", true)
+	short := tr.add("c", false)
 	at(2 * time.Second)
 	c.wrote()
 	u.wrote()
+	short.wrote()
 	at(2100 * time.Millisecond)
 	c.read()
+	short.read()
+	tr.remove(short)
 	at(2500 * time.Millisecond)
 	c.wrote()
 	at(2600 * time.Millisecond)
@@ -53,8 +59,11 @@ func TestTrafficReportsAnswers(t *testing.T) {
 	u.read()
 	answers := tr.answers()
 	if len(answers) != 2 || answers[0].Server != "a" || !answers[0].Sent.Equal(base.Add(2500*time.Millisecond)) ||
-		answers[1].Server != "b" || !answers[1].Sent.Equal(base.Add(2*time.Second)) {
+		answers[1].Server != "c" || !answers[1].Sent.Equal(base.Add(2*time.Second)) {
 		t.Fatalf("answers %+v", answers)
+	}
+	if _, kept := tr.servers["c"]; kept {
+		t.Fatal("a server without connections is still watched after its answer was reported")
 	}
 }
 

@@ -453,6 +453,33 @@ func TestStaleAnswerDoesNotHideAHang(t *testing.T) {
 	}
 }
 
+// An answer to what was sent before the network changed, or while there is none, is from the old network: the server
+// stays untested. One to what was sent after the change is a result (#222).
+func TestAnswerFromBeforeTheNetworkIsStale(t *testing.T) {
+	const change = time.Minute
+	servers := map[string]sim.Behavior{}
+	for _, tag := range []string{"o1", "o2", "o3", "w1"} {
+		servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: change, Then: sim.Hangs()})
+	}
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), servers)
+	s.At(change, S.NetworkChanged{})
+	s.At(change+200*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change - sec), At: s.Time(change + 100*ms)})
+	s.Do(change+200*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Untested, "o1 %s after an answer from before the change", serverNow(s, "o1").State)
+	})
+	s.At(change+300*ms, S.NetworkLost{})
+	s.At(change+400*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change + 350*ms)})
+	s.Do(change+400*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Untested, "o1 %s after an answer without a network", serverNow(s, "o1").State)
+	})
+	s.At(change+500*ms, S.NetworkBack{})
+	s.At(change+700*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change + 600*ms)})
+	s.Do(change+700*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Working, "o1 %s after an answer in the new network", serverNow(s, "o1").State)
+	})
+	s.Run(change + 2*sec)
+}
+
 // The client asks to check again while nobody answers (the GUI does after 1, 2, 4… minutes of NoAnswer), with 30
 // servers and the copy for whitelists: the request starts a round, within the cap, instead of starting every server
 // over. The cap holds through the outage, and when the network comes back nothing moves and nothing closes.

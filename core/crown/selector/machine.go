@@ -172,8 +172,10 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
+			// An answer to what was sent while there was no network, before it came back or changed, or no later than the
+			// last bad result of the server may have come from before them: it says nothing.
 			sent := m.started(e.Sent)
-			if !s.lastBad.IsZero() && !sent.After(s.lastBad) {
+			if !m.countsBad(sent) || (!s.lastBad.IsZero() && !sent.After(s.lastBad)) {
 				break
 			}
 			at := m.started(e.At)

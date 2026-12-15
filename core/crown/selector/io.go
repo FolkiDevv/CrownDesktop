@@ -31,8 +31,9 @@ type DialFailed struct {
 
 // ConnAnswered: a connection through Server got an answer to what it sent: a good result, with no latency, that puts
 // off the next watch of the server (ADR 0013, «Работа»). Sent is when what was answered was sent: an answer to
-// something sent no later than the last bad result of the server may have come from before the failure, and says
-// nothing. At is when the answer came, the time the watch is put off from. Zero means the time of the event.
+// something sent no later than the last bad result of the server, before the network came back or changed, or while
+// there is none, may have come from before them, and says nothing. At is when the answer came, the time the watch is
+// put off from. Zero means the time of the event.
 type ConnAnswered struct {
 	Server   string
 	Sent, At time.Time
