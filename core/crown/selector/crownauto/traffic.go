@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,9 @@ const (
 // while another of its server gets answers is a silent address, not a silent server: nothing is reported. TCP and UDP
 // count apart: a connection waits on the answers of its own kind, since a server (or the network on the way) can carry
 // one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
+//
+// An answer to what a TCP connection sent is a good result of its server (selector.ConnAnswered, reported by answers):
+// it puts off the server's next watch, so traffic that answers spares the checks (#222).
 type traffic struct {
 	now func() time.Time
 	// after is stallAfter, every is scanEvery, again is stallAgain: tests shorten them.
@@ -45,11 +49,14 @@ type traffic struct {
 type serverTraffic struct {
 	tag string
 	// lastTCPRead and lastUDPRead are the times (unix nanoseconds) of the last answer on a TCP connection and on a UDP
-	// flow of the server.
-	lastTCPRead, lastUDPRead atomic.Int64
-	// Under traffic.access: the open connections, and when the server was last reported silent.
-	conns    map[*track]struct{}
-	reported time.Time
+	// flow of the server. answered is when the latest wait of a TCP connection that an answer ended began: when what was
+	// answered was sent.
+	lastTCPRead, lastUDPRead, answered atomic.Int64
+	// Under traffic.access: the open connections, when the server was last reported silent, and the answered already
+	// reported.
+	conns          map[*track]struct{}
+	reported       time.Time
+	reportedAnswer int64
 }
 
 // track is one connection.
@@ -90,7 +97,7 @@ func (t *traffic) serverLocked(tag string) *serverTraffic {
 	return s
 }
 
-// remove stops watching tr; the server is forgotten with its last connection.
+// remove stops watching tr; the server is forgotten with its last connection, once its answers are reported.
 func (t *traffic) remove(tr *track) {
 	t.access.Lock()
 	t.unlinkLocked(tr)
@@ -100,7 +107,13 @@ func (t *traffic) remove(tr *track) {
 func (t *traffic) unlinkLocked(tr *track) {
 	s := tr.server.Load()
 	delete(s.conns, tr)
-	if len(s.conns) == 0 && t.servers[s.tag] == s {
+	t.forgetLocked(s)
+}
+
+// forgetLocked forgets s when it has no connections and no answer to report: a connection that got its answer and
+// closed before answers ran still counts.
+func (t *traffic) forgetLocked(s *serverTraffic) {
+	if len(s.conns) == 0 && s.answered.Load() <= s.reportedAnswer && t.servers[s.tag] == s {
 		delete(t.servers, s.tag)
 	}
 }
@@ -133,12 +146,20 @@ func (tr *track) wrote() {
 // read: an answer came.
 func (tr *track) read() {
 	now := tr.t.now().UnixNano()
-	tr.waitSince.Store(0)
+	w := tr.waitSince.Swap(0)
 	s := tr.server.Load()
 	if tr.udp {
 		s.lastUDPRead.Store(now)
-	} else {
-		s.lastTCPRead.Store(now)
+		return
+	}
+	s.lastTCPRead.Store(now)
+	// Only TCP answers are results of the server: its health is what its check (TCP) finds, its UDP has a flag of its
+	// own.
+	for w != 0 {
+		last := s.answered.Load()
+		if last >= w || s.answered.CompareAndSwap(last, w) {
+			break
+		}
 	}
 }
 
@@ -201,6 +222,26 @@ func (t *traffic) stalls() []stall {
 		}
 		return 0
 	})
+	return list
+}
+
+// answers are the servers whose TCP connections got an answer to what they sent since the last call, at most one per
+// server (selector.ConnAnswered): Sent is when the latest answered wait began, At the last TCP answer of the server.
+func (t *traffic) answers() []selector.ConnAnswered {
+	t.access.Lock()
+	defer t.access.Unlock()
+	var list []selector.ConnAnswered
+	for _, s := range t.servers {
+		sent := s.answered.Load()
+		if sent <= s.reportedAnswer {
+			continue
+		}
+		s.reportedAnswer = sent
+		at := max(s.lastTCPRead.Load(), sent)
+		list = append(list, selector.ConnAnswered{Server: s.tag, Sent: time.Unix(0, sent), At: time.Unix(0, at)})
+		t.forgetLocked(s)
+	}
+	slices.SortFunc(list, func(a, b selector.ConnAnswered) int { return strings.Compare(a.Server, b.Server) })
 	return list
 }
 
@@ -293,8 +334,14 @@ func (f *udpFlow) ReadFrom(p []byte) (int, net.Addr, error) {
 		if err != nil && f.replaced(gen) {
 			continue
 		}
+		// An answer of the connection a move replaced is the old server's: it says nothing of the new one. Under
+		// f.access, so no move slips in between.
 		if err == nil {
-			f.track.read()
+			f.access.Lock()
+			if f.gen == gen && !f.closed {
+				f.track.read()
+			}
+			f.access.Unlock()
 		}
 		return n, addr, err
 	}

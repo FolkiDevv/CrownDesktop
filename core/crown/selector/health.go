@@ -102,6 +102,9 @@ type server struct {
 	lastProbe time.Time
 	// stalled: a connection went silent, so the server is to be checked now.
 	stalled bool
+	// silentSince is when its traffic went silent (ConnStalled), with no good result since: a server whose traffic put
+	// off its watch fails only after the silence was reported, and the silence still counts then (Machine.record).
+	silentSince time.Time
 	// The UDP check: udpCheck is when the one in flight started (zero for none), udpAt when the last one started,
 	// udpGood when the last one that found the UDP working started. udpWanted: a UDP flow went silent, so the UDP is to
 	// be checked now.
@@ -172,6 +175,7 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 		s.lastGood = now
 		s.streak++
 		s.stalled = false
+		s.silentSince = time.Time{}
 		s.before = nil
 		if r.took > 0 {
 			s.took = smooth(s.took, r.took)

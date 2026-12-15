@@ -172,8 +172,24 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
-			s.lastTraffic = m.now
-			m.record(s, result{good: true, started: m.now})
+			// An answer to what was sent while there was no network, before it came back or changed, or no later than the
+			// last bad result of the server may have come from before them: it says nothing.
+			sent := m.started(e.Sent)
+			if !m.countsBad(sent) || (!s.lastBad.IsZero() && !sent.After(s.lastBad)) {
+				break
+			}
+			at := m.started(e.At)
+			if at.After(m.now) {
+				at = m.now
+			}
+			if at.After(s.lastTraffic) {
+				s.lastTraffic = at
+			}
+			lastGood := s.lastGood
+			m.record(s, result{good: true, started: sent})
+			// The result is from when the answer came, not from when the driver reported it (up to a scan later): the
+			// last answer before a hang must not look newer than the silence that followed it (ConnStalled).
+			s.lastGood = later(lastGood, at)
 		}
 	case ConnStalled:
 		// Traffic of a failed server that was silent already when its checks began to fail, while the failure is not sure
@@ -181,16 +197,19 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		// server is sure then, and its connections close; a healthy one answers (a long upload, a UDP flow into a dead
 		// address also go silent). A sure failure is not checked again for it, nor one whose attempt with the whole time
 		// already missed in it (missedAt): the rounds of a whole outage keep the cap.
-		if s := m.byTag[e.Server]; s != nil && !m.down && s.state == Down && s.sureAt.Before(s.failedAt) &&
-			s.missedAt.IsZero() && !m.started(e.Since).After(s.failedAt) {
+		if s := m.byTag[e.Server]; s != nil && m.silentBeforeFailure(s, m.started(e.Since)) {
 			s.stalled = true
 		}
 		// A failed server whose failure is sure waits for its pause (the block above checks one that is not sure). A
-		// result after the silence began says what the check would.
+		// result after the silence began says what the check would. The silence is kept for the failure that may follow
+		// (silentSince).
 		if s := m.byTag[e.Server]; s != nil && !m.down && s.state != Down {
 			since := m.started(e.Since)
 			if !s.lastGood.After(since) && !s.lastBad.After(since) {
 				s.stalled = true
+			}
+			if !s.lastGood.After(since) && (s.silentSince.IsZero() || since.Before(s.silentSince)) {
+				s.silentSince = since
 			}
 			if e.UDP {
 				s.udpStallAt = m.now
@@ -346,6 +365,11 @@ func (m *Machine) record(s *server, r result) {
 	if from := s.record(&m.p, m.now, r); s.state != from {
 		m.changed(s)
 	}
+	// A server whose traffic went silent before it failed is checked now, as a ConnStalled after the failure would have
+	// it: traffic that answered until the hang put its watch off, so the silence was reported first (#222).
+	if !r.good && !s.silentSince.IsZero() && m.silentBeforeFailure(s, s.silentSince) {
+		s.stalled = true
+	}
 	if s.slowedAt.After(m.slowedAt) {
 		m.slowedAt = s.slowedAt
 	}
@@ -400,6 +424,13 @@ func (m *Machine) changed(s *server) {
 			p.changed(s)
 		}
 	}
+}
+
+// silentBeforeFailure reports whether s failed, with the failure not sure yet and no attempt with the whole time missed
+// in it, while its traffic had been silent since since: it is to be checked now, with the whole time of a failed
+// server (ConnStalled).
+func (m *Machine) silentBeforeFailure(s *server, since time.Time) bool {
+	return !m.down && s.state == Down && s.sureAt.Before(s.failedAt) && s.missedAt.IsZero() && !since.After(s.failedAt)
 }
 
 func (m *Machine) countsBad(started time.Time) bool {

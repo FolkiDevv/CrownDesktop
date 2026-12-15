@@ -391,6 +391,124 @@ func TestWatchKeepsItsPaceAfterTraffic(t *testing.T) {
 	}
 }
 
+// The watch is put off from the time the traffic was answered, not from the time the driver reported it (#222).
+func TestWatchIsPutOffFromTheAnswer(t *testing.T) {
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), nil)
+	s.At(22*sec+900*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(22*sec - 50*ms), At: s.Time(22 * sec)})
+	s.Run(40 * sec)
+	var after []time.Duration
+	for _, p := range probesOf(s, "o1") {
+		if p > 22*sec {
+			after = append(after, p)
+		}
+	}
+	require(t, s, len(after) > 0 && after[0] == 22*sec+params.WatchInterval, "o1 checked at %v after the answer", after)
+}
+
+// An answer to what was sent before the selected server's check failed may have come before it hung: it neither makes
+// the doubtful server work again nor puts its failover off (#222). An answer to what was sent after the failed check
+// does: the server works.
+func TestStaleAnswerDoesNotHideAHang(t *testing.T) {
+	const onset = 2*time.Minute + 2*sec
+	for _, stale := range []bool{true, false} {
+		phases := []sim.Phase{{From: onset, Then: sim.Hangs()}}
+		if !stale {
+			// The checks of o1 miss for a while (the check host, not the server), and its traffic is answered meanwhile.
+			phases = append(phases, sim.Phase{From: onset + 8*sec, Then: sim.Answers(80 * ms)})
+		}
+		s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+			"o1": sim.Phases(sim.Answers(80*ms), phases...),
+			"o2": sim.Answers(90 * ms),
+		})
+		injected := false
+		for at := onset; at < onset+20*sec; at += 50 * ms {
+			s.Do(at, func() {
+				if injected || serverNow(s, "o1").State != S.Doubtful {
+					return
+				}
+				injected = true
+				sent := s.Time(onset - 200*ms)
+				if !stale {
+					sent = s.Time(s.Now() - 10*ms)
+				}
+				s.At(s.Now(), S.ConnAnswered{Server: "o1", Sent: sent, At: s.Time(s.Now())})
+				s.Do(s.Now(), func() {
+					want := S.Doubtful
+					if !stale {
+						want = S.Working
+					}
+					require(t, s, serverNow(s, "o1").State == want, "stale %v: o1 %s after the answer", stale, serverNow(s, "o1").State)
+				})
+			})
+		}
+		s.Run(onset + time.Minute)
+		require(t, s, injected, "stale %v: o1 never doubtful", stale)
+		at, _, moved := selectionAt(s, "auto", "o2", onset)
+		if stale {
+			limit := params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 10*ms
+			require(t, s, moved && at-onset <= limit, "on o2 at %v, want within %v of the hang", at, limit)
+		} else {
+			require(t, s, !moved, "moved to o2 at %v though o1's traffic answered", at)
+		}
+	}
+}
+
+// Traffic answers through the selected server until it hangs, so its watch is put off and its traffic is reported
+// silent before it fails. The silence still counts once it fails: it is checked at once with the whole time, and its
+// connections close then, not after its pause (#222).
+func TestSilenceBeforeTheFailureStillCounts(t *testing.T) {
+	const onset = time.Minute + 30*ms
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), map[string]sim.Behavior{
+		"o1": sim.Phases(sim.Answers(80*ms), sim.Phase{From: onset, Then: sim.Hangs()}),
+		"o2": sim.Answers(90 * ms),
+	})
+	s.Do(30*sec, func() { s.OpenOn("auto", "o1") })
+	// The driver reports the answers once a second, the latest one each time: the last answer before the hang comes
+	// to the model after the silence began.
+	for scan := 40*sec + 500*ms; scan <= onset+500*ms; scan += sec {
+		answer := min(scan-50*ms, onset-30*ms)
+		s.At(scan, S.ConnAnswered{Server: "o1", Sent: s.Time(answer - 50*ms), At: s.Time(answer)})
+	}
+	s.At(onset+stallAfter, S.ConnStalled{Server: "o1", Since: s.Time(onset)})
+	s.Run(onset + time.Minute)
+
+	at, _, moved := selectionAt(s, "auto", "o2", onset)
+	closed := closedOn(s, "o1")
+	require(t, s, moved && len(closed) == 1, "moved %v at %v, closed %d", moved, at, len(closed))
+	require(t, s, closed[0].ClosedAt-at <= params.ProbeTimeout+100*ms, "o1's connection closed at %v, %v after the move at %v",
+		closed[0].ClosedAt, closed[0].ClosedAt-at, at)
+}
+
+// stallAfter is the driver's: how long its traffic waits before it reports a silence.
+const stallAfter = 5 * sec
+
+// An answer to what was sent before the network changed, or while there is none, is from the old network: the server
+// stays untested. One to what was sent after the change is a result (#222).
+func TestAnswerFromBeforeTheNetworkIsStale(t *testing.T) {
+	const change = time.Minute
+	servers := map[string]sim.Behavior{}
+	for _, tag := range []string{"o1", "o2", "o3", "w1"} {
+		servers[tag] = sim.Phases(sim.Answers(100*ms), sim.Phase{From: change, Then: sim.Hangs()})
+	}
+	s := newSim(t, auto(names("o", 3), []string{"w1"}), servers)
+	s.At(change, S.NetworkChanged{})
+	s.At(change+200*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change - sec), At: s.Time(change + 100*ms)})
+	s.Do(change+200*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Untested, "o1 %s after an answer from before the change", serverNow(s, "o1").State)
+	})
+	s.At(change+300*ms, S.NetworkLost{})
+	s.At(change+400*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change + 350*ms)})
+	s.Do(change+400*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Untested, "o1 %s after an answer without a network", serverNow(s, "o1").State)
+	})
+	s.At(change+500*ms, S.NetworkBack{})
+	s.At(change+700*ms, S.ConnAnswered{Server: "o1", Sent: s.Time(change + 600*ms)})
+	s.Do(change+700*ms, func() {
+		require(t, s, serverNow(s, "o1").State == S.Working, "o1 %s after an answer in the new network", serverNow(s, "o1").State)
+	})
+	s.Run(change + 2*sec)
+}
+
 // The client asks to check again while nobody answers (the GUI does after 1, 2, 4… minutes of NoAnswer), with 30
 // servers and the copy for whitelists: the request starts a round, within the cap, instead of starting every server
 // over. The cap holds through the outage, and when the network comes back nothing moves and nothing closes.
