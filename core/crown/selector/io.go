@@ -21,9 +21,12 @@ type ProbeDone struct {
 // DialFailed: a connection through Server failed to open. It is a bad result for the server, not a command: the dial
 // is retried through Machine.Fallback, and the selection and the other connections stay. A dial that opens is no
 // result: the server has not carried anything yet. Started is when the dial began; zero means the time of the event.
+// TimedOut: the dial ran out of time instead of being refused. Like a check that missed the whole ProbeTimeout, it may
+// be a stall of the whole path, so it confirms a failure only with the proof Machine.failed asks for.
 type DialFailed struct {
-	Server  string
-	Started time.Time
+	Server   string
+	Started  time.Time
+	TimedOut bool
 }
 
 // ConnAnswered: a connection through Server got its first answer: a good result, with no latency.

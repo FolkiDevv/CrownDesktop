@@ -167,7 +167,8 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case DialFailed:
 		if s := m.byTag[e.Server]; s != nil {
-			m.record(s, result{started: m.started(e.Started), sure: true})
+			// A timed-out dial whose start is unknown cannot be placed against the proof: it confirms nothing.
+			m.record(s, result{started: m.started(e.Started), sure: !e.TimedOut, missed: e.TimedOut && !e.Started.IsZero()})
 		}
 	case ConnAnswered:
 		if s := m.byTag[e.Server]; s != nil {
@@ -178,9 +179,10 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		// Traffic of a failed server that was silent already when its checks began to fail, while the failure is not sure
 		// yet: the server is checked now, with the whole ProbeTimeout of a failed one, instead of after its pause. A hung
 		// server is sure then, and its connections close; a healthy one answers (a long upload, a UDP flow into a dead
-		// address also go silent). A sure failure is not checked again for it: the rounds of a whole outage keep the cap.
+		// address also go silent). A sure failure is not checked again for it, nor one whose attempt with the whole time
+		// already missed in it (missedAt): the rounds of a whole outage keep the cap.
 		if s := m.byTag[e.Server]; s != nil && !m.down && s.state == Down && s.sureAt.Before(s.failedAt) &&
-			!m.started(e.Since).After(s.failedAt) {
+			s.missedAt.IsZero() && !m.started(e.Since).After(s.failedAt) {
 			s.stalled = true
 		}
 		// A failed server whose failure is sure waits for its pause (the block above checks one that is not sure). A
@@ -347,6 +349,14 @@ func (m *Machine) record(s *server, r result) {
 	if s.slowedAt.After(m.slowedAt) {
 		m.slowedAt = s.slowedAt
 	}
+	// A check that answered shows the path worked when it started: the proof for the misses of the failed servers.
+	if r.good && r.took > 0 {
+		for _, x := range m.servers {
+			if x != s {
+				x.answered(r.started, m.now)
+			}
+		}
+	}
 }
 
 // udpChecked applies the result of a UDP check of s that started at started. A check from before the network came
@@ -497,7 +507,7 @@ func (m *Machine) failed(pr *probe, timedOut bool) {
 		s.slow = true
 		return
 	}
-	m.record(s, result{started: pr.started, sure: !timedOut || pr.timeout >= m.p.ProbeTimeout})
+	m.record(s, result{started: pr.started, sure: !timedOut, missed: timedOut && pr.timeout >= m.p.ProbeTimeout})
 }
 
 // quickSince reports whether a server other than s answered a check quickly after t.

@@ -81,9 +81,17 @@ type server struct {
 	// lastGood and lastBad are the times of the last good and bad results in this network; lastTraffic of the last
 	// answer of a connection.
 	lastGood, lastBad, lastTraffic time.Time
-	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works.
-	// sureAt is the last bad result that no lost packet explains (result.sure).
+	// failedAt is the first bad result of the failure in progress (Doubtful, Down, Recovering); zero while it works. A
+	// bad result of a recovering server starts a new failure.
+	// sureAt is the last bad result that neither a lost packet nor a stall of the whole path explains: a refusal
+	// (result.sure), or a miss another server proved.
 	failedAt, sureAt time.Time
+	// missedAt is the start of the last attempt of the failure in progress that ran out of its whole time (result.missed);
+	// proofAt is the start of the first check of another server that answered and started in this failure. The miss is
+	// sure once proofAt is not after it: another server answered a check sent no later, in the same state of the path.
+	// Without that the whole path may have stalled, and what was sent into the stall is resent too late, while what is
+	// sent after it answers (#219).
+	missedAt, proofAt time.Time
 	// streak is the good results in a row.
 	streak int
 	// pause is the pause before the next check of a failed server; retryAt is when it is due.
@@ -113,6 +121,7 @@ type failure struct {
 	changedAt         time.Time
 	lastBad, failedAt time.Time
 	sureAt            time.Time
+	missedAt, proofAt time.Time
 	streak            int
 	pause             time.Duration
 	retryAt           time.Time
@@ -123,7 +132,8 @@ func (s *server) remember(now time.Time, window time.Duration) {
 	if s.before != nil && now.Sub(s.beforeAt) <= window {
 		return
 	}
-	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt, s.streak, s.pause, s.retryAt}
+	s.before = &failure{s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt, s.missedAt, s.proofAt, s.streak, s.pause,
+		s.retryAt}
 	s.beforeAt = now
 }
 
@@ -135,6 +145,7 @@ func (s *server) takeBack(now time.Time, window time.Duration) bool {
 		return false
 	}
 	s.state, s.changedAt, s.lastBad, s.failedAt, s.sureAt = f.state, f.changedAt, f.lastBad, f.failedAt, f.sureAt
+	s.missedAt, s.proofAt = f.missedAt, f.proofAt
 	s.streak, s.pause, s.retryAt = f.streak, f.pause, f.retryAt
 	return true
 }
@@ -145,9 +156,12 @@ type result struct {
 	latency time.Duration // of a good check; zero for traffic
 	took    time.Duration // how long a good check took, from its start to its result; zero for traffic
 	started time.Time
-	// sure: a failure no lost packet explains: a refusal, a check that missed the whole ProbeTimeout, a failed dial. A
+	// sure: a failure no lost packet explains: a refusal (a check that failed before its deadline, a refused dial). A
 	// missed short deadline may be a lost SYN on a healthy server.
 	sure bool
+	// missed: the attempt ran out of its whole time (a check that missed the whole ProbeTimeout, a dial that timed out).
+	// It is sure only with a proof from another server (server.missedAt): the whole path may have stalled.
+	missed bool
 }
 
 // record applies r at now and returns the state before. It is the transition table of «Сервер» in ADR 0013.
@@ -199,16 +213,24 @@ func (s *server) record(p *Params, now time.Time, r result) (from ServerState) {
 		return from
 	}
 	s.lastBad = now
-	if r.sure {
-		s.sureAt = now
-	}
 	s.streak = 0
+	if s.state == Untested || s.state == Working || s.state == Recovering {
+		// A new failure (a recovering server answered again, so it is one too): what proved the last one says nothing
+		// about it.
+		s.failedAt = now
+		s.missedAt, s.proofAt = time.Time{}, time.Time{}
+	}
+	switch {
+	case r.sure:
+		s.sureAt = now
+	case r.missed && !r.started.Before(s.failedAt):
+		s.missedAt = later(s.missedAt, r.started)
+		s.prove(now)
+	}
 	switch s.state {
 	case Untested:
-		s.failedAt = now
 		s.fail(p, now, p.RetryPause)
 	case Working:
-		s.failedAt = now
 		s.to(Doubtful, now)
 	case Doubtful:
 		s.fail(p, now, p.RetryPause)
@@ -225,9 +247,27 @@ func (s *server) to(state ServerState, now time.Time) {
 
 func (s *server) works(now time.Time) {
 	s.to(Working, now)
-	s.failedAt = time.Time{}
+	s.failedAt, s.missedAt, s.proofAt = time.Time{}, time.Time{}, time.Time{}
 	s.pause = 0
 	s.retryAt = time.Time{}
+}
+
+// answered: another server answered a check that started at started. Within a failure of s, the first such check is
+// its proof (proofAt).
+func (s *server) answered(started, now time.Time) {
+	if s.failedAt.IsZero() || started.Before(s.failedAt) || (!s.proofAt.IsZero() && !started.Before(s.proofAt)) {
+		return
+	}
+	s.proofAt = started
+	s.prove(now)
+}
+
+// prove makes the last miss of the failure sure when another server answered a check that started in the failure and
+// no later than that miss.
+func (s *server) prove(now time.Time) {
+	if !s.missedAt.IsZero() && !s.proofAt.IsZero() && !s.proofAt.After(s.missedAt) {
+		s.sureAt = now
+	}
 }
 
 func (s *server) fail(p *Params, now time.Time, pause time.Duration) {
