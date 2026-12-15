@@ -101,7 +101,7 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 | `s7` | idle, `--duration` | probes per minute |
 | `s8` | the VM's adapter off for 5 s | time from the address back to a working connection |
 | `s9` | the server of a UDP stream drops UDP (`noudp`), its TCP works | the UDP gap; new UDP flows on that server; long TCP dropped; TCP selection changes |
-| `s10` | the path to every server stalls for 5, 9 and 15 s (`--stalls`), starting with a check of the selected server; 2 long TCP and a new connection every 2 s | long TCP dropped by Crown; connections Crown closed (`--close-re`, the line of `crown-auto-selector`); selection changes; a new connection after the stall |
+| `s11` | the path to every server stalls for 5, 9 and 15 s (`--stalls`), starting with a check of the selected server; 2 long TCP and a new connection every 2 s | long TCP dropped by Crown; connections Crown closed of a server the selection left (`--close-re`, the line of `crown-auto-selector`; the log names pools, not stand codes); selection changes; a new connection after the stall |
 
 `s1`-`s3` and `s7` run with background traffic and without (`--variant traffic|idle|both`).
 
@@ -117,7 +117,7 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
   come back with the address.
 - **s5 waits for the return to the ordinary tier** within `--settle`. The current type takes 79-413 s for it, so
   give s5 `--settle 600`, or most of its runs end in "did not come back".
-- **s10 shows what a stall of the whole path does** (#219), which the stand otherwise meets only by chance (a 9 s
+- **s11 shows what a stall of the whole path does** (#219), which the stand otherwise meets only by chance (a 9 s
   stall of the check host in s7 of #206, s5 of #207). `--runs` counts per stall length: `--runs 5` takes about 25 minutes. Before
   #219 the healthy selected server lost its connections when its check sent into the stall missed and the backups
   checked after it answered.
