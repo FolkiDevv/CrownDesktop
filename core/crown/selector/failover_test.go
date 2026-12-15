@@ -463,8 +463,11 @@ func TestSilenceBeforeTheFailureStillCounts(t *testing.T) {
 		"o2": sim.Answers(90 * ms),
 	})
 	s.Do(30*sec, func() { s.OpenOn("auto", "o1") })
-	for at := 40 * sec; at < onset; at += 100 * ms {
-		s.At(at, S.ConnAnswered{Server: "o1", Sent: s.Time(at - 50*ms), At: s.Time(at)})
+	// The driver reports the answers once a second, the latest one each time: the last answer before the hang comes
+	// to the model after the silence began.
+	for scan := 40*sec + 500*ms; scan <= onset+500*ms; scan += sec {
+		answer := min(scan-50*ms, onset-30*ms)
+		s.At(scan, S.ConnAnswered{Server: "o1", Sent: s.Time(answer - 50*ms), At: s.Time(answer)})
 	}
 	s.At(onset+stallAfter, S.ConnStalled{Server: "o1", Since: s.Time(onset)})
 	s.Run(onset + time.Minute)

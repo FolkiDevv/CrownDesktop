@@ -185,7 +185,11 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			if at.After(s.lastTraffic) {
 				s.lastTraffic = at
 			}
+			lastGood := s.lastGood
 			m.record(s, result{good: true, started: sent})
+			// The result is from when the answer came, not from when the driver reported it (up to a scan later): the
+			// last answer before a hang must not look newer than the silence that followed it (ConnStalled).
+			s.lastGood = later(lastGood, at)
 		}
 	case ConnStalled:
 		// Traffic of a failed server that was silent already when its checks began to fail, while the failure is not sure
