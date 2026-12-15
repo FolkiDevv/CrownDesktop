@@ -302,8 +302,6 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"managed_route_whitelist", snapSkip(kSnapId)},
             {"managed_auto_selector", snapSkip(kSnapId)},
             {"managed_auto_whitelist_selector", snapSkip(kSnapId)},
-            // autoselector/OwnSelector.h (#205): Crown's own auto-select in the core, the flag of the measurements.
-            {"crown_auto_selector", snapSend(false)},
             // SmartRoute: where «Умный» was last fetched from, and when.
             {"smart_route_link", snapSkip(kSnapState)},
             {"smart_route_checked_at", snapSkip(kSnapTime)},

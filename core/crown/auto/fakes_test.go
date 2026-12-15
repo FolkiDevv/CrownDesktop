@@ -15,8 +15,7 @@ import (
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/prober"
 	"ThroneCore/crown/regime"
-
-	"github.com/sagernet/sing-box/protocol/group"
+	"ThroneCore/crown/selector/crownauto"
 )
 
 // The tests run in a synctest bubble: time is fake and moves only when every goroutine of the bubble waits, so a
@@ -182,13 +181,16 @@ var (
 	goneNet      = prober.Result{Allowed: []regime.ProbeOutcome{r, regime.NetworkGone}, Blocked: []regime.ProbeOutcome{timeout, timeout}, LinkLost: true}
 )
 
-// fakeCore is a running core with the overlay: its clash modes, the switches it made and its auto-selectors.
+// fakeCore is a running core with the overlay: its clash modes, the switches it made, the listeners of its
+// auto-selectors' events and which of them put the servers for whitelists first.
 type fakeCore struct {
 	mu        sync.Mutex
 	modes     []string
 	mode      string
 	switches  []string
-	selectors []group.AutoSelectorStatus
+	listeners map[int]func(crownauto.Event)
+	last      int
+	preferred map[string]bool
 }
 
 func newCore(mode string) *fakeCore {
@@ -222,16 +224,62 @@ func (c *fakeCore) SetMode(mode string) (bool, error) {
 	return true, nil
 }
 
-func (c *fakeCore) Selectors() []group.AutoSelectorStatus {
+func (c *fakeCore) Listen(f func(crownauto.Event)) (stop func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.selectors)
+	if c.listeners == nil {
+		c.listeners = map[int]func(crownauto.Event){}
+	}
+	c.last++
+	id := c.last
+	c.listeners[id] = f
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.listeners, id)
+	}
 }
 
-func (c *fakeCore) setSelectors(statuses ...group.AutoSelectorStatus) {
+func (c *fakeCore) PreferWhitelists(tag string, on bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.selectors = statuses
+	if c.preferred == nil {
+		c.preferred = map[string]bool{}
+	}
+	c.preferred[tag] = on
+}
+
+// prefers says whether the selector tag puts the servers for whitelists first.
+func (c *fakeCore) prefers(tag string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.preferred[tag]
+}
+
+func (c *fakeCore) listening() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.listeners)
+}
+
+// emit tells the listeners the events, in order, as crownauto does from its own goroutine.
+func (c *fakeCore) emit(events ...crownauto.Event) {
+	c.mu.Lock()
+	var listeners []func(crownauto.Event)
+	for _, f := range c.listeners {
+		listeners = append(listeners, f)
+	}
+	c.mu.Unlock()
+	for _, ev := range events {
+		for _, f := range listeners {
+			f(ev)
+		}
+	}
+}
+
+// onTier is the event of «Авто» that selected a server of tier.
+func onTier(tier int) crownauto.Event {
+	return crownauto.Event{Policy: "auto", Kind: crownauto.EventSelected, Server: "member", Tier: tier}
 }
 
 func (c *fakeCore) switched() []string {

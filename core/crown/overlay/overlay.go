@@ -41,10 +41,6 @@ type Params struct {
 
 	// InitialMode is the clash mode the core starts in; empty is ModeDefault.
 	InitialMode string
-
-	// AutoSelector is the tag of the managed «Авто» selector, "" when the config has none. When it is Proxy itself, the
-	// whitelist rules and their remote DNS go through its copy with the servers for whitelists first (selector.go).
-	AutoSelector string
 }
 
 // Apply puts the overlay on options; boxmain.Create's adjust step. An index out of range is an error, so the core does
@@ -73,11 +69,9 @@ func Apply(options *option.Options, p Params) error {
 		options.DNS = &option.DNSOptions{}
 	}
 	route, dns := options.Route, options.DNS
-	proxy := p.Proxy
-	if selector := addWhitelistSelector(options, p); selector != "" {
-		proxy = selector
-	}
-	overlay, err := overlayRouteRules(p, proxy)
+	// The whitelist rules and their remote DNS go through the proxy: «Авто» itself, with the servers for whitelists
+	// first while the rules run (the «Авто» watcher's PreferWhitelists, ADR 0013).
+	overlay, err := overlayRouteRules(p, p.Proxy)
 	if err != nil {
 		return err
 	}
@@ -86,9 +80,6 @@ func Apply(options *option.Options, p Params) error {
 		var dnsRules []option.DNSRule
 		// A raw DNS object replaces the generator's servers: without the remote DNS it keeps its own rules, as in Kotlin.
 		if members := remoteMembers(dns, p.DNSRemote); len(members) > 0 {
-			if proxy != p.Proxy {
-				members = remoteThrough(dns, members, p.Proxy, proxy)
-			}
 			dnsRules, err = overlayDNSRules(dns, p, members)
 			if err != nil {
 				return err
@@ -146,7 +137,7 @@ func carriesOverlay(rules []option.Rule, index int, overlay []option.Rule) bool 
 }
 
 // overlayRouteRules are the whitelist rules beyond the generator's head rules: private networks direct, everything
-// else through proxy: the proxy, or the copy of «Авто» (AutoRegime.overlay with its catch-all).
+// else through proxy (AutoRegime.overlay with its catch-all).
 func overlayRouteRules(p Params, proxy string) ([]option.Rule, error) {
 	return decode[option.Rule](
 		map[string]any{"clash_mode": ModeWhitelist, "ip_is_private": true, "action": "route", "outbound": p.Direct},

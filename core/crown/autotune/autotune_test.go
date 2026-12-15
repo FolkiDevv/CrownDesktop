@@ -4,17 +4,15 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"ThroneCore/crown/checkconfig"
-	"ThroneCore/internal/boxmain"
+	"ThroneCore/crown/selector/crownauto"
 
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
-	"github.com/sagernet/sing/common/json/badoption"
 )
 
 const (
@@ -32,22 +30,26 @@ func parse(t *testing.T, config string) *option.Options {
 	t.Helper()
 	options, err := json.UnmarshalExtendedContext[option.Options](include.Context(context.Background()), []byte(config))
 	if err != nil {
-		t.Fatalf("core is built against unpatched sing-box? run core-patches/apply.sh: %v", err)
+		t.Fatal(err)
 	}
 	return &options
 }
 
+// fixture is the config of testdata with the selectors Crown built moved onto crown-auto-selector, as Start does
+// before the tuning.
 func fixture(t *testing.T) *option.Options {
 	t.Helper()
 	data, err := os.ReadFile("testdata/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return parse(t, string(data))
+	options := parse(t, string(data))
+	crownauto.Convert(options, []string{managed, managedWL})
+	return options
 }
 
 func params(networkSince time.Time) Params {
-	return Params{ManagedTags: []string{managed, managedWL}, Config: allowed, NetworkSince: networkSince, Now: now}
+	return Params{Tags: []string{managed, managedWL}, NetworkSince: networkSince, Now: now}
 }
 
 func apply(t *testing.T, options *option.Options, p Params) {
@@ -57,11 +59,11 @@ func apply(t *testing.T, options *option.Options, p Params) {
 	}
 }
 
-func selector(t *testing.T, options *option.Options, tag string) *option.AutoSelectorOutboundOptions {
+func selector(t *testing.T, options *option.Options, tag string) *crownauto.Options {
 	t.Helper()
 	for _, outbound := range options.Outbounds {
 		if outbound.Tag == tag {
-			return outbound.Options.(*option.AutoSelectorOutboundOptions)
+			return outbound.Options.(*crownauto.Options)
 		}
 	}
 	t.Fatalf("no outbound %q", tag)
@@ -81,6 +83,7 @@ func marshal(t *testing.T, ctx context.Context, value any) string {
 func withWarm(t *testing.T, ages ...uint32) *option.Options {
 	t.Helper()
 	options := parse(t, `{"outbounds": [{"type": "auto-selector", "tag": "Авто", "outbounds": ["a"]}]}`)
+	crownauto.Convert(options, []string{managed})
 	s := selector(t, options, managed)
 	for _, age := range ages {
 		s.Warm = append(s.Warm, option.AutoSelectorWarmEntry{Tag: "a", RTT: 40, Age: age})
@@ -96,14 +99,14 @@ func ages(warm []option.AutoSelectorWarmEntry) []uint32 {
 	return out
 }
 
-func assertAges(t *testing.T, s *option.AutoSelectorOutboundOptions, want ...uint32) {
+func assertAges(t *testing.T, s *crownauto.Options, want ...uint32) {
 	t.Helper()
 	if got := ages(s.Warm); !slices.Equal(got, want) {
 		t.Fatalf("warm ages: want %v, got %v", want, got)
 	}
 }
 
-func restoreSelected(s *option.AutoSelectorOutboundOptions) string {
+func restoreSelected(s *crownauto.Options) string {
 	switch {
 	case s.RestoreSelected == nil:
 		return "unset"
@@ -162,10 +165,6 @@ func TestWithTheCutoffAtTheBuildNoWarmHealthIsPassed(t *testing.T) {
 	if s.Warm != nil || restoreSelected(s) != "false" {
 		t.Fatalf("want no warm and restore_selected false, got %v and %s", ages(s.Warm), restoreSelected(s))
 	}
-	// Marshalled, the field is gone rather than an empty list.
-	if text := marshal(t, include.Context(context.Background()), s); strings.Contains(text, `"warm"`) {
-		t.Fatalf("an empty warm list is still written: %s", text)
-	}
 }
 
 // Nothing dropped (no stored results at all): the core keeps its own restore of the last pick.
@@ -187,53 +186,24 @@ func TestWithoutACutoffEveryValidResultIsWarm(t *testing.T) {
 	}
 }
 
-// ------------------------------------------------------------------------------ ManagedAutoProbeTimeoutTest (Crown)
-
-func TestAManagedSelectorGetsTheShortTimeout(t *testing.T) {
+// A selector Convert leaves on auto-selector loses the results of another network as well.
+func TestAnAutoSelectorLeftOnItsTypeIsCutToo(t *testing.T) {
 	options := fixture(t)
-	apply(t, options, params(now))
-	for _, tag := range []string{managed, managedWL} {
-		if got := time.Duration(selector(t, options, tag).Timeout); got != 3500*time.Millisecond {
-			t.Fatalf("%s: want timeout 3.5s, got %v", tag, got)
+	p := params(now.Add(-300 * time.Second))
+	p.Tags = append(p.Tags, user)
+	apply(t, options, p)
+	var mine *option.AutoSelectorOutboundOptions
+	for _, outbound := range options.Outbounds {
+		if outbound.Tag == user {
+			mine = outbound.Options.(*option.AutoSelectorOutboundOptions)
 		}
 	}
-}
-
-// A selector the user made keeps the core's default: no timeout in its config.
-func TestAUserSelectorsConfigHasNoTimeout(t *testing.T) {
-	options := fixture(t)
-	apply(t, options, params(now))
-	if got := selector(t, options, user).Timeout; got != 0 {
-		t.Fatalf("user selector: want no timeout, got %v", time.Duration(got))
+	if got := ages(mine.Warm); !slices.Equal(got, []uint32{60}) {
+		t.Fatalf("warm ages of an auto-selector: %v", got)
 	}
 }
 
-// The value stays above the slowest whole check measured on a working server (2.84 s on edge) and below the watch
-// interval, so a failed check of the active server ends before the next one is due.
-func TestTheTimeoutFitsBetweenAnEdgeCheckAndTheWatchInterval(t *testing.T) {
-	if ProbeTimeout <= 2840*time.Millisecond || ProbeTimeout >= WatchInterval {
-		t.Fatalf("timeout %v is outside (2.84s, %v)", ProbeTimeout, WatchInterval)
-	}
-}
-
-// ---------------------------------------------------------------------------------------- ManagedAutoTest (Crown)
-
-// watchIntervalOfTheConfig: a managed selector watches every 5 s, never above its own interval; others keep theirs.
-func TestWatchIntervalOfTheConfig(t *testing.T) {
-	options := fixture(t)
-	apply(t, options, params(now))
-	for tag, want := range map[string]time.Duration{managed: 5 * time.Second, managedWL: 3 * time.Second, user: 15 * time.Second} {
-		if got := time.Duration(selector(t, options, tag).WatchInterval); got != want {
-			t.Fatalf("%s: want watch_interval %v, got %v", tag, want, got)
-		}
-	}
-	// Without an interval the core's default of a minute applies, so the watch is 5 s.
-	options = withWarm(t)
-	apply(t, options, params(now))
-	if got := time.Duration(selector(t, options, managed).WatchInterval); got != 5*time.Second {
-		t.Fatalf("no interval: want watch_interval 5s, got %v", got)
-	}
-}
+// ------------------------------------------------------------------------------------------------------ check config
 
 // theNetworkCheckIsTheFirstAllowedProbe.
 func TestTheNetworkCheckIsTheFirstAllowedProbe(t *testing.T) {
@@ -258,18 +228,6 @@ func TestARefusedProbeIsSkipped(t *testing.T) {
 	}
 	if got := ConnectivityURL(checkconfig.Config{}); got != FallbackConnectivityURL {
 		t.Fatalf("no probes: want the fallback, got %q", got)
-	}
-}
-
-// ManagedAutoConfigTest: the managed selector checks the network with the configured address, not the global direct
-// test URL the client put there; a user selector keeps its own.
-func TestTheManagedSelectorChecksTheNetworkWithTheConfiguredAddress(t *testing.T) {
-	options := fixture(t)
-	apply(t, options, params(now))
-	for tag, want := range map[string]string{managed: "https://vk.com/", managedWL: "https://vk.com/", user: "https://blocked.example/"} {
-		if got := selector(t, options, tag).ConnectivityURL; got != want {
-			t.Fatalf("%s: want connectivity_url %q, got %q", tag, want, got)
-		}
 	}
 }
 
@@ -311,7 +269,8 @@ func TestIsAutoSelectorURL(t *testing.T) {
 	}
 }
 
-// Apply touches only the listed auto-selectors: the user's one and every other outbound stay as built.
+// Apply touches only the listed selectors: the user's one and every other outbound stay as built, and so do the
+// fields of the tuned ones besides the results of the last run.
 func TestAUserSelectorIsLeftAlone(t *testing.T) {
 	ctx := include.Context(context.Background())
 	before := fixture(t)
@@ -325,9 +284,8 @@ func TestAUserSelectorIsLeftAlone(t *testing.T) {
 			t.Fatalf("outbound %q changed:\n%s\n%s", before.Outbounds[i].Tag, b, a)
 		}
 	}
-	// The fields autotune does not own stay on the managed selector too.
-	b, a := selector(t, before, managed), selector(t, after, managed)
-	a.Timeout, a.WatchInterval, a.ConnectivityURL, a.Warm, a.RestoreSelected = b.Timeout, b.WatchInterval, b.ConnectivityURL, b.Warm, b.RestoreSelected
+	b, a := *selector(t, before, managed), *selector(t, after, managed)
+	a.Warm, a.RestoreSelected = b.Warm, b.RestoreSelected
 	if bt, at := marshal(t, ctx, b), marshal(t, ctx, a); bt != at {
 		t.Fatalf("other fields of the managed selector changed:\n%s\n%s", bt, at)
 	}
@@ -336,40 +294,18 @@ func TestAUserSelectorIsLeftAlone(t *testing.T) {
 func TestAMissingTagIsSkipped(t *testing.T) {
 	options := fixture(t)
 	p := params(now)
-	p.ManagedTags = []string{"gone", managed}
+	p.Tags = []string{"gone", managed}
 	apply(t, options, p)
-	if got := time.Duration(selector(t, options, managed).Timeout); got != ProbeTimeout {
-		t.Fatalf("the present tag is still tuned: want %v, got %v", ProbeTimeout, got)
+	if s := selector(t, options, managed); s.Warm != nil || restoreSelected(s) != "false" {
+		t.Fatalf("the present tag is still tuned: %+v", s)
 	}
 }
 
 func TestAManagedTagOfAnotherTypeFails(t *testing.T) {
 	options := fixture(t)
 	p := params(now)
-	p.ManagedTags = []string{"direct"}
+	p.Tags = []string{"direct"}
 	if err := Apply(options, p); err == nil {
 		t.Fatal("a managed tag of a direct outbound: want an error")
-	}
-}
-
-// The core takes the tuned config: it parses with the patched options (restore_selected) and passes boxmain.Check.
-func TestTheTunedConfigPassesTheCoreCheck(t *testing.T) {
-	ctx := include.Context(context.Background())
-	options := fixture(t)
-	apply(t, options, params(now.Add(-300*time.Second)))
-	content := marshal(t, ctx, options)
-	for _, want := range []string{`"restore_selected":false`, `"timeout":"3.5s"`, `"connectivity_url":"https://vk.com/"`} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("tuned config lacks %s: %s", want, content)
-		}
-	}
-	if err := boxmain.Check([]byte(content)); err != nil {
-		t.Fatalf("boxmain.Check: %v", err)
-	}
-	// Parsed again, the values survive the round trip.
-	again := parse(t, content)
-	s := selector(t, again, managed)
-	if time.Duration(s.Timeout) != ProbeTimeout || s.WatchInterval != badoption.Duration(WatchInterval) || restoreSelected(s) != "false" {
-		t.Fatalf("round trip lost the tuning: %+v", s)
 	}
 }

@@ -8,14 +8,13 @@ import (
 	"ThroneCore/gen"
 )
 
-// With the flag the core starts «Авто» on crown-auto-selector, and the client reads its state as before.
-func TestStartWithTheFlagRunsCrownsOwnSelector(t *testing.T) {
+// The core starts «Авто» on crown-auto-selector, and the client reads its state as before.
+func TestStartRunsCrownsOwnSelector(t *testing.T) {
 	setSession(t, overlay.ModeDefault)
 	c := serve(t)
 	c.prepare(t, &api.PrepareStartRequest{
 		ManagedSelectorTags: []string{"Авто"},
 		AutoSelectorTag:     "Авто",
-		CrownAutoSelector:   true,
 	})
 	_, startErr := c.start(t)
 	if startErr != "" {
@@ -36,5 +35,4 @@ func TestStartWithTheFlagRunsCrownsOwnSelector(t *testing.T) {
 		auto.GetSelected() == "" {
 		t.Fatalf("«Авто» is not crown-auto-selector: %v", &response)
 	}
-
 }

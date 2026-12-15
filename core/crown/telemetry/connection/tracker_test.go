@@ -1,7 +1,6 @@
 package connection
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sagernet/sing-box/protocol/group"
+	"ThroneCore/crown/selector/crownauto"
 )
 
 // The connection events the Tracker makes of the core's Starts and Stops, the «Авто» selector and the tests of the
@@ -80,7 +79,6 @@ func testTracker(t *testing.T) (*Tracker, *recorder) {
 		configured:    func() bool { return true },
 		enabled:       func() bool { return true },
 		changed:       func() { r.access.Lock(); r.changed++; r.access.Unlock() },
-		pollEvery:     time.Hour,
 		grace:         time.Hour,
 		firstOKWindow: time.Hour,
 	}
@@ -89,9 +87,7 @@ func testTracker(t *testing.T) (*Tracker, *recorder) {
 		if s := tr.session; s != nil {
 			stopTimer(s.firstOK)
 			stopTimer(s.end)
-			if s.stopPoll != nil {
-				s.stopPoll()
-			}
+			stopListening(s)
 		}
 		tr.access.Unlock()
 	})
@@ -180,10 +176,10 @@ func TestARestartKeepsTheSession(t *testing.T) {
 	auto := Plan{Own: map[string]string{"m-a": "Own A"}, ServerTag: "Авто", Auto: true}
 	tr.Starting(auto)
 	tr.Connected(nil)
-	tr.sample(context.Background(), tr.session, status("m-a", "", member("m-a", "ok", 10, 120)))
+	hear(tr, checked("m-a", 120, "", true), checked("m-b", 90, "", false), checked("m-c", -1, "timeout", false))
 	r.advance(time.Minute)
 	tr.Stopped()
-	// The client rebuilds the exhausted «Авто»: no new attempt, the counts of the last reading.
+	// The client rebuilds the exhausted «Авто»: no new attempt, the counts of the last checks of the members.
 	rebuild := auto
 	rebuild.Restart, rebuild.Rebuild = true, RebuildExhausted
 	tr.Starting(rebuild)
@@ -197,36 +193,30 @@ func TestARestartKeepsTheSession(t *testing.T) {
 	tr.StartFailed(errors.New("start: " + foreignError))
 	assertTypes(t, r, ConnectAttemptType, AutoRebuildType, SessionEndType)
 	events := r.all()
-	assertJSON(t, `{"trigger":"exhausted","members_probed":3,"alive":2,"qualified":1,"has_network":true}`, events[1].Fields)
+	assertJSON(t, `{"trigger":"exhausted","members_probed":3,"alive":2,"qualified":2,"has_network":true}`, events[1].Fields)
 	assertJSON(t, `{"duration_s":180,"reason":"start_failed","restarts":2}`, events[2].Fields)
 }
 
-// The core of a restart has a selector of its own: its first reading is no switch from the old core's member, and
-// its counters are no probes against the old core's.
+// The core of a restart has a selector of its own: its first selection is no switch from the old core's member, and
+// the member it runs is unknown until it tells.
 func TestARestartedAutoStartsItsReadingsOver(t *testing.T) {
 	tr, r := testTracker(t)
 	auto := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
 	tr.Starting(auto)
 	tr.Connected(nil)
-	ctx := context.Background()
-	tr.sample(ctx, tr.session, status("m-a", "initial", member("m-a", "ok", 10, 120), member("m-b", "ok", 10, 90)))
+	hear(tr, selected("", "m-a", ""), checked("m-a", 120, "", true))
 	tr.Stopped()
 	restart := auto
 	restart.Restart = true
 	tr.Starting(restart)
 	tr.Connected(nil)
-	// Before the new core's first reading the member it runs is unknown.
 	tr.Tested("Авто", 50, "")
-	b := member("m-b", "ok", 12, 90)
-	b.LastOK = tr.now()
-	tr.sample(ctx, tr.session, status("m-b", "initial", member("m-a", "ok", 2, 120), b))
-	if tr.latency.Len() != 0 {
-		t.Fatal(tr.latency.rows)
+	if n := closeAll(tr); n != 1 {
+		t.Fatalf("%d latency events, want the check of the old core only", n)
 	}
-	b.Probes++
-	b.LastOK = b.LastOK.Add(time.Second)
-	tr.sample(ctx, tr.session, status("m-b", "initial", member("m-a", "ok", 2, 120), b))
-	assertTypes(t, r, ConnectAttemptType)
+	hear(tr, selected("", "m-b", ""))
+	tr.Tested("Авто", 50, "")
+	assertTypes(t, r, ConnectAttemptType, ServerLatencyType)
 	if tr.latency.Len() != 1 || tr.latency.rows[0].Server != "Own B" {
 		t.Fatal(tr.latency.rows)
 	}
@@ -263,91 +253,63 @@ func TestARefusedStartIsNoAttempt(t *testing.T) {
 	}
 }
 
-func member(tag, state string, probes, avg int) group.AutoSelectorMemberStatus {
-	return group.AutoSelectorMemberStatus{Tag: tag, State: state, Probes: probes, AverageMs: avg, MinMs: avg / 2,
-		MaxMs: avg * 2, Failures: 1, DialFail: 2}
-}
-
-func status(selected, reason string, members ...group.AutoSelectorMemberStatus) group.AutoSelectorStatus {
-	for i := range members {
-		members[i].Selected = members[i].Tag == selected
+// hear gives the tracker events of the session's «Авто».
+func hear(tr *Tracker, events ...crownauto.Event) {
+	for _, ev := range events {
+		tr.hear(tr.session, ev)
 	}
-	return group.AutoSelectorStatus{Tag: "Авто", Selected: selected, LastSwitchReason: reason, Members: members,
-		MembersProbed: 3, MembersAlive: 2, MembersQualified: 1}
 }
 
-func TestAutoSwitchesAndTheProbesOfOwnMembers(t *testing.T) {
+// selected: «Авто» moved from from ("" for its first selection) to to for reason; the left server had its last check
+// at 120 ms, one failure and 2 failed dials.
+func selected(from, to, reason string) crownauto.Event {
+	return crownauto.Event{Policy: "Авто", Kind: crownauto.EventSelected, From: from, Server: to, Reason: reason,
+		FromLatency: 120 * time.Millisecond, FromFailures: 1, FromDialFail: 2}
+}
+
+// checked: a check of server came back in ms, or failed with errText when ms < 0; current: «Авто» runs it.
+func checked(server string, ms int, errText string, current bool) crownauto.Event {
+	ev := crownauto.Event{Policy: "Авто", Kind: crownauto.EventChecked, Server: server, Selected: current, OK: ms >= 0,
+		Latency: time.Duration(ms) * time.Millisecond, Error: errText}
+	if ms < 0 {
+		ev.Latency = 0
+	}
+	return ev
+}
+
+func TestAutoSwitchesAndTheChecksOfOwnMembers(t *testing.T) {
 	tr, r := testTracker(t)
 	plan := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
 	tr.Starting(plan)
 	tr.Connected(nil)
-	s := tr.session
-	ctx := context.Background()
-	at := tr.now()
-	a := member("m-a", "ok", 10, 120)
-	a.LastOK = at
-	tr.sample(ctx, s, status("m-a", "initial", a, member("m-b", "ok", 10, 90), member("m-x", "ok", 10, 50)))
-	// A working member is the first good check; the server is the member «Авто» runs.
+	// The first selection is no switch; a working check of the member «Авто» runs is the first good check.
+	hear(tr, selected("", "m-a", ""), checked("m-a", 120, "", true))
 	assertTypes(t, r, ConnectAttemptType)
 	assertJSON(t, `{"outcome":"connected","connect_ms":0,"first_ok_ms":0,"mode":"auto","server":{"name":"Own A"},"restore":false}`,
 		r.all()[0].Fields)
 
-	// m-a probed 3 more times, 2 of them good after a failure; «Авто» moved to m-b.
+	// m-a fails a check, «Авто» moves to m-b; then to the foreign m-x and back; other selectors are not heard.
 	r.advance(5 * time.Second)
-	a.Probes, a.LastOK, a.LastFailure, a.Streak = 13, at.Add(4*time.Second), at.Add(2*time.Second), 2
-	a.LastError = foreignError
-	tr.sample(ctx, s, status("m-b", "faster member", a, member("m-b", "ok", 10, 90), member("m-x", "ok", 12, 50)))
-	// To a dead member: no switch.
-	tr.sample(ctx, s, status("m-x", "fallback: no qualified member", a, member("m-b", "ok", 10, 90), member("m-x", "failed", 12, 50)))
-	// To a foreign member: no reason.
-	tr.sample(ctx, s, status("m-b", "best available", a, member("m-b", "ok", 10, 90), member("m-x", "failed", 12, 50)))
-	tr.sample(ctx, s, status("m-x", "faster member", a, member("m-b", "ok", 10, 90), member("m-x", "ok", 12, 50)))
-	assertTypes(t, r, ConnectAttemptType, AutoSwitchType, AutoSwitchType, AutoSwitchType)
+	hear(tr, checked("m-a", -1, foreignError, true), checked("m-x", 50, "", false), selected("m-a", "m-b", "faster"),
+		selected("m-b", "m-x", "better"), selected("m-x", "m-b", "failover"), selected("m-b", "m-a", "restored"))
+	tr.hear(tr.session, crownauto.Event{Policy: "DE", Kind: crownauto.EventSelected, From: "m-a", Server: "m-b"})
+	assertTypes(t, r, ConnectAttemptType, AutoSwitchType, AutoSwitchType, AutoSwitchType, AutoSwitchType)
 	events := r.all()
-	assertJSON(t, `{"from":{"name":"Own A"},"to":{"name":"Own B"},"reason":"faster member","from_stats":{"avg_ms":120,"min_ms":60,"max_ms":240,"failures":1,"dial_fail":2}}`,
+	assertJSON(t, `{"from":{"name":"Own A"},"to":{"name":"Own B"},"reason":"faster member","from_stats":{"avg_ms":120,"min_ms":120,"max_ms":120,"failures":1,"dial_fail":2}}`,
 		events[1].Fields)
-	assertJSON(t, `{"from":{"foreign":true},"to":{"name":"Own B"}}`, events[2].Fields)
-	assertJSON(t, `{"from":{"name":"Own B"},"to":{"foreign":true},"from_stats":{"avg_ms":90,"min_ms":45,"max_ms":180,"failures":1,"dial_fail":2}}`,
-		events[3].Fields)
+	assertJSON(t, `{"from":{"name":"Own B"},"to":{"foreign":true},"from_stats":{"avg_ms":120,"min_ms":120,"max_ms":120,"failures":1,"dial_fail":2}}`,
+		events[2].Fields)
+	assertJSON(t, `{"from":{"foreign":true},"to":{"name":"Own B"}}`, events[3].Fields)
+	assertJSON(t, `{"from":{"name":"Own B"},"to":{"name":"Own A"},"reason":"other","from_stats":{"avg_ms":120,"min_ms":120,"max_ms":120,"failures":1,"dial_fail":2}}`,
+		events[4].Fields)
 
-	// The next hour closes the window: the probes of m-a, never those of the foreign m-x.
+	// The next hour closes the window: the checks of m-a, never those of the foreign m-x.
 	r.advance(time.Hour)
-	a.Probes, a.LastOK = 14, a.LastOK.Add(time.Hour)
-	tr.sample(ctx, s, status("m-x", "", a, member("m-b", "ok", 10, 90), member("m-x", "ok", 12, 50)))
-	assertTypes(t, r, ConnectAttemptType, AutoSwitchType, AutoSwitchType, AutoSwitchType, ServerLatencyType)
-	assertJSON(t, `{"server":{"name":"Own A"},"window_start":`+jsonInt(t0)+`,"sources":{"auto_core":{"ok":2,"failed":1,"p50_ms":120,"p90_ms":120,"min_ms":120,"max_ms":120,"errors":{"refused":1}}}}`,
-		r.all()[4].Fields)
+	hear(tr, checked("m-a", 80, "", true))
+	assertTypes(t, r, ConnectAttemptType, AutoSwitchType, AutoSwitchType, AutoSwitchType, AutoSwitchType, ServerLatencyType)
+	assertJSON(t, `{"server":{"name":"Own A"},"window_start":`+jsonInt(t0)+`,"sources":{"auto_core":{"ok":1,"failed":1,"p50_ms":120,"p90_ms":120,"min_ms":120,"max_ms":120,"errors":{"refused":1}}}}`,
+		r.all()[5].Fields)
 	assertNoForeign(t, r.all())
-}
-
-// The copy of «Авто» the whitelist rules run counts its own probes and switches: reading it after «Авто» is no switch
-// and its counters no probes, only its next reading is.
-func TestAnotherSelectorStartsOver(t *testing.T) {
-	tr, r := testTracker(t)
-	plan := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
-	tr.Starting(plan)
-	tr.Connected(nil)
-	s := tr.session
-	ctx := context.Background()
-	at := tr.now()
-	reading := func(tag, selected string, probesA, probesB int, ok time.Time) group.AutoSelectorStatus {
-		a, b := member("m-a", "ok", probesA, 120), member("m-b", "ok", probesB, 90)
-		a.LastOK, b.LastOK = ok, ok
-		st := status(selected, "initial", a, b)
-		st.Tag = tag
-		return st
-	}
-	tr.sample(ctx, s, reading("Авто", "m-a", 10, 2, at))
-	tr.sample(ctx, s, reading("Авто-whitelist", "m-b", 30, 40, at.Add(time.Second)))
-	if n := closeAll(tr); n != 0 {
-		t.Fatalf("%d latency events from the counters of another selector", n)
-	}
-	assertTypes(t, r, ConnectAttemptType)
-	tr.sample(ctx, s, reading("Авто-whitelist", "m-b", 30, 41, at.Add(2*time.Second)))
-	if n := closeAll(tr); n != 1 {
-		t.Fatal(n)
-	}
-	assertTypes(t, r, ConnectAttemptType, ServerLatencyType)
 }
 
 // closeAll turns every window into events, the running one too.
@@ -369,7 +331,7 @@ func TestTestsOfTheRunningConnection(t *testing.T) {
 	plan := Plan{Own: map[string]string{"m-a": "Own A"}, ServerTag: "Авто", Auto: true}
 	tr.Starting(plan)
 	tr.Connected(nil)
-	tr.sample(context.Background(), tr.session, status("m-a", "", member("m-a", "failed", 1, 0)))
+	hear(tr, selected("", "m-a", ""))
 	r.advance(2 * time.Second)
 	tr.Tested("Авто", 230, "")
 	tr.Tested("Авто", 0, "context deadline exceeded")
@@ -403,14 +365,8 @@ func TestAForeignServerNeverLeaks(t *testing.T) {
 	auto := Plan{Own: map[string]string{"m-own": "Own A"}, ServerTag: "Авто", Auto: true}
 	tr.Starting(auto)
 	tr.Connected(nil)
-	f := member(name, "ok", 3, 77)
-	f.LastError = foreignError
-	f.LastFailure = tr.now()
-	tr.sample(context.Background(), tr.session, status(name, foreignError, f, member("m-own", "ok", 3, 90)))
-	f.Probes = 9
-	f.LastFailure = f.LastFailure.Add(time.Second)
-	tr.sample(context.Background(), tr.session, status("m-own", foreignError, f, member("m-own", "ok", 3, 90)))
-	tr.sample(context.Background(), tr.session, status(name, foreignError, f, member("m-own", "ok", 3, 90)))
+	hear(tr, selected("", name, ""), checked(name, -1, foreignError, true), checked(name, 77, "", true),
+		selected(name, "m-own", foreignError), checked("m-own", -1, foreignError, true), selected("m-own", name, foreignError))
 	tr.Tested("Авто", 50, "")
 	tr.Tested("Авто", -1, foreignError)
 	tr.RegimeChanged("normal", "whitelist")
@@ -539,4 +495,32 @@ func TestARestoredSessionCanRestart(t *testing.T) {
 	tr.Starting(manualOwn)
 	assertTypes(t, r, SessionEndType)
 	assertJSON(t, `{"duration_s":120,"reason":"user","restarts":2}`, r.all()[0].Fields)
+}
+
+// The listener of the core before a restart may still deliver an event after the Stop: it is not heard, the new
+// core's listener is.
+func TestTheEventsOfAStoppedCoreAreNotHeard(t *testing.T) {
+	tr, r := testTracker(t)
+	var listeners []func(crownauto.Event)
+	listen := func(f func(crownauto.Event)) func() {
+		listeners = append(listeners, f)
+		return func() {}
+	}
+	auto := Plan{Own: map[string]string{"m-a": "Own A", "m-b": "Own B"}, ServerTag: "Авто", Auto: true}
+	tr.Starting(auto)
+	tr.Connected(listen)
+	listeners[0](selected("", "m-a", ""))
+	listeners[0](checked("m-a", 120, "", true))
+	tr.Stopped()
+	restart := auto
+	restart.Restart = true
+	tr.Starting(restart)
+	tr.Connected(listen)
+	if len(listeners) != 2 {
+		t.Fatalf("%d listeners", len(listeners))
+	}
+	listeners[0](selected("m-a", "m-b", "faster"))
+	assertTypes(t, r, ConnectAttemptType)
+	listeners[1](selected("m-a", "m-b", "faster"))
+	assertTypes(t, r, ConnectAttemptType, AutoSwitchType)
 }

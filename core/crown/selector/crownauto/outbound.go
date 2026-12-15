@@ -51,7 +51,8 @@ type Outbound struct {
 	members map[string]adapter.Outbound
 	handles map[string]adapter.Outbound
 
-	// Under runner.access.
+	// Under runner.access. preferred is the tier that goes first (PreferWhitelists).
+	preferred        int
 	pinned           string
 	lastSwitchAt     time.Time
 	lastSwitchReason string
@@ -96,6 +97,9 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 	if slices.Contains(options.Outbounds, options.Pinned) {
 		o.pinned = options.Pinned
 	}
+	if tier := o.whitelistTier(); options.PreferLast && tier > 0 {
+		o.preferred = tier
+	}
 	o.runner = hubOf(ctx).runner(ctx, logger, &o.options)
 	o.runner.add(o)
 	return o, nil
@@ -103,11 +107,35 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 
 // policyConfig is the policy of o for the machine.
 func (o *Outbound) policyConfig() selector.PolicyConfig {
-	config := selector.PolicyConfig{Tag: o.Tag(), Tiers: o.tiers, Selected: o.cachedSelection()}
+	config := selector.PolicyConfig{Tag: o.Tag(), Tiers: o.tiers, Selected: o.cachedSelection(), Preferred: o.preferred}
 	if o.options.Strategy != group.StrategyPriority {
 		config.Strategy = selector.ByLatency
 	}
 	return config
+}
+
+// whitelistTier is the tier of the servers no tier of the priority strategy lists: in «Авто», the servers for
+// whitelists. -1 when there are none, or no tiers.
+func (o *Outbound) whitelistTier() int {
+	if o.options.Strategy != group.StrategyPriority || len(o.options.Tiers) == 0 || len(o.tiers) <= len(o.options.Tiers) {
+		return -1
+	}
+	return len(o.tiers) - 1
+}
+
+// PreferWhitelists puts the servers no tier lists (in «Авто», the servers for whitelists) first, or back last, on the
+// run: the «Авто» watcher calls it with the switch of the whitelist rules (ADR 0013, «Входы и выходы»). False when o
+// has no such servers.
+func (o *Outbound) PreferWhitelists(on bool) bool {
+	tier := o.whitelistTier()
+	if tier < 0 {
+		return false
+	}
+	if !on {
+		tier = 0
+	}
+	o.runner.prefer(o, tier)
+	return true
 }
 
 // cachedSelection is the selection the cache file kept from the last run, "" without one or with restore_selected

@@ -28,6 +28,26 @@ type probeFunc func(ctx context.Context, link string, detour adapter.Outbound) (
 type hub struct {
 	access  sync.Mutex
 	runners map[runnerKey]*runner
+	// events go out to the listeners of the box (Listen).
+	events events
+}
+
+// listen adds the listener f and gives it first the state of every policy of the box now (stateLocked): it may come
+// after the runners started, when the events that set that state already went out.
+func (h *hub) listen(f func(Event)) (stop func()) {
+	id, stop := h.events.listen(f)
+	h.access.Lock()
+	runners := make([]*runner, 0, len(h.runners))
+	for _, r := range h.runners {
+		runners = append(runners, r)
+	}
+	h.access.Unlock()
+	for _, r := range runners {
+		r.access.Lock()
+		h.events.emitTo(id, r.stateLocked())
+		r.access.Unlock()
+	}
+	return stop
 }
 
 // runnerKey is what the policies of one machine must share: the check and the numbers of the model.
@@ -68,6 +88,7 @@ func (h *hub) runner(ctx context.Context, logger log.ContextLogger, options *Opt
 		Tolerance:       time.Duration(key.tolerance) * time.Millisecond,
 	}
 	r := newRunner(ctx, logger, key.link, params, firstByteURLTest, time.Now)
+	r.hub = h
 	h.runners[key] = r
 	return r
 }
@@ -93,6 +114,8 @@ type runner struct {
 	params selector.Params
 	probe  probeFunc
 	now    func() time.Time
+	// hub hears the events; nil in tests that build a runner alone.
+	hub *hub
 
 	access    sync.Mutex
 	outbounds []*Outbound
@@ -122,6 +145,8 @@ type runner struct {
 	// sourced: the network comes from a NetworkSource, not from InterfaceUpdated.
 	sourced     bool
 	unsubscribe func()
+	// pending are the events of the event in hand, for the hub once the machine is done with it.
+	pending []Event
 }
 
 func newRunner(ctx context.Context, logger log.ContextLogger, link string, params selector.Params, probe probeFunc, now func() time.Time) *runner {
@@ -195,6 +220,7 @@ func (r *runner) run() {
 	r.access.Unlock()
 
 	r.handle(selector.Tick{})
+	r.syncPreferred()
 	go r.watchTraffic()
 	if source == nil {
 		return
@@ -211,6 +237,21 @@ func (r *runner) run() {
 	r.access.Unlock()
 	if !source.Available() {
 		r.handle(selector.NetworkLost{})
+	}
+}
+
+// syncPreferred gives the machine the preferences set between its build and its first event.
+func (r *runner) syncPreferred() {
+	r.access.Lock()
+	var after []func()
+	for _, o := range r.outbounds {
+		if p, ok := r.machine.Snapshot().Policy(o.Tag()); ok && p.Preferred != o.preferred {
+			after = append(after, r.handleLocked(selector.PreferTier{Policy: o.Tag(), Tier: o.preferred})...)
+		}
+	}
+	r.access.Unlock()
+	for _, f := range after {
+		f()
 	}
 }
 
@@ -325,6 +366,7 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 				continue
 			}
 			o.lastSwitchAt, o.lastSwitchReason = now, string(a.Reason)
+			r.pending = append(r.pending, r.selectedEvent(o, a))
 			// Plain strings only: sing's format.ToString panics on named types (selector.Reason, NotifyKind).
 			// The line of auto-selector («auto-selector: tcp A -> B (why)»), under the policy's own tag: the
 			// measurements of the stand (#203) read both types by it.
@@ -368,9 +410,13 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 		case selector.Notify:
 			if o := r.policy(a.Policy); o != nil {
 				after = append(after, func() { o.logger.Info("auto-selector: ", string(a.Kind), " ", a.Tier) })
+				if kind, ok := notifyKinds[a.Kind]; ok {
+					r.pending = append(r.pending, Event{Policy: o.Tag(), Kind: kind, Pinned: o.pinned != "", Tier: a.Tier})
+				}
 			}
 		}
 	}
+	r.flushEventsLocked()
 	after = append(after, r.udpChoicesLocked()...)
 	r.scheduleLocked(now)
 	return after
@@ -548,6 +594,7 @@ func (r *runner) finishProbe(id selector.ProbeID, server string, latency time.Du
 		stats.lastError = err.Error()
 	}
 	after := r.handleLocked(selector.ProbeDone{ID: id, OK: err == nil, Latency: latency})
+	r.checkedLocked(server, latency, err)
 	r.access.Unlock()
 	for _, f := range after {
 		f()

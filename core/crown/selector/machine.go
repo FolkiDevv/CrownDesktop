@@ -533,6 +533,9 @@ func (m *Machine) settle() {
 			break
 		}
 	}
+	for _, p := range m.policies {
+		p.watchTiers()
+	}
 	m.plan()
 }
 

@@ -15,8 +15,6 @@ import (
 const (
 	// TimerInterval is how often the network is checked anyway; on the desktop in every network (see the package doc).
 	TimerInterval = 15 * time.Minute
-	// HintPollInterval is how often the running auto-selectors are read for a hint (regime.HintDecide).
-	HintPollInterval = 5 * time.Second
 	// RecheckDelay is the wait before the second look at an inconclusive or partial result.
 	RecheckDelay = 3 * time.Second
 )
@@ -75,6 +73,10 @@ type Watcher struct {
 	core           *Running
 	whitelistRules bool
 	session        *session
+	// selectors are the managed auto-selectors of core as their events told it, by tag; stopSelectors stops hearing
+	// them.
+	selectors     map[string]*selectorState
+	stopSelectors func()
 }
 
 // session is one run from «Подключение» to the disconnect; every field is guarded by Watcher.access.
@@ -109,6 +111,8 @@ type session struct {
 	// returned is when «Авто» last came back to an ordinary server in returnedNetwork.
 	returned        *int64
 	returnedNetwork netwatch.Handle
+	// hintTimer decides the hints again when time may have changed the answer (hintLaterLocked).
+	hintTimer *time.Timer
 
 	// applied is the verdict last applied in this session, for the journal and the hint count.
 	applied string
@@ -194,7 +198,6 @@ func (w *Watcher) StartSession() {
 		w.log("no physical network, checks wait for one")
 	}
 	go w.every(s, TimerInterval, w.onTimer)
-	go w.every(s, HintPollInterval, w.onSelectorPoll)
 }
 
 // StopSession ends the session (the disconnect, or a start that failed): the check in flight is cancelled and nothing
@@ -214,6 +217,10 @@ func (w *Watcher) StopSession() {
 	s.cancel()
 	w.cancelRetryLocked(s)
 	w.endHoldLocked(s)
+	if s.hintTimer != nil {
+		s.hintTimer.Stop()
+		s.hintTimer = nil
+	}
 	unsubscribe := s.unsubscribe
 	w.access.Unlock()
 	unsubscribe()

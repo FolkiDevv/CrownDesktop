@@ -36,6 +36,8 @@ type PolicyStatus struct {
 	Preferred int
 	// Silent: NoAnswer was sent and no server answered since.
 	Silent bool
+	// Answering: the tiers before Preferred of which a server works, as TierAnswers and TierSilent told them.
+	Answering []int
 }
 
 // Snapshot returns the state of the machine.
@@ -50,7 +52,7 @@ func (m *Machine) Snapshot() Snapshot {
 	for _, p := range m.policies {
 		snap.Policies = append(snap.Policies, PolicyStatus{
 			Tag: p.tag, State: p.state, Selected: p.selected.tag,
-			Tier: p.tierOf[p.selected], Preferred: p.preferred, Silent: p.silent,
+			Tier: p.tierOf[p.selected], Preferred: p.preferred, Silent: p.silent, Answering: p.answeringBefore(),
 		})
 	}
 	return snap

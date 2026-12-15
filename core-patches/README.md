@@ -12,12 +12,9 @@ replace github.com/sagernet/sing-box => github.com/throneproj/sing-box <верс
 
 | Патч | Зачем | Upstream |
 |---|---|---|
-| `sing-box/0001-autoselector-failover.patch` | Автовыбор после провала выбранного сервера переходит только на сервер, ответивший после этого, а не по цепочке мёртвых (FolkiDevv/Crown#110) | ещё не предложен |
-| `sing-box/0002-autoselector-connectivity-timeout.patch` | Прямая проверка сети (`connectivity_url`) ждёт не меньше 5 с, даже когда срок проверки серверов (`timeout`) короче: короткий срок не превращает медленную, но рабочую сеть в «сеть упала» (FolkiDevv/Crown#124) | ещё не предложен |
-| `sing-box/0003-autoselector-restore-selected.patch` | Опция `restore_selected: false`: холодный старт автовыбора (без `warm`) не берёт последний выбор из cache file, первым выбирается участник по порядку сборки. Нужна после смены сети: сохранённый тег позиционный и после смены порядка указывает на случайный сервер (FolkiDevv/Crown#126) | ещё не предложен |
 | `sing-box/0004-ruleset-optional-remote.patch` | Опция удалённого набора правил `optional: true`: если копии в cache file нет и первая загрузка не удалась, ядро стартует с пустым набором (он ничего не совпадает), а не падает целиком; набор перезагружается через минуту, дальше реже, до 30 минут, и начинает действовать без переподключения. Ядро Crown ставит её только наборам **Сервисов маршрутизации** (ADR 0012, FolkiDevv/CrownDesktop#191) | ещё не предложен |
 
-Патчи перенесены из `core-patches/sing-box/` репозитория FolkiDevv/Crown (коммит `b534933`) побайтно. С тех пор здесь изменился `0001`: на Windows проверка отказа учитывает и мгновенные отказы (#13). Пока Crown Android собирает ядро из Throne со своей копией патчей (до FolkiDevv/Crown#146), изменение патча делается в обоих репозиториях.
+Патчи `0001`–`0003` автовыбора sing-box (переход после провала, срок проверки сети, `restore_selected`) удалены (#208): «Авто», «Авто · белые списки» и страна Crown работают на своём типе `crown-auto-selector` (ADR 0013, `core/crown/selector`), который делает это сам. Номера `0001`–`0003` не занимаются заново. Пока Crown Android собирает ядро из Throne со своей копией патчей (до FolkiDevv/Crown#146), изменение патча делается в обоих репозиториях.
 
 ## Как накладываются
 
@@ -34,7 +31,7 @@ replace github.com/sagernet/sing-box => github.com/throneproj/sing-box <верс
 Если патч не накладывается, скрипт падает с ошибкой, где названы патч и версия sing-box:
 
 ```
-::error::core patch does not apply to github.com/throneproj/sing-box@v…: core-patches/sing-box/0003-autoselector-restore-selected.patch
+::error::core patch does not apply to github.com/throneproj/sing-box@v…: core-patches/sing-box/0004-ruleset-optional-remote.patch
 ```
 
 `go.work` при этом не остаётся. Без него ядро собирается на непатченом sing-box, и тесты `core/crown` падают с подсказкой запустить `apply.sh`.
@@ -59,7 +56,7 @@ cd core && go vet ./... && go test ./...
 3. Сделай изменение одним коммитом с тестом рядом с изменённым кодом. Сообщение коммита — на английском, в стиле sing-box.
 4. `git format-patch -1 -o <CrownDesktop>/core-patches/sing-box/ --start-number <N>`, где `N` — следующий номер. Переименуй файл в `NNNN-<область>-<суть>.patch`.
 5. Добавь строку в таблицу выше.
-6. Если поведение видно снаружи sing-box (опция, выбор сервера), добавь тест в `core/crown`, который падает без патча. Пример — `core/crown/patches_test.go` для `restore_selected`.
+6. Если поведение видно снаружи sing-box (опция, выбор сервера), добавь тест в `core/crown`, который падает без патча. Пример — `core/crown/api/routing_state_test.go` для `optional` (`0004`).
 
 `.gitattributes` хранит `*.patch` без преобразования концов строк (`-text`): на Windows с `core.autocrlf` иначе получился бы CRLF, и `git apply` не наложил бы патч.
 

@@ -18,6 +18,8 @@ Scenarios (issue #203):
   s7  idle for --duration (600 s)
   s8  the VM's network adapter goes down for 5 s and comes back
   s9  the server of a long UDP stream drops UDP (relay mode noudp), its TCP works (#207)
+  s10 Connect on a network that already blocks the ordinary servers (#208; not in `all`): after a fresh start of
+      Crown or a reconnect within one run (--s10 parts); warm or cold by the core's autotune line
   s11 the path to every server stalls for 5, 9 and 15 s (--stalls), starting with a check of the selected server;
       long TCP connections and a new one every 2 s on the selection (#219)
 s1-s3 and s7 run with traffic and without (--variant). Results: <out>/<scenario>-<variant>.json after every run,
@@ -55,6 +57,10 @@ ap.add_argument("--reconnect", default="stuck", choices=["stuck", "each", "never
                 help="Disconnect/Connect Crown through crown_ui.py: when it stays off the ordinary servers for "
                      "--stuck-after s (counted per run), before every run, or never")
 ap.add_argument("--stuck-after", type=int, default=120)
+ap.add_argument("--s10", default="b-start,b-reconnect,a-start,a-reconnect",
+                help="s10 parts: a = the ordinary servers hang, the network check sees an ordinary network; b = a whitelist "
+                     "network (wl.ps1 on, the ordinary servers hang); start = Crown stopped after Disconnect and started "
+                     "anew (as after a reboot), reconnect = Disconnect and Connect within one run")
 ap.add_argument("--attempt-timeout", type=float, default=10.0, help="the client's wait for one new connection")
 A = ap.parse_args()
 # The VM console is not UTF-8: a «» in a line must not stop a run.
@@ -77,8 +83,12 @@ def say(*parts):
 
 # ---------------------------------------------------------------- stand control
 
+# The stand is local: never through a system proxy (s10 restarts Crown, which may leave one set without its bypass).
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def relay(path):
-    with urllib.request.urlopen(A.relay + path, timeout=10) as r:
+    with DIRECT.open(A.relay + path, timeout=10) as r:
         return json.loads(r.read())
 
 
@@ -110,7 +120,7 @@ class CrownLog:
     def __init__(self):
         self.path = A.crown_log
         self.pos = os.path.getsize(self.path) if os.path.exists(self.path) else 0
-        self.switches, self.netdown, self.closes = [], [], []
+        self.switches, self.netdown, self.closes, self.lines = [], [], [], []
         self.lock = threading.Lock()
         self.rest = b""
         threading.Thread(target=self.loop, daemon=True).start()
@@ -149,6 +159,8 @@ class CrownLog:
                 c = CLOSE.search(line)
                 if c:
                     self.closes.append(dict(t=t, **c.groupdict()))
+                if S10_LINE.search(line):
+                    self.lines.append((t, line))
 
     def tcp_switches(self, t0, t1, group=A.group):
         with self.lock:
@@ -964,6 +976,211 @@ def s9():
     save("s9", runs, summarize("s9", "the server of a long UDP stream drops UDP, its TCP works", rows))
 
 
+# ---------------------------------------------------------------- s10: Connect on a network that already blocks
+
+S10_LINE = re.compile(r"crown auto: (core started|check #\d+|rules of|hint )|crown autotune: |tier \d+ goes first")
+S10_CHECK = re.compile(r"crown auto: check #\d+ .*-> (normal|whitelist)\s*$")
+S10_RULES = re.compile(r"crown auto: rules of \S+ (\S+) -> (\S+) ")
+S10_TIER = re.compile(r"tier (\d+) goes first")
+S10_WARM = re.compile(r'crown autotune: "' + re.escape(A.group) + r'".*?warm (\d+)')
+
+
+def s10_lines(t0, t1=None):
+    with LOG.lock:
+        return [(t, l) for t, l in LOG.lines if t >= t0 and (t1 is None or t <= t1)]
+
+
+def s10_first(t0, pattern, test=lambda m: True, t1=None):
+    for t, l in s10_lines(t0, t1):
+        m = pattern.search(l)
+        if m and test(m):
+            return t, m
+    return None, None
+
+
+def s10_wait(t0, pattern, limit, test=lambda m: True):
+    while time.time() < t0 + limit:
+        t, m = s10_first(t0, pattern, test)
+        if t:
+            return t, m
+        time.sleep(0.5)
+    return None, None
+
+
+def s10_ps(command, timeout=60):
+    # No pipes: wl.ps1 on starts block-loop.ps1, which would hold an inherited pipe open forever.
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+
+
+def s10_wl(what):
+    s10_ps(f"& '{os.path.join(A.stand, 'wl.ps1')}' {what}")
+
+
+def s10_ui(action, wait=True):
+    cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "crown_ui.py"), action]
+    if not wait:
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    return (r.stdout + r.stderr).strip()[-200:]
+
+
+def s10_crown_pids():
+    exes = [A.crown_exe, os.path.join(os.path.dirname(A.crown_exe), "ThroneCore.exe")]
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "Get-Process | ? { $_.Path -in @(" + ",".join(f"'{e}'" for e in exes) + ") } | % { $_.Id }"],
+                         capture_output=True, text=True, timeout=60).stdout
+    return [int(x) for x in out.split() if x.strip().isdigit()]
+
+
+def s10_restart_crown():
+    """Crown stopped (by the PIDs of its two exes, after Disconnect: as a reboot would) and started again."""
+    pids = s10_crown_pids()
+    if pids:
+        s10_ps("Stop-Process -Force -Id " + ",".join(map(str, pids)))
+    deadline = time.time() + 30
+    while s10_crown_pids() and time.time() < deadline:
+        time.sleep(1)
+    if s10_crown_pids():
+        raise RuntimeError("Crown did not stop")
+    subprocess.Popen([A.crown_exe], cwd=os.path.dirname(A.crown_exe), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008 | 0x00000200)
+    time.sleep(8)
+
+
+def s10_prepare():
+    """An ordinary network: rules back to normal, the selection on an ordinary server, 30 s of checks there."""
+    s10_wl("off")
+    mode("all", "ok")
+    t = time.time()
+    say("s10 prepare:", s10_ui("reconnect"))
+    normal, _ = s10_wait(t, S10_CHECK, 120, lambda m: m.group(1) == "normal")
+    sel = settle()
+    time.sleep(30)  # the selector checks the servers of the ordinary network; the cache file keeps the selection
+    return sel, normal is not None
+
+
+def s10_fault(part):
+    """The ordinary servers hang from the first second; b: the network check's blocked hosts are blocked too, with
+    the addresses of block-loop.ps1's first DNS round in force (its second line in events.log), at most 20 s."""
+    if part == "b":
+        events = os.path.join(A.stand, "events.log")
+        start = os.path.getsize(events)
+        s10_wl("on")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with open(events, "rb") as f:
+                f.seek(start)
+                if f.read().count(b"addresses for") >= 2:
+                    break
+            time.sleep(0.5)
+        time.sleep(1)
+    mode("ordinary", "hang")
+
+
+def s10_run(k, part, how):
+    sel, normal = s10_prepare()
+    # The network changes while Crown is disconnected: Connect comes on a network that already blocks.
+    say("s10 disconnect:", s10_ui("disconnect"))
+    if how == "start":
+        s10_restart_crown()
+    s10_fault(part)
+    bad = set(codes("ordinary"))
+    tr = Traffic(longs=0, every=0.25)
+    t_click = time.time()
+    ui = s10_ui("connect", wait=False)
+    OPEN.append(type("P", (), {"close": lambda self: ui.poll() is None and ui.kill()})())
+    try:
+        t0, _ = s10_wait(t_click - 1, re.compile(r"crown auto: core started"), 90)
+        core_after = round(t0 - t_click, 3) if t0 else None
+        t0 = t0 or t_click
+        ok = None
+        while time.time() < t0 + 180 and not ok:
+            ok = tr.first_ok_after(t0, lambda c: c not in bad)
+            time.sleep(0.2)
+        t_ok = ok["t1"] if ok else time.time()
+        t_rules = None
+        if part == "b":
+            t_rules, _ = s10_wait(t0, S10_RULES, 300, lambda m: m.group(2) == "whitelist")
+        end = min(t0 + 300, max(t0 + 60, t_ok + 10, (t_rules or 0) + 5))
+        while time.time() < end:
+            time.sleep(0.5)
+        rel = lambda t: round(t - t0, 3) if t else None
+        sw = LOG.tcp_switches(t0, end)
+        check, cm = s10_first(t0, S10_CHECK, t1=end)
+        check_wl, _ = s10_first(t0, S10_CHECK, lambda m: m.group(1) == "whitelist", end)
+        rules_wl, _ = s10_first(t0, S10_RULES, lambda m: m.group(2) == "whitelist", end)
+        tier_wl, _ = s10_first(t0, S10_TIER, lambda m: m.group(1) != "0", end)
+        _, warm = s10_first(t_click - 1, S10_WARM, t1=end)
+        with tr.lock:
+            after = [r for r in tr.results if t0 <= r["t0"] <= t_ok]
+        return dict(run=k + 1, part=part, how=how, selected_before=sel, normal_verdict_before=normal,
+                    warm=int(warm.group(1)) if warm else None, core_started_after_click_s=core_after,
+                    time_to_new_tcp_s=round(t_ok - t0, 3) if ok else None, landed=ok["code"] if ok else None,
+                    first_switch_s=rel(sw[0]["t"]) if sw else None, switches=len(sw),
+                    switch_path=[f"{s['src']}->{s['dst']} ({s['why']})" for s in sw],
+                    other_group_switches=len(LOG.tcp_switches(t0, end, None)) - len(sw),
+                    probes_until_ok=accepts(t0, t_ok, "probe"),
+                    probes_to_ordinary_until_ok=accepts(t0, t_ok, "probe", bad),
+                    client_conns_to_ordinary=accepts(t0, t_ok, "client", bad),
+                    failed_attempts_until_ok=len([r for r in after if not r["ok"]]),
+                    first_check_s=rel(check), first_check=cm.group(1) if cm else None,
+                    check_whitelist_s=rel(check_wl), rules_whitelist_s=rel(rules_wl), tier_wl_first_s=rel(tier_wl),
+                    netdown_lines=LOG.netdowns(t0, end), window_s=round(end - t0, 1))
+    finally:
+        tr.stop()
+        if part == "b":
+            s10_wl("off")
+        mode("all", "ok")
+
+
+def s10():
+    parts = A.s10.split(",")
+    runs = []
+    for k in range(A.runs):
+        for p in parts:  # interleaved: the parts share the same hour of the stand
+            part, how = p.split("-")
+            runs.append(guarded(k, lambda: s10_run(k, part, how)))
+            runs[-1].setdefault("part", part)
+            runs[-1].setdefault("how", how)
+            say("s10", p, json.dumps(runs[-1], ensure_ascii=False))
+            save("s10", runs, {})
+    titles = {"a": "Connect while the ordinary servers already hang (the network check sees an ordinary network)",
+              "b": "Connect on a whitelist network: the ordinary servers already hang, the check's blocked hosts too"}
+    # A run counts as warm or cold by the results the core got at Start (`crown autotune: ... warm N`), not by how
+    # it was started.
+    for part in sorted({r["part"] for r in runs}):
+        for kind in ("cold", "warm"):
+            done = [r for r in runs if r["part"] == part and "error" not in r and ("warm" if r["warm"] else "cold") == kind]
+            if not done:
+                continue
+            hows = {h: sum(1 for r in done if r["how"] == h) for h in ("start", "reconnect")}
+            rows = {"runs": f"{len(done)} (start {hows['start']}, reconnect {hows['reconnect']}); failed runs of the "
+                            f"part: {sum(1 for r in runs if r['part'] == part and 'error' in r)}",
+                    "saved results at Start (crown autotune warm)": stats([r["warm"] for r in done]),
+                    "time from the core start to the first working new TCP connection, s":
+                        stats([r["time_to_new_tcp_s"] for r in done]),
+                    "runs without a working connection in 180 s": str(sum(1 for r in done if r["time_to_new_tcp_s"] is None)),
+                    "first selection change, s": stats([r["first_switch_s"] for r in done]),
+                    "selection changes in the window": stats([r["switches"] for r in done]),
+                    "selection changes of other groups (the whitelist copy)": stats([r["other_group_switches"] for r in done]),
+                    "probes until a working connection (all servers)": stats([r["probes_until_ok"] for r in done]),
+                    "probes to the ordinary servers until then": stats([r["probes_to_ordinary_until_ok"] for r in done]),
+                    "client connections sent to the ordinary servers": stats([r["client_conns_to_ordinary"] for r in done]),
+                    "failed attempts until then (every 0.25 s)": stats([r["failed_attempts_until_ok"] for r in done]),
+                    "first network check, s": stats([r["first_check_s"] for r in done]),
+                    "«local network is down» lines": stats([r["netdown_lines"] for r in done])}
+            if part == "b":
+                rows["check says whitelist, s"] = stats([r["check_whitelist_s"] for r in done])
+                rows["rules of «Авто» -> whitelist (the client shows the whitelist regime), s"] = \
+                    stats([r["rules_whitelist_s"] for r in done])
+                rows["servers for whitelists go first (tier 1 goes first; the old type: the copy with the rules), s"] = \
+                    stats([r["tier_wl_first_s"] if r["tier_wl_first_s"] is not None else r["rules_whitelist_s"]
+                           for r in done])
+                rows["runs without the whitelist rules in 300 s"] = str(sum(1 for r in done if r["rules_whitelist_s"] is None))
+            summarize(f"s10-{part}-{kind}", f"{titles[part]}; {kind} start by the core's log", rows)
+
+
 def stall_events(t0, phase):
     return [e for e in relay(f"/events?since={t0}") if e["ev"] == "stall" and e["phase"] == phase]
 
@@ -1033,13 +1250,14 @@ def s11():
                                        f"{A.stall_new}) during a check of the selected server", rows))
 
 
-SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8, "s9": s9, "s11": s11}
+SCENARIOS = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6, "s7": s7, "s8": s8, "s9": s9, "s10": s10,
+             "s11": s11}
 
 
 def main():
     global LOG
     LOG = CrownLog()
-    names = list(SCENARIOS) if A.scenario == "all" else A.scenario.split(",")
+    names = [n for n in SCENARIOS if n != "s10"] if A.scenario == "all" else A.scenario.split(",")
     say("start", names, json.dumps(meta(), ensure_ascii=False))
     for n in names:
         try:

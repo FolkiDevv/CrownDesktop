@@ -101,6 +101,7 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 | `s7` | idle, `--duration` | probes per minute |
 | `s8` | the VM's adapter off for 5 s | time from the address back to a working connection |
 | `s9` | the server of a UDP stream drops UDP (`noudp`), its TCP works | the UDP gap; new UDP flows on that server; long TCP dropped; TCP selection changes |
+| `s10` | Connect when the network already blocks: the ordinary servers hang from the first second (`a`: the network check sees an ordinary network; `b`: a whitelist network, `wl.ps1 on`), after a fresh start of Crown (`start`) or a reconnect within one run (`reconnect`) | time from the core start to the first working new TCP connection; selection changes; probes until then; `b`: the check says whitelist, the rules of «Авто» go whitelist, the servers for whitelists go first |
 | `s11` | the path to every server stalls for 5, 9 and 15 s (`--stalls`), starting with a check of the selected server; 2 long TCP and a new connection every 2 s | long TCP dropped by Crown; connections Crown closed of a server the selection left (`--close-re`, the line of `crown-auto-selector`; the log names pools, not stand codes); selection changes; a new connection after the stall |
 
 `s1`-`s3` and `s7` run with background traffic and without (`--variant traffic|idle|both`).
@@ -113,6 +114,18 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 - **Crown can stay off the ordinary servers** after a run (the current type sometimes keeps traffic on a whitelist
   server while the log says it went back). `measure.py` then reconnects it through `crown_ui.py` after 120 s and
   marks the next run (`--reconnect stuck|each|never`).
+- **Windows' own traffic counts as probes**: with «Системный прокси» the VM's Store, Delivery Optimization and
+  Windows Update go through Crown to the selected server, mostly in the first minutes after `vm-reset`, and their TLS
+  first packets (550-650 bytes) are under the relay's 900. Crown's own checks of the stand have a 169-byte first
+  packet: count them by `first` in `relay.log`; Crown's log names the process of every connection (`found process path`).
+- **s10 restarts Crown** in its `start` parts (Disconnect, then `Crown.exe` and `ThroneCore.exe` of `C:\crown` stopped
+  by PID and Crown started anew, as after a reboot), so it is not part of `all`. Parts with
+  `--s10 b-start,b-reconnect,a-start,a-reconnect` (the default), run interleaved. Before each run the network is
+  ordinary, Crown is reconnected until its check says `normal`, the selection is on an ordinary server and the selector
+  checks for 30 s; the network then changes while Crown is disconnected (`b` waits for the firewall block of
+  the first DNS round of `block-loop.ps1`). Nothing of Crown's is edited: a run counts as warm or cold by what the core got at Start
+  (`crown autotune: ... warm N`). The time counts from the core's `crown auto: core started` line; the old type has no
+  tier line, so with it the servers for whitelists go first with the whitelist rules (the copy of «Авто»).
 - **s8 turns the adapter off**: `vm-run` keeps working (VMBus); the relay listens on all addresses, so the servers
   come back with the address.
 - **s5 waits for the return to the ordinary tier** within `--settle`. The current type takes 79-413 s for it, so
