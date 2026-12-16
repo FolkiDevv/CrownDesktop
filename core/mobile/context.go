@@ -5,10 +5,12 @@ import (
 	"net/netip"
 	"os"
 
+	"ThroneCore/crown/selector/crownauto"
 	"ThroneCore/internal/xray"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/outbound"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/experimental/deprecated"
@@ -39,7 +41,7 @@ func newBoxContext(platform PlatformInterface, platformInterface adapter.Platfor
 	}
 	ctx := context.Background()
 	ctx = filemanager.WithDefault(ctx, sWorkingPath, sTempPath, os.Getuid(), os.Getgid())
-	ctx = box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), include.EndpointRegistry(), dnsRegistry, include.ServiceRegistry(), include.CertificateProviderRegistry())
+	ctx = box.Context(ctx, include.InboundRegistry(), outboundRegistry(), include.EndpointRegistry(), dnsRegistry, include.ServiceRegistry(), include.CertificateProviderRegistry())
 	ctx = service.ContextWith[deprecated.Manager](ctx, deprecated.NewStderrManager(log.StdLogger()))
 	if platformInterface != nil {
 		ctx = service.ContextWith[adapter.PlatformInterface](ctx, platformInterface)
@@ -275,4 +277,12 @@ func (s *interfaceMonitorStub) RegisterMyInterface(interfaceName string) {
 
 func (s *interfaceMonitorStub) MyInterfaces() []string {
 	return nil
+}
+
+// Crown: sing-box's outbounds and Crown's own auto-selector (core/crown/selector/crownauto, ADR 0013), as
+// boxmain.outboundRegistry.
+func outboundRegistry() *outbound.Registry {
+	registry := include.OutboundRegistry()
+	crownauto.Register(registry)
+	return registry
 }

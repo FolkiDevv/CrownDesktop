@@ -23,9 +23,6 @@ type State struct {
 	Held bool
 	// WhitelistRules: the running core routes by the whitelist rules now.
 	WhitelistRules bool
-	// WhitelistSelector is the running core's copy of «Авто» that the whitelist rules route through, "" for none
-	// (Running.WhitelistSelector).
-	WhitelistSelector string
 	// WantedMode is the clash mode the state asks for (see Watcher.WantedMode).
 	WantedMode string
 	// Checking: a check runs now. LastCheckAt and LastCheckReason are of the last check started in this session.
@@ -56,9 +53,6 @@ func (w *Watcher) State() State {
 		WantedMode:     w.wantedLocked(),
 		ZoneUse:        w.zoneUseLocked(),
 		ConfigVersion:  version,
-	}
-	if w.core != nil {
-		state.WhitelistSelector = w.core.WhitelistSelector
 	}
 	s := w.session
 	if s == nil {

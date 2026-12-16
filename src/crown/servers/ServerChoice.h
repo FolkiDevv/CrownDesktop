@@ -94,9 +94,9 @@ namespace Crown::Servers {
         QString displayName(const std::shared_ptr<Configs::Profile> &profile) const;
 
         // The server a running managed selector uses now, as the core reports it; none while unknown. While the whitelist
-        // rules of «Авто» run, the pick of the core's copy of «Авто» that carries them (AutoMode::whitelistSelector).
+        // rules of «Авто» run, «Авто» itself puts its servers for whitelists first (core/crown/auto, ADR 0013).
         std::shared_ptr<Configs::Profile> runningPick() const;
-        // Emits runningPickChanged when runningPick changed: the monitor polled, or the whitelist rules started or ended.
+        // Emits runningPickChanged when runningPick changed: the monitor polled.
         void refreshRunningPick();
 
         // How many servers «Авто» chooses from (its ordinary servers; the servers for whitelists come on top).

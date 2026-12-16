@@ -7,10 +7,10 @@ import (
 	"ThroneCore/crown/netwatch"
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/regime"
+	"ThroneCore/crown/selector/crownauto"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/experimental/clashmode"
-	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing/service"
 )
 
@@ -23,8 +23,11 @@ type Core interface {
 	// SetMode switches it to mode and closes every connection, so the apps reconnect by the new rules (overlay.SetMode);
 	// without a change nothing is closed.
 	SetMode(mode string) (changed bool, err error)
-	// Selectors are the states of its auto-selectors, as QueryAutoSelectors reads them.
-	Selectors() []group.AutoSelectorStatus
+	// Listen calls f with the events of its crown-auto-selectors until stop (crownauto.Listen).
+	Listen(f func(crownauto.Event)) (stop func())
+	// PreferWhitelists puts the servers for whitelists of the crown-auto-selector tag first, or back last
+	// (crownauto.Outbound.PreferWhitelists); nothing for a tag of another outbound.
+	PreferWhitelists(tag string, on bool)
 }
 
 // Running is the core that runs after Start.
@@ -36,9 +39,6 @@ type Running struct {
 	// none.
 	AutoTag          string
 	AutoWhitelistTag string
-	// WhitelistSelector is the overlay's copy of «Авто» that the whitelist rules route through (overlay.WhitelistSelector),
-	// "" when they route through the proxy itself. The client shows its server while those rules run.
-	WhitelistSelector string
 }
 
 // BoxCore is the core whose box context is ctx.
@@ -66,26 +66,41 @@ func (c boxCore) Mode() string {
 
 func (c boxCore) SetMode(mode string) (bool, error) { return overlay.SetMode(c.ctx, mode) }
 
-// Selectors reads the auto-selectors as internal/rpc's autoSelectors does.
-func (c boxCore) Selectors() []group.AutoSelectorStatus {
+func (c boxCore) Listen(f func(crownauto.Event)) (stop func()) { return crownauto.Listen(c.ctx, f) }
+
+func (c boxCore) PreferWhitelists(tag string, on bool) {
 	outbounds := service.FromContext[adapter.OutboundManager](c.ctx)
-	if outbounds == nil {
-		return nil
+	if outbounds == nil || tag == "" {
+		return
 	}
-	var statuses []group.AutoSelectorStatus
-	for _, outbound := range outbounds.Outbounds() {
-		if selector, ok := outbound.(group.AutoSelectorGroup); ok {
-			statuses = append(statuses, selector.Status())
+	if outbound, ok := outbounds.Outbound(tag); ok {
+		if selector, ok := outbound.(interface{ PreferWhitelists(on bool) bool }); ok {
+			selector.PreferWhitelists(on)
 		}
 	}
-	return statuses
 }
 
 // Attach takes the core that started: it switches to the clash mode WantedMode asks for now (overlay.Sync), since the
-// mode manager took the mode its cache file kept. Hints and the TUN's mark come from it until Detach.
+// mode manager took the mode its cache file kept. Hints (from the events of its auto-selectors) and the TUN's mark
+// come from it until Detach.
 func (w *Watcher) Attach(r Running) {
+	running := &r
 	w.access.Lock()
-	w.core = &r
+	w.core = running
+	w.selectors = map[string]*selectorState{}
+	stopBefore := w.stopSelectors
+	w.stopSelectors = nil
+	w.access.Unlock()
+	if stopBefore != nil {
+		stopBefore()
+	}
+	stop := w.listenSelectors(running)
+	w.access.Lock()
+	if w.core == running {
+		w.stopSelectors = stop
+	} else {
+		defer stop()
+	}
 	w.access.Unlock()
 	w.log("core started (managed selectors %q, %q, mark %#x)", r.AutoTag, r.AutoWhitelistTag, r.Mark)
 	w.sync("core started")
@@ -99,8 +114,13 @@ func (w *Watcher) Detach() {
 	defer w.syncAccess.Unlock()
 	w.access.Lock()
 	had := w.core != nil
-	w.core, w.whitelistRules = nil, false
+	w.core, w.whitelistRules, w.selectors = nil, false, nil
+	stop := w.stopSelectors
+	w.stopSelectors = nil
 	w.access.Unlock()
+	if stop != nil {
+		stop()
+	}
 	if had {
 		w.log("core stopped")
 	}
@@ -158,6 +178,8 @@ func (w *Watcher) sync(reason string) {
 		if changed {
 			w.log("rules of «Авто» %s -> %s (%s)", current, target, reason)
 		}
+		// The whitelist rules go through «Авто» itself: its servers for whitelists go first while they run.
+		running.Core.PreferWhitelists(running.AutoTag, target == overlay.ModeWhitelist)
 	}
 	w.access.Lock()
 	if w.core == running {

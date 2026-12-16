@@ -601,16 +601,33 @@ namespace Crown::Ui {
     }
 
     void ServersPage::updateAutoRow() {
-        if (m_autoRow == nullptr) return;
         auto *choice = Servers::ServerChoice::instance();
-        QString subtitle = tr("The best working server is chosen by itself");
-        if (choice->current().kind == Choice::Kind::Auto && ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected) {
-            if (const auto pick = choice->runningPick(); pick != nullptr && pick->outbound != nullptr) {
-                const auto country = Servers::CountryFromName::Resolve(pick->outbound->name, pick->test_country);
-                subtitle = tr("Now: %1").arg(country.isEmpty() ? choice->displayName(pick) : Servers::Countries::Name(country));
+        const auto current = choice->current();
+        auto *model = ConnectionModel::instance();
+        const bool connected = model->phase() == ConnectionModel::Phase::Protected;
+        const auto target = connected ? model->targetProfile() : nullptr;
+
+        if (m_autoRow != nullptr) {
+            QString subtitle = tr("The best working server is chosen by itself");
+            if (current.kind == Choice::Kind::Auto && target != nullptr && choice->isAutoSelector(target->id)) {
+                if (const auto pick = choice->runningPick(); pick != nullptr) {
+                    subtitle = tr("Now: %1").arg(choice->displayName(pick));
+                }
+            }
+            m_autoRow->setTexts(tr("Auto"), subtitle);
+        }
+
+        if (current.kind == Choice::Kind::Country) {
+            const auto key = Servers::CountryRow{current.groupId, current.code, {}}.key();
+            if (const auto it = m_countryRows.constFind(key); it != m_countryRows.constEnd()) {
+                const auto pick = target != nullptr && target->id == choice->countryProfileId() ? choice->runningPick() : nullptr;
+                const QString name = it->code.isEmpty() ? tr("Other") : Servers::Countries::Name(it->code);
+                const QString subtitle = pick != nullptr
+                    ? tr("Now: %1").arg(Servers::CountryFromName::WithoutLeadingFlag(choice->displayName(pick)))
+                    : tr("Best server of the country");
+                it->row->setTexts(name, subtitle);
             }
         }
-        m_autoRow->setTexts(tr("Auto"), subtitle);
     }
 
     int ServersPage::shownLatency(const Servers::ServerEntry &server) const {

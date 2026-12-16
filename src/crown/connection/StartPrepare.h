@@ -25,9 +25,10 @@ namespace Crown::Connection {
     void BeginStart();
 
     // Any thread (the start worker): sends CrownPrepareStart for the config in result, built for ent.
-    // - managed_selector_tags names the groups of the managed «Авто» and «Авто · белые списки» built into it (#32), so
-    //   the core tunes their checks (core/crown/autotune); auto_selector_tag and auto_whitelist_selector_tag say which
-    //   is which.
+    // - managed_selector_tags names the groups of the managed «Авто» and «Авто · белые списки» built into it (#32), and
+    //   country_selector_tags the country selector of the build: the core runs them on crown-auto-selector (ADR 0013)
+    //   with no result of another network (core/crown/autotune); auto_selector_tag and auto_whitelist_selector_tag say
+    //   which is which.
     // - For the connection events (#139) it names the outbound the connection runs (server_tag) and the own servers
     //   among the started server and the members of its auto-selector (own_servers, CrownTelemetryIsOwn). restart: this
     //   Start follows the Stop the engine itself made to switch the running profile (a reconnect after a change of

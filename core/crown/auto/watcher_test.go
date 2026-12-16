@@ -8,8 +8,7 @@ import (
 
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/regime"
-
-	"github.com/sagernet/sing-box/protocol/group"
+	"ThroneCore/crown/selector/crownauto"
 )
 
 const (
@@ -324,11 +323,9 @@ func TestNoneAliveHintChecksAtMostThreeInARow(t *testing.T) {
 		h.w.StartSession()
 		synctest.Wait()
 		core := h.attach()
-		core.setSelectors(group.AutoSelectorStatus{
-			Tag: "auto", Phase: "ready", RoundsCompleted: 2, MembersTotal: 3, MembersProbed: 3, MembersAlive: 0,
-		})
+		core.emit(crownauto.Event{Policy: "auto", Kind: crownauto.EventNoAnswer})
 		h.step(5 * time.Minute)
-		h.expectLogged("(hint 1/3 in this network: no server of the auto-selector answers, 0 of 3 alive, tier -1) started")
+		h.expectLogged("(hint 1/3 in this network: no server of the auto-selector answers, tier -1) started")
 		h.expectLogged("hint 3/3")
 		if got := h.journal.count("hint 4/3"); got != 0 {
 			t.Fatal("a fourth hint check in a row")
@@ -360,19 +357,13 @@ func TestReturnToOrdinaryServerChecksOnce(t *testing.T) {
 		h.w.StartSession()
 		synctest.Wait()
 		core := h.attach()
-		onTier := func(priority int) group.AutoSelectorStatus {
-			return group.AutoSelectorStatus{
-				Tag: "auto", Phase: "ready", RoundsCompleted: 2, MembersTotal: 2, MembersProbed: 2, MembersAlive: 1,
-				Selected: "member", Members: []group.AutoSelectorMemberStatus{{Tag: "member", Selected: true, Priority: priority}},
-			}
-		}
-		core.setSelectors(onTier(1))
+		core.emit(onTier(1))
 		h.step(2 * time.Minute)
 		if got := h.prober.count(netA); got != 1 {
 			t.Fatalf("A checked %d times on the whitelist tier with whitelists found", got)
 		}
 		h.prober.set(netA, answer{result: normalNet})
-		core.setSelectors(onTier(0))
+		core.emit(onTier(0))
 		h.step(5 * time.Second)
 		h.expectLogged("«Авто» returned to an ordinary server")
 		h.expectSwitches(core, rule)
@@ -380,6 +371,70 @@ func TestReturnToOrdinaryServerChecksOnce(t *testing.T) {
 		if got := h.prober.count(netA); got != 2 {
 			t.Fatalf("A checked %d times, want one check on the return", got)
 		}
+	})
+}
+
+// The whitelist rules put the servers for whitelists of «Авто» first, so its selection stays on them when the ordinary
+// servers answer again: their event (crownauto.EventTierAnswers) is the return, with its one check, and the rules of
+// the routing profile follow a normal result.
+func TestOrdinaryServersAnsweringAgainUnderTheWhitelistRulesCheckOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.prober.set(netA, answer{result: whitelistNet})
+		h.w.StartSession()
+		synctest.Wait()
+		core := h.attach()
+		if !core.prefers("auto") {
+			t.Fatal("the whitelist rules run, the servers for whitelists are not first")
+		}
+		core.emit(onTier(1))
+		h.step(2 * time.Minute)
+		if got := h.prober.count(netA); got != 1 {
+			t.Fatalf("A checked %d times on the whitelist tier with whitelists found", got)
+		}
+		h.prober.set(netA, answer{result: normalNet})
+		core.emit(crownauto.Event{Policy: "auto", Kind: crownauto.EventTierAnswers, Tier: 0})
+		h.step(5 * time.Second)
+		h.expectLogged("«Авто» returned to an ordinary server")
+		h.expectSwitches(core, rule)
+		if core.prefers("auto") {
+			t.Fatal("the servers for whitelists stay first under the rules of the routing profile")
+		}
+		h.step(5 * time.Minute)
+		if got := h.prober.count(netA); got != 2 {
+			t.Fatalf("A checked %d times, want one check on the return", got)
+		}
+	})
+}
+
+// The ordinary servers answer again under the whitelist rules, the check still finds whitelists, they go silent and
+// answer again later: that second return gets its check too.
+func TestEveryReturnOfTheOrdinaryServersGetsItsCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.prober.set(netA, answer{result: whitelistNet})
+		h.w.StartSession()
+		synctest.Wait()
+		core := h.attach()
+		core.emit(onTier(1))
+		h.step(2 * time.Minute)
+		answers := crownauto.Event{Policy: "auto", Kind: crownauto.EventTierAnswers, Tier: 0}
+		core.emit(answers)
+		h.step(2 * time.Minute)
+		if got := h.prober.count(netA); got != 2 {
+			t.Fatalf("A checked %d times, want one check on the first return", got)
+		}
+		core.emit(crownauto.Event{Policy: "auto", Kind: crownauto.EventTierSilent, Tier: 0})
+		h.step(2 * time.Minute)
+		if got := h.prober.count(netA); got != 2 {
+			t.Fatalf("A checked %d times while the ordinary servers are silent", got)
+		}
+		core.emit(answers)
+		h.step(2 * time.Minute)
+		if got := h.prober.count(netA); got != 3 {
+			t.Fatalf("A checked %d times, want one check on the second return", got)
+		}
+		h.expectSwitches(core)
 	})
 }
 
@@ -394,19 +449,13 @@ func TestEveryFallBackToTheWhitelistTierGetsItsCheck(t *testing.T) {
 		h.w.StartSession()
 		synctest.Wait()
 		core := h.attach()
-		onTier := func(priority int) group.AutoSelectorStatus {
-			return group.AutoSelectorStatus{
-				Tag: "auto", Phase: "ready", RoundsCompleted: 2, MembersTotal: 2, MembersProbed: 2, MembersAlive: 1,
-				Selected: "member", Members: []group.AutoSelectorMemberStatus{{Tag: "member", Selected: true, Priority: priority}},
-			}
-		}
-		core.setSelectors(onTier(0))
+		core.emit(onTier(0))
 		h.step(5 * time.Minute)
 
 		// An ordinary server fails for a while: «Авто» on a server for whitelists, the checks find an ordinary network.
-		core.setSelectors(onTier(1))
+		core.emit(onTier(1))
 		h.step(2 * time.Minute)
-		core.setSelectors(onTier(0))
+		core.emit(onTier(0))
 		h.step(2 * time.Minute)
 		h.expectLogged("hint 3/3")
 		h.expectSwitches(core)
@@ -414,7 +463,7 @@ func TestEveryFallBackToTheWhitelistTierGetsItsCheck(t *testing.T) {
 		// Whitelists come: «Авто» falls back again, a check finds them and the whitelist rules follow.
 		h.prober.set(netA, answer{result: whitelistNet, delay: 2 * time.Second})
 		checks := h.prober.count(netA)
-		core.setSelectors(onTier(1))
+		core.emit(onTier(1))
 		h.step(10 * time.Second)
 		if got := h.prober.count(netA); got != checks+1 {
 			t.Fatalf("A checked %d times after the fall back, want one check more than %d", got, checks)

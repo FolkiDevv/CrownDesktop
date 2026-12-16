@@ -7,10 +7,10 @@ import (
 	"ThroneCore/crown/netwatch"
 	"ThroneCore/crown/overlay"
 	"ThroneCore/crown/regime"
+	"ThroneCore/crown/selector/crownauto"
 
 	"github.com/sagernet/sing-box/experimental/clashmode"
 	"github.com/sagernet/sing-box/log"
-	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing/service"
 )
 
@@ -29,9 +29,9 @@ func TestBoxCoreSwitchesTheModeManager(t *testing.T) {
 	if _, err := core.SetMode("global"); err == nil {
 		t.Fatal("SetMode to a mode the core lacks")
 	}
-	if core.Selectors() != nil {
-		t.Fatal("selectors without an outbound manager")
-	}
+	// Without a box behind the context: nothing to hear, nothing to put first, and no failure.
+	core.Listen(func(crownauto.Event) { t.Fatal("an event without a box") })()
+	core.PreferWhitelists("auto", true)
 
 	empty := BoxCore(context.Background())
 	if empty.Modes() != nil || empty.Mode() != "" {
@@ -60,42 +60,73 @@ func TestSyncLeavesACoreWithoutTheOverlay(t *testing.T) {
 	}
 }
 
-func TestManagedStatus(t *testing.T) {
-	statuses := []group.AutoSelectorStatus{
-		{Tag: "other", Phase: "ready", RoundsCompleted: 1},
-		{Tag: "auto-wl", Phase: "ready", RoundsCompleted: 1},
-		{
-			Tag: "auto", Phase: "probing", Suspended: true, RoundsCompleted: 3, MembersProbed: 4, MembersAlive: 2,
-			Pinned: "b", Selected: "b",
-			Members: []group.AutoSelectorMemberStatus{{Tag: "a", Priority: 0}, {Tag: "b", Priority: 1}},
-		},
+// The state of a managed selector the hints read comes from its events: «Авто» first, then «Авто · белые списки»;
+// events of other selectors and of a core that stopped are not heard.
+func TestManagedStatusFromEvents(t *testing.T) {
+	w := New(Options{Network: &fakeNetwork{}, Logf: t.Logf})
+	core := newCore(overlay.ModeDefault)
+	w.Attach(Running{Core: core, AutoTag: "auto", AutoWhitelistTag: "auto-wl"})
+	status := func() regime.SelectorStatus {
+		w.access.Lock()
+		defer w.access.Unlock()
+		if w.core == nil {
+			return regime.SelectorStatus{Phase: regime.SelectorIdle, SelectedPriority: -1}
+		}
+		return w.managedStatusLocked(w.core)
 	}
-	_, status := managedStatus(statuses, "auto", "auto-wl")
-	want := regime.SelectorStatus{
-		Phase: regime.SelectorRunning, Suspended: true, CorePhase: "probing", RoundsCompleted: 3, MembersProbed: 4,
-		MembersAlive: 2, Pinned: "b", SelectedPriority: 1, SelectorTag: "auto",
+	if got := status(); got.Phase != regime.SelectorIdle || regime.HintSignal(got) != "" {
+		t.Fatalf("nothing heard: %+v", got)
 	}
-	if status != want {
-		t.Fatalf("status %+v, want %+v", status, want)
+	core.emit(crownauto.Event{Policy: "other", Kind: crownauto.EventNoAnswer},
+		crownauto.Event{Policy: "auto-wl", Kind: crownauto.EventSelected, Server: "x", Tier: 0})
+	if got := status(); got.SelectorTag != "auto-wl" || got.SelectedPriority != 0 || regime.HintSignal(got) != regime.HintOrdinaryTier {
+		t.Fatalf("«Авто · белые списки»: %+v", got)
 	}
-	if _, status := managedStatus(statuses, "", "auto-wl"); status.SelectorTag != "auto-wl" || status.SelectedPriority != -1 {
-		t.Fatalf("«Авто · белые списки»: %+v", status)
+	steps := []struct {
+		event  crownauto.Event
+		signal regime.HintReason
+		tier   int
+	}{
+		{onTier(1), regime.HintWhitelistTier, 1},
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventNoAnswer}, regime.HintNoneAlive, 1},
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventAnswersAgain}, regime.HintWhitelistTier, 1},
+		// A check of a server the selection is not on says nothing of the tier.
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventChecked, Server: "o", Tier: 0, OK: true}, regime.HintWhitelistTier, 1},
+		// The ordinary servers answer again while the servers for whitelists go first: the way back.
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventTierAnswers, Tier: 0}, regime.HintOrdinaryTier, 0},
+		{onTier(1), regime.HintWhitelistTier, 1},
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventChecked, Server: "o", Tier: 0, OK: true, Selected: true}, regime.HintOrdinaryTier, 0},
+		{crownauto.Event{Policy: "auto", Kind: crownauto.EventSelected, Server: "o", Tier: 0, Pinned: true}, "", 0},
 	}
-	if _, status := managedStatus(statuses[:1], "auto", "auto-wl"); status.Phase != regime.SelectorIdle || regime.HintSignal(status) != "" {
-		t.Fatalf("no managed selector: %+v", status)
+	for i, step := range steps {
+		core.emit(step.event)
+		got := status()
+		if got.SelectorTag != "auto" || regime.HintSignal(got) != step.signal || got.SelectedPriority != step.tier {
+			t.Fatalf("step %d (%s): %+v, signal %q", i, step.event.Kind, got, regime.HintSignal(got))
+		}
+	}
+	w.Detach()
+	if core.listening() != 0 {
+		t.Fatal("still listening after the stop")
 	}
 }
 
-// The state names the running core's copy of «Авто» for the whitelist rules, whose server the client shows while they
-// run; nothing once the core stopped.
-func TestStateNamesTheCopyOfAutoOfTheRunningCore(t *testing.T) {
+// The whitelist rules go through «Авто» itself: while they run its servers for whitelists go first, and back last
+// when the rules of the routing profile return.
+func TestSyncPutsTheServersForWhitelistsFirst(t *testing.T) {
 	w := New(Options{Network: &fakeNetwork{}, Logf: t.Logf})
-	w.Attach(Running{Core: newCore(overlay.ModeDefault), AutoTag: "proxy", WhitelistSelector: "proxy-whitelist"})
-	if got := w.State().WhitelistSelector; got != "proxy-whitelist" {
-		t.Fatalf("state's copy of «Авто» %q", got)
+	w.SetTrafficMode(&auto, 1, false)
+	w.session = &session{network: netA}
+	w.record = &regime.Record[netwatch.Handle]{Regime: ptr(regime.Whitelist), Network: netA}
+	core := newCore(overlay.ModeDefault)
+	w.Attach(Running{Core: core, AutoTag: "proxy"})
+	if !core.prefers("proxy") || core.Mode() != overlay.ModeWhitelist {
+		t.Fatalf("whitelist rules: prefers %v, mode %q", core.prefers("proxy"), core.Mode())
+	}
+	w.record = &regime.Record[netwatch.Handle]{Regime: ptr(regime.Normal), Network: netA}
+	w.sync("test")
+	if core.prefers("proxy") || core.Mode() != overlay.ModeDefault {
+		t.Fatalf("rules of the profile: prefers %v, mode %q", core.prefers("proxy"), core.Mode())
 	}
 	w.Detach()
-	if got := w.State().WhitelistSelector; got != "" {
-		t.Fatalf("state's copy of «Авто» after the stop %q", got)
-	}
 }

@@ -19,6 +19,9 @@ func (w *Watcher) startLocked(s *session, h netwatch.Handle, reason string, retr
 	}
 	s.lastCheckAt, s.lastCheckReason = time.Now(), reason
 	w.cancelRetryLocked(s)
+	if !retry {
+		w.hintAfterCheckLocked(s)
+	}
 	if s.check != nil {
 		s.check.cancel()
 	}

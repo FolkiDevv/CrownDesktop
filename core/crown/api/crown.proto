@@ -125,15 +125,16 @@ message PrepareStartRequest {
   int32 overlay_route_index = 2;
   // The position in dns.rules the overlay's DNS rules go to.
   int32 overlay_dns_index = 3;
-  // The tags of the managed auto-selectors («Авто», «Авто · белые списки») the Start tunes (core/crown/autotune).
-  // Empty tunes none. A tag missing from the config is skipped.
+  // The tags of the managed auto-selectors («Авто», «Авто · белые списки»): the Start runs them on Crown's own
+  // crown-auto-selector (ADR 0013) and tunes them (core/crown/autotune). A tag missing from the config is skipped.
   repeated string managed_selector_tags = 4;
   // The routing profile's "disable IPv6" of the remote DNS: the overlay's DNS rules then answer AAAA queries empty.
   bool overlay_remote_dns_disable_ipv6 = 5;
   // The config's own tags the overlay names; required with overlay.
   OverlayTags overlay_tags = 6;
   // The tags of the managed «Авто» and «Авто · белые списки» selectors in the config, "" for none: the «Авто» watcher
-  // reads their state for its hints (core/crown/regime HintDecide). Only managed_selector_tags says what is tuned.
+  // hears their events for its hints (core/crown/regime HintDecide) and puts the servers for whitelists of «Авто» first
+  // while the whitelist rules run. Only managed_selector_tags says what is tuned.
   string auto_selector_tag = 7;
   string auto_whitelist_selector_tag = 8;
 
@@ -151,6 +152,14 @@ message PrepareStartRequest {
   // The trigger of the «Авто» rebuild this Start is, "" for none: exhausted, group_changed, finish_early, recheck or
   // pin. Another value is ignored. The core adds the counts of an exhausted pool itself.
   string auto_rebuild = 12;
+
+  // 13 was crown_auto_selector, the flag of Crown's own auto-select (#205): the selectors Crown builds always run on it
+  // now (#208).
+  reserved 13;
+  reserved "crown_auto_selector";
+  // The tags of the country auto-selectors in the config: they run on crown-auto-selector and are tuned like the
+  // managed ones.
+  repeated string country_selector_tags = 14;
 }
 
 // An own server of the config.
@@ -255,9 +264,10 @@ message AutoState {
   bool network_unusable = 16;
   // The version of the check configuration in effect.
   int32 config_version = 17;
-  // The running core's copy of «Авто» with the servers for whitelists first, which the whitelist rules route through:
-  // while they run, its selected member is the server. "" when they route through the server itself.
-  string whitelist_selector = 18;
+  // 18 was whitelist_selector, the core's copy of «Авто» for the whitelist rules: they go through «Авто» itself now
+  // (#208).
+  reserved 18;
+  reserved "whitelist_selector";
 }
 
 message RefreshCheckConfigRequest {}

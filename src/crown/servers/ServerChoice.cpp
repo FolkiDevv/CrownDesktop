@@ -27,6 +27,7 @@
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/servers/Countries.h"
+#include "src/crown/autoselector/Country.h"
 #include "src/crown/servers/CountryFromName.h"
 #include "src/crown/servers/ServerRounds.h"
 #include "src/crown/servers/WhitelistKeywords.h"
@@ -35,7 +36,7 @@ namespace {
 
     const QString kCrownAutoKey = QStringLiteral("servers.auto");
     const QString kCrownAutoWhitelistKey = QStringLiteral("servers.auto_whitelist");
-    const QString kCrownCountryKey = QStringLiteral("servers.country");
+    const QString kCrownCountryKey = QString::fromLatin1(Crown::AutoSelector::kCountryProfileKey);
     const QString kCrownSelectorType = QStringLiteral("autoselector");
 
     // CrownSettings: per managed «Авто» key, the profile id whose check settings were last moved and to which version
@@ -489,15 +490,8 @@ namespace Crown::Servers {
         auto *monitor = Stats::autoSelectorMonitor;
         if (monitor == nullptr || !monitor->Active()) return nullptr;
         const auto view = monitor->Snapshot();
-        if (!view.valid || !isManagedSelector(view.profileID)) return nullptr;
-        int selected = view.selectedProfileID;
-        // The whitelist rules of «Авто» go through the core's copy of it, servers for whitelists first: its pick is the
-        // server while they run.
-        if (const auto copy = AutoMode::instance()->whitelistSelector(); !copy.isEmpty() && view.profileID == autoProfileId()) {
-            selected = view.otherSelectedProfileIDs.value(copy, -1);
-        }
-        if (selected < 0) return nullptr;
-        return Configs::dataManager->profilesRepo->GetProfile(selected);
+        if (!view.valid || view.selectedProfileID < 0 || !isManagedSelector(view.profileID)) return nullptr;
+        return Configs::dataManager->profilesRepo->GetProfile(view.selectedProfileID);
     }
 
     void ServerChoice::refreshRunningPick() {

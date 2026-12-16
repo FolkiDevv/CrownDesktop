@@ -10,9 +10,7 @@ func (t *Tracker) ResetForTest(grace time.Duration) {
 	if s := t.session; s != nil {
 		stopTimer(s.firstOK)
 		stopTimer(s.end)
-		if s.stopPoll != nil {
-			s.stopPoll()
-		}
+		stopListening(s)
 	}
 	t.attempt, t.session, t.latency, t.grace = nil, nil, LatencyStore{}, grace
 }

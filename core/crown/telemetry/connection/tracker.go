@@ -1,15 +1,13 @@
 package connection
 
 import (
-	"context"
 	"encoding/json"
 	"log"
 	"sync"
 	"time"
 
+	"ThroneCore/crown/selector/crownauto"
 	"ThroneCore/crown/telemetry"
-
-	"github.com/sagernet/sing-box/protocol/group"
 )
 
 // Plan is what the client told of one Start in CrownPrepareStart (core/crown/api start.go).
@@ -28,19 +26,15 @@ type Plan struct {
 	Rebuild string
 }
 
-// Selector reads the running «Авто» selector; ok is false while the core has none of its tag.
-type Selector func() (status group.AutoSelectorStatus, ok bool)
+// Listen hears the events of the auto-selectors of the running core until stop (crownauto.Listen).
+type Listen func(f func(crownauto.Event)) (stop func())
 
 // The timings of a Tracker.
 const (
-	// PollEvery is how often a connected «Авто» is read (Crown polls 2–10 s).
-	PollEvery = 5 * time.Second
 	// RestartGrace is how long a stopped session waits for its Start of a restart before its session_end leaves.
 	RestartGrace = 30 * time.Second
 	// changedEvery bounds how often a new measurement alone asks the client to store the state again.
 	changedEvery = time.Minute
-	// maxRowsPerPoll: one member cannot have probed more often than this between two polls; more is a counter jump.
-	maxRowsPerPoll = 20
 	// SectionName is the section of this package in the telemetry state blob.
 	SectionName = "connection"
 )
@@ -73,19 +67,14 @@ type session struct {
 	reported    bool
 	firstOK     *time.Timer
 	end         *time.Timer
-	stopPoll    context.CancelFunc
-	// member is the member the «Авто» selector runs now, "" for none; poll is its last reading.
+	// stopListen stops hearing the events of the «Авто» selector of the session's core; listener names the listener
+	// that runs, so an event a stopped one still delivers (the core before a restart) is not heard.
+	stopListen func()
+	listener   *int
+	// member is the member the «Авто» selector runs now, "" until an event of the core told it; works is what the
+	// last check of each member found, for the counts of an exhausted pool.
 	member string
-	poll   *autoPoll
-}
-
-// autoPoll is one reading of the running «Авто» selector.
-type autoPoll struct {
-	// tag is the selector read: «Авто» or, while the whitelist rules run, its copy.
-	tag      string
-	selected string
-	members  map[string]group.AutoSelectorMemberStatus
-	counts   RebuildCounts
+	works  map[string]bool
 }
 
 // Tracker turns the Starts and Stops of the core, the «Авто» selector, the checks of the Network verdict and the
@@ -98,7 +87,6 @@ type Tracker struct {
 	enabled    func() bool
 	changed    func()
 
-	pollEvery     time.Duration
 	grace         time.Duration
 	firstOKWindow time.Duration
 
@@ -116,7 +104,6 @@ func newTracker(tm *telemetry.Telemetry) *Tracker {
 		configured:    func() bool { return tm.Config().Configured() },
 		enabled:       tm.Enabled,
 		changed:       tm.Changed,
-		pollEvery:     PollEvery,
 		grace:         RestartGrace,
 		firstOKWindow: FirstOKWindowMs * time.Millisecond,
 	}
@@ -148,9 +135,9 @@ func (t *Tracker) Starting(plan Plan) {
 				stopTimer(s.end)
 				s.state, s.plan = restarting, plan
 				s.restarts++
-				t.rebuildLocked(plan.Rebuild, s.poll)
-				// The new core's selector starts over: its first reading is no switch and its counters no probes.
-				s.poll = nil
+				t.rebuildLocked(plan.Rebuild, s.works)
+				// The new core's selector starts over: the member it runs is unknown until it tells.
+				s.member, s.works = "", nil
 				t.changedLocked(true)
 				return
 			}
@@ -183,9 +170,9 @@ func (t *Tracker) StartFailed(err error) {
 	t.emit(ConnectAttemptType, ConnectAttempt(false, &connectMs, nil, StartErrorKind(err), auto, server, false))
 }
 
-// Connected: the Start's core runs. selector reads its «Авто» selector, nil for none. The attempt is reported once a
-// check succeeds, the first-check window is over or the session stops.
-func (t *Tracker) Connected(selector Selector) {
+// Connected: the Start's core runs. listen hears the events of its auto-selectors, nil for none. The attempt is
+// reported once a check succeeds, the first-check window is over or the session stops.
+func (t *Tracker) Connected(listen Listen) {
 	if !t.configured() {
 		return
 	}
@@ -195,7 +182,7 @@ func (t *Tracker) Connected(selector Selector) {
 	if s := t.session; s != nil {
 		if s.state == restarting {
 			s.state = running
-			t.pollLocked(s, selector)
+			t.listenLocked(s, listen)
 		}
 		return
 	}
@@ -213,7 +200,7 @@ func (t *Tracker) Connected(selector Selector) {
 			t.reportLocked(s, nil)
 		}
 	})
-	t.pollLocked(s, selector)
+	t.listenLocked(s, listen)
 	t.closeDueLocked(now)
 }
 
@@ -231,10 +218,7 @@ func (t *Tracker) Stopped() {
 		return
 	}
 	now := t.now()
-	if s.stopPoll != nil {
-		s.stopPoll()
-		s.stopPoll = nil
-	}
+	stopListening(s)
 	if !s.reported {
 		t.reportLocked(s, nil)
 	}
@@ -263,10 +247,7 @@ func (t *Tracker) Tested(tag string, ms int, errText string) {
 	}
 	member := tag
 	if s.plan.Auto && tag == s.plan.ServerTag {
-		// A test of the running «Авто» measures the member it runs now, unknown until the first reading of its core.
-		if s.poll == nil {
-			return
-		}
+		// A test of the running «Авто» measures the member it runs now, unknown until an event of its core told it.
 		member = s.member
 	}
 	name, own := s.plan.Own[member]
@@ -323,10 +304,7 @@ func (t *Tracker) reportLocked(s *session, okAt *time.Time) {
 // endLocked ends the session at at for reason.
 func (t *Tracker) endLocked(s *session, reason string, at time.Time) {
 	stopTimer(s.end)
-	if s.stopPoll != nil {
-		s.stopPoll()
-		s.stopPoll = nil
-	}
+	stopListening(s)
 	t.reportLocked(s, nil)
 	restarts := s.restarts
 	t.emit(SessionEndType, SessionEnd(int64(at.Sub(s.connectedAt)/time.Second), reason, &restarts))
@@ -348,17 +326,23 @@ func (t *Tracker) armEndLocked(s *session) {
 	})
 }
 
-// rebuildLocked queues the auto_rebuild of trigger, "" for none; an exhausted pool takes its counts from the last
-// reading of the selector.
-func (t *Tracker) rebuildLocked(trigger string, last *autoPoll) {
+// rebuildLocked queues the auto_rebuild of trigger, "" for none; an exhausted pool takes its counts from what the
+// last checks of the members found (works).
+func (t *Tracker) rebuildLocked(trigger string, works map[string]bool) {
 	if !RebuildTriggers[trigger] {
 		return
 	}
 	var counts *RebuildCounts
 	var hasNetwork *bool
 	if trigger == RebuildExhausted {
-		if last != nil {
-			c := last.counts
+		if works != nil {
+			c := RebuildCounts{Probed: len(works)}
+			for _, ok := range works {
+				if ok {
+					c.Alive++
+					c.Qualified++
+				}
+			}
 			counts = &c
 		}
 		// The client rebuilds an exhausted pool only while the network check finds internet (KeepForNoInternet).
@@ -368,98 +352,93 @@ func (t *Tracker) rebuildLocked(trigger string, last *autoPoll) {
 	t.emit(AutoRebuildType, AutoRebuild(trigger, counts, hasNetwork))
 }
 
-// pollLocked starts reading the session's «Авто» selector.
-func (t *Tracker) pollLocked(s *session, selector Selector) {
-	if !s.plan.Auto || selector == nil {
+// listenLocked starts hearing the events of the session's «Авто» selector.
+func (t *Tracker) listenLocked(s *session, listen Listen) {
+	if !s.plan.Auto || listen == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopPoll = cancel
-	go func() {
-		ticker := time.NewTicker(t.pollEvery)
-		defer ticker.Stop()
-		for {
-			if status, ok := selector(); ok {
-				t.sample(ctx, s, status)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
+	stopListening(s)
+	listener := new(int)
+	s.listener = listener
+	s.stopListen = listen(func(ev crownauto.Event) {
+		t.access.Lock()
+		defer t.access.Unlock()
+		if s.listener == listener {
+			t.hearLocked(s, ev)
 		}
-	}()
+	})
 }
 
-func usable(member group.AutoSelectorMemberStatus) bool {
-	return member.State == "ok" || member.State == "degraded"
+func stopListening(s *session) {
+	if s.stopListen != nil {
+		s.stopListen()
+		s.stopListen = nil
+	}
+	s.listener = nil
 }
 
-// sample is one reading of the running selector (Crown onAutoSample): the member it runs, a switch since the last
-// reading, the probes of own members since then for server_latency, and a working member as the first good check.
-func (t *Tracker) sample(ctx context.Context, s *session, status group.AutoSelectorStatus) {
+// switchReasons are the reasons of crown-auto-selector (selector.Reason) in the words of the contract's auto_switch
+// (SwitchReasons), whose values the backend knows.
+var switchReasons = map[string]string{
+	"failover": "failover succeeded",
+	"up":       "back to a higher priority",
+	"failback": "back to a higher priority",
+	"faster":   "faster member",
+	"better":   "best available",
+}
+
+// hear takes an event of the running «Авто» selector (Crown onAutoSample): the member it runs, a switch, a check of
+// an own member for server_latency, and a working selection as the first good check.
+func (t *Tracker) hear(s *session, ev crownauto.Event) {
 	t.access.Lock()
 	defer t.access.Unlock()
-	if ctx.Err() != nil || t.session != s || s.state != running {
+	t.hearLocked(s, ev)
+}
+
+func (t *Tracker) hearLocked(s *session, ev crownauto.Event) {
+	if t.session != s || s.state != running || ev.Policy != s.plan.ServerTag {
 		return
 	}
 	now := t.now()
-	members := make(map[string]group.AutoSelectorMemberStatus, len(status.Members))
-	working := false
-	for _, member := range status.Members {
-		members[member.Tag] = member
-		working = working || (member.Selected && usable(member))
-	}
-	previous := s.poll
-	s.poll = &autoPoll{
-		tag: status.Tag, selected: status.Selected, members: members,
-		counts: RebuildCounts{Probed: status.MembersProbed, Alive: status.MembersAlive, Qualified: status.MembersQualified},
-	}
-	s.member = status.Selected
-	if working && !s.reported {
-		t.reportLocked(s, &now)
-	}
-	// Another selector (the whitelist rules went on or off) counts its own probes and switches: a new start.
-	if previous == nil || previous.tag != status.Tag {
-		return
-	}
-	// One event per switch of the TCP member; a switch to a member that does not work either (every member dead: the
-	// core goes on switching between them) is none.
-	if previous.selected != "" && status.Selected != "" && previous.selected != status.Selected &&
-		usable(members[status.Selected]) {
-		from, _ := serverOf(Plan{Own: s.plan.Own, Auto: true}, previous.selected)
-		to, _ := serverOf(Plan{Own: s.plan.Own, Auto: true}, status.Selected)
-		left, found := members[previous.selected]
-		if !found {
-			left, found = previous.members[previous.selected]
+	switch ev.Kind {
+	case crownauto.EventSelected:
+		s.member = ev.Server
+		// The first selection of a core is no switch.
+		if ev.From == "" || ev.From == ev.Server {
+			return
 		}
-		var stats *NodeStats
-		if found {
-			stats = &NodeStats{AvgMs: left.AverageMs, MinMs: left.MinMs, MaxMs: left.MaxMs, Failures: left.Failures,
-				DialFail: left.DialFail}
+		from, _ := serverOf(Plan{Own: s.plan.Own, Auto: true}, ev.From)
+		to, _ := serverOf(Plan{Own: s.plan.Own, Auto: true}, ev.Server)
+		ms := int(ev.FromLatency / time.Millisecond)
+		stats := &NodeStats{AvgMs: ms, MinMs: ms, MaxMs: ms, Failures: ev.FromFailures, DialFail: ev.FromDialFail}
+		reason, known := switchReasons[ev.Reason]
+		if !known {
+			reason = ev.Reason
 		}
-		t.emit(AutoSwitchType, AutoSwitch(from, to, status.LastSwitchReason, stats))
+		t.emit(AutoSwitchType, AutoSwitch(from, to, reason, stats))
+	case crownauto.EventChecked:
+		if s.works == nil {
+			s.works = map[string]bool{}
+		}
+		s.works[ev.Server] = ev.OK
+		if ev.Selected {
+			s.member = ev.Server
+			if ev.OK && !s.reported {
+				t.reportLocked(s, &now)
+			}
+		}
+		name, own := s.plan.Own[ev.Server]
+		if !own {
+			return
+		}
+		row := LatencyRow{Window: WindowStart(now.UnixMilli()), Server: name, Source: SourceAutoCore, Ms: -1}
+		if ev.OK {
+			row.Ms = min(max(int(ev.Latency/time.Millisecond), 0), maxMs)
+		} else {
+			row.ErrorKind = ProbeErrorKind(ev.Error)
+		}
+		t.addLatencyLocked([]LatencyRow{row}, now)
 	}
-	// The core's probes since the last reading: successes at the member's average, failures by their error.
-	window := WindowStart(now.UnixMilli())
-	var rows []LatencyRow
-	for tag, member := range members {
-		before, found := previous.members[tag]
-		name, own := s.plan.Own[tag]
-		if !found || !own {
-			continue
-		}
-		successes, failures := NewProbes(member.Probes-before.Probes, member.LastOK.After(before.LastOK),
-			member.LastFailure.After(before.LastFailure), member.Streak)
-		for range min(successes, maxRowsPerPoll) {
-			rows = append(rows, LatencyRow{Window: window, Server: name, Source: SourceAutoCore, Ms: min(max(member.AverageMs, 0), maxMs)})
-		}
-		kind := ProbeErrorKind(member.LastError)
-		for range min(failures, maxRowsPerPoll) {
-			rows = append(rows, LatencyRow{Window: window, Server: name, Source: SourceAutoCore, Ms: -1, ErrorKind: kind})
-		}
-	}
-	t.addLatencyLocked(rows, now)
 }
 
 // addLatencyLocked keeps rows while telemetry is on, after closing the windows that are over.

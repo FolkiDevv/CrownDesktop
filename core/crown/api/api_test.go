@@ -11,6 +11,7 @@ import (
 	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/keywords"
 	"ThroneCore/crown/overlay"
+	"ThroneCore/crown/selector/crownauto"
 
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
@@ -275,15 +276,14 @@ func TestAdjustAppliesOverlayAndTuning(t *testing.T) {
 		t.Fatalf("starts in %q", mode)
 	}
 
-	// The tuning: the managed selector only, with the session's check configuration and no stored result of
-	// another network.
-	managed, mine := selector(t, options, "Авто"), selector(t, options, "mine")
-	if time.Duration(managed.Timeout) != autotune.ProbeTimeout || time.Duration(managed.WatchInterval) != autotune.WatchInterval ||
-		managed.ConnectivityURL != "http://127.0.0.1:9/check" || len(managed.Warm) != 0 {
-		t.Fatalf("managed selector not tuned: %s", marshal(t, &option.Options{Outbounds: options.Outbounds[4:5]}))
+	// The managed selector runs on crown-auto-selector with no stored result of another network; the client's own
+	// stays on auto-selector as built.
+	managed, mine := own(t, options, "Авто"), selector(t, options, "mine")
+	if len(managed.Warm) != 0 || managed.RestoreSelected == nil || *managed.RestoreSelected {
+		t.Fatalf("managed selector not tuned: %s", marshal(t, &option.Options{Outbounds: options.Outbounds}))
 	}
 	if mine.Timeout != 0 || mine.ConnectivityURL != "" || len(mine.Warm) != 1 {
-		t.Fatalf("the client's own selector was tuned: %s", marshal(t, &option.Options{Outbounds: options.Outbounds[5:6]}))
+		t.Fatalf("the client's own selector was tuned: %s", marshal(t, &option.Options{Outbounds: options.Outbounds}))
 	}
 }
 
@@ -298,7 +298,7 @@ func TestAdjustTuningKeepsResultsOfThisNetwork(t *testing.T) {
 	if start.err != nil {
 		t.Fatal(start.err)
 	}
-	if warm := selector(t, options, "Авто").Warm; len(warm) != 1 {
+	if warm := own(t, options, "Авто").Warm; len(warm) != 1 {
 		t.Fatalf("a result taken a second ago in the network seen for an hour was dropped: %v", warm)
 	}
 	if options.Experimental != nil {
@@ -338,17 +338,23 @@ func selector(t *testing.T, options *option.Options, tag string) *option.AutoSel
 	return nil
 }
 
-// The managed «Авто» as the desktop emits it, under the proxy tag with its tiers: the overlay adds its copy for the
-// whitelist rules after the tuning, so the copy runs with the tuned checks too, and the Start remembers it for the
-// watcher's state.
-func TestAdjustCopiesTheTunedAutoForTheWhitelistRules(t *testing.T) {
-	setProviders(t, overlay.ModeWhitelist, checkconfig.Config{ProbesAllowed: []string{"http://127.0.0.1:9/check"}})
-	forget(t)
-	request := overlayRequest()
-	request.ManagedSelectorTags, request.AutoSelectorTag = []string{"proxy"}, "proxy"
-	prepare(t, request)
-	start := TakeStart()
-	options := parse(t)
+// own is the crown-auto-selector of options with tag.
+func own(t *testing.T, options *option.Options, tag string) *crownauto.Options {
+	t.Helper()
+	for _, outbound := range options.Outbounds {
+		if outbound.Tag == tag {
+			if outbound.Type != crownauto.Type {
+				t.Fatalf("%q runs on %q", tag, outbound.Type)
+			}
+			return outbound.Options.(*crownauto.Options)
+		}
+	}
+	t.Fatalf("no outbound %q", tag)
+	return nil
+}
+
+// autoWithTiers puts the managed «Авто» under the proxy tag with its tiers, as the desktop emits it.
+func autoWithTiers(options *option.Options) {
 	var outbounds []option.Outbound
 	for _, outbound := range options.Outbounds {
 		switch outbound.Tag {
@@ -362,22 +368,36 @@ func TestAdjustCopiesTheTunedAutoForTheWhitelistRules(t *testing.T) {
 		outbounds = append(outbounds, outbound)
 	}
 	options.Outbounds = outbounds
-	start.Adjust(options)
-	if start.err != nil {
-		t.Fatal(start.err)
-	}
-	if start.whitelistSelector != "proxy-whitelist" {
-		t.Fatalf("the Start's copy of «Авто» is %q", start.whitelistSelector)
-	}
-	auto, copied := selector(t, options, "proxy"), selector(t, options, "proxy-whitelist")
-	if time.Duration(copied.Timeout) != autotune.ProbeTimeout || copied.ConnectivityURL != "http://127.0.0.1:9/check" ||
-		len(copied.Warm) != 0 || copied.RestoreSelected == nil || *copied.RestoreSelected {
-		t.Fatalf("the copy is not tuned as «Авто»: %s", marshal(t, &option.Options{Outbounds: options.Outbounds}))
-	}
-	if time.Duration(copied.WatchInterval) != time.Minute || time.Duration(auto.WatchInterval) != autotune.WatchInterval {
-		t.Fatalf("watch intervals: «Авто» %s, its copy %s", time.Duration(auto.WatchInterval), time.Duration(copied.WatchInterval))
-	}
-	if !reflect.DeepEqual(copied.Outbounds, []string{"pool-1", "pool-0"}) || !reflect.DeepEqual(copied.Tiers, [][]string{{"pool-1"}, {"pool-0"}}) {
-		t.Fatalf("the copy's members %v, tiers %v", copied.Outbounds, copied.Tiers)
+}
+
+// The whitelist rules go through «Авто» itself (no copy of it): started under them, «Авто» puts the servers for
+// whitelists first from the start.
+func TestAdjustStartsTheWhitelistRulesOnAutoItself(t *testing.T) {
+	for _, mode := range []string{overlay.ModeWhitelist, overlay.ModeDefault} {
+		t.Run(mode, func(t *testing.T) {
+			setProviders(t, mode, checkconfig.Config{ProbesAllowed: []string{"http://127.0.0.1:9/check"}})
+			forget(t)
+			request := overlayRequest()
+			request.ManagedSelectorTags, request.AutoSelectorTag = []string{"proxy"}, "proxy"
+			prepare(t, request)
+			start := TakeStart()
+			options := parse(t)
+			autoWithTiers(options)
+			before := len(options.Outbounds)
+			start.Adjust(options)
+			if start.err != nil {
+				t.Fatal(start.err)
+			}
+			if len(options.Outbounds) != before {
+				t.Fatalf("the overlay added outbounds: %v", typesOf(options))
+			}
+			auto := own(t, options, "proxy")
+			if !reflect.DeepEqual(auto.Tiers, [][]string{{"pool-0"}}) || auto.PreferLast != (mode == overlay.ModeWhitelist) {
+				t.Fatalf("«Авто» in %s: %+v", mode, auto)
+			}
+			if route := marshal(t, &option.Options{Route: options.Route}); strings.Contains(route, "proxy-whitelist") {
+				t.Fatalf("a rule goes to a copy of «Авто»: %s", route)
+			}
+		})
 	}
 }

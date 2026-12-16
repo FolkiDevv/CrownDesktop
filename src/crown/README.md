@@ -215,6 +215,8 @@
 
 `autoselector/WarmCutoff.h`, порт `S/autoselector/WarmCutoff.kt` (Crown#142). Ключи `managed_auto_selector` и `managed_auto_whitelist_selector` в `CrownSettings` — id управляемых автовыборов; их пишет клиент, который эти автовыборы создаёт (#32). Для них план ранжирует серверы только по проверкам, сделанным после `CrownQueryAutoState.network_since_ms`; без сессии «Авто» или сети — ни по одной, порядок как в группе. Лишних проверок перед подключением срез не добавляет. Тёплые результаты (`warm`) тех же автовыборов срезает ядро при Start (#28).
 
+**Свой тип автовыбора** (#205, #208, ADR 0013). «Авто», «Авто · белые списки» и страна всегда работают в ядре на типе `crown-auto-selector` (`core/crown/selector/crownauto`), автовыборы классического интерфейса — на `auto-selector`. `CrownPrepareStart` несёт `managed_selector_tags` и `country_selector_tags` (автовыбор выбранной страны: `autoselector/Country.h`, ключ `servers.country` в `Crown::Managed`). Пока действуют правила белых списков, сам «Авто» ставит **Серверы для БС** первыми; отдельной копии «Авто» нет. Состояние клиент читает тем же `QueryAutoSelectors`, без изменений.
+
 ## Способ подключения
 
 `ui/settings/ConnectionMethod.h`, ADR 0005. Выбор пользователя — ключ `connection_method` в `CrownSettings` (`tun` / `proxy` / `proxy_only`, на чистом профиле `tun`). Состояние Throne (`spmode_vpn`, `spmode_system_proxy`) меняется только через `ConnectionManager::setTun` / `setSystemProxy`.
@@ -366,7 +368,7 @@
   - Оба создаются или возвращаются при запуске, после обновления подписок или смены групп и при новой **Конфигурации проверок** (`scheduleEnsure`). Пока идёт старт или работает подключение, это откладывается до простоя движка: старт и ранжирование читают живой селектор в рабочих потоках. Своё подключение готовит селектор само (`prepareTarget`). Их id пишутся в ключи `managed_auto_selector` и `managed_auto_whitelist_selector`.
   - Шаблоны уровней по встроенной конфигурации строятся так же, как в ядре (`\Q…\E`), поэтому первый ответ ядра с теми же ключевыми словами селекторы не переписывает.
   - Маршрут, выбранный в классическом интерфейсе, перезапускает работающий селектор как есть: другой «Авто» включится при следующем подключении.
-  - Перед каждым `Start` клиент передаёт их теги в `CrownPrepareStart.managed_selector_tags` (`connection/StartPrepare`). Ядро ставит им `timeout` 3,5 с, `watch_interval` 5 с, `connectivity_url` из `config.json` и отрезает тёплые проверки другой сети (core/crown/autotune).
+  - Перед каждым `Start` клиент передаёт их теги в `CrownPrepareStart.managed_selector_tags` (`connection/StartPrepare`). Ядро переводит их на `crown-auto-selector` и отрезает тёплые проверки другой сети (core/crown/autotune); сроки и интервалы проверок — параметры самого типа.
 - Страна — один автовыбор «Crown · <Страна>» с точным фильтром имён этой страны, стратегия «latency».
 - `prepareTarget()` перед подключением: id, который запустить; выбор, которого больше нет, откатывается на «Авто». `ConnectionModel::connectNow()` вызывает его сам.
 - `displayName(profile)` — имя для простого интерфейса («Авто», страна, имя сервера без флага). `runningPick()` — сервер, на котором сейчас стоит управляемый автовыбор, сигнал `runningPickChanged`.

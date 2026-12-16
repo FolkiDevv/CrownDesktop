@@ -13,6 +13,7 @@
 #include "include/database/entities/Profile.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
+#include "src/crown/autoselector/Country.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/telemetry/StartServers.h"
@@ -102,6 +103,10 @@ namespace Crown::Connection {
         QStringList tuned;
         for (const auto &build : result.autoSelectors) {
             if (build.profile == nullptr || build.groupTag.isEmpty()) continue;
+            if (AutoSelector::IsCountry(build.profile->id)) {
+                request.country_selector_tags.push_back(build.groupTag.toStdString());
+                continue;
+            }
             const auto kind = AutoSelector::KindOf(build.profile->id);
             if (kind == AutoSelector::ManagedKind::None) continue;
             const auto tag = build.groupTag.toStdString();
