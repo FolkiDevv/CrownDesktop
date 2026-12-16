@@ -376,3 +376,55 @@ func TestTrafficReportsAWaitingUDPFlowAgain(t *testing.T) {
 		t.Fatalf("a flow that sends nothing reported again: %+v", stalls)
 	}
 }
+
+// A TCP-only stall eviction closes the evicted server's TCP connections without disturbing its healthy UDP flows,
+// even when the replacement TCP server's UDP is broken.
+func TestTCPStallEvictionLeavesHealthyUDPFlowsAlone(t *testing.T) {
+	b := newTestBox(t, "a", "b")
+	b.servers["b"].setUDP(false)
+	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority"})
+	b.start()
+	ready(t, auto)
+	eventually(t, "a's UDP checked", func() bool { return udpOf(auto, "a") == selector.UDPWorks })
+
+	tcp := dial(t, auto)
+	flow, err := auto.ListenPacket(context.Background(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { flow.Close() })
+	answers := flowReader(t, flow)
+	answerFrom(t, flow, answers, "a")
+
+	// Feed two full TCP stalls spaced 10s apart on a so TCP evicts a -> b (CloseConns{TCPOnly: true})
+	// while b's UDP is broken.
+	auto.runner.access.Lock()
+	var shift time.Duration
+	baseNow := auto.runner.now
+	auto.runner.now = func() time.Time { return baseNow().Add(shift) }
+	t1 := auto.runner.clock()
+	auto.runner.access.Unlock()
+
+	auto.runner.handle(selector.ConnStalled{Server: "a", Since: t1.Add(-6 * time.Second)})
+	auto.runner.access.Lock()
+	shift = 10 * time.Second
+	t2 := auto.runner.clock()
+	auto.runner.access.Unlock()
+	auto.runner.handle(selector.ConnStalled{Server: "a", Since: t2.Add(-6 * time.Second)})
+
+	eventually(t, "TCP switched to b", func() bool { return auto.Status().Selected == "b" })
+	eventually(t, "b's UDP marked broken", func() bool { return udpOf(auto, "b") == selector.UDPBroken })
+
+	// TCP connection on a must be closed; healthy UDP flow on a must remain open and keep answering through a.
+	if _, err := tcp.Read(make([]byte, 1)); err == nil {
+		t.Fatal("stalled TCP connection on a was not closed")
+	}
+	f := flow.(*udpFlow)
+	f.access.Lock()
+	server, closed := f.server, f.closed
+	f.access.Unlock()
+	if closed || server != "a" {
+		t.Fatalf("healthy UDP flow disturbed on TCP-only stall: server=%s closed=%v", server, closed)
+	}
+	answerFrom(t, flow, answers, "a")
+}

@@ -137,8 +137,12 @@ type Select struct {
 }
 
 // CloseConns: close the connections of Policy through Server. TCP closes at once, so the application reconnects; UDP
-// opens again through the server for UDP (Machine.ForUDP) with its next packet.
-type CloseConns struct{ Policy, Server string }
+// opens again through the server for UDP (Machine.ForUDP) with its next packet, unless TCPOnly is set (TCP-only stall
+// eviction leaves healthy UDP flows intact; UDP stalls are handled via MoveUDP).
+type CloseConns struct {
+	Policy, Server string
+	TCPOnly        bool
+}
 
 // Notify is an event of Policy for the «Авто» watcher and the client.
 type Notify struct {

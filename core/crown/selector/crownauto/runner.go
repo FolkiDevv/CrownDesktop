@@ -376,7 +376,10 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			})
 		case selector.CloseConns:
 			conns, o := r.conns[connKey{a.Policy, a.Server}], r.policy(a.Policy)
-			flows := r.flowsLocked(a.Policy, a.Server)
+			var flows []*udpFlow
+			if !a.TCPOnly {
+				flows = r.flowsLocked(a.Policy, a.Server)
+			}
 			after = append(after, func() {
 				if o != nil {
 					o.logger.Info("auto-selector: closing the connections of ", a.Server)
