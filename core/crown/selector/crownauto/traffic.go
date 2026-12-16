@@ -77,9 +77,11 @@ type track struct {
 	waitSince atomic.Int64
 	// lastWrite tracks continued datagrams of this flow, also used for repeat reports.
 	lastWrite atomic.Int64
-	// reported is the waitSince already reported, reportedAt when, under traffic.access.
-	reported   int64
-	reportedAt time.Time
+	// reported is the waitSince already reported, reportedAt when, reportedFull whether that report
+	// already reached t.after (vs an early active-stall report), under traffic.access.
+	reported     int64
+	reportedAt   time.Time
+	reportedFull bool
 }
 
 func newTraffic(now func() time.Time) *traffic {
@@ -138,21 +140,30 @@ func (t *traffic) moveTo(tr *track, server string) {
 	tr.server.Store(s)
 	tr.waitSince.Store(0)
 	tr.lastWrite.Store(0)
-	tr.reported, tr.reportedAt = 0, time.Time{}
+	tr.reported, tr.reportedAt, tr.reportedFull = 0, time.Time{}, false
 	t.access.Unlock()
 }
 
-// wrote: the connection sent something; it waits for an answer from now, unless it waits already.
+// wrote: the connection sent something; it waits for an answer from now, unless it already waits since after the
+// server's last answer of this protocol.
 func (tr *track) wrote() {
 	now := tr.t.now().UnixNano()
+	s := tr.server.Load()
+	var answered int64
 	if tr.udp {
 		tr.lastWrite.Store(now)
+		answered = s.lastUDPRead.Load()
 	} else {
 		// An upload may outlive another connection's reply and subsequent wait.
-		tr.server.Load().lastTCPWrite.Store(now)
+		s.lastTCPWrite.Store(now)
+		answered = s.lastTCPRead.Load()
 	}
-	if tr.waitSince.Load() == 0 {
+	if w := tr.waitSince.Load(); w == 0 {
 		tr.waitSince.CompareAndSwap(0, now)
+	} else if answered > w && now > w {
+		// Another connection answered after w, which hides w in scanStalls; a later write on this
+		// connection starts a fresh wait so it is not blinded forever if the whole server goes silent.
+		tr.waitSince.CompareAndSwap(w, now)
 	}
 }
 
@@ -215,8 +226,11 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			waited := now.Sub(since)
 			after := t.after
 			// A browser may pause between video segments. Keep the last reply relevant for
-			// the normal stall window, but require continued requests during the silence.
-			if answered != 0 && w-answered <= int64(t.after) && t.after > activeStallAfter {
+			// the normal stall window, or keep fast detection active while the server is
+			// already stalling, requiring continued requests during the silence.
+			recentAnswer := answered != 0 && w-answered <= int64(t.after)
+			recentStall := !reported.IsZero() && w-reported.UnixNano() <= int64(2*t.after)
+			if (recentAnswer || recentStall) && t.after > activeStallAfter {
 				if delay := max(activeStallAfter-waited, cooldown); delay > 0 && w != tr.reported {
 					next = min(next, delay)
 				}
@@ -228,11 +242,12 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 				continue
 			}
 			repeat := w == tr.reported
-			if repeat && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(time.Unix(0, tr.lastWrite.Load())) < t.again) {
+			upgrade := repeat && !tr.reportedFull && waited >= t.after
+			if repeat && !upgrade && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(time.Unix(0, tr.lastWrite.Load())) < t.again) {
 				continue
 			}
-			tr.reported, tr.reportedAt = w, now
-			st.again = st.again && repeat
+			tr.reported, tr.reportedAt, tr.reportedFull = w, now, (repeat && tr.reportedFull) || waited >= t.after
+			st.again = st.again && repeat && !upgrade
 			if st.Since.IsZero() || since.Before(st.Since) {
 				st.ConnStalled = selector.ConnStalled{Server: s.tag, UDP: tr.udp, Since: since}
 			}

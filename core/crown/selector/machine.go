@@ -499,7 +499,11 @@ func (m *Machine) udpDue(s *server, retry map[*server][]*policy) (time.Time, boo
 		if s.udp == UDPUnknown {
 			return m.now, true
 		}
-		at(s.udpAt.Add(m.p.UDPInterval))
+		interval := m.p.UDPInterval
+		if s.udp == UDPBroken && s.udpStalls.evictions > 1 {
+			interval = s.udpStalls.avoidFor(m.p.UDPInterval)
+		}
+		at(s.udpAt.Add(interval))
 	}
 	// UDP flows wait on a broken server with nowhere to go: the best backups found broken before are checked again
 	// sooner, since their UDP may be back (a broken flag is not checked again otherwise).
