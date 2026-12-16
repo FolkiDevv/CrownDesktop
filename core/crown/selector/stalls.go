@@ -39,7 +39,8 @@ func (m *Machine) trafficStalled(s *server, since time.Time, udp bool) {
 	}
 	if s.tcpStalls.repeated(m.now, since) {
 		for _, p := range m.policies {
-			if p.selected == s {
+			// A search already in progress owns its wave and its replies.
+			if p.selected == s && p.ep == nil {
 				p.ep = newEpisode(m.now)
 				p.ep.stalls = true
 			}

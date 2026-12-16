@@ -107,3 +107,35 @@ func TestStallWaveLooksPastStalledBackups(t *testing.T) {
 	s.Run(53 * sec)
 	require(t, s, s.M.Selected("auto") == "o5", "stalled servers consumed the backup wave")
 }
+
+func TestStallsPreservePreferredTierSearch(t *testing.T) {
+	s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{"w1": sim.Answers(500 * ms)})
+	s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)})
+	s.At(15*sec-ms, S.PreferTier{Policy: "auto", Tier: 1})
+	s.At(15*sec, S.ConnStalled{Server: "o1", Since: s.Time(10 * sec)})
+	s.Run(16 * sec)
+	require(t, s, s.M.Selected("auto") == "w1" && len(s.Selections("auto")) == 1, "lost in-flight preferred tier check")
+}
+
+func TestHardFailureCanReturnToStalledServer(t *testing.T) {
+	s := newSim(t, auto(names("o", 2), nil), map[string]sim.Behavior{
+		"o2": sim.Phases(sim.Answers(50*ms), sim.Phase{From: 17 * sec, Then: sim.Refuses()}),
+	})
+	for _, at := range []time.Duration{10 * sec, 15 * sec} {
+		s.At(at, S.ConnStalled{Server: "o1", Since: s.Time(at - 5*sec)})
+	}
+	s.Run(16 * sec)
+	require(t, s, s.M.Selected("auto") == "o2", "consecutive waits sharing a boundary did not count")
+	s.Run(25 * sec)
+	require(t, s, s.M.Selected("auto") == "o1" && s.M.ForUDP("auto") == "o1", "hold blocked real failover")
+}
+
+func TestStallsIgnoreOutOfOrderReports(t *testing.T) {
+	s := newSim(t, auto(names("o", 2), nil), nil)
+	for _, since := range []time.Duration{5 * sec, 4 * sec, 10 * sec} {
+		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(since)})
+	}
+	s.At(11*sec, S.ConnStalled{Server: "o1", Since: s.Time(3 * sec)})
+	s.Run(12 * sec)
+	require(t, s, len(s.Selections("auto")) == 0, "counted duplicate or reordered reports")
+}
