@@ -100,6 +100,8 @@ type episode struct {
 	// failover: the selection moved to a server that answered in it. A server of a higher tier that answers in the same
 	// episode then takes the selection, without the hold.
 	failover bool
+	// stalls: one wave to find a fresh backup despite passing checks.
+	stalls bool
 	// round: a round of Silent; its checks skip the pauses of the failed servers.
 	round bool
 }
@@ -160,7 +162,7 @@ func (p *policy) evaluate() bool {
 	case Working, Recovering:
 		p.answers()
 		p.state = Running
-		if p.ep != nil && !p.ep.failover && !p.ep.upgrade {
+		if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
 			p.ep = nil
 		}
 		if s, why := p.better(); s != nil {
@@ -168,7 +170,7 @@ func (p *policy) evaluate() bool {
 		}
 	case Doubtful:
 		p.state = Checking
-		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
@@ -198,7 +200,7 @@ func (p *policy) evaluate() bool {
 			break
 		}
 		// A search of its own: an episode left from a failover or a round would end with its last check.
-		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 		p.ep.deep = true
@@ -216,7 +218,7 @@ func (p *policy) evaluate() bool {
 		}
 	}
 	// Done once its checks are in; in Start it waits for the selected server's first result.
-	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
+	if p.ep != nil && (p.ep.failover || p.ep.upgrade || p.ep.stalls) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
 	}
 	if p.state != Silent {
@@ -273,6 +275,9 @@ func (p *policy) choose(s *server, why Reason) {
 	from := p.selected
 	if why == ReasonFailover {
 		p.failoverAt = from.failedAt
+	} else if why == ReasonStalls {
+		p.failoverAt = p.ep.at
+		p.ep.stalls, p.ep.failover = false, true
 	}
 	p.selected = s
 	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why})
@@ -387,12 +392,22 @@ func (p *policy) freshBackup() *server {
 // better is a server to move the selection to while the selected one works or recovers, without closing anything.
 func (p *policy) better() (*server, Reason) {
 	m, sel := p.m, p.selected
+	// Only switch on fresh evidence from a backup. A stalled request is
+	// insufficient reason to close other connections or mark the server down.
+	if ep := p.ep; ep != nil && ep.stalls {
+		if s := p.best(p.members, func(s *server) bool {
+			return ep.tried[s] != nil && !p.avoiding(s) && s.state == Working && s.lastGood.After(ep.at)
+		}, p.choiceOrder); s != nil {
+			return s, ReasonStalls
+		}
+		return nil, ""
+	}
 	if sel.state == Recovering {
 		// To a server that did not fail since the selected one did, and not to a lower tier: when every server comes back
 		// at once, the one that finishes recovering first would take the selection for a moment.
 		rank := p.rank(sel)
 		if s := p.best(p.members, func(s *server) bool {
-			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt) && s.lastGood.After(p.failoverAt)
+			return s.state == Working && !p.avoiding(s) && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt) && s.lastGood.After(p.failoverAt)
 		}, p.choiceOrder); s != nil {
 			return s, ReasonBetter
 		}
@@ -404,7 +419,7 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank &&
+			return ep.tried[s] != nil && s.state == Working && !p.avoiding(s) && p.rank(s) < rank &&
 				s.lastGood.After(p.failoverAt) && !s.lastGood.Before(ep.at) && s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
@@ -429,7 +444,7 @@ func (p *policy) better() (*server, Reason) {
 // the preferred tier and the failure that triggered the last failover.
 func (p *policy) steady(s *server) bool {
 	m := p.m
-	return s.steady(&m.p, m.now) && s.lastGood.After(p.failoverAt) && !s.lastGood.Before(p.preferredAt) &&
+	return !p.avoiding(s) && s.steady(&m.p, m.now) && s.lastGood.After(p.failoverAt) && !s.lastGood.Before(p.preferredAt) &&
 		!m.now.After(s.lastGood.Add(2*m.p.WatchInterval))
 }
 
@@ -463,6 +478,9 @@ func (p *policy) wave(anyPause bool) []*server {
 		for _, s := range tier {
 			if taken == p.m.p.WaveSize {
 				break
+			}
+			if ep != nil && ep.stalls && (p.avoiding(s) || s.state == Doubtful || s.state == Down) {
+				continue
 			}
 			if s == sel || (ep != nil && ep.tried[s] != nil) || (!anyPause && !s.retryDue(p.m.now)) {
 				continue
@@ -534,8 +552,8 @@ func (p *policy) plan(wants []want) []want {
 				for _, s := range wave {
 					add(s, urgent, ep)
 				}
-			} else if ep.upgrade && ep.waves == 0 {
-				// No server above the selection to check: the change of the preferred tier waits for the steady return.
+			} else if (ep.upgrade || ep.stalls) && ep.waves == 0 {
+				// No eligible backup. Leave the working selection in place.
 				p.ep = nil
 			}
 		}
