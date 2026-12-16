@@ -218,6 +218,9 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 					s.udpWanted = true
 				}
 			}
+			if !e.Since.IsZero() && m.countsBad(since) && (s.state == Working || s.state == Recovering) {
+				m.trafficStalled(s, since, e.UDP)
+			}
 		}
 	case UDPChecked:
 		if s := m.byTag[e.Server]; s != nil {
@@ -231,6 +234,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 		// The Crown core reports the loss late: the bad results of the moments before it are the network's.
 		for _, s := range m.servers {
+			s.tcpStalls, s.udpStalls = stallHistory{}, stallHistory{}
 			if from := s.state; s.takeBack(m.now, m.p.LossWindow) && s.state != from {
 				m.changed(s)
 			}
@@ -390,7 +394,7 @@ func (m *Machine) udpChecked(s *server, works bool, started time.Time) {
 	if !s.udpCheck.IsZero() && !started.Before(s.udpCheck) {
 		s.udpCheck = time.Time{}
 	}
-	if started.Before(m.upAt) {
+	if started.Before(m.upAt) || (!s.udpStalls.avoidAt.IsZero() && !started.After(s.udpStalls.avoidAt)) {
 		return
 	}
 	if works {
@@ -401,6 +405,10 @@ func (m *Machine) udpChecked(s *server, works bool, started time.Time) {
 	if m.down || started.Before(s.udpGood) {
 		return
 	}
+	m.udpBroken(s)
+}
+
+func (m *Machine) udpBroken(s *server) {
 	// Every failed check, not only the first, moves the UDP flows still on s: a flow may have come back to it while it
 	// was the only choice (a failover of another server).
 	s.udp = UDPBroken
