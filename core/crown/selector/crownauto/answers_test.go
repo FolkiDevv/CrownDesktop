@@ -131,9 +131,21 @@ func TestStallCooldownOutlivesConnection(t *testing.T) {
 		if got := tr.stalls(); len(got) != 0 {
 			t.Fatalf("udp %v: a new connection skipped the cooldown: %+v", udp, got)
 		}
-		now = reported.Add(tr.after)
+		// A new wait gets a look at expiry on either protocol.
+		now = reported.Add(tr.after - 67*time.Millisecond)
+		got, delay := tr.scanStalls()
+		if len(got) != 0 || delay != 67*time.Millisecond {
+			t.Fatalf("udp %v: new wait got %v after %v", udp, got, delay)
+		}
+		now = now.Add(delay)
 		if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
 			t.Fatalf("udp %v: no report after the cooldown: %+v", udp, got)
+		}
+		// The same wait must not schedule another look. UDP repeats use stallAgain.
+		now = now.Add(tr.after - 67*time.Millisecond)
+		c.wrote()
+		if got, delay := tr.scanStalls(); len(got) != 0 || delay != tr.every {
+			t.Fatalf("udp %v: reported wait got %v after %v", udp, got, delay)
 		}
 		tr.answers()
 		tr.remove(c)
@@ -142,6 +154,52 @@ func TestStallCooldownOutlivesConnection(t *testing.T) {
 		if len(tr.servers) != 0 {
 			t.Fatalf("udp %v: server kept after its cooldown", udp)
 		}
+	}
+}
+
+// In the Edge run, the selected server stopped answering about three seconds after
+// a check triggered by another page. The next tick fell just before the cooldown
+// expired. Recheck at expiry, without losing the protection of a late answer.
+func TestActiveTabsAcrossStallCooldown(t *testing.T) {
+	for _, outcome := range []string{"silent", "answered"} {
+		t.Run(outcome, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			tr := newTraffic(func() time.Time { return now })
+			page, tab := tr.add("s", false), tr.add("s", false)
+			page.read()
+			page.wrote()
+			now = now.Add(600 * time.Millisecond)
+			page.wrote()
+			now = now.Add(400 * time.Millisecond)
+			if got := tr.stalls(); len(got) != 1 {
+				t.Fatalf("expected the first stall, got %v", got)
+			}
+			reported := now
+			now = reported.Add(2900 * time.Millisecond)
+			page.read()
+			now = reported.Add(3 * time.Second)
+			start := now
+			page.wrote()
+			now = start.Add(time.Second)
+			tab.wrote()
+			now = reported.Add(tr.after - 67*time.Millisecond)
+			got, delay := tr.scanStalls()
+			if len(got) != 0 || delay != 67*time.Millisecond {
+				t.Fatalf("expected a look at cooldown expiry, got %v after %v", got, delay)
+			}
+			if outcome == "answered" {
+				tab.read()
+			}
+			now = now.Add(delay)
+			got = tr.stalls()
+			if outcome == "answered" {
+				if len(got) != 0 {
+					t.Fatalf("another tab answered: %v", got)
+				}
+			} else if len(got) != 1 || !got[0].Since.Equal(start) {
+				t.Fatalf("missed the new wait: %v", got)
+			}
+		})
 	}
 }
 

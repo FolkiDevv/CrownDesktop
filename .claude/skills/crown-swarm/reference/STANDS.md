@@ -137,6 +137,27 @@ VM lock each. The run goes on in the VM if the host shell is lost: `C:\testvm\me
 - **Do not edit `run.sh` while it runs**: bash reads the script as it goes, and a rewrite breaks the run at its
   copy-back step. The data stays in `C:\testvm\measure-out\<stamp>` in the VM; copy it out with `vm-copy -FromGuest`.
 
+### YouTube playback through «Авто»
+
+With the same five-server stand and Crown connected in System proxy mode, use a regular Edge window in the
+clean English VM. The player error near 45 seconds also occurred without Crown when Edge was launched with
+`--remote-debugging-port=0`. The playback check uses the visible seek slider through Windows UI Automation.
+
+```bash
+"$KIT/testvm/vm-copy" "$KIT/stands/autoselect" 'C:\testvm\measure'
+"$KIT/testvm/vm-ui" "$KIT/stands/autoselect/youtube.py" steady
+"$KIT/testvm/vm-ui" "$KIT/stands/autoselect/youtube.py" hang
+"$KIT/testvm/vm-ui" "$KIT/stands/autoselect/youtube.py" pause
+"$KIT/testvm/vm-copy" -FromGuest 'C:\testvm\ui\out' "$CROWN_TMP/<issue>/playback"
+```
+
+Each run watches a public video and seeks to 4:30 after 85 seconds. Keep the 1280×800 desktop free during the run.
+`steady` checks six minutes of ordinary playback. The two recovery tests each last two minutes.
+`hang` keeps the selected server silent through the seek
+and expects one switch. `pause` interrupts all five routes for five seconds and expects no switch or forced
+closure. The JSON files contain the server codes, switch times relative to the interruption, and the playhead
+in seconds at each sample. A startup failure (for example a consent screen) gives no failover measurement.
+
 ## Telemetry dev stack (crown-telemetry)
 
 For telemetry, remote changes and support logs. The stack runs on the host and changes nothing system-wide; the app

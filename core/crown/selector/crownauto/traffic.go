@@ -176,8 +176,8 @@ func (tr *track) read() {
 	}
 }
 
-// scanStalls also returns when a recently active connection could first reach the
-// fast threshold. A later write on another tab may qualify it between scans.
+// scanStalls also returns when a new wait could reach both the fast threshold
+// and the end of the cooldown. Another tab may write or answer between scans.
 // Each protocol has its own cooldown: a slow TCP request must not delay a newly stalled UDP stream.
 // A fast report only brings the check forward. It never shortens the cooldown or proves a failure.
 func (t *traffic) scanStalls() ([]stall, time.Duration) {
@@ -204,8 +204,12 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			if tr.udp {
 				answered, sent, reported, st = lastUDPRead, tr.lastWrite.Load(), s.reportedUDP, &udp
 			}
-			if answered > w || (!reported.IsZero() && now.Sub(reported) < t.after) {
+			if answered > w {
 				continue
+			}
+			var cooldown time.Duration
+			if !reported.IsZero() {
+				cooldown = t.after - now.Sub(reported)
 			}
 			since := time.Unix(0, w)
 			waited := now.Sub(since)
@@ -213,14 +217,14 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			// A browser may pause between video segments. Keep the last reply relevant for
 			// the normal stall window, but require continued requests during the silence.
 			if answered != 0 && w-answered <= int64(t.after) && t.after > activeStallAfter {
-				if waited < activeStallAfter {
-					next = min(next, activeStallAfter-waited)
+				if delay := max(activeStallAfter-waited, cooldown); delay > 0 && w != tr.reported {
+					next = min(next, delay)
 				}
 				if sent-w >= int64(activeStallAfter/2) {
 					after = activeStallAfter
 				}
 			}
-			if waited < after {
+			if cooldown > 0 || waited < after {
 				continue
 			}
 			repeat := w == tr.reported

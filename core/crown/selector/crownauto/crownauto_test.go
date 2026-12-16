@@ -152,6 +152,11 @@ func TestFailoverClosesOnlyTheFailedServersConnections(t *testing.T) {
 	b.servers["a"].set(true, false)
 	onB := dial(t, auto)
 
+	// Let the successful check after the first refusal reach the selector before
+	// failing a. Otherwise it can arrive after failover and start recovery.
+	eventually(t, "a answered after the first refusal", func() bool {
+		return b.servers["a"].checked() >= 2 && stateOf(t, auto, "a") == "ok"
+	})
 	b.servers["a"].set(false, false)
 	dial(t, auto) // fails on a, goes through b: a is checked again at once
 	eventually(t, "the selection moves to b", func() bool { return auto.Status().Selected == "b" })
