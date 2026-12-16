@@ -131,9 +131,21 @@ func TestStallCooldownOutlivesConnection(t *testing.T) {
 		if got := tr.stalls(); len(got) != 0 {
 			t.Fatalf("udp %v: a new connection skipped the cooldown: %+v", udp, got)
 		}
-		now = reported.Add(tr.after)
+		// A new wait gets a look at expiry on either protocol.
+		now = reported.Add(tr.after - 67*time.Millisecond)
+		got, delay := tr.scanStalls()
+		if len(got) != 0 || delay != 67*time.Millisecond {
+			t.Fatalf("udp %v: new wait got %v after %v", udp, got, delay)
+		}
+		now = now.Add(delay)
 		if got := tr.stalls(); len(got) != 1 || !got[0].Since.Equal(start) {
 			t.Fatalf("udp %v: no report after the cooldown: %+v", udp, got)
+		}
+		// The same wait must not schedule another look. UDP repeats use stallAgain.
+		now = now.Add(tr.after - 67*time.Millisecond)
+		c.wrote()
+		if got, delay := tr.scanStalls(); len(got) != 0 || delay != tr.every {
+			t.Fatalf("udp %v: reported wait got %v after %v", udp, got, delay)
 		}
 		tr.answers()
 		tr.remove(c)
