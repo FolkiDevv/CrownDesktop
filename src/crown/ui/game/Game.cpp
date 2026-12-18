@@ -202,7 +202,7 @@ namespace Crown::Ui::Runner {
 
     void Game::reset() {
         const bool wasExpanded = expanded();
-        if (paused) record();
+        record();
         course.reset();
         paused = false;
         idleTime = greeting = 0;

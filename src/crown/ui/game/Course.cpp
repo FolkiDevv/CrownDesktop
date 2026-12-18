@@ -219,7 +219,7 @@ namespace Crown::Ui::Runner {
                     item.passed = true;
                 } else if (dx < reach && !grace && (item.kind == Bat ? height > 5 : height < (item.kind == Crate ? 9 : 5))) {
                     crash(Notice::Collision);
-                    if (over) return;
+                    if (over) break;
                     item.broken = true;
                 }
             }
@@ -467,7 +467,7 @@ namespace Crown::Ui::Runner {
                     tell(Notice::Smash, .65);
                 } else
                     crash(Notice::Collision);
-                if (over) return;
+                if (over) break;
             }
         }
         items.removeIf([this](const Item &o) { return o.broken || offset(o) + o.length < -240; });

@@ -76,6 +76,20 @@ private slots:
         game.advance(3, 320, book);
         QCOMPARE(game.time, ended);
     }
+    void pickupOnFinalStep() {
+        for (bool winter : {false, true}) {
+            Album book;
+            Course game(winter, 1);
+            game.advance(.8, 320, book);
+            const double x = winter ? game.distance : game.time;
+            const int score = game.score;
+            game.items = {{Kind::Gem, x, 10}, {winter ? Kind::Rock : Kind::Crate, x}};
+            game.advance(.01, 320, book);
+            QVERIFY(game.over);
+            QCOMPARE(game.score, score + 2);
+            for (const auto &item : game.items) QVERIFY(!item.broken);
+        }
+    }
     void snow() {
         Album book;
         Course game(true, 2);

@@ -259,7 +259,7 @@ namespace Crown::Ui::Runner {
 
     void Scene::mascot(QPainter &p, int width) const {
         if (intro) return;
-        const double t = std::fmod(idleTime, 16.);
+        const double t = !course && !reduced ? std::fmod(idleTime, 16.) : 0.;
         double x = 23, y = 40 - (course ? course->height : 0), angle = 0, stretch = 1, facing = 1;
         int step = course && !course->height ? int(course->time * 9) % 2 : 0;
         const bool sleep = !course && asleep && !hover;
