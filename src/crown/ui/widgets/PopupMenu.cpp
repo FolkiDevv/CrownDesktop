@@ -1,5 +1,6 @@
 #include "src/crown/ui/widgets/PopupMenu.h"
 
+#include <QGuiApplication>
 #include <QMenu>
 #include <QScreen>
 #include <QTimer>
@@ -39,15 +40,12 @@ QMenu::item:disabled { color: %5; }
                 if (run) QTimer::singleShot(0, host, run);
             });
         }
-        const QPoint below = anchor->mapToGlobal(QPoint(anchor->width(), anchor->height()));
-        const auto *screen = anchor->screen();
+        const QRect rect(anchor->mapToGlobal(QPoint()), anchor->size());
+        // A window can straddle displays. Use the one containing the button.
+        const auto *screen = QGuiApplication::screenAt(rect.center());
+        if (!screen) screen = anchor->screen();
         const auto area = screen ? screen->availableGeometry() : host->frameGeometry();
-        const auto size = menu->sizeHint();
-        const int rightAligned = below.x() - size.width();
-        const int x = rightAligned < area.left() ? below.x() - anchor->width() : rightAligned;
-        const int y = below.y() + size.height() > area.bottom() ? below.y() - anchor->height() - size.height() : below.y();
-        const bool beside = placement == Placement::Beside && below.x() + 5 + size.width() <= area.right();
-        menu->popup(beside ? QPoint(below.x() + 5, below.y() - size.height()) : QPoint(x, y));
+        menu->popup(Position(rect, menu->sizeHint(), area, placement));
         for (auto *action : menu->actions()) {
             if (!action->isEnabled() || action->isSeparator()) continue;
             menu->setActiveAction(action);

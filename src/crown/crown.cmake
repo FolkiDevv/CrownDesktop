@@ -123,6 +123,7 @@ set(CROWN_SOURCES_SERVERS
         src/crown/ui/servers/ServersPage.cpp
         src/crown/ui/widgets/PopupMenu.h
         src/crown/ui/widgets/PopupMenu.cpp
+        src/crown/ui/widgets/PopupPosition.cpp
         src/crown/ui/widgets/TextField.h
         src/crown/ui/widgets/TextField.cpp
 )
@@ -553,6 +554,15 @@ if (CROWN_TESTS)
     set_property(TARGET crown_wrap_lines_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_wrap_lines_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_wrap_lines_test COMMAND crown_wrap_lines_test)
+
+    qt_add_executable(crown_popup_position_test
+            src/crown/ui/widgets/tests/PopupPositionTest.cpp
+            src/crown/ui/widgets/PopupPosition.cpp
+    )
+    target_include_directories(crown_popup_position_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_popup_position_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_popup_position_test PROPERTIES AUTOMOC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_popup_position_test COMMAND crown_popup_position_test)
 
     # The tray icon's look by state, method and taskbar, and its pictures (#169): `cmake --build build --target crown_tray_look_test`.
     qt_add_executable(crown_tray_look_test

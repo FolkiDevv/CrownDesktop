@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <QList>
+#include <QRect>
 #include <QString>
 
 class QWidget;
@@ -21,6 +22,9 @@ namespace Crown::Ui {
         };
 
         enum class Placement { Below, Beside };
+        // Anchor and available screen area are in global coordinates.
+        QPoint Position(const QRect &anchor, const QSize &size, const QRect &area, Placement placement);
+
         // Each action runs after the menu closed.
         void Show(QWidget *anchor, const QList<Item> &items, Placement placement = Placement::Below);
     }
