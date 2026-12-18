@@ -415,6 +415,32 @@ set(CROWN_SOURCES_SERVER_HEALTH_PURE
         src/crown/connection/ServerHealth.cpp
 )
 
+# ---- #241 Seasonal game, independent of the home page and telemetry ----
+set(CROWN_RUNNER_MODEL
+        src/crown/ui/game/Course.cpp
+        src/crown/ui/game/Course.h
+        src/crown/ui/game/Places.cpp
+        src/crown/ui/game/Places.h
+        res/crown/runner/runner.qrc
+)
+set(CROWN_RUNNER
+        ${CROWN_RUNNER_MODEL}
+        src/crown/ui/game/Audio.cpp
+        src/crown/ui/game/Audio.h
+        src/crown/ui/game/Game.cpp
+        src/crown/ui/game/Game.h
+        src/crown/ui/game/Scene.cpp
+        src/crown/ui/game/Scene.h
+        src/crown/ui/game/Splash.cpp
+)
+set_source_files_properties(src/crown/ui/game/Audio.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+if (WIN32)
+    set(CROWN_RUNNER_AUDIO winmm)
+elseif (APPLE)
+    set(CROWN_RUNNER_AUDIO "-framework AudioToolbox")
+endif ()
+target_link_libraries(Throne PRIVATE ${CROWN_RUNNER_AUDIO})
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -444,6 +470,7 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
         ${CROWN_SOURCES_NOTICES}
         ${CROWN_SOURCES_SERVER_HEALTH_PURE}
+        ${CROWN_RUNNER}
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 
@@ -561,6 +588,22 @@ if (CROWN_TESTS)
     set_property(TARGET crown_server_health_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_server_health_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_server_health_test COMMAND crown_server_health_test)
+
+    qt_add_executable(crown_runner_test src/crown/ui/game/tests/CourseTest.cpp ${CROWN_RUNNER_MODEL})
+    target_link_libraries(crown_runner_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_runner_test PROPERTIES AUTOMOC ON AUTORCC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_runner_test COMMAND crown_runner_test)
+
+    # Interactive fixture for the VM, intentionally excluded from ctest.
+    qt_add_executable(crown_runner_demo EXCLUDE_FROM_ALL
+            src/crown/ui/game/tests/Demo.cpp ${CROWN_RUNNER}
+            src/crown/CrownSettings.cpp src/crown/ui/theme/SimpleTheme.cpp
+            src/crown/servers/Countries.cpp src/global/CountryHelper.cpp
+            src/crown/ui/widgets/Pressable.cpp src/crown/ui/widgets/Buttons.cpp
+            src/crown/ui/widgets/Icons.cpp src/crown/ui/widgets/Overlays.cpp)
+    target_include_directories(crown_runner_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_runner_demo PRIVATE Qt6::Widgets ${CROWN_RUNNER_AUDIO})
+    set_target_properties(crown_runner_demo PROPERTIES AUTOMOC ON AUTORCC ON UNITY_BUILD OFF)
 endif ()
 
 # <windows.h> stays in its own translation unit.

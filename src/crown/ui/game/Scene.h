@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Course.h"
+#include <QImage>
+
+class QPainter;
+
+namespace Crown::Ui::Runner {
+    enum class Face { Smile, Blink, Wink, Sleep, Surprise, Dizzy };
+
+    QImage landmark(int id);
+    void actor(QPainter &p, Face face, bool ski, double time, int step = 0, double bank = 0, double edge = 1);
+    void sparkle(QPainter &p, double x, double y, QColor color, int r = 1);
+
+    struct Scene {
+        bool winter, dark, reduced, asleep, hover, intro;
+        double idleTime, greeting;
+        const Course *course;
+        void draw(QPainter &p, QSize size) const;
+
+    private:
+        void castle(QPainter &p, int width) const;
+        void village(QPainter &p, int width) const;
+        void mascot(QPainter &p, int width) const;
+        void snow(QPainter &p, int width, double h) const;
+        void mountains(QPainter &p, int width, double h) const;
+    };
+}

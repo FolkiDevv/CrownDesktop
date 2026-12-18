@@ -1,0 +1,25 @@
+<RCC>
+    <qresource prefix="/runner">
+        <file>atlas.png</file>
+        <file>batFold.png</file>
+        <file>batWing.png</file>
+        <file>butterfly.png</file>
+        <file>crate.png</file>
+        <file>crown.png</file>
+        <file>fold.png</file>
+        <file>gem.pcm</file>
+        <file>gem.png</file>
+        <file>guard.png</file>
+        <file>hat.png</file>
+        <file>heart.png</file>
+        <file>hit.pcm</file>
+        <file>jump.pcm</file>
+        <file>places.json</file>
+        <file>powder.png</file>
+        <file>rock.png</file>
+        <file>shieldBreak.pcm</file>
+        <file>shieldPickup.pcm</file>
+        <file>sleep.png</file>
+        <file>spikes.png</file>
+    </qresource>
+</RCC>
