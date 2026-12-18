@@ -38,7 +38,8 @@ namespace Crown::Ui {
 
     private:
         QVBoxLayout *m_layout;
-        QList<NavItem *> m_items;
+        QList<NavItem *> m_sections;
+        NavItem *m_add;
         NavItem *m_repair;
         QWidget *m_status;
         QWidget *m_dot;

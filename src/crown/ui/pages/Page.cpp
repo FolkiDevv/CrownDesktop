@@ -63,8 +63,14 @@ namespace Crown::Ui {
         connect(m_tabs, &QButtonGroup::idClicked, this, &Page::selectTab);
     }
 
+    int Page::currentTab() const {
+        return m_tabs ? m_tabs->checkedId() : -1;
+    }
+
     void Page::selectTab(int index) {
-        m_tabs->button(index)->setChecked(true);
+        auto *tab = m_tabs ? m_tabs->button(index) : nullptr;
+        if (!tab) return;
+        tab->setChecked(true);
         emit tabChanged(index);
         verticalScrollBar()->setValue(0);
     }

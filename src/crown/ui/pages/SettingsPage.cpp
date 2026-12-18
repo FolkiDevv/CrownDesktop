@@ -143,7 +143,7 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair:
                 m_repairSlot->layout()->addWidget(row);
-                m_repairSlot->setVisible(!m_support->isHidden());
+                m_repairSlot->setVisible(currentTab() == 2);
                 break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
@@ -173,7 +173,7 @@ namespace Crown::Ui {
         for (const auto &row : std::as_const(m_telemetryRows)) {
             if (row && !row->isHidden()) shown = true;
         }
-        m_telemetry->setVisible(shown && !m_general->isHidden());
+        m_telemetry->setVisible(shown && currentTab() == 1);
     }
 
     void SettingsPage::reveal(Slot slot) {

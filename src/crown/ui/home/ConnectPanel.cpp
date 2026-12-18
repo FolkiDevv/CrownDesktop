@@ -128,9 +128,7 @@ namespace Crown::Ui {
         identity->addLayout(heading);
         identity->addWidget(m_subtitle);
         auto *rates = new FlowLayout(m_rates, 12);
-        m_elapsed->setWordWrap(false);
-        m_down->setWordWrap(false);
-        m_up->setWordWrap(false);
+        // FlowLayout wraps whole readings first. A single oversized reading can still wrap inside the label.
         rates->addWidget(m_elapsed);
         rates->addWidget(m_down);
         rates->addWidget(m_up);
@@ -157,7 +155,9 @@ namespace Crown::Ui {
         QWidget::resizeEvent(event);
         const bool stacked = width() < 460;
         auto *row = static_cast<QBoxLayout *>(layout());
-        row->setDirection(stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        const auto direction = stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+        if (row->direction() == direction) return;
+        row->setDirection(direction);
         m_button->setSizePolicy(stacked ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
         m_title->setStyleSheet(stacked ? QStringLiteral("font-size: 21px;") : QString());
     }
@@ -245,6 +245,7 @@ namespace Crown::Ui {
         m_subtitle->setText(BreakableText(subtitle, 12));
         m_subtitle->setVisible(!subtitle.isEmpty());
 
+        if (phase != ConnectionModel::Phase::Protected) m_elapsed->clear();
         const bool ticking = phase == ConnectionModel::Phase::Protected && isVisible();
         if (ticking && !m_clock->isActive()) m_clock->start();
         else if (!ticking) m_clock->stop();
@@ -265,6 +266,11 @@ namespace Crown::Ui {
             m_up->setText(QStringLiteral("↑  ") + up);
             m_down->setAccessibleName(tr("Download") + QLatin1Char(' ') + down);
             m_up->setAccessibleName(tr("Upload") + QLatin1Char(' ') + up);
+        } else if (!m_down->text().isEmpty()) {
+            m_down->clear();
+            m_up->clear();
+            m_down->setAccessibleName({});
+            m_up->setAccessibleName({});
         }
         m_down->setVisible(show);
         m_up->setVisible(show);

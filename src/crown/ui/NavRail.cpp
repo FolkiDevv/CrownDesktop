@@ -110,11 +110,10 @@ namespace Crown::Ui {
         setObjectName(QStringLiteral("CrownNavRail"));
         setAccessibleName(tr("Sections"));
         m_layout->setSpacing(5);
-        auto *add = new NavItem(QStringLiteral("plus"), tr("Add"), true, this);
-        m_items << add;
+        m_add = new NavItem(QStringLiteral("plus"), tr("Add"), true, this);
         m_layout->addSpacing(9);
-        m_layout->addWidget(add);
-        connect(add, &Pressable::clicked, this, [this] { emit currentChanged(0); });
+        m_layout->addWidget(m_add);
+        connect(m_add, &Pressable::clicked, this, [this] { emit currentChanged(0); });
 
         m_status = new QWidget(this);
         auto *statusLayout = new QHBoxLayout(m_status);
@@ -141,11 +140,12 @@ namespace Crown::Ui {
 
     int NavRail::addItem(const QString &icon, const QString &text) {
         auto *item = new NavItem(icon, text, false, this);
-        const int index = int(m_items.size());
-        m_items << item;
-        m_layout->insertWidget(index - 1, item);
-        QWidget::setTabOrder(item, m_items.first());
-        QWidget::setTabOrder(m_items.first(), m_repair);
+        m_layout->insertWidget(int(m_sections.size()), item);
+        m_sections << item;
+        // The Add page occupies index zero in SimpleWindow, but its action is never selected.
+        const int index = int(m_sections.size());
+        QWidget::setTabOrder(item, m_add);
+        QWidget::setTabOrder(m_add, m_repair);
         connect(item, &Pressable::clicked, this, [this, index] { emit currentChanged(index); });
         item->setCompact(m_compact);
         return index;
@@ -153,14 +153,15 @@ namespace Crown::Ui {
 
     void NavRail::setCurrent(int index) {
         m_repair->setSelected(index < 0);
-        for (int i = 0; i < m_items.size(); i++) m_items[i]->setSelected(i == index);
+        for (int i = 0; i < m_sections.size(); ++i) m_sections[i]->setSelected(i + 1 == index);
     }
 
     void NavRail::setCompact(bool compact) {
         m_compact = compact;
         if (compact) m_layout->setContentsMargins(6, 12, 6, 12);
         else m_layout->setContentsMargins(12, 14, 12, 14);
-        for (auto *item : m_items) item->setCompact(compact);
+        for (auto *item : m_sections) item->setCompact(compact);
+        m_add->setCompact(compact);
         m_repair->setCompact(compact);
         m_statusText->setVisible(!compact);
         m_status->layout()->setAlignment(m_dot, compact ? Qt::AlignCenter : Qt::AlignVCenter);

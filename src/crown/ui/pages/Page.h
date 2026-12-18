@@ -26,6 +26,7 @@ namespace Crown::Ui {
 
     protected:
         void addTabs(const QStringList &titles);
+        int currentTab() const;
         void selectTab(int index);
 
     private:
