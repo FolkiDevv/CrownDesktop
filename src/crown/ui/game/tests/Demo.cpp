@@ -1,11 +1,14 @@
 // VM-only fixture. The date comes from argv so changing season never requires changing the system clock.
 #include "../Game.h"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QLabel>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTranslator>
 #include <QVBoxLayout>
 
@@ -14,6 +17,8 @@ using namespace Crown::Ui;
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     const auto args = app.arguments();
+    Crown::CrownSettings::instance(); // Pin the fixture profile before simulating a change of working directory.
+    if (args.contains("--change-cwd") && (!QDir().mkpath("other") || !QDir::setCurrent("other"))) return 1;
     QTranslator translator;
     if (args.contains("--ru") && translator.load("crown_ru_RU.qm", app.applicationDirPath())) {
         app.installTranslator(&translator);
@@ -42,6 +47,14 @@ int main(int argc, char **argv) {
     column->addWidget(button, 0, Qt::AlignRight);
     column->addStretch();
     column->addWidget(game);
+    auto *reparent = new QShortcut(Qt::Key_F6, &window);
+    QObject::connect(reparent, &QShortcut::activated, game, [=] {
+        QWidget temporary;
+        game->setParent(&temporary);
+        column->addWidget(game, game->expanded() ? 1 : 0);
+        game->show();
+        game->setFocus();
+    });
     QObject::connect(button, &QPushButton::toggled, game, [=](bool on) {
         button->setText(on ? "Disconnect" : "Connect");
         game->setConnected(on);

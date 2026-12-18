@@ -1,5 +1,6 @@
 #include "Game.h"
 #include "Places.h"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/servers/Countries.h"
 #include "Scene.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -8,6 +9,7 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -75,7 +77,7 @@ namespace Crown::Ui::Runner {
 
     Game::Game(QWidget *parent, QDate date)
         : QWidget(parent), launchDate(date), winter(snowSeason(date)),
-          settings(QDir::current().absoluteFilePath("runner.ini"), QSettings::IniFormat) {
+          settings(QFileInfo(CrownSettings::instance()->filePath()).dir().filePath("runner.ini"), QSettings::IniFormat) {
         settings.beginGroup("runner");
         volume = std::clamp(settings.value("volume", 40).toInt(), 1, 100);
         muted = settings.value("muted", false).toBool();
@@ -233,9 +235,13 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::schedule() {
+        if (!isVisible()) {
+            timer.stop();
+            return;
+        }
         const QRect field = track();
         const auto shown = visibleRegion().boundingRect().intersected(field);
-        const bool active = isVisible() && isActiveWindow() && !window()->isMinimized() &&
+        const bool active = isActiveWindow() && !window()->isMinimized() &&
                             qApp->applicationState() == Qt::ApplicationActive && !covered && !(intro && intro->isVisible()) &&
                             shown.width() * shown.height() * 2 >= field.width() * field.height();
         if (!active && running()) {
@@ -281,17 +287,28 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::showEvent(QShowEvent *) {
-        for (auto *w = parentWidget(); w; w = w->parentWidget()) w->installEventFilter(this);
+        unwatchAncestors();
+        for (auto *w = parentWidget(); w; w = w->parentWidget()) {
+            ancestors.append(w);
+            w->installEventFilter(this);
+        }
         layoutCheck.start();
     }
+    void Game::unwatchAncestors() {
+        for (const auto &w : std::as_const(ancestors))
+            if (w) w->removeEventFilter(this);
+        ancestors.clear();
+    }
     void Game::hideEvent(QHideEvent *) {
+        unwatchAncestors();
+        layoutCheck.stop();
         timer.stop();
         pause();
         if (intro) intro->close();
     }
     void Game::resizeEvent(QResizeEvent *) {
         layoutControls();
-        layoutCheck.start();
+        if (isVisible()) layoutCheck.start();
     }
     void Game::changeEvent(QEvent *event) {
         QWidget::changeEvent(event);

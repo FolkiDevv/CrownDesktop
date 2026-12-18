@@ -1,6 +1,8 @@
-#include "../Course.h"
+#include "../Audio.h"
 #include "../Places.h"
 
+#include <QFile>
+#include <QSemaphore>
 #include <QTest>
 #include <cmath>
 
@@ -9,6 +11,27 @@ using namespace Crown::Ui::Runner;
 class CourseTest : public QObject {
     Q_OBJECT
 private slots:
+    void samples() {
+        QVERIFY(pitchSample({}, 1.).isEmpty());
+        QVERIFY(pitchSample("abc", 1.).isEmpty());
+        QVERIFY(pitchSample("ab", 1.667).isEmpty());
+        QCOMPARE(pitchSample("aabbccdd", 1.5), QByteArray("aabb"));
+        QFile gem(":/runner/gem.pcm");
+        QVERIFY(gem.open(QIODevice::ReadOnly));
+        const auto pcm = gem.readAll();
+        QCOMPARE(pitchSample(pcm, 1.).size(), 72000);
+        QCOMPARE(pitchSample(pcm, 1.667).size(), 43190);
+    }
+    void busyVoices() {
+        QSemaphore gate;
+        Voices voices;
+        auto play = [&gate] { gate.tryAcquire(1, 5000); };
+        for (int i = 0; i < 5; ++i) QVERIFY(voices.start(Sound::Gem, play));
+        QVERIFY(!voices.start(Sound::Gem, play));
+        for (auto sound : {Sound::Jump, Sound::ShieldBreak, Sound::Hit}) QVERIFY(voices.start(sound, play));
+        QVERIFY(!voices.start(Sound::Jump, play));
+        gate.release(8);
+    }
     void calendar() {
         for (int month = 1; month <= 12; ++month) QCOMPARE(snowSeason(QDate(2028, month, 1)), month < 3 || month == 12);
         QVERIFY(snowSeason(QDate(2028, 2, 29)));

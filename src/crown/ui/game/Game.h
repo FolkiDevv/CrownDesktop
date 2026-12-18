@@ -51,6 +51,7 @@ namespace Crown::Ui::Runner {
         void startOrJump();
         void reset();
         void record();
+        void unwatchAncestors();
         void schedule();
         void tick();
         void refresh();
@@ -73,6 +74,7 @@ namespace Crown::Ui::Runner {
         Audio audio;
         QTimer timer, layoutCheck;
         QElapsedTimer clock;
+        QList<QPointer<QWidget>> ancestors;
         QPointer<QWidget> intro;
         QToolButton *book, *board, *mute, *toggle, *back;
         QSlider *level;

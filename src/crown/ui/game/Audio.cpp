@@ -2,7 +2,8 @@
 
 #include <QFile>
 #include <QThread>
-#include <QtEndian>
+#include <array>
+#include <memory>
 
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
@@ -15,30 +16,53 @@
 
 namespace Crown::Ui::Runner {
     namespace {
+        struct Samples {
+            std::array<QByteArray, 5> effects, tones;
+            Samples() {
+                static const char *names[]{"jump", "gem", "shieldPickup", "shieldBreak", "hit"};
+                for (int i = 0; i < int(effects.size()); ++i) {
+                    QFile file(QStringLiteral(":/runner/") + names[i] + ".pcm");
+                    if (file.open(QIODevice::ReadOnly)) effects[i] = pitchSample(file.readAll(), 1.);
+                }
+                static const double pitches[]{1, 1.125, 1.25, 1.5, 1.667};
+                for (int i = 0; i < int(tones.size()); ++i) tones[i] = pitchSample(effects[int(Sound::Gem)], pitches[i]);
+            }
+        };
+
         // The distributed static Qt has no Multimedia module. Play a short mono PCM voice
         // on a worker, without spawning helpers, writing files or changing system volume.
         void playSample(QByteArray &pcm) {
 #if defined(Q_OS_WIN)
             WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, 48000, 96000, 2, 16, 0};
-            HWAVEOUT device{};
-            HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-            if (!done) return;
-            if (waveOutOpen(&device, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(done), 0, CALLBACK_EVENT) ==
-                MMSYSERR_NOERROR) {
-                WAVEHDR buffer{};
-                buffer.lpData = pcm.data();
-                buffer.dwBufferLength = DWORD(pcm.size());
-                if (waveOutPrepareHeader(device, &buffer, sizeof(buffer)) == MMSYSERR_NOERROR) {
-                    ResetEvent(done);
-                    if (waveOutWrite(device, &buffer, sizeof(buffer)) == MMSYSERR_NOERROR) {
-                        WaitForSingleObject(done, 1200);
-                        waveOutReset(device);
-                    }
-                    waveOutUnprepareHeader(device, &buffer, sizeof(buffer));
+            struct Output {
+                HWAVEOUT device{};
+                HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+                ~Output() {
+                    if (device) waveOutClose(device);
+                    if (done) CloseHandle(done);
                 }
-                waveOutClose(device);
+            };
+            thread_local Output output;
+            auto &[device, done] = output;
+            if (!done) return;
+            if (!device && waveOutOpen(&device, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(done), 0,
+                                       CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+                device = nullptr;
+                return;
             }
-            CloseHandle(done);
+            WAVEHDR buffer{};
+            buffer.lpData = pcm.data();
+            buffer.dwBufferLength = DWORD(pcm.size());
+            if (waveOutPrepareHeader(device, &buffer, sizeof(buffer)) == MMSYSERR_NOERROR) {
+                ResetEvent(done);
+                const bool written = waveOutWrite(device, &buffer, sizeof(buffer)) == MMSYSERR_NOERROR;
+                const bool played = written && WaitForSingleObject(done, DWORD(pcm.size() / 96 + 300)) == WAIT_OBJECT_0;
+                if (!played || !(buffer.dwFlags & WHDR_DONE)) waveOutReset(device);
+                waveOutUnprepareHeader(device, &buffer, sizeof(buffer));
+                if (played) return;
+            }
+            waveOutClose(device);
+            device = nullptr;
 #elif defined(Q_OS_MACOS)
             AudioStreamBasicDescription format{48000,
                                                kAudioFormatLinearPCM,
@@ -67,8 +91,11 @@ namespace Crown::Ui::Runner {
                 quint32 rate;
                 quint8 channels;
             };
+            struct BufferAttr {
+                quint32 maxlength, tlength, prebuf, minreq, fragsize;
+            };
             using Open = void *(*)(const char *, const char *, int, const char *, const char *, const SampleSpec *,
-                                   const void *, const void *, int *);
+                                   const void *, const BufferAttr *, int *);
             using Write = int (*)(void *, const void *, size_t, int *);
             using Drain = int (*)(void *, int *);
             using Free = void (*)(void *);
@@ -80,37 +107,36 @@ namespace Crown::Ui::Runner {
                 reinterpret_cast<Free>(QLibrary::resolve("libpulse-simple.so.0", "pa_simple_free"));
             if (!openStream || !writeStream || !drain || !closeStream) return;
             const SampleSpec spec{3, 48000, 1}; // PA_SAMPLE_S16LE, PA_STREAM_PLAYBACK
-            if (auto stream = openStream(nullptr, "Crown", 1, nullptr, "Runner", &spec, nullptr, nullptr, nullptr)) {
-                if (writeStream(stream, pcm.constData(), pcm.size(), nullptr) == 0) drain(stream, nullptr);
-                closeStream(stream);
-            }
+            constexpr auto automatic = quint32(-1);
+            const BufferAttr buffer{automatic, 40 * 96, automatic, automatic, automatic}; // Target 40 ms at 48 kHz.
+            thread_local std::unique_ptr<void, Free> stream(nullptr, closeStream);
+            if (!stream) stream.reset(openStream(nullptr, "Crown", 1, nullptr, "Runner", &spec, nullptr, &buffer, nullptr));
+            if (stream && (writeStream(stream.get(), pcm.constData(), pcm.size(), nullptr) < 0 ||
+                           drain(stream.get(), nullptr) < 0))
+                stream.reset();
 #else
             Q_UNUSED(pcm)
 #endif
         }
     }
 
-    Audio::Audio() {
-        voices.setMaxThreadCount(8);
-        voices.setExpiryTimeout(2000);
-    }
-
     void Audio::play(Sound sound, int volume) {
         if (sound == Sound::Hit) note = 0;
         if (volume <= 0) return;
-        static const double melody[]{1, 1.125, 1.25, 1.5, 1.667, 1.5, 1.25, 1.125};
-        const double pitch = sound == Sound::Gem ? melody[note++ % 8] : 1.;
-        voices.tryStart([sound, pitch, volume] {
-            static const char *names[]{"jump", "gem", "shieldPickup", "shieldBreak", "hit"};
-            QFile file(QStringLiteral(":/runner/") + names[int(sound)] + ".pcm");
-            if (!file.open(QIODevice::ReadOnly)) return;
-            const QByteArray original = file.readAll();
-            QByteArray pcm(int(original.size() / 2 / pitch) * 2, Qt::Uninitialized);
-            for (int i = 0; i < pcm.size() / 2; ++i) {
-                const auto v = qFromLittleEndian<qint16>(original.constData() + 2 * int(i * pitch));
-                qToLittleEndian<qint16>(qint16(v * volume / 100), pcm.data() + 2 * i);
+        static const int melody[]{0, 1, 2, 3, 4, 3, 2, 1};
+        const bool played = voices.start(sound, [sound, tone = melody[note], volume] {
+            static const Samples samples;
+            QByteArray pcm = sound == Sound::Gem ? samples.tones[tone] : samples.effects[int(sound)];
+            if (pcm.isEmpty()) return;
+            if (volume < 100) {
+                char *data = pcm.data();
+                for (qsizetype i = 0; i < pcm.size(); i += 2) {
+                    const auto v = qFromLittleEndian<qint16>(data + i);
+                    qToLittleEndian<qint16>(qint16(v * volume / 100), data + i);
+                }
             }
             playSample(pcm);
         });
+        if (played && sound == Sound::Gem) note = (note + 1) % std::size(melody);
     }
 }
