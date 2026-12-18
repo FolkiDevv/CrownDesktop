@@ -50,6 +50,9 @@ func TestVPNWordsMatchRepair(t *testing.T) {
 		}
 		lists[match[1]] = words
 	}
+	if lists["system"] == nil || lists["word"] == nil {
+		t.Fatalf("winTunnelKind's word lists not found in OsPlatform_win.cpp: update this test with its loops")
+	}
 	if got := lists["system"]; !slices.Equal(got, systemAdapterWords) {
 		t.Errorf("winTunnelKind's system adapters %q, netwatch's %q", got, systemAdapterWords)
 	}
