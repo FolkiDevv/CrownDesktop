@@ -3216,10 +3216,6 @@
         <translation>Переименовать</translation>
     </message>
     <message>
-        <source>Share</source>
-        <translation>Поделиться</translation>
-    </message>
-    <message>
         <source>Delete</source>
         <translation>Удалить</translation>
     </message>
@@ -3270,6 +3266,10 @@
     <message>
         <source>Could not open the page</source>
         <translation>Не удалось открыть страницу</translation>
+    </message>
+    <message>
+        <source>Share link</source>
+        <translation>Поделиться ссылкой</translation>
     </message>
     <message>
         <source>Update now</source>

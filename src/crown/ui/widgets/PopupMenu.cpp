@@ -2,15 +2,15 @@
 
 #include <QMenu>
 #include <QScreen>
-#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Icons.h"
 
 namespace Crown::Ui::PopupMenu {
 
-    void Show(QWidget *anchor, const QList<Item> &items) {
+    void Show(QWidget *anchor, const QList<Item> &items, Placement placement) {
         if (anchor == nullptr || items.isEmpty()) return;
         const auto &c = Colors();
         // The window owns it: the rows of a page can be rebuilt while it is open, its anchor with them.
@@ -32,6 +32,7 @@ QMenu::item:disabled { color: %5; }
             if (item.separate) menu->addSeparator();
             auto *action = menu->addAction(item.text);
             action->setEnabled(item.enabled);
+            if (!item.icon.isEmpty()) action->setIcon(Icons::Icon(item.icon, c.onSurface));
             const auto run = item.action;
             QObject::connect(action, &QAction::triggered, host, [run, host] {
                 // After the menu closed, so a dialog the action opens takes the focus.
@@ -44,7 +45,13 @@ QMenu::item:disabled { color: %5; }
         const int rightAligned = below.x() - size.width();
         const int x = rightAligned < area.left() ? below.x() - anchor->width() : rightAligned;
         const int y = below.y() + size.height() > area.bottom() ? below.y() - anchor->height() - size.height() : below.y();
-        menu->popup(QPoint(x, y));
+        const bool beside = placement == Placement::Beside && below.x() + 5 + size.width() <= area.right();
+        menu->popup(beside ? QPoint(below.x() + 5, below.y() - size.height()) : QPoint(x, y));
+        for (auto *action : menu->actions()) {
+            if (!action->isEnabled() || action->isSeparator()) continue;
+            menu->setActiveAction(action);
+            break;
+        }
     }
 
 }

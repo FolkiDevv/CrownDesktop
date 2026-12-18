@@ -668,18 +668,18 @@ namespace Crown::Ui {
 
     void ServersPage::serverMenu(int profileId, QWidget *anchor) {
         QList<PopupMenu::Item> items;
-        items << PopupMenu::Item{tr("Connect"), [this, profileId] { connectTo(profileId); }};
+        items << PopupMenu::Item{tr("Connect"), [this, profileId] { connectTo(profileId); }, QStringLiteral("power")};
         items << PopupMenu::Item{tr("Check the ping"), [this, profileId] {
             if (!m_warm->testNow(profileId)) Snackbar::Show(this, tr("Another check is running. Try again in a moment."));
-        }};
+        }, QStringLiteral("pulse")};
         items << PopupMenu::Item{tr("Edit the parameters"), [profileId] {
             if (!Configs::dataManager->profilesRepo->GetProfile(profileId)) return;
             auto *dialog = new DialogEditProfile(QString(), profileId, nullptr);
             QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
-        }};
-        items << PopupMenu::Item{tr("Rename"), [this, profileId] { renameServer(profileId); }};
-        items << PopupMenu::Item{tr("Share"), [this, profileId] { shareServer(profileId); }};
-        items << PopupMenu::Item{tr("Delete"), [this, profileId] { deleteServer(profileId); }, true};
+        }, QStringLiteral("sliders")};
+        items << PopupMenu::Item{tr("Rename"), [this, profileId] { renameServer(profileId); }, QStringLiteral("edit")};
+        items << PopupMenu::Item{tr("Share link"), [this, profileId] { shareServer(profileId); }, QStringLiteral("share")};
+        items << PopupMenu::Item{tr("Delete"), [this, profileId] { deleteServer(profileId); }, QStringLiteral("trash"), true};
         PopupMenu::Show(anchor, items);
     }
 
@@ -753,7 +753,7 @@ namespace Crown::Ui {
         const auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
         if (group == nullptr) return;
         QList<PopupMenu::Item> items;
-        items << PopupMenu::Item{tr("Update now"), [this, groupId] { updateSubscription(groupId); }, false, !m_updating.contains(groupId)};
+        items << PopupMenu::Item{tr("Update now"), [this, groupId] { updateSubscription(groupId); }, QStringLiteral("refresh"), false, !m_updating.contains(groupId)};
         // The provider's pages only when it names one Crown opens (Subscriptions::ProviderLinks).
         const QString cabinet = Subscriptions::ProviderLinks::Safe(group->sub_info.web_url, false);
         const QString support = Subscriptions::ProviderLinks::Safe(group->sub_info.support_url, true);
@@ -763,13 +763,13 @@ namespace Crown::Ui {
                 Snackbar::Show(self, tr("Could not open the page"));
             }
         };
-        if (!cabinet.isEmpty()) items << PopupMenu::Item{tr("Personal account"), [open, cabinet] { open(cabinet, false); }};
-        if (!support.isEmpty()) items << PopupMenu::Item{tr("Support"), [open, support] { open(support, true); }};
-        items << PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }, !cabinet.isEmpty() || !support.isEmpty()};
-        items << PopupMenu::Item{tr("Share"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }};
-        items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }};
-        items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }, true};
-        PopupMenu::Show(anchor, items);
+        if (!cabinet.isEmpty()) items << PopupMenu::Item{tr("Personal account"), [open, cabinet] { open(cabinet, false); }, QStringLiteral("globe")};
+        if (!support.isEmpty()) items << PopupMenu::Item{tr("Support"), [open, support] { open(support, true); }, QStringLiteral("support")};
+        items << PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }, QStringLiteral("edit"), !cabinet.isEmpty() || !support.isEmpty()};
+        items << PopupMenu::Item{tr("Share link"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }, QStringLiteral("share")};
+        items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }, QStringLiteral("sliders")};
+        items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }, QStringLiteral("trash"), true};
+        PopupMenu::Show(anchor, items, isAncestorOf(anchor) ? PopupMenu::Placement::Below : PopupMenu::Placement::Beside);
     }
 
     void ServersPage::subscriptionParameters(int groupId) {
