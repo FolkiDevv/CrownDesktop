@@ -2657,6 +2657,209 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::Runner::Game</name>
+    <message>
+        <source>Game volume</source>
+        <translation>Громкость игры</translation>
+    </message>
+    <message>
+        <source>Unmute (M)</source>
+        <translation>Включить звук (M)</translation>
+    </message>
+    <message>
+        <source>Mute (M)</source>
+        <translation>Выключить звук (M)</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Играть</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Продолжить</translation>
+    </message>
+    <message>
+        <source>Play again</source>
+        <translation>Ещё раз</translation>
+    </message>
+    <message>
+        <source>Jump</source>
+        <translation>Прыжок</translation>
+    </message>
+    <message>
+        <source>Skiing</source>
+        <translation>Лыжи</translation>
+    </message>
+    <message>
+        <source>Crown</source>
+        <translation>Корона</translation>
+    </message>
+    <message>
+        <source>Click or press Space to jump. Hold to flip and release with skis down. Esc pauses.</source>
+        <translation>Клик или пробел — прыжок. Удерживайте для сальто и отпустите, когда лыжи внизу. Esc — пауза.</translation>
+    </message>
+    <message>
+        <source>Click or press Space to jump. Jump again in the air. Esc pauses.</source>
+        <translation>Клик или пробел — прыжок. В воздухе можно прыгнуть ещё раз. Esc — пауза.</translation>
+    </message>
+    <message>
+        <source>Travel album</source>
+        <translation>Путевой альбом</translation>
+    </message>
+    <message>
+        <source>Ranking</source>
+        <translation>Рейтинг</translation>
+    </message>
+    <message>
+        <source>Leaderboard</source>
+        <translation>Таблица рекордов</translation>
+    </message>
+    <message>
+        <source>← Start</source>
+        <translation>← К началу</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>Back to start</source>
+        <translation>К началу игры</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>Flip ×%1</source>
+        <translation>Сальто ×%1</translation>
+    </message>
+    <message>
+        <source>Combo · %1 × %2</source>
+        <translation>Комбо · %1 × %2</translation>
+    </message>
+    <message>
+        <source>Ramp</source>
+        <translation>Трамплин</translation>
+    </message>
+    <message>
+        <source>Combo +%1</source>
+        <translation>Комбо +%1</translation>
+    </message>
+    <message>
+        <source>Smashed +3</source>
+        <translation>Разбито +3</translation>
+    </message>
+    <message>
+        <source>Land on your skis</source>
+        <translation>Приземлитесь на лыжи</translation>
+    </message>
+    <message>
+        <source>Collision</source>
+        <translation>Столкновение</translation>
+    </message>
+    <message>
+        <source>Shield</source>
+        <translation>Щит</translation>
+    </message>
+    <message>
+        <source>Shield broken</source>
+        <translation>Щит разбит</translation>
+    </message>
+    <message>
+        <source>Jump before the rock</source>
+        <translation>Прыжок перед камнем</translation>
+    </message>
+    <message>
+        <source>Jump to the second cable</source>
+        <translation>Прыжок на второй трос</translation>
+    </message>
+    <message>
+        <source>Jump onto the cable</source>
+        <translation>Прыгните на трос</translation>
+    </message>
+    <message>
+        <source>Run under the bat</source>
+        <translation>Бегите под летучей мышью</translation>
+    </message>
+    <message>
+        <source>Jump again in the air</source>
+        <translation>Прыгните ещё раз в воздухе</translation>
+    </message>
+    <message>
+        <source>Jump over the crate</source>
+        <translation>Перепрыгните ящик</translation>
+    </message>
+    <message>
+        <source>Click or press Space to jump</source>
+        <translation>Клик или пробел — прыжок</translation>
+    </message>
+    <message>
+        <source>Smash rocks</source>
+        <translation>Разбивайте камни</translation>
+    </message>
+    <message>
+        <source>Best %1</source>
+        <translation>Рекорд %1</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation>Дистанция</translation>
+    </message>
+    <message>
+        <source>Flips</source>
+        <translation>Сальто</translation>
+    </message>
+    <message>
+        <source>Best</source>
+        <translation>Рекорд</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 м</translation>
+    </message>
+    <message>
+        <source>Click or Space to jump   ·   Hold to flip   ·   Esc to pause</source>
+        <translation>Клик или пробел — прыжок   ·   Удерживайте для сальто   ·   Esc — пауза</translation>
+    </message>
+    <message>
+        <source>Discovered %1 of %2</source>
+        <translation>Открыто %1 из %2</translation>
+    </message>
+    <message>
+        <source>Start a run. The first place appears after 15–30 seconds.</source>
+        <translation>Начните забег. Первое место появится через 15–30 секунд.</translation>
+    </message>
+    <message>
+        <source>All places discovered! Choose one to open Wikipedia.</source>
+        <translation>Все места открыты! Выберите любое, чтобы открыть Википедию.</translation>
+    </message>
+    <message>
+        <source>Choose a discovered place to open Wikipedia.</source>
+        <translation>Нажмите на открытое место, чтобы перейти в Википедию.</translation>
+    </message>
+    <message>
+        <source>Back to game</source>
+        <translation>К игре</translation>
+    </message>
+    <message>
+        <source>Open Wikipedia in your browser?</source>
+        <translation>Открыть Википедию в браузере?</translation>
+    </message>
+    <message>
+        <source>The article will open in English.</source>
+        <translation>Откроется статья на английском языке.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Открыть</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ServerCard</name>
     <message>
         <source>Server</source>
