@@ -25,6 +25,8 @@ namespace Crown::Repair::Os::Platform {
         constexpr char kWinRasPrefix[] = "ras:";
 
         // Adapters of the kind VPNs install; IF_TYPE_TUNNEL also covers the OS's own Teredo/6to4/IP-HTTPS/ISATAP ones.
+        // netwatch keeps such an adapter from being the physical network by the same words (core/crown/netwatch/adapter.go,
+        // whose test reads both lists from here): change them together.
         bool winTunnelKind(const IP_ADAPTER_ADDRESSES &adapter) {
             const auto description = QString::fromWCharArray(adapter.Description).toLower();
             const auto name = QString::fromWCharArray(adapter.FriendlyName).toLower();
