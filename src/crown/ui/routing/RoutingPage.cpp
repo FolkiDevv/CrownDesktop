@@ -336,9 +336,12 @@ namespace Crown::Ui {
         const bool pending = mode == TrafficModes::Mode::Auto &&
                              (!live || finding == AutoMode::Finding::None || finding == AutoMode::Finding::Checking);
         m_summaryHeading->setText(live ? tr("How traffic is routed") : tr("After connecting"));
-        m_scope->setTitle(pending ? tr("The mode is chosen when you connect")
-                                 : TrafficModes::title(mode == TrafficModes::Mode::Auto
-                                     ? (paused ? TrafficModes::Mode::Whitelist : TrafficModes::Mode::Smart) : mode));
+        if (pending) {
+            m_scope->setTitle(live ? tr("Checking the network…") : tr("The mode is chosen when you connect"));
+        } else {
+            const auto detected = paused ? TrafficModes::Mode::Whitelist : TrafficModes::Mode::Smart;
+            m_scope->setTitle(TrafficModes::title(mode == TrafficModes::Mode::Auto ? detected : mode));
+        }
         switch (ConnectionMethod::Effective()) {
             case ConnectionMethod::Method::Tun: m_scope->setSubtitle(tr("All apps")); break;
             case ConnectionMethod::Method::SystemProxy: m_scope->setSubtitle(tr("Apps using the system proxy")); break;

@@ -2708,6 +2708,10 @@
         <translation>Определим режим при подключении</translation>
     </message>
     <message>
+        <source>Checking the network…</source>
+        <translation>Проверяем сеть…</translation>
+    </message>
+    <message>
         <source>All apps</source>
         <translation>Все программы</translation>
     </message>

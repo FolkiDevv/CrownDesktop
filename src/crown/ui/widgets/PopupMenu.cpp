@@ -40,7 +40,8 @@ QMenu::item:disabled { color: %5; }
             });
         }
         const QPoint below = anchor->mapToGlobal(QPoint(anchor->width(), anchor->height()));
-        const auto area = anchor->screen()->availableGeometry();
+        const auto *screen = anchor->screen();
+        const auto area = screen ? screen->availableGeometry() : host->frameGeometry();
         const auto size = menu->sizeHint();
         const int rightAligned = below.x() - size.width();
         const int x = rightAligned < area.left() ? below.x() - anchor->width() : rightAligned;

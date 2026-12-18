@@ -220,7 +220,7 @@ namespace Crown::Ui {
                 m_method->setContent(address.isEmpty() ? QStringLiteral("warn") : QStringLiteral("plug"), label,
                                      address.isEmpty() ? tr("Proxy only") : tr("Proxy only · %1").arg(address),
                                      address.isEmpty() ? tr("Port turned off") : tr("Only apps configured with this address"));
-                m_method->setToolTip(proxyTip);
+                if (address.isEmpty()) m_method->setToolTip(proxyTip);
                 break;
         }
     }

@@ -82,7 +82,10 @@ namespace Crown::Ui {
         if (active && (phase == ConnectionModel::Phase::Protected || (off && !autoCard && !countryCard))) {
             const auto group = Configs::dataManager->groupsRepo->GetGroup(active->gid);
             if (group && group->url.trimmed().isEmpty()) label = tr("My server");
-            else if (group && !off) label = tr("Server · %1").arg(group->name.simplified());
+            else if (group && !off) {
+                const auto name = group->name.simplified();
+                if (!name.isEmpty()) label = tr("Server · %1").arg(name);
+            }
         }
 
         if (autoCard) {

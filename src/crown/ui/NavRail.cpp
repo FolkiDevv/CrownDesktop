@@ -56,7 +56,7 @@ namespace Crown::Ui {
 
         void setPlan(int id, const QString &name, const QString &traffic, double share) {
             groupId = id;
-            m_name = name.simplified();
+            m_name = name;
             m_traffic = traffic;
             m_share = share;
             const auto description = m_name + QStringLiteral(" · ") + m_traffic;
@@ -285,7 +285,8 @@ namespace Crown::Ui {
         }
         if (plan) {
             const auto traffic = Subscriptions::Texts::Traffic(plan->sub_info);
-            m_plan->setPlan(plan->id, plan->name.isEmpty() ? tr("Subscription") : plan->name,
+            const auto name = plan->name.simplified();
+            m_plan->setPlan(plan->id, name.isEmpty() ? tr("Subscription") : name,
                             traffic.isEmpty() ? tr("Quota not reported") : traffic, Subscriptions::Texts::LeftShare(plan->sub_info));
         } else {
             m_plan->setPlan(-1, {}, {}, -1);
