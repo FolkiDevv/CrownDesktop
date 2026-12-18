@@ -18,7 +18,7 @@ namespace Crown::Ui {
 
     public:
         enum class Slot {
-            Repair,            // #88, on top above the sections: «Что-то не работает?»
+            Repair,            // #88, at the top of Support: «Что-то не работает?»
             ConnectionMethod,  // #38, «Подключение»: the method and the switches (the traffic mode is in «Маршрутизация», #164)
             Transfer,          // #38, «Общие» after the theme: «Перенос на другой компьютер»
             Updates,           // #38, «Обновления»
@@ -31,7 +31,7 @@ namespace Crown::Ui {
 
         // Rows of one slot keep the order they were added in, whatever order the slots are filled in.
         void addRow(Slot slot, QWidget *row);
-        // Scrolls to the group of a slot: the home screen's method chip opens the settings on «Способ подключения».
+        // Scrolls to the group of a slot: the home screen's method row opens the settings on «Способ подключения».
         void reveal(Slot slot);
 
         // «Расширенный режим», kept in CrownSettings; CrownSettings::changed(AdvancedModeKey) reports a change.

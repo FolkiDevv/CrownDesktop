@@ -47,15 +47,15 @@ namespace Crown::Ui {
 
     const Palette &Palette::Light() {
         static const Palette p{
-            .primary = QColor(0xB0285A), .onPrimary = QColor(0xFFFFFF),
-            .primaryContainer = QColor(0xFFD9E2), .onPrimaryContainer = QColor(0x3E001A),
-            .secondary = QColor(0x74565F), .secondaryContainer = QColor(0xFFD9E2), .onSecondaryContainer = QColor(0x2B151C),
+            .primary = QColor(0xAC2253), .onPrimary = QColor(0xFFFFFF),
+            .primaryContainer = QColor(0xF9E2EC), .onPrimaryContainer = QColor(0x961D4B),
+            .secondary = QColor(0x74565F), .secondaryContainer = QColor(0xF8E4ED), .onSecondaryContainer = QColor(0x961D4B),
             .tertiary = QColor(0x7C5635),
-            .surface = QColor(0xFFF8F8), .onSurface = QColor(0x22191C),
-            .surfaceVariant = QColor(0xF2DDE1), .onSurfaceVariant = QColor(0x514347),
-            .outline = QColor(0x837377), .outlineVariant = QColor(0xD5C2C6),
-            .containerLowest = QColor(0xFFFFFF), .containerLow = QColor(0xFFF0F2), .container = QColor(0xFBEAEC),
-            .containerHigh = QColor(0xF5E4E6), .containerHighest = QColor(0xEFDFE1),
+            .surface = QColor(0xF7F7FA), .onSurface = QColor(0x202031),
+            .surfaceVariant = QColor(0xE4E4EE), .onSurfaceVariant = QColor(0x58586E),
+            .outline = QColor(0x807E92), .outlineVariant = QColor(0xDEDEE8),
+            .containerLowest = QColor(0xFAFAFD), .containerLow = QColor(0xFFFFFF), .container = QColor(0xF3F1F7),
+            .containerHigh = QColor(0xEEEEF3), .containerHighest = QColor(0xE4E4EE),
             .warningContainer = QColor(0xFFE6A6), .onWarningContainer = QColor(0x3A2A00), .warning = QColor(0x8A5A00),
             .errorContainer = QColor(0xFFDAD6), .onErrorContainer = QColor(0x410002), .error = QColor(0xBA1A1A),
             .good = QColor(0x1E6B3A),
@@ -128,12 +128,12 @@ namespace Crown::Ui {
 #CrownSimpleWindow { background: %1; }
 #CrownSimpleWindow QWidget { color: %2; font-size: 15px; background: transparent; border: none; padding: 0; }
 #CrownSimpleWindow QLabel { background: transparent; border: none; padding: 0; }
-#CrownSimpleWindow QLabel[crownText="page"] { font-size: 26px; font-weight: 600; }
-#CrownSimpleWindow QLabel[crownText="section"] { font-size: 14px; font-weight: 600; color: %3; }
+#CrownSimpleWindow QLabel[crownText="page"] { font-size: 25px; font-weight: 600; }
+#CrownSimpleWindow QLabel[crownText="section"] { font-size: 15px; font-weight: 600; color: %2; }
 #CrownSimpleWindow QLabel[crownText="title"] { font-size: 15px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="body"] { font-size: 15px; }
-#CrownSimpleWindow QLabel[crownText="sub"] { font-size: 13px; color: %3; }
-#CrownSimpleWindow QLabel[crownText="label"] { font-size: 12px; color: %3; }
+#CrownSimpleWindow QLabel[crownText="sub"] { font-size: 14px; color: %3; }
+#CrownSimpleWindow QLabel[crownText="label"] { font-size: 13px; color: %3; }
 #CrownSimpleWindow QLabel[crownText="dialogTitle"] { font-size: 22px; font-weight: 600; }
 #CrownSimpleWindow QLabel[crownText="dialogBody"] { font-size: 14px; color: %3; }
 #CrownSimpleWindow QLabel[crownText="mono"] { font-family: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace; font-size: 14px; color: %3; }
@@ -145,6 +145,19 @@ namespace Crown::Ui {
 #CrownSimpleWindow [crownTone="info"] QLabel { color: %11; }
 #CrownSimpleWindow [crownTone="inverse"] QLabel { color: %5; font-size: 14px; }
 #CrownSimpleWindow [crownTone="selected"] QLabel { color: %6; }
+#CrownSimpleWindow QRadioButton { spacing: 0; padding: 3px; border: 2px solid transparent; }
+#CrownSimpleWindow QRadioButton:focus { border-color: %13; border-radius: 6px; }
+#CrownSimpleWindow QRadioButton::indicator { width: 16px; height: 16px; border: 2px solid %8; border-radius: 10px; }
+#CrownSimpleWindow QRadioButton::indicator:checked {
+    border-color: %13;
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5, stop: 0.59 %13, stop: 0.66 transparent);
+}
+#CrownSimpleWindow #CrownTabs QToolButton {
+    font-size: 14px; font-weight: 600; color: %3; padding: 6px 4px; border: 2px solid transparent;
+}
+#CrownSimpleWindow #CrownTabs QToolButton:hover { background: %7; }
+#CrownSimpleWindow #CrownTabs QToolButton:checked { color: %13; border-bottom-color: %13; }
+#CrownSimpleWindow #CrownTabs QToolButton:focus { border-color: %13; border-radius: 5px; }
 #CrownSimpleWindow QScrollArea { background: transparent; border: none; }
 #CrownSimpleWindow QScrollArea > QWidget > QWidget { background: transparent; }
 #CrownSimpleWindow QScrollBar:vertical { background: transparent; width: 12px; margin: 2px 2px 2px 0; border: none; }
@@ -159,7 +172,8 @@ namespace Crown::Ui {
                  crownCss(c.outline), crownCss(c.inverseSurface))
             .arg(crownCss(c.onErrorContainer))
             .arg(crownCss(c.onSecondaryContainer))
-            .arg(crownCss(c.error));
+            .arg(crownCss(c.error))
+            .arg(crownCss(c.primary));
     }
 
 }

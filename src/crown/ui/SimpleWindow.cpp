@@ -28,7 +28,7 @@
 namespace {
 
     // Below this window width the navigation becomes a column of icons.
-    constexpr int crownCompactWidth = 640;
+    constexpr int crownCompactWidth = 681;
 
 }
 
@@ -98,6 +98,7 @@ namespace Crown::Ui {
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("route"), tr("Routing"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
+        connect(m_nav, &NavRail::repairRequested, this, &SimpleWindow::showRepair);
         connect(m_nav, &NavRail::currentChanged, this, [this](int index) { showSection(static_cast<Section>(index)); });
 
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &SimpleWindow::applyTheme);
@@ -124,6 +125,7 @@ namespace Crown::Ui {
     void SimpleWindow::showRepair() {
         if (m_pages->currentWidget() == m_repair || onboardingShown()) return;
         m_pages->setCurrentWidget(m_repair);
+        m_nav->setCurrent(-1);
         m_repair->enter();
     }
 

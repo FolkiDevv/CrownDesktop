@@ -49,7 +49,7 @@ namespace Crown::Ui {
     }
 
     void ServerCard::refresh() {
-        const auto icon = QStringLiteral("spark");
+        const auto icon = QStringLiteral("globe");
         const auto label = tr("Server");
         auto *model = ConnectionModel::instance();
         const auto profile = model->targetProfile();

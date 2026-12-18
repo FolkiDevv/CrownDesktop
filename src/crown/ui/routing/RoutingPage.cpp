@@ -108,12 +108,6 @@ namespace {
     }
 
     // A section header of the page (the mockup's .sec-h h3) and the hint under it (.hint2).
-    QLabel *crownRoutingHeader(const QString &text, QWidget *parent) {
-        auto *label = Crown::Ui::MakeText(text, Crown::Ui::TextRole::Section, parent);
-        label->setContentsMargins(4, 20, 4, 8);
-        return label;
-    }
-
     QLabel *crownRoutingHint(const QString &text, QWidget *parent) {
         auto *label = Crown::Ui::MakeText(text, Crown::Ui::TextRole::Sub, parent);
         label->setContentsMargins(4, 0, 4, 8);
@@ -134,14 +128,12 @@ namespace Crown::Ui {
 
     RoutingPage::RoutingPage(QWidget *parent) : Page(tr("Routing"), Placement::Left, parent) {
         column()->setSpacing(0);
-        auto *intro = MakeText(tr("What goes through the VPN and what goes direct."), TextRole::Sub, this);
-        intro->setContentsMargins(4, 4, 4, 0);
-        column()->addWidget(intro);
+        addTabs({tr("Traffic mode"), tr("Services"), tr("Own rules")});
 
         // The mockup's .banner with the note that services and own rules do not apply now.
         m_noticeSlot = new QWidget(this);
         auto *noticeLayout = new QVBoxLayout(m_noticeSlot);
-        noticeLayout->setContentsMargins(0, 12, 0, 0);
+        noticeLayout->setContentsMargins(0, 4, 0, 12);
         auto *notice = new Card(m_noticeSlot);
         notice->setClickable(false);
         notice->setRadius(16);
@@ -155,12 +147,11 @@ namespace Crown::Ui {
         m_noticeSlot->hide();
         column()->addWidget(m_noticeSlot);
 
-        column()->addWidget(crownRoutingHeader(tr("Traffic mode"), this));
         auto *modeList = new QWidget(this);
         modeList->setAccessibleName(tr("Traffic mode"));
         auto *modeRows = new QVBoxLayout(modeList);
         modeRows->setContentsMargins(0, 0, 0, 0);
-        modeRows->setSpacing(2);
+        modeRows->setSpacing(0);
         const auto options = TrafficModes::instance()->options();
         for (qsizetype i = 0; i < options.size(); ++i) {
             auto *option = new TrafficModeOption(options[i], false, modeList);
@@ -182,14 +173,20 @@ namespace Crown::Ui {
         auto *rules = new QVBoxLayout(m_rules);
         rules->setContentsMargins(0, 0, 0, 0);
         rules->setSpacing(0);
-        rules->addWidget(crownRoutingHeader(tr("Services"), m_rules));
-        rules->addWidget(crownRoutingHint(tr("Ready-made rules for popular services and games. The list updates by itself."), m_rules));
+        auto *services = new QWidget(m_rules);
+        rules->addWidget(services);
+        auto *serviceLayout = new QVBoxLayout(services);
+        serviceLayout->setContentsMargins(0, 0, 0, 0);
+        serviceLayout->addWidget(crownRoutingHint(tr("Ready-made rules for popular services and games. The list updates by itself."), m_rules));
         m_servicesHost = new QVBoxLayout;
         m_servicesHost->setContentsMargins(0, 0, 0, 0);
-        rules->addLayout(m_servicesHost);
+        serviceLayout->addLayout(m_servicesHost);
 
-        rules->addWidget(crownRoutingHeader(tr("Own rules"), m_rules));
-        rules->addWidget(crownRoutingHint(tr("For a program or a site that is not in the list. Own rules come before services."), m_rules));
+        auto *own = new QWidget(m_rules);
+        rules->addWidget(own);
+        auto *ownLayout = new QVBoxLayout(own);
+        ownLayout->setContentsMargins(0, 0, 0, 0);
+        ownLayout->addWidget(crownRoutingHint(tr("For a program or a site that is not in the list. Own rules come before services."), m_rules));
         // One under the other when they do not fit side by side (the mockup's .ruleacts{flex-wrap:wrap}).
         auto *actionsRow = new QWidget(m_rules);
         auto *actions = new FlowLayout(actionsRow, 8);
@@ -202,12 +199,21 @@ namespace Crown::Ui {
         connect(addSite, &Pressable::clicked, this, [this] { RoutingDialogs::AddSite(this); });
         actions->addWidget(addProgram);
         actions->addWidget(addSite);
-        rules->addWidget(actionsRow);
+        ownLayout->addWidget(actionsRow);
         m_ownHost = new QVBoxLayout;
         m_ownHost->setContentsMargins(0, 0, 0, 0);
-        rules->addLayout(m_ownHost);
+        ownLayout->addLayout(m_ownHost);
         column()->addWidget(m_rules);
         column()->addStretch(1);
+
+        connect(this, &Page::tabChanged, this, [this, modeList, services, own](int index) {
+            const auto tab = static_cast<Tab>(index);
+            modeList->setVisible(tab == Tab::Mode);
+            m_rules->setVisible(tab != Tab::Mode);
+            services->setVisible(tab == Tab::Services);
+            own->setVisible(tab == Tab::OwnRules);
+        });
+        openTab(Tab::Mode);
 
         m_dim = new QGraphicsOpacityEffect(m_rules);
         m_dim->setOpacity(0.5);
@@ -291,7 +297,8 @@ namespace Crown::Ui {
 
         const auto addSwitch = [this](SettingsRow *row, const QString &id, const QString &name) {
             auto *trailing = new QWidget(row);
-            auto *trailingLayout = new QHBoxLayout(trailing);
+            auto *trailingLayout = new FlowLayout(trailing);
+            trailingLayout->setPlacement(FlowLayout::Placement::Right);
             trailingLayout->setContentsMargins(0, 0, 0, 0);
             trailingLayout->setSpacing(8);
             auto *badge = crownUnavailableBadge(trailing);
@@ -299,7 +306,7 @@ namespace Crown::Ui {
             connect(button, &SegmentedButton::currentChanged, this, [this, id](const QString &key) {
                 if (const auto direction = Routing::ParseDirection(key)) setDirections({{id, *direction}});
             });
-            trailingLayout->addWidget(badge, 0, Qt::AlignVCenter);
+            trailingLayout->addWidget(badge);
             trailingLayout->addWidget(button);
             row->setTrailing(trailing);
             m_serviceViews << ServiceView{id, button, badge};
@@ -322,7 +329,8 @@ namespace Crown::Ui {
             auto *trailing = new QWidget(view.row);
             // A press between the switch and the arrow is not a press on the row.
             trailing->setAttribute(Qt::WA_NoMousePropagation);
-            auto *trailingLayout = new QHBoxLayout(trailing);
+            auto *trailingLayout = new FlowLayout(trailing);
+            trailingLayout->setPlacement(FlowLayout::Placement::Right);
             trailingLayout->setContentsMargins(0, 0, 0, 0);
             trailingLayout->setSpacing(4);
             view.button = RoutingDialogs::DirectionSwitch(trailing, groupInfo.title, Direction::Vpn);
@@ -336,7 +344,7 @@ namespace Crown::Ui {
             view.toggle = new IconButton(QStringLiteral("chevD"), {}, IconButton::Style::Standard, trailing);
             connect(view.toggle, &Pressable::clicked, this, [this, id = groupInfo.id] { toggleGroup(id); });
             view.badge = crownUnavailableBadge(trailing);
-            trailingLayout->addWidget(view.badge, 0, Qt::AlignVCenter);
+            trailingLayout->addWidget(view.badge);
             trailingLayout->addWidget(view.button);
             trailingLayout->addWidget(view.toggle);
             view.row->setTrailing(trailing);
@@ -474,7 +482,7 @@ namespace Crown::Ui {
             title = QUrl::fromAce(rule.value.toLatin1());
             subtitle = tr("The site and its subdomains");
         }
-        auto *row = new SettingsRow(title, subtitle, parent);
+        auto *row = new SettingsRow(BreakableText(title, 10), BreakableText(subtitle, 10), parent);
         if (program) row->setSubtitleRole(TextRole::Path);
         row->setLeading(new CrownRuleIcon(program ? rule.value : QString(), row));
 

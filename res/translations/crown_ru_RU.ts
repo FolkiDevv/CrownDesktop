@@ -767,10 +767,6 @@
         <translation>Отдача</translation>
     </message>
     <message>
-        <source>Connection method</source>
-        <translation>Способ подключения</translation>
-    </message>
-    <message>
         <source>VPN is off</source>
         <translation>VPN выключен</translation>
     </message>
@@ -830,38 +826,6 @@
         <source>Stopping the connection</source>
         <translation>Останавливаем подключение</translation>
     </message>
-    <message>
-        <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
-        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку. Порт открыт в локальную сеть.</translation>
-    </message>
-    <message>
-        <source>Local proxy, HTTP and SOCKS5: copy a link</source>
-        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку</translation>
-    </message>
-    <message>
-        <source>Whole computer (TUN)</source>
-        <translation>Весь компьютер (TUN)</translation>
-    </message>
-    <message>
-        <source>System proxy</source>
-        <translation>Системный прокси</translation>
-    </message>
-    <message>
-        <source>Proxy only · port turned off</source>
-        <translation>Только прокси · порт выключен</translation>
-    </message>
-    <message>
-        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
-        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
-    </message>
-    <message>
-        <source>Connection settings</source>
-        <translation>Настройки подключения</translation>
-    </message>
-    <message>
-        <source>Proxy only · %1</source>
-        <translation>Только прокси · %1</translation>
-    </message>
 </context>
 <context>
     <name>Crown::Ui::ConnectionMethod</name>
@@ -920,10 +884,6 @@
 </context>
 <context>
     <name>Crown::Ui::ConnectionSettings</name>
-    <message>
-        <source>Connection method</source>
-        <translation>Способ подключения</translation>
-    </message>
     <message>
         <source>Whole computer (TUN)</source>
         <translation>Весь компьютер (TUN)</translation>
@@ -1148,6 +1108,70 @@
     <message>
         <source>The connect button, the server and the traffic mode will appear here.</source>
         <translation>Здесь появятся кнопка подключения, сервер и режим трафика.</translation>
+    </message>
+    <message>
+        <source>Connection settings</source>
+        <translation>Настройки подключения</translation>
+    </message>
+    <message>
+        <source>Quick access</source>
+        <translation>Быстрый доступ</translation>
+    </message>
+    <message>
+        <source>Own rules</source>
+        <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>Rules: %1</source>
+        <translation>Правил — %1</translation>
+    </message>
+    <message>
+        <source>Add a program or a site</source>
+        <translation>Добавить программу или сайт</translation>
+    </message>
+    <message>
+        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
+        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
+    </message>
+    <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку. Порт открыт в локальную сеть.</translation>
+    </message>
+    <message>
+        <source>Local proxy, HTTP and SOCKS5: copy a link</source>
+        <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку</translation>
+    </message>
+    <message>
+        <source>Local proxy</source>
+        <translation>Локальный прокси</translation>
+    </message>
+    <message>
+        <source>Port turned off</source>
+        <translation>Порт выключен</translation>
+    </message>
+    <message>
+        <source>Connection method</source>
+        <translation>Способ подключения</translation>
+    </message>
+    <message>
+        <source>Whole computer (TUN)</source>
+        <translation>Весь компьютер (TUN)</translation>
+    </message>
+    <message>
+        <source>Rules for all programs</source>
+        <translation>Правила для всех программ</translation>
+    </message>
+    <message>
+        <source>System proxy</source>
+        <translation>Системный прокси</translation>
+    </message>
+    <message>
+        <source>Programs using the system proxy</source>
+        <translation>Программы с системным прокси</translation>
+    </message>
+    <message>
+        <source>Proxy only</source>
+        <translation>Только прокси</translation>
     </message>
 </context>
 <context>
@@ -1427,6 +1451,10 @@
     <message>
         <source>Add</source>
         <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>Repair</source>
+        <translation>Починка</translation>
     </message>
 </context>
 <context>
@@ -2540,10 +2568,6 @@
         <translation>Маршрутизация</translation>
     </message>
     <message>
-        <source>What goes through the VPN and what goes direct.</source>
-        <translation>Что идёт через VPN, а что напрямую.</translation>
-    </message>
-    <message>
         <source>Traffic mode</source>
         <translation>Режим трафика</translation>
     </message>
@@ -3249,6 +3273,14 @@
     <message>
         <source>Advanced</source>
         <translation>Для опытных</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>Приложение</translation>
+    </message>
+    <message>
+        <source>Connection method</source>
+        <translation>Способ подключения</translation>
     </message>
     <message>
         <source>Advanced mode</source>

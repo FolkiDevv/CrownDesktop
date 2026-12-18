@@ -4,6 +4,7 @@
 
 namespace Crown::Ui {
 
+    class Card;
     class ContentSlot;
     class Page;
 
@@ -26,6 +27,10 @@ namespace Crown::Ui {
     private:
         void fillSlots();
         void updateStub();
+        void refreshMethod();
+        void openMethodSettings();
+        void showProxyMenu(QWidget *anchor);
+        void refreshRules();
 
         Page *m_home;
         Page *m_welcome;
@@ -39,6 +44,9 @@ namespace Crown::Ui {
         ContentSlot *m_modeCard;
         ContentSlot *m_welcomeContent;
         QWidget *m_cards;
+        Card *m_method;
+        Card *m_proxy;
+        Card *m_rules;
     };
 
 }

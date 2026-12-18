@@ -65,7 +65,7 @@ namespace Crown::Ui {
         QHBoxLayout *m_head;
     };
 
-    // Rows on one rounded surface with 2 px gaps (the mockup's .group). Hidden rows are skipped when rounding.
+    // Rows on one rounded surface with separators (the mockup's .group). Hidden rows are skipped when rounding.
     class SettingsGroup : public QWidget {
         Q_OBJECT
 

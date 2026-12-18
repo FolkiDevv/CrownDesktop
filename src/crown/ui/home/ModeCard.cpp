@@ -4,12 +4,16 @@
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/routing/RoutingPage.h"
 
 namespace Crown::Ui {
 
     ModeCard::ModeCard(QWidget *parent) : Card(parent) {
         connect(this, &Card::clicked, this, [this] {
-            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Routing);
+            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) {
+                window->showSection(SimpleWindow::Section::Routing);
+                window->routingPage()->openTab(RoutingPage::Tab::Mode);
+            }
         });
         connect(TrafficModes::instance(), &TrafficModes::changed, this, &ModeCard::refresh);
         connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &ModeCard::refresh);

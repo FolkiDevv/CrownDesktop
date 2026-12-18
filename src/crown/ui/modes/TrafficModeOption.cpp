@@ -12,8 +12,8 @@ namespace {
 
     // A rectangle with only the chosen outer corners rounded, as the rows of a settings group.
     QPainterPath crownModeRowShape(const QRectF &r, bool top, bool bottom) {
-        constexpr qreal radius = 14;
-        constexpr qreal small = 4;
+        constexpr qreal radius = 9;
+        constexpr qreal small = 0;
         const qreal tr = top ? radius : small;
         const qreal br = bottom ? radius : small;
         QPainterPath path;
@@ -38,7 +38,7 @@ namespace Crown::Ui {
         : Pressable(parent), m_mode(option.mode), m_checked(checked) {
         auto *row = new QHBoxLayout(this);
         // The radio is painted in the left margin.
-        row->setContentsMargins(46, 12, 14, 12);
+        row->setContentsMargins(46, 10, 14, 10);
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
         texts->addWidget(MakeText(option.title, TextRole::Title, this));
@@ -67,9 +67,9 @@ namespace Crown::Ui {
         const auto &c = Colors();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(isHovered() || isPressed() ? c.container : c.containerLow);
-        p.drawPath(crownModeRowShape(QRectF(rect()), m_roundTop, m_roundBottom));
+        p.setPen(QPen(c.outlineVariant, 1));
+        p.setBrush(isHovered() || isPressed() ? c.containerHigh : m_checked ? c.container : c.containerLow);
+        p.drawPath(crownModeRowShape(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_roundTop, m_roundBottom));
 
         // The mockup's .radio: a 20 px ring, filled with a 10 px dot when chosen.
         const QPointF centre(14 + 10, height() / 2.0);

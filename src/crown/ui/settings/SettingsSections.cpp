@@ -1,6 +1,8 @@
 #include "src/crown/ui/settings/SettingsSections.h"
 
 #include <QAction>
+#include <QButtonGroup>
+#include <QRadioButton>
 #include <QCoreApplication>
 #include <QDir>
 #include <QLabel>
@@ -81,46 +83,48 @@ namespace Crown::Ui {
         // Once the window exists: the page is built inside its constructor.
         QTimer::singleShot(0, page, [] { ConnectionMethod::Install(); });
 
-        auto *methodRow = new SettingsRow(tr("Connection method"), {}, page);
-        methodRow->setObjectName(QLatin1String(ConnectionMethodRowName));
-        auto *method = new SegmentedButton(methodRow);
-        method->setAccessibleName(tr("Connection method"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::Tun), tr("Whole computer (TUN)"), QStringLiteral("monitor"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::SystemProxy), tr("System proxy"), QStringLiteral("globe"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::ProxyOnly), tr("Proxy only"), QStringLiteral("plug"));
-        // Under the method, with every one of them (#170): the core opens the port with each.
-        auto *addressRow = new ProxyAddressRow(page);
-        const auto refresh = [methodRow, method] {
-            const auto current = ConnectionMethod::Current();
-            method->setCurrent(ConnectionMethod::KeyOf(current));
-            if (current == ConnectionMethod::Method::SystemProxy) {
-                methodRow->setSubtitle(tr("Browsers and programs that use the system proxy go through the VPN. Games and some "
-                                          "programs go directly."));
-                return;
-            }
-            if (current == ConnectionMethod::Method::ProxyOnly) {
-                methodRow->setSubtitle(tr("Crown changes nothing in the system. Only the programs where you entered the proxy "
-                                          "address go through the VPN."));
-                return;
-            }
-            methodRow->setSubtitle(ConnectionMethod::ServiceAvailable()
-                                       ? tr("All of the computer's traffic goes through the VPN. Works through the Crown service: "
-                                            "connecting needs no administrator rights.")
-                                       : tr("All of the computer's traffic goes through the VPN. Before the first connection Crown "
-                                            "asks for administrator permission once."));
+        using Method = ConnectionMethod::Method;
+        auto *methods = new QButtonGroup(page);
+        const auto addMethod = [page, methods](Method id, const QString &title, const QString &detail) {
+            auto *row = new SettingsRow(title, detail, page);
+            auto *radio = new QRadioButton(row);
+            radio->setAccessibleName(title);
+            radio->setAccessibleDescription(detail);
+            radio->setCursor(Qt::PointingHandCursor);
+            methods->addButton(radio, static_cast<int>(id));
+            row->setLeading(radio);
+            row->setClickable(true);
+            row->setFocusPolicy(Qt::NoFocus);
+            connect(row, &SettingsRow::clicked, radio, &QRadioButton::click);
+            connect(radio, &QRadioButton::clicked, row, [row, id] {
+                if (ConnectionMethod::Current() != id) ConnectionMethod::Choose(id, row);
+            });
+            page->addRow(SettingsPage::Slot::ConnectionMethod, row);
+            return row;
+        };
+        auto *tun = addMethod(Method::Tun, tr("Whole computer (TUN)"), {});
+        tun->setObjectName(QLatin1String(ConnectionMethodRowName));
+        addMethod(Method::SystemProxy, tr("System proxy"),
+                  tr("Browsers and programs that use the system proxy go through the VPN. Games and some programs go directly."));
+        addMethod(Method::ProxyOnly, tr("Proxy only"),
+                  tr("Crown changes nothing in the system. Only the programs where you entered the proxy address go through the VPN."));
+        const auto refresh = [tun, methods] {
+            methods->button(static_cast<int>(ConnectionMethod::Current()))->setChecked(true);
+            const auto description = ConnectionMethod::ServiceAvailable()
+                ? tr("All of the computer's traffic goes through the VPN. Works through the Crown service: "
+                     "connecting needs no administrator rights.")
+                : tr("All of the computer's traffic goes through the VPN. Before the first connection Crown "
+                     "asks for administrator permission once.");
+            tun->setSubtitle(description);
+            methods->button(static_cast<int>(Method::Tun))->setAccessibleDescription(description);
         };
         refresh();
-        connect(method, &SegmentedButton::currentChanged, methodRow, [methodRow](const QString &id) {
-            ConnectionMethod::Choose(ConnectionMethod::FromKey(id), methodRow);
-        });
-        connect(CrownSettings::instance(), &CrownSettings::changed, methodRow, [refresh](const QString &key) {
+        connect(CrownSettings::instance(), &CrownSettings::changed, tun, [refresh](const QString &key) {
             if (key == ConnectionMethod::Key) refresh();
         });
-        // A grant or a restarted core changes whether the service is there.
-        connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, methodRow, refresh);
-        methodRow->setTrailing(method);
-        page->addRow(SettingsPage::Slot::ConnectionMethod, methodRow);
-        page->addRow(SettingsPage::Slot::ConnectionMethod, addressRow);
+        connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
+        // The core opens the port with every method (#170).
+        page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 
         auto *autostart = new SettingsRow(tr("Start Crown when you sign in"), tr("The window will not open: Crown appears in the tray"), page);
         auto *autostartSwitch = autostart->addSwitch(AutoRun_IsEnabled());
