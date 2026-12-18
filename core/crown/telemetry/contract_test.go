@@ -19,7 +19,7 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.3.0
+// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.4.0
 // and fixtures (testdata/contract/README.md); testdata/batch.desktop.json is the batch this package builds.
 
 const contractDir = "testdata/contract"
@@ -45,7 +45,7 @@ func loadSchemas(t *testing.T) map[string]any {
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Info.Version != "1.3.0" {
+	if spec.Info.Version != "1.4.0" {
 		t.Fatalf("the copy is contract %s; check the tests below against the new copy", spec.Info.Version)
 	}
 	return spec.Components.Schemas
@@ -289,6 +289,37 @@ func TestThePlatformRule(t *testing.T) {
 	process["events"].([]any)[0].(map[string]any)["process"] = "service"
 	if errs := check(schemas, "EventBatch", process); len(errs) == 0 {
 		t.Error("an unknown process passed")
+	}
+}
+
+// The runner shapes of 1.4.0 (#240): a read is the envelope alone, a score of 0 or a nickname outside the rule never
+// goes (the sender leaves them out or refuses them), and a board holds at most ten scores.
+func TestTheRunnerSchemas(t *testing.T) {
+	schemas := loadSchemas(t)
+	request := func(fields map[string]any) map[string]any {
+		r := readJSON(t, "http/runner.request.json").(map[string]any)
+		delete(r, "score")
+		delete(r, "nickname")
+		for k, v := range fields {
+			r[k] = v
+		}
+		return r
+	}
+	for _, fields := range []map[string]any{{}, {"score": 1.0}, {"score": 1e6}, {"nickname": "Ёжик_77"}, {"score": 5.0, "nickname": "Nova"}} {
+		if errs := check(schemas, "RunnerRequest", request(fields)); len(errs) > 0 {
+			t.Errorf("%v: %v", fields, errs)
+		}
+	}
+	for _, fields := range []map[string]any{{"score": 0.0}, {"score": 1e6 + 1}, {"nickname": "a"}, {"nickname": "Nova Star"}, {"nickname": ""}} {
+		if errs := check(schemas, "RunnerRequest", request(fields)); len(errs) == 0 {
+			t.Errorf("%v passed", fields)
+		}
+	}
+	board := readJSON(t, "http/runner.200.json").(map[string]any)
+	board["top"] = append(board["top"].([]any), 100.0)
+	board["nicknames"] = append(board["nicknames"].([]any), "Extra")
+	if errs := check(schemas, "RunnerBoard", board); len(errs) == 0 {
+		t.Error("a board of eleven passed")
 	}
 }
 

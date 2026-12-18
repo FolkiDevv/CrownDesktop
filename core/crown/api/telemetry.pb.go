@@ -602,6 +602,142 @@ func (*TelemetryStatusRequest) Descriptor() ([]byte, []int) {
 	return file_telemetry_proto_rawDescGZIP(), []int{11}
 }
 
+type TelemetryRunnerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A finished run's score, 1 to 1000000; 0 submits none. The backend keeps the device's best.
+	Score int32 `protobuf:"varint,1,opt,name=score,proto3" json:"score,omitempty"`
+	// The new public nickname: 2 to 16 Latin or Cyrillic letters, digits, _ and -; "" keeps it. Without one, the first
+	// score gets a random nickname.
+	Nickname      string `protobuf:"bytes,2,opt,name=nickname,proto3" json:"nickname,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryRunnerRequest) Reset() {
+	*x = TelemetryRunnerRequest{}
+	mi := &file_telemetry_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryRunnerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryRunnerRequest) ProtoMessage() {}
+
+func (x *TelemetryRunnerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_telemetry_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryRunnerRequest.ProtoReflect.Descriptor instead.
+func (*TelemetryRunnerRequest) Descriptor() ([]byte, []int) {
+	return file_telemetry_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *TelemetryRunnerRequest) GetScore() int32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *TelemetryRunnerRequest) GetNickname() string {
+	if x != nil {
+		return x.Nickname
+	}
+	return ""
+}
+
+// The board as the caller sees it: no device identity or subscription data of anyone.
+type TelemetryRunnerBoard struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most ten best scores, one per device, descending; nicknames are theirs in the same order. Among equal scores
+	// the caller comes first.
+	Top []int32 `protobuf:"varint,1,rep,packed,name=top,proto3" json:"top,omitempty"`
+	// The caller's best score, 0 for none; rank is one plus the number of better scores, 0 without a score.
+	Best      int32    `protobuf:"varint,2,opt,name=best,proto3" json:"best,omitempty"`
+	Rank      int64    `protobuf:"varint,3,opt,name=rank,proto3" json:"rank,omitempty"`
+	Nicknames []string `protobuf:"bytes,4,rep,name=nicknames,proto3" json:"nicknames,omitempty"`
+	// The caller's nickname, "" before its first score or rename.
+	Nickname      string `protobuf:"bytes,5,opt,name=nickname,proto3" json:"nickname,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryRunnerBoard) Reset() {
+	*x = TelemetryRunnerBoard{}
+	mi := &file_telemetry_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryRunnerBoard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryRunnerBoard) ProtoMessage() {}
+
+func (x *TelemetryRunnerBoard) ProtoReflect() protoreflect.Message {
+	mi := &file_telemetry_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryRunnerBoard.ProtoReflect.Descriptor instead.
+func (*TelemetryRunnerBoard) Descriptor() ([]byte, []int) {
+	return file_telemetry_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *TelemetryRunnerBoard) GetTop() []int32 {
+	if x != nil {
+		return x.Top
+	}
+	return nil
+}
+
+func (x *TelemetryRunnerBoard) GetBest() int32 {
+	if x != nil {
+		return x.Best
+	}
+	return 0
+}
+
+func (x *TelemetryRunnerBoard) GetRank() int64 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *TelemetryRunnerBoard) GetNicknames() []string {
+	if x != nil {
+		return x.Nicknames
+	}
+	return nil
+}
+
+func (x *TelemetryRunnerBoard) GetNickname() string {
+	if x != nil {
+		return x.Nickname
+	}
+	return ""
+}
+
 type TelemetryStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
@@ -620,7 +756,7 @@ type TelemetryStatus struct {
 
 func (x *TelemetryStatus) Reset() {
 	*x = TelemetryStatus{}
-	mi := &file_telemetry_proto_msgTypes[12]
+	mi := &file_telemetry_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -632,7 +768,7 @@ func (x *TelemetryStatus) String() string {
 func (*TelemetryStatus) ProtoMessage() {}
 
 func (x *TelemetryStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[12]
+	mi := &file_telemetry_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -645,7 +781,7 @@ func (x *TelemetryStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryStatus.ProtoReflect.Descriptor instead.
 func (*TelemetryStatus) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{12}
+	return file_telemetry_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TelemetryStatus) GetEnabled() bool {
@@ -707,7 +843,7 @@ type TelemetryTriggerRequest struct {
 
 func (x *TelemetryTriggerRequest) Reset() {
 	*x = TelemetryTriggerRequest{}
-	mi := &file_telemetry_proto_msgTypes[13]
+	mi := &file_telemetry_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -719,7 +855,7 @@ func (x *TelemetryTriggerRequest) String() string {
 func (*TelemetryTriggerRequest) ProtoMessage() {}
 
 func (x *TelemetryTriggerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[13]
+	mi := &file_telemetry_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -732,7 +868,7 @@ func (x *TelemetryTriggerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryTriggerRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryTriggerRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{13}
+	return file_telemetry_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TelemetryTriggerRequest) GetReason() string {
@@ -750,7 +886,7 @@ type TelemetryTriggerResponse struct {
 
 func (x *TelemetryTriggerResponse) Reset() {
 	*x = TelemetryTriggerResponse{}
-	mi := &file_telemetry_proto_msgTypes[14]
+	mi := &file_telemetry_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -762,7 +898,7 @@ func (x *TelemetryTriggerResponse) String() string {
 func (*TelemetryTriggerResponse) ProtoMessage() {}
 
 func (x *TelemetryTriggerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[14]
+	mi := &file_telemetry_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -775,7 +911,7 @@ func (x *TelemetryTriggerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryTriggerResponse.ProtoReflect.Descriptor instead.
 func (*TelemetryTriggerResponse) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{14}
+	return file_telemetry_proto_rawDescGZIP(), []int{16}
 }
 
 type TelemetryRemoteChangesRequest struct {
@@ -788,7 +924,7 @@ type TelemetryRemoteChangesRequest struct {
 
 func (x *TelemetryRemoteChangesRequest) Reset() {
 	*x = TelemetryRemoteChangesRequest{}
-	mi := &file_telemetry_proto_msgTypes[15]
+	mi := &file_telemetry_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -800,7 +936,7 @@ func (x *TelemetryRemoteChangesRequest) String() string {
 func (*TelemetryRemoteChangesRequest) ProtoMessage() {}
 
 func (x *TelemetryRemoteChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[15]
+	mi := &file_telemetry_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -813,7 +949,7 @@ func (x *TelemetryRemoteChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteChangesRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteChangesRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{15}
+	return file_telemetry_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TelemetryRemoteChangesRequest) GetKnownRevision() int64 {
@@ -848,7 +984,7 @@ type TelemetryRemoteChange struct {
 
 func (x *TelemetryRemoteChange) Reset() {
 	*x = TelemetryRemoteChange{}
-	mi := &file_telemetry_proto_msgTypes[16]
+	mi := &file_telemetry_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -860,7 +996,7 @@ func (x *TelemetryRemoteChange) String() string {
 func (*TelemetryRemoteChange) ProtoMessage() {}
 
 func (x *TelemetryRemoteChange) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[16]
+	mi := &file_telemetry_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -873,7 +1009,7 @@ func (x *TelemetryRemoteChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteChange.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteChange) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{16}
+	return file_telemetry_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TelemetryRemoteChange) GetId() string {
@@ -932,7 +1068,7 @@ type TelemetryRemoteChanges struct {
 
 func (x *TelemetryRemoteChanges) Reset() {
 	*x = TelemetryRemoteChanges{}
-	mi := &file_telemetry_proto_msgTypes[17]
+	mi := &file_telemetry_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1080,7 @@ func (x *TelemetryRemoteChanges) String() string {
 func (*TelemetryRemoteChanges) ProtoMessage() {}
 
 func (x *TelemetryRemoteChanges) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[17]
+	mi := &file_telemetry_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1093,7 @@ func (x *TelemetryRemoteChanges) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteChanges.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteChanges) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{17}
+	return file_telemetry_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TelemetryRemoteChanges) GetRevision() int64 {
@@ -1004,7 +1140,7 @@ type TelemetryRemoteChangeResultRequest struct {
 
 func (x *TelemetryRemoteChangeResultRequest) Reset() {
 	*x = TelemetryRemoteChangeResultRequest{}
-	mi := &file_telemetry_proto_msgTypes[18]
+	mi := &file_telemetry_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1016,7 +1152,7 @@ func (x *TelemetryRemoteChangeResultRequest) String() string {
 func (*TelemetryRemoteChangeResultRequest) ProtoMessage() {}
 
 func (x *TelemetryRemoteChangeResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[18]
+	mi := &file_telemetry_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1029,7 +1165,7 @@ func (x *TelemetryRemoteChangeResultRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use TelemetryRemoteChangeResultRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteChangeResultRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{18}
+	return file_telemetry_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TelemetryRemoteChangeResultRequest) GetChangeId() string {
@@ -1075,7 +1211,7 @@ type TelemetryRemoteChangeResultResponse struct {
 
 func (x *TelemetryRemoteChangeResultResponse) Reset() {
 	*x = TelemetryRemoteChangeResultResponse{}
-	mi := &file_telemetry_proto_msgTypes[19]
+	mi := &file_telemetry_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1087,7 +1223,7 @@ func (x *TelemetryRemoteChangeResultResponse) String() string {
 func (*TelemetryRemoteChangeResultResponse) ProtoMessage() {}
 
 func (x *TelemetryRemoteChangeResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[19]
+	mi := &file_telemetry_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1100,7 +1236,7 @@ func (x *TelemetryRemoteChangeResultResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use TelemetryRemoteChangeResultResponse.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteChangeResultResponse) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{19}
+	return file_telemetry_proto_rawDescGZIP(), []int{21}
 }
 
 type TelemetryRemoteHistoryRequest struct {
@@ -1111,7 +1247,7 @@ type TelemetryRemoteHistoryRequest struct {
 
 func (x *TelemetryRemoteHistoryRequest) Reset() {
 	*x = TelemetryRemoteHistoryRequest{}
-	mi := &file_telemetry_proto_msgTypes[20]
+	mi := &file_telemetry_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1123,7 +1259,7 @@ func (x *TelemetryRemoteHistoryRequest) String() string {
 func (*TelemetryRemoteHistoryRequest) ProtoMessage() {}
 
 func (x *TelemetryRemoteHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[20]
+	mi := &file_telemetry_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1136,7 +1272,7 @@ func (x *TelemetryRemoteHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteHistoryRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{20}
+	return file_telemetry_proto_rawDescGZIP(), []int{22}
 }
 
 type TelemetryRemoteHistoryEntry struct {
@@ -1159,7 +1295,7 @@ type TelemetryRemoteHistoryEntry struct {
 
 func (x *TelemetryRemoteHistoryEntry) Reset() {
 	*x = TelemetryRemoteHistoryEntry{}
-	mi := &file_telemetry_proto_msgTypes[21]
+	mi := &file_telemetry_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1171,7 +1307,7 @@ func (x *TelemetryRemoteHistoryEntry) String() string {
 func (*TelemetryRemoteHistoryEntry) ProtoMessage() {}
 
 func (x *TelemetryRemoteHistoryEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[21]
+	mi := &file_telemetry_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1184,7 +1320,7 @@ func (x *TelemetryRemoteHistoryEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteHistoryEntry.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteHistoryEntry) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{21}
+	return file_telemetry_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TelemetryRemoteHistoryEntry) GetChangeId() string {
@@ -1260,7 +1396,7 @@ type TelemetryRemoteHistory struct {
 
 func (x *TelemetryRemoteHistory) Reset() {
 	*x = TelemetryRemoteHistory{}
-	mi := &file_telemetry_proto_msgTypes[22]
+	mi := &file_telemetry_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1272,7 +1408,7 @@ func (x *TelemetryRemoteHistory) String() string {
 func (*TelemetryRemoteHistory) ProtoMessage() {}
 
 func (x *TelemetryRemoteHistory) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[22]
+	mi := &file_telemetry_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1285,7 +1421,7 @@ func (x *TelemetryRemoteHistory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRemoteHistory.ProtoReflect.Descriptor instead.
 func (*TelemetryRemoteHistory) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{22}
+	return file_telemetry_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TelemetryRemoteHistory) GetEntries() []*TelemetryRemoteHistoryEntry {
@@ -1321,7 +1457,7 @@ type TelemetrySendLogRequest struct {
 
 func (x *TelemetrySendLogRequest) Reset() {
 	*x = TelemetrySendLogRequest{}
-	mi := &file_telemetry_proto_msgTypes[23]
+	mi := &file_telemetry_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1469,7 @@ func (x *TelemetrySendLogRequest) String() string {
 func (*TelemetrySendLogRequest) ProtoMessage() {}
 
 func (x *TelemetrySendLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[23]
+	mi := &file_telemetry_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1482,7 @@ func (x *TelemetrySendLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetrySendLogRequest.ProtoReflect.Descriptor instead.
 func (*TelemetrySendLogRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{23}
+	return file_telemetry_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TelemetrySendLogRequest) GetReason() string {
@@ -1413,7 +1549,7 @@ type TelemetrySendLogResponse struct {
 
 func (x *TelemetrySendLogResponse) Reset() {
 	*x = TelemetrySendLogResponse{}
-	mi := &file_telemetry_proto_msgTypes[24]
+	mi := &file_telemetry_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1425,7 +1561,7 @@ func (x *TelemetrySendLogResponse) String() string {
 func (*TelemetrySendLogResponse) ProtoMessage() {}
 
 func (x *TelemetrySendLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[24]
+	mi := &file_telemetry_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1438,7 +1574,7 @@ func (x *TelemetrySendLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetrySendLogResponse.ProtoReflect.Descriptor instead.
 func (*TelemetrySendLogResponse) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{24}
+	return file_telemetry_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TelemetrySendLogResponse) GetLogId() string {
@@ -1476,7 +1612,7 @@ type TelemetryReportCrashRequest struct {
 
 func (x *TelemetryReportCrashRequest) Reset() {
 	*x = TelemetryReportCrashRequest{}
-	mi := &file_telemetry_proto_msgTypes[25]
+	mi := &file_telemetry_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1624,7 @@ func (x *TelemetryReportCrashRequest) String() string {
 func (*TelemetryReportCrashRequest) ProtoMessage() {}
 
 func (x *TelemetryReportCrashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[25]
+	mi := &file_telemetry_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1637,7 @@ func (x *TelemetryReportCrashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryReportCrashRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryReportCrashRequest) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{25}
+	return file_telemetry_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TelemetryReportCrashRequest) GetSource() string {
@@ -1542,7 +1678,7 @@ type TelemetryReportCrashResponse struct {
 
 func (x *TelemetryReportCrashResponse) Reset() {
 	*x = TelemetryReportCrashResponse{}
-	mi := &file_telemetry_proto_msgTypes[26]
+	mi := &file_telemetry_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1554,7 +1690,7 @@ func (x *TelemetryReportCrashResponse) String() string {
 func (*TelemetryReportCrashResponse) ProtoMessage() {}
 
 func (x *TelemetryReportCrashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_telemetry_proto_msgTypes[26]
+	mi := &file_telemetry_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1567,7 +1703,7 @@ func (x *TelemetryReportCrashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryReportCrashResponse.ProtoReflect.Descriptor instead.
 func (*TelemetryReportCrashResponse) Descriptor() ([]byte, []int) {
-	return file_telemetry_proto_rawDescGZIP(), []int{26}
+	return file_telemetry_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *TelemetryReportCrashResponse) GetEventId() string {
@@ -1613,7 +1749,16 @@ const file_telemetry_proto_rawDesc = "" +
 	"\x1cTelemetryRestoreStateRequest\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\fR\x05state\"\x1f\n" +
 	"\x1dTelemetryRestoreStateResponse\"\x18\n" +
-	"\x16TelemetryStatusRequest\"\x89\x02\n" +
+	"\x16TelemetryStatusRequest\"J\n" +
+	"\x16TelemetryRunnerRequest\x12\x14\n" +
+	"\x05score\x18\x01 \x01(\x05R\x05score\x12\x1a\n" +
+	"\bnickname\x18\x02 \x01(\tR\bnickname\"\x8a\x01\n" +
+	"\x14TelemetryRunnerBoard\x12\x10\n" +
+	"\x03top\x18\x01 \x03(\x05R\x03top\x12\x12\n" +
+	"\x04best\x18\x02 \x01(\x05R\x04best\x12\x12\n" +
+	"\x04rank\x18\x03 \x01(\x03R\x04rank\x12\x1c\n" +
+	"\tnicknames\x18\x04 \x03(\tR\tnicknames\x12\x1a\n" +
+	"\bnickname\x18\x05 \x01(\tR\bnickname\"\x89\x02\n" +
 	"\x0fTelemetryStatus\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12%\n" +
 	"\x0epending_events\x18\x02 \x01(\x05R\rpendingEvents\x12&\n" +
@@ -1680,14 +1825,15 @@ const file_telemetry_proto_rawDesc = "" +
 	"\texit_code\x18\x03 \x01(\x05R\bexitCode\x12\x19\n" +
 	"\buptime_s\x18\x04 \x01(\x03R\auptimeS\"9\n" +
 	"\x1cTelemetryReportCrashResponse\x12\x19\n" +
-	"\bevent_id\x18\x01 \x01(\tR\aeventId2\x8f\t\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId2\xe3\t\n" +
 	"\x15CrownTelemetryService\x12^\n" +
 	"\x17CrownTelemetrySetDevice\x12 .crown.TelemetrySetDeviceRequest\x1a!.crown.TelemetrySetDeviceResponse\x12R\n" +
 	"\x13CrownTelemetryIsOwn\x12\x1c.crown.TelemetryIsOwnRequest\x1a\x1d.crown.TelemetryIsOwnResponse\x12U\n" +
 	"\x14CrownTelemetryRecord\x12\x1d.crown.TelemetryRecordRequest\x1a\x1e.crown.TelemetryRecordResponse\x12V\n" +
 	"\x19CrownTelemetryExportState\x12\".crown.TelemetryExportStateRequest\x1a\x15.crown.TelemetryState\x12g\n" +
 	"\x1aCrownTelemetryRestoreState\x12#.crown.TelemetryRestoreStateRequest\x1a$.crown.TelemetryRestoreStateResponse\x12M\n" +
-	"\x14CrownTelemetryStatus\x12\x1d.crown.TelemetryStatusRequest\x1a\x16.crown.TelemetryStatus\x12X\n" +
+	"\x14CrownTelemetryStatus\x12\x1d.crown.TelemetryStatusRequest\x1a\x16.crown.TelemetryStatus\x12R\n" +
+	"\x14CrownTelemetryRunner\x12\x1d.crown.TelemetryRunnerRequest\x1a\x1b.crown.TelemetryRunnerBoard\x12X\n" +
 	"\x15CrownTelemetryTrigger\x12\x1e.crown.TelemetryTriggerRequest\x1a\x1f.crown.TelemetryTriggerResponse\x12b\n" +
 	"\x1bCrownTelemetryRemoteChanges\x12$.crown.TelemetryRemoteChangesRequest\x1a\x1d.crown.TelemetryRemoteChanges\x12y\n" +
 	" CrownTelemetryRemoteChangeResult\x12).crown.TelemetryRemoteChangeResultRequest\x1a*.crown.TelemetryRemoteChangeResultResponse\x12b\n" +
@@ -1707,7 +1853,7 @@ func file_telemetry_proto_rawDescGZIP() []byte {
 	return file_telemetry_proto_rawDescData
 }
 
-var file_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_telemetry_proto_goTypes = []any{
 	(*TelemetrySubscription)(nil),               // 0: crown.TelemetrySubscription
 	(*TelemetrySetDeviceRequest)(nil),           // 1: crown.TelemetrySetDeviceRequest
@@ -1721,52 +1867,56 @@ var file_telemetry_proto_goTypes = []any{
 	(*TelemetryRestoreStateRequest)(nil),        // 9: crown.TelemetryRestoreStateRequest
 	(*TelemetryRestoreStateResponse)(nil),       // 10: crown.TelemetryRestoreStateResponse
 	(*TelemetryStatusRequest)(nil),              // 11: crown.TelemetryStatusRequest
-	(*TelemetryStatus)(nil),                     // 12: crown.TelemetryStatus
-	(*TelemetryTriggerRequest)(nil),             // 13: crown.TelemetryTriggerRequest
-	(*TelemetryTriggerResponse)(nil),            // 14: crown.TelemetryTriggerResponse
-	(*TelemetryRemoteChangesRequest)(nil),       // 15: crown.TelemetryRemoteChangesRequest
-	(*TelemetryRemoteChange)(nil),               // 16: crown.TelemetryRemoteChange
-	(*TelemetryRemoteChanges)(nil),              // 17: crown.TelemetryRemoteChanges
-	(*TelemetryRemoteChangeResultRequest)(nil),  // 18: crown.TelemetryRemoteChangeResultRequest
-	(*TelemetryRemoteChangeResultResponse)(nil), // 19: crown.TelemetryRemoteChangeResultResponse
-	(*TelemetryRemoteHistoryRequest)(nil),       // 20: crown.TelemetryRemoteHistoryRequest
-	(*TelemetryRemoteHistoryEntry)(nil),         // 21: crown.TelemetryRemoteHistoryEntry
-	(*TelemetryRemoteHistory)(nil),              // 22: crown.TelemetryRemoteHistory
-	(*TelemetrySendLogRequest)(nil),             // 23: crown.TelemetrySendLogRequest
-	(*TelemetrySendLogResponse)(nil),            // 24: crown.TelemetrySendLogResponse
-	(*TelemetryReportCrashRequest)(nil),         // 25: crown.TelemetryReportCrashRequest
-	(*TelemetryReportCrashResponse)(nil),        // 26: crown.TelemetryReportCrashResponse
+	(*TelemetryRunnerRequest)(nil),              // 12: crown.TelemetryRunnerRequest
+	(*TelemetryRunnerBoard)(nil),                // 13: crown.TelemetryRunnerBoard
+	(*TelemetryStatus)(nil),                     // 14: crown.TelemetryStatus
+	(*TelemetryTriggerRequest)(nil),             // 15: crown.TelemetryTriggerRequest
+	(*TelemetryTriggerResponse)(nil),            // 16: crown.TelemetryTriggerResponse
+	(*TelemetryRemoteChangesRequest)(nil),       // 17: crown.TelemetryRemoteChangesRequest
+	(*TelemetryRemoteChange)(nil),               // 18: crown.TelemetryRemoteChange
+	(*TelemetryRemoteChanges)(nil),              // 19: crown.TelemetryRemoteChanges
+	(*TelemetryRemoteChangeResultRequest)(nil),  // 20: crown.TelemetryRemoteChangeResultRequest
+	(*TelemetryRemoteChangeResultResponse)(nil), // 21: crown.TelemetryRemoteChangeResultResponse
+	(*TelemetryRemoteHistoryRequest)(nil),       // 22: crown.TelemetryRemoteHistoryRequest
+	(*TelemetryRemoteHistoryEntry)(nil),         // 23: crown.TelemetryRemoteHistoryEntry
+	(*TelemetryRemoteHistory)(nil),              // 24: crown.TelemetryRemoteHistory
+	(*TelemetrySendLogRequest)(nil),             // 25: crown.TelemetrySendLogRequest
+	(*TelemetrySendLogResponse)(nil),            // 26: crown.TelemetrySendLogResponse
+	(*TelemetryReportCrashRequest)(nil),         // 27: crown.TelemetryReportCrashRequest
+	(*TelemetryReportCrashResponse)(nil),        // 28: crown.TelemetryReportCrashResponse
 }
 var file_telemetry_proto_depIdxs = []int32{
 	0,  // 0: crown.TelemetrySetDeviceRequest.subscriptions:type_name -> crown.TelemetrySubscription
-	16, // 1: crown.TelemetryRemoteChanges.changes:type_name -> crown.TelemetryRemoteChange
-	21, // 2: crown.TelemetryRemoteHistory.entries:type_name -> crown.TelemetryRemoteHistoryEntry
+	18, // 1: crown.TelemetryRemoteChanges.changes:type_name -> crown.TelemetryRemoteChange
+	23, // 2: crown.TelemetryRemoteHistory.entries:type_name -> crown.TelemetryRemoteHistoryEntry
 	1,  // 3: crown.CrownTelemetryService.CrownTelemetrySetDevice:input_type -> crown.TelemetrySetDeviceRequest
 	3,  // 4: crown.CrownTelemetryService.CrownTelemetryIsOwn:input_type -> crown.TelemetryIsOwnRequest
 	5,  // 5: crown.CrownTelemetryService.CrownTelemetryRecord:input_type -> crown.TelemetryRecordRequest
 	7,  // 6: crown.CrownTelemetryService.CrownTelemetryExportState:input_type -> crown.TelemetryExportStateRequest
 	9,  // 7: crown.CrownTelemetryService.CrownTelemetryRestoreState:input_type -> crown.TelemetryRestoreStateRequest
 	11, // 8: crown.CrownTelemetryService.CrownTelemetryStatus:input_type -> crown.TelemetryStatusRequest
-	13, // 9: crown.CrownTelemetryService.CrownTelemetryTrigger:input_type -> crown.TelemetryTriggerRequest
-	15, // 10: crown.CrownTelemetryService.CrownTelemetryRemoteChanges:input_type -> crown.TelemetryRemoteChangesRequest
-	18, // 11: crown.CrownTelemetryService.CrownTelemetryRemoteChangeResult:input_type -> crown.TelemetryRemoteChangeResultRequest
-	20, // 12: crown.CrownTelemetryService.CrownTelemetryRemoteHistory:input_type -> crown.TelemetryRemoteHistoryRequest
-	23, // 13: crown.CrownTelemetryService.CrownTelemetrySendLog:input_type -> crown.TelemetrySendLogRequest
-	25, // 14: crown.CrownTelemetryService.CrownTelemetryReportCrash:input_type -> crown.TelemetryReportCrashRequest
-	2,  // 15: crown.CrownTelemetryService.CrownTelemetrySetDevice:output_type -> crown.TelemetrySetDeviceResponse
-	4,  // 16: crown.CrownTelemetryService.CrownTelemetryIsOwn:output_type -> crown.TelemetryIsOwnResponse
-	6,  // 17: crown.CrownTelemetryService.CrownTelemetryRecord:output_type -> crown.TelemetryRecordResponse
-	8,  // 18: crown.CrownTelemetryService.CrownTelemetryExportState:output_type -> crown.TelemetryState
-	10, // 19: crown.CrownTelemetryService.CrownTelemetryRestoreState:output_type -> crown.TelemetryRestoreStateResponse
-	12, // 20: crown.CrownTelemetryService.CrownTelemetryStatus:output_type -> crown.TelemetryStatus
-	14, // 21: crown.CrownTelemetryService.CrownTelemetryTrigger:output_type -> crown.TelemetryTriggerResponse
-	17, // 22: crown.CrownTelemetryService.CrownTelemetryRemoteChanges:output_type -> crown.TelemetryRemoteChanges
-	19, // 23: crown.CrownTelemetryService.CrownTelemetryRemoteChangeResult:output_type -> crown.TelemetryRemoteChangeResultResponse
-	22, // 24: crown.CrownTelemetryService.CrownTelemetryRemoteHistory:output_type -> crown.TelemetryRemoteHistory
-	24, // 25: crown.CrownTelemetryService.CrownTelemetrySendLog:output_type -> crown.TelemetrySendLogResponse
-	26, // 26: crown.CrownTelemetryService.CrownTelemetryReportCrash:output_type -> crown.TelemetryReportCrashResponse
-	15, // [15:27] is the sub-list for method output_type
-	3,  // [3:15] is the sub-list for method input_type
+	12, // 9: crown.CrownTelemetryService.CrownTelemetryRunner:input_type -> crown.TelemetryRunnerRequest
+	15, // 10: crown.CrownTelemetryService.CrownTelemetryTrigger:input_type -> crown.TelemetryTriggerRequest
+	17, // 11: crown.CrownTelemetryService.CrownTelemetryRemoteChanges:input_type -> crown.TelemetryRemoteChangesRequest
+	20, // 12: crown.CrownTelemetryService.CrownTelemetryRemoteChangeResult:input_type -> crown.TelemetryRemoteChangeResultRequest
+	22, // 13: crown.CrownTelemetryService.CrownTelemetryRemoteHistory:input_type -> crown.TelemetryRemoteHistoryRequest
+	25, // 14: crown.CrownTelemetryService.CrownTelemetrySendLog:input_type -> crown.TelemetrySendLogRequest
+	27, // 15: crown.CrownTelemetryService.CrownTelemetryReportCrash:input_type -> crown.TelemetryReportCrashRequest
+	2,  // 16: crown.CrownTelemetryService.CrownTelemetrySetDevice:output_type -> crown.TelemetrySetDeviceResponse
+	4,  // 17: crown.CrownTelemetryService.CrownTelemetryIsOwn:output_type -> crown.TelemetryIsOwnResponse
+	6,  // 18: crown.CrownTelemetryService.CrownTelemetryRecord:output_type -> crown.TelemetryRecordResponse
+	8,  // 19: crown.CrownTelemetryService.CrownTelemetryExportState:output_type -> crown.TelemetryState
+	10, // 20: crown.CrownTelemetryService.CrownTelemetryRestoreState:output_type -> crown.TelemetryRestoreStateResponse
+	14, // 21: crown.CrownTelemetryService.CrownTelemetryStatus:output_type -> crown.TelemetryStatus
+	13, // 22: crown.CrownTelemetryService.CrownTelemetryRunner:output_type -> crown.TelemetryRunnerBoard
+	16, // 23: crown.CrownTelemetryService.CrownTelemetryTrigger:output_type -> crown.TelemetryTriggerResponse
+	19, // 24: crown.CrownTelemetryService.CrownTelemetryRemoteChanges:output_type -> crown.TelemetryRemoteChanges
+	21, // 25: crown.CrownTelemetryService.CrownTelemetryRemoteChangeResult:output_type -> crown.TelemetryRemoteChangeResultResponse
+	24, // 26: crown.CrownTelemetryService.CrownTelemetryRemoteHistory:output_type -> crown.TelemetryRemoteHistory
+	26, // 27: crown.CrownTelemetryService.CrownTelemetrySendLog:output_type -> crown.TelemetrySendLogResponse
+	28, // 28: crown.CrownTelemetryService.CrownTelemetryReportCrash:output_type -> crown.TelemetryReportCrashResponse
+	16, // [16:29] is the sub-list for method output_type
+	3,  // [3:16] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
 	3,  // [3:3] is the sub-list for extension extendee
 	0,  // [0:3] is the sub-list for field type_name
@@ -1783,7 +1933,7 @@ func file_telemetry_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_telemetry_proto_rawDesc), len(file_telemetry_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

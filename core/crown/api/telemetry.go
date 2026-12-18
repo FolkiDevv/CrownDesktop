@@ -33,6 +33,7 @@ func telemetryHandlers() map[string]Handler {
 		"CrownTelemetryExportState":        handle(TelemetryExportState),
 		"CrownTelemetryRestoreState":       handle(TelemetryRestoreState),
 		"CrownTelemetryStatus":             handle(TelemetryStatusOf),
+		"CrownTelemetryRunner":             handle(TelemetryRunner),
 		"CrownTelemetryTrigger":            handle(TelemetryTrigger),
 		"CrownTelemetryRemoteChanges":      handle(TelemetryRemoteChangesOf),
 		"CrownTelemetryRemoteChangeResult": handle(TelemetryRemoteChangeResult),
@@ -93,6 +94,16 @@ func TelemetryRestoreState(_ context.Context, request *TelemetryRestoreStateRequ
 		return nil, err
 	}
 	return &TelemetryRestoreStateResponse{}, nil
+}
+
+// TelemetryRunner answers CrownTelemetryRunner: the game's leaderboard (#240), only while telemetry is on.
+func TelemetryRunner(ctx context.Context, request *TelemetryRunnerRequest) (*TelemetryRunnerBoard, error) {
+	board, err := sender.Std().Runner(ctx, request.GetScore(), request.GetNickname())
+	if err != nil {
+		return nil, err
+	}
+	return &TelemetryRunnerBoard{Top: board.Top, Best: board.Best, Rank: board.Rank, Nicknames: board.Nicknames,
+		Nickname: board.Nickname}, nil
 }
 
 // TelemetryStatusOf answers CrownTelemetryStatus (#96; the fields of sending come from #100).

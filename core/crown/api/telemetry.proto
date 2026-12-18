@@ -43,6 +43,11 @@ service CrownTelemetryService {
   rpc CrownTelemetryRestoreState(TelemetryRestoreStateRequest) returns (TelemetryRestoreStateResponse);
   // What the «Телеметрия» section shows (#106).
   rpc CrownTelemetryStatus(TelemetryStatusRequest) returns (TelemetryStatus);
+  // The game's leaderboard (#240), /v1/runner of the telemetry contract 1.4.0: reads the board, submits a finished
+  // run's score, sets the public nickname. Only while telemetry is on (an own subscription); nothing is queued for
+  // later. An error: telemetry off, an invalid score or nickname, the backend's Retry-After, no answer within 10 s, or
+  // an answer the contract does not allow (an older backend without /v1/runner too).
+  rpc CrownTelemetryRunner(TelemetryRunnerRequest) returns (TelemetryRunnerBoard);
 
   // A cause to send now (#100).
   rpc CrownTelemetryTrigger(TelemetryTriggerRequest) returns (TelemetryTriggerResponse);
@@ -121,6 +126,27 @@ message TelemetryRestoreStateRequest {
 message TelemetryRestoreStateResponse {}
 
 message TelemetryStatusRequest {}
+
+message TelemetryRunnerRequest {
+  // A finished run's score, 1 to 1000000; 0 submits none. The backend keeps the device's best.
+  int32 score = 1;
+  // The new public nickname: 2 to 16 Latin or Cyrillic letters, digits, _ and -; "" keeps it. Without one, the first
+  // score gets a random nickname.
+  string nickname = 2;
+}
+
+// The board as the caller sees it: no device identity or subscription data of anyone.
+message TelemetryRunnerBoard {
+  // At most ten best scores, one per device, descending; nicknames are theirs in the same order. Among equal scores
+  // the caller comes first.
+  repeated int32 top = 1;
+  // The caller's best score, 0 for none; rank is one plus the number of better scores, 0 without a score.
+  int32 best = 2;
+  int64 rank = 3;
+  repeated string nicknames = 4;
+  // The caller's nickname, "" before its first score or rename.
+  string nickname = 5;
+}
 
 message TelemetryStatus {
   bool enabled = 1;
