@@ -98,12 +98,8 @@ namespace Crown::Ui {
         }
         p.setPen(c.onPrimary);
         p.drawText(rect().adjusted(x + 28, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, m_text);
-        if (isKeyboardFocused()) {
-            p.setOpacity(1);
-            p.setPen(QPen(c.onPrimary, 2));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(rect().adjusted(3, 3, -3, -3), 6, 6);
-        }
+        p.setOpacity(1);
+        paintFocusRing(p, rect(), 9, true);
     }
 
     ConnectPanel::ConnectPanel(QWidget *parent)

@@ -96,7 +96,7 @@ namespace Crown::Ui {
         p.setPen(fg);
         p.drawText(QRect(x, 0, width() - x - pad + 1, height()), Qt::AlignVCenter | Qt::AlignLeft, m_text);
         p.setOpacity(1);
-        paintFocusRing(p, rect(), radius);
+        paintFocusRing(p, rect(), radius, m_style == Style::Filled);
     }
 
     IconButton::IconButton(const QString &icon, const QString &accessibleText, Style style, QWidget *parent)
@@ -152,7 +152,7 @@ namespace Crown::Ui {
         const qreal iconSide = side * m_iconScale;
         Icons::Paint(p, QRectF(circle.center().x() - iconSide / 2, circle.center().y() - iconSide / 2, iconSide, iconSide), m_icon, fg);
         p.setOpacity(1);
-        paintFocusRing(p, circle, side / 2);
+        paintFocusRing(p, circle, side / 2, m_style == Style::Filled);
     }
 
 }

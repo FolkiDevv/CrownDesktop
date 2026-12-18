@@ -103,8 +103,8 @@ namespace Crown::Ui {
         parameters->setSpacing(0);
         auto *heading = MakeText(tr("Connection settings"), TextRole::Section, m_cards);
         heading->setWordWrap(true);
-        heading->setContentsMargins(0, 6, 0, 10);
         parameters->addWidget(heading);
+        parameters->addSpacing(10);
         parameters->addWidget(m_serverCard);
         m_method = new Card(m_cards);
         parameters->addWidget(m_method);

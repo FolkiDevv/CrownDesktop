@@ -54,7 +54,7 @@ namespace Crown::Ui {
             tab->setText(titles[i]);
             tab->setToolButtonStyle(Qt::ToolButtonTextOnly);
             tab->setCheckable(true);
-            tab->setFocusPolicy(Qt::StrongFocus);
+            tab->setFocusPolicy(Qt::TabFocus);
             tab->setCursor(Qt::PointingHandCursor);
             m_tabs->addButton(tab, i);
             flow->addWidget(tab);

@@ -78,13 +78,15 @@ namespace Crown::Ui {
         emit clicked();
     }
 
-    void Pressable::paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius) const {
+    void Pressable::paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius, bool filled) const {
         if (!m_keyboardFocus || !hasFocus()) return;
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Colors().primary, 2));
+        painter.setPen(QPen(filled ? Colors().onPrimary : Colors().primary, 2));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius, radius);
+        const int inset = filled ? 3 : 1;
+        const qreal corner = filled ? qMax<qreal>(0, radius - inset) : radius;
+        painter.drawRoundedRect(rect.adjusted(inset, inset, -inset, -inset), corner, corner);
         painter.restore();
     }
 
