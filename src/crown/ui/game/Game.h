@@ -71,7 +71,7 @@ namespace Crown::Ui::Runner {
         Album album;
         std::optional<Course> course;
         Audio audio;
-        QTimer timer;
+        QTimer timer, layoutCheck;
         QElapsedTimer clock;
         QPointer<QWidget> intro;
         QToolButton *book, *board, *mute, *toggle, *back;

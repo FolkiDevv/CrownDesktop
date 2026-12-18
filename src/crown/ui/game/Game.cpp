@@ -143,6 +143,8 @@ namespace Crown::Ui::Runner {
             if ((old == this || isAncestorOf(old)) && now != this && !isAncestorOf(now)) pause();
         });
         connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] { schedule(); });
+        layoutCheck.setSingleShot(true);
+        connect(&layoutCheck, &QTimer::timeout, this, &Game::schedule);
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &QTimer::timeout, this, &Game::tick);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
@@ -280,7 +282,7 @@ namespace Crown::Ui::Runner {
 
     void Game::showEvent(QShowEvent *) {
         for (auto *w = parentWidget(); w; w = w->parentWidget()) w->installEventFilter(this);
-        QTimer::singleShot(0, this, &Game::schedule);
+        layoutCheck.start();
     }
     void Game::hideEvent(QHideEvent *) {
         timer.stop();
@@ -289,7 +291,7 @@ namespace Crown::Ui::Runner {
     }
     void Game::resizeEvent(QResizeEvent *) {
         layoutControls();
-        schedule();
+        layoutCheck.start();
     }
     void Game::changeEvent(QEvent *event) {
         QWidget::changeEvent(event);
@@ -307,7 +309,9 @@ namespace Crown::Ui::Runner {
                     if (!mute->underMouse() && !level->underMouse() && !mute->hasFocus() && !level->hasFocus()) level->hide();
                 });
             }
-        } else if (e->type() == QEvent::Move || e->type() == QEvent::Resize || e->type() == QEvent::WindowStateChange) {
+        } else if (e->type() == QEvent::Move || e->type() == QEvent::Resize) {
+            layoutCheck.start();
+        } else if (e->type() == QEvent::WindowStateChange) {
             schedule();
         }
         return QWidget::eventFilter(watched, e);
@@ -389,7 +393,14 @@ namespace Crown::Ui::Runner {
         toggle->setVisible(course.has_value());
         setVolume(muted ? 0 : volume);
         layoutControls();
-        schedule();
+        // The new minimum height resizes the slope before its parent moves it up.
+        // Measure the visible fraction only after the parent has laid out the page.
+        if (running() && expanded()) {
+            timer.stop();
+            layoutCheck.start();
+        } else {
+            schedule();
+        }
         update();
     }
 
@@ -478,7 +489,7 @@ namespace Crown::Ui::Runner {
         const auto fg = ski ? QColor("#fff4fb") : colors.onSurfaceVariant;
         const auto bg = ski ? QColor(34, 26, 50, 222) : colors.surface;
         auto badge = [&](QRect region, const QString &text) {
-            if (text.isEmpty() || region.width() < 28) return;
+            if (text.isEmpty() || region.width() < 18) return;
             p.setPen(Qt::NoPen);
             p.setBrush(bg);
             p.drawRoundedRect(region, 6, 6);
