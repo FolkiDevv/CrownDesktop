@@ -190,6 +190,19 @@ private slots:
         QVERIFY(all.contains("Service: Steam (2)"));
     }
 
+    void localizedServiceLabelsAreDisplayOnly() {
+        auto list = sampleList();
+        list.groups[1].subtitle = "сама игра, по имени процесса";
+        list.services[1].title = "Новое название";
+        const auto shown = DisplayServices(list);
+        QCOMPARE(shown.groups[0].title, QString("Games and launchers"));
+        QCOMPARE(shown.groups[1].subtitle, QString("game traffic by process name"));
+        QCOMPARE(shown.services[1].title, list.services[1].title);
+        QCOMPARE(shown.services[1].id, list.services[1].id);
+        QCOMPARE(list.groups[0].title, QString("Игры и лаунчеры"));
+        QVERIFY(ServiceSummary(shown, {}, {}, Direction::Direct).contains("Popular games"));
+    }
+
     void summaryFollowsGroupsExceptionsAndAvailability() {
         const auto list = sampleList();
         QCOMPARE(ServiceSummary(list, {}, {}, Direction::Direct),

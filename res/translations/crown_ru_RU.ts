@@ -137,6 +137,42 @@
 <context>
     <name>Crown::Routing</name>
     <message>
+        <source>Games and launchers</source>
+        <translation>Игры и лаунчеры</translation>
+    </message>
+    <message>
+        <source>Popular games</source>
+        <translation>Популярные игры</translation>
+    </message>
+    <message>
+        <source>AI services</source>
+        <translation>Нейросети</translation>
+    </message>
+    <message>
+        <source>store, sign-in and downloads</source>
+        <translation>магазин, вход и загрузки</translation>
+    </message>
+    <message>
+        <source>game traffic by process name</source>
+        <translation>сама игра, по имени процесса</translation>
+    </message>
+    <message>
+        <source>Messaging and voice channels</source>
+        <translation>Мессенджер и голосовые каналы</translation>
+    </message>
+    <message>
+        <source>Messaging</source>
+        <translation>Мессенджер</translation>
+    </message>
+    <message>
+        <source>Video goes direct, service addresses through the VPN</source>
+        <translation>Видео напрямую, служебные адреса — через VPN</translation>
+    </message>
+    <message>
+        <source>ChatGPT, Claude, Gemini and others</source>
+        <translation>ChatGPT, Claude, Gemini и другие</translation>
+    </message>
+    <message>
         <source>Twitch video</source>
         <translation>Видео Twitch</translation>
     </message>

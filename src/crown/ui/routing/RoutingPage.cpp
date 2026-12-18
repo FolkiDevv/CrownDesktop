@@ -170,10 +170,11 @@ namespace Crown::Ui {
                 else Snackbar::Show(this, tr("«%1» mode is on").arg(TrafficModes::title(mode)));
             });
         }
+        modeRows->addSpacing(16);
         m_summaryHeading = MakeText({}, TextRole::Section, modeList);
-        m_summaryHeading->setContentsMargins(4, 16, 4, 8);
         m_summaryHeading->setWordWrap(true);
         modeRows->addWidget(m_summaryHeading);
+        modeRows->addSpacing(8);
         auto *summary = new SettingsGroup(modeList);
         m_scope = new SettingsRow({}, {}, summary);
         summary->addRow(m_scope);
@@ -355,7 +356,7 @@ namespace Crown::Ui {
         m_vpn->setVisible(!paused && !pending);
         if (!paused && !pending) {
             auto *settings = RoutingSettings::instance();
-            const auto list = settings->services();
+            const auto list = Routing::DisplayServices(settings->services());
             const auto choices = settings->choices();
             const auto unavailable = settings->unavailableServices();
             const auto describe = [](const QStringList &names) {
@@ -381,7 +382,7 @@ namespace Crown::Ui {
         }
         m_groups.clear();
         m_serviceViews.clear();
-        m_list = RoutingSettings::instance()->services();
+        m_list = Routing::DisplayServices(RoutingSettings::instance()->services());
         auto *group = new SettingsGroup(m_rules);
         m_servicesHost->addWidget(group);
         m_services = group;

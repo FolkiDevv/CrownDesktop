@@ -194,6 +194,32 @@ namespace Crown::Routing {
         return choices.value(service.id, service.defaultDirection);
     }
 
+    ServiceList DisplayServices(ServiceList list) {
+        // The core's services.json has Russian labels and can update independently of the app.
+        // Only translate known text so a revised name or description from the list wins.
+        const auto localize = [](QString &text) {
+            if (text == QStringLiteral("Игры и лаунчеры")) text = QCoreApplication::translate("Crown::Routing", "Games and launchers");
+            else if (text == QStringLiteral("Популярные игры")) text = QCoreApplication::translate("Crown::Routing", "Popular games");
+            else if (text == QStringLiteral("Нейросети")) text = QCoreApplication::translate("Crown::Routing", "AI services");
+            else if (text == QStringLiteral("магазин, вход и загрузки")) text = QCoreApplication::translate("Crown::Routing", "store, sign-in and downloads");
+            else if (text == QStringLiteral("сама игра, по имени процесса")) text = QCoreApplication::translate("Crown::Routing", "game traffic by process name");
+            else if (text == QStringLiteral("Мессенджер и голосовые каналы")) text = QCoreApplication::translate("Crown::Routing", "Messaging and voice channels");
+            else if (text == QStringLiteral("Мессенджер")) text = QCoreApplication::translate("Crown::Routing", "Messaging");
+            else if (text == QStringLiteral("Видео напрямую, служебные адреса — через VPN"))
+                text = QCoreApplication::translate("Crown::Routing", "Video goes direct, service addresses through the VPN");
+            else if (text == QStringLiteral("ChatGPT, Claude, Gemini и другие")) text = QCoreApplication::translate("Crown::Routing", "ChatGPT, Claude, Gemini and others");
+        };
+        for (auto &group : list.groups) {
+            localize(group.title);
+            localize(group.subtitle);
+        }
+        for (auto &service : list.services) {
+            localize(service.title);
+            localize(service.subtitle);
+        }
+        return list;
+    }
+
     QStringList ServiceSummary(const ServiceList &list, const Choices &choices, const QStringList &unavailable, Direction direction) {
         QStringList names, fixed;
         QSet<QString> collapsed;

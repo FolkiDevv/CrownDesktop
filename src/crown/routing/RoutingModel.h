@@ -83,6 +83,9 @@ namespace Crown::Routing {
     // anything to match and a service left without rules.
     ServiceList ServiceListFromJson(const QJsonObject &json);
 
+    // Localize a copy for the two routing tabs only. Storage and profile generation use the original list.
+    ServiceList DisplayServices(ServiceList list);
+
     // The user's position of each switch moved, by service id. An id the current list does not have is kept, and skipped
     // while it is missing: the service may come back in a later version of the list.
     using Choices = QHash<QString, Direction>;
