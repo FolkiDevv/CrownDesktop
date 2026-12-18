@@ -8,6 +8,7 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
@@ -32,7 +33,7 @@ namespace Crown::Ui {
         texts->addWidget(m_title);
         texts->addWidget(m_text);
 
-        auto *actions = new QHBoxLayout;
+        auto *actions = new FlowLayout(nullptr);
         actions->setContentsMargins(0, 8, 0, 0);
         actions->setSpacing(8);
         // «Авто» first and filled: it turns the whitelists on by itself where they are.
@@ -42,7 +43,6 @@ namespace Crown::Ui {
         connect(m_smart, &TextButton::clicked, this, [this] { leave(false); });
         actions->addWidget(m_auto);
         actions->addWidget(m_smart);
-        actions->addStretch(1);
         texts->addLayout(actions);
         row->addLayout(texts, 1);
 

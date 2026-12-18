@@ -6,11 +6,11 @@
 #include "src/crown/ui/widgets/Card.h"
 
 class QLabel;
-class QHBoxLayout;
 
 namespace Crown::Ui {
 
     class BannerAction;
+    class FlowLayout;
     class IconButton;
 
     // Plain text cut to maxLines, the last one ending in «…» (the announcement's three lines, the provider's quote).
@@ -80,7 +80,7 @@ namespace Crown::Ui {
         QLabel *m_body;
         ClampedText *m_clampedBody;
         NoticeQuote *m_quote;
-        QHBoxLayout *m_actions;
+        FlowLayout *m_actions;
         IconButton *m_close;
         QList<BannerAction *> m_buttons;
         // What the card shows now, for its buttons.

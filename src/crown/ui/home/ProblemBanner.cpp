@@ -10,6 +10,7 @@
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/home/BannerAction.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
 namespace Crown::Ui {
@@ -33,7 +34,7 @@ namespace Crown::Ui {
         texts->addWidget(m_title);
         texts->addWidget(m_text);
 
-        auto *actions = new QHBoxLayout;
+        auto *actions = new FlowLayout(nullptr);
         actions->setContentsMargins(0, 6, 0, 0);
         actions->setSpacing(4);
         // «Починить» (#88) opens «Починка»; first, as in Crown for Android.
@@ -46,7 +47,6 @@ namespace Crown::Ui {
         actions->addWidget(m_repair);
         actions->addWidget(m_primary);
         actions->addWidget(m_dismiss);
-        actions->addStretch(1);
         texts->addLayout(actions);
         row->addLayout(texts, 1);
 
@@ -86,7 +86,7 @@ namespace Crown::Ui {
             case ConnectionModel::Problem::ServerNotResponding: {
                 setTone(Tone::Warning);
                 const QString name = model->problemText();
-                m_title->setText(name.isEmpty() ? tr("The server stopped answering") : tr("Server \"%1\" stopped answering").arg(name));
+                m_title->setText(name.isEmpty() ? tr("The server stopped answering") : tr("Server \"%1\" stopped answering").arg(BreakableText(name, 10)));
                 m_text->setText(tr("VPN is on, but sites may not open through this server."));
                 m_primary->setText(tr("Change server"));
                 break;
@@ -107,7 +107,7 @@ namespace Crown::Ui {
                 break;
         }
         m_dismiss->setVisible(problem != ConnectionModel::Problem::ConnectionLost);
-        // While the engine brings a lost connection back by itself, the round button cancels; a second start would race it.
+        // While the engine brings a lost connection back by itself, the main action cancels; a second start would race it.
         m_primary->setVisible(problem != ConnectionModel::Problem::ConnectionLost || model->phase() == ConnectionModel::Phase::Off);
         m_icon->setIconName(problem == ConnectionModel::Problem::ServerNotResponding ? QStringLiteral("warn") : QStringLiteral("info"));
         m_icon->setColor(tone() == Tone::Error ? c.onErrorContainer : c.onWarningContainer);

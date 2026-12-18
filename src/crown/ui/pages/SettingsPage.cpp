@@ -42,7 +42,8 @@ namespace Crown::Ui {
     SettingsPage::SettingsPage(QWidget *parent) : Page(tr("Settings"), Placement::Left, parent) {
         column()->setSpacing(0);
 
-        // The mockup's .repair: under the title, above «Подключение».
+        addTabs({tr("Connection"), tr("Application"), tr("Support"), tr("Advanced")});
+
         m_repairSlot = new QWidget(this);
         auto *repairLayout = new QVBoxLayout(m_repairSlot);
         repairLayout->setContentsMargins(0, 10, 0, 0);
@@ -50,7 +51,7 @@ namespace Crown::Ui {
         m_repairSlot->hide();
         column()->addWidget(m_repairSlot);
 
-        m_connection = new SettingsSection(tr("Connection"), this);
+        m_connection = new SettingsSection(tr("Connection method"), this);
         m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
         column()->addWidget(m_connection);
 
@@ -105,7 +106,17 @@ namespace Crown::Ui {
         connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
             if (key == AdvancedModeKey) applyAdvancedMode(AdvancedMode());
         });
+        connect(this, &Page::tabChanged, this, [this](int index) {
+            m_connection->setVisible(index == 0);
+            m_general->setVisible(index == 1);
+            m_updates->setVisible(index == 1);
+            updateTelemetrySection();
+            m_repairSlot->setVisible(index == 2 && m_repairSlot->layout()->count() > 0);
+            m_support->setVisible(index == 2);
+            m_advanced->setVisible(index == 3);
+        });
         fillSlots();
+        selectTab(0);
         applyAdvancedMode(AdvancedMode());
     }
 
@@ -132,7 +143,7 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair:
                 m_repairSlot->layout()->addWidget(row);
-                m_repairSlot->show();
+                m_repairSlot->setVisible(!m_support->isHidden());
                 break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
@@ -162,7 +173,7 @@ namespace Crown::Ui {
         for (const auto &row : std::as_const(m_telemetryRows)) {
             if (row && !row->isHidden()) shown = true;
         }
-        m_telemetry->setVisible(shown);
+        m_telemetry->setVisible(shown && !m_general->isHidden());
     }
 
     void SettingsPage::reveal(Slot slot) {
@@ -176,6 +187,10 @@ namespace Crown::Ui {
             case Slot::Telemetry: group = m_telemetry; break;
             case Slot::Support: group = m_support; break;
         }
+        if (group == m_connection) selectTab(0);
+        else if (group == m_advanced) selectTab(3);
+        else if (group == m_repairSlot || group == m_support) selectTab(2);
+        else selectTab(1);
         // After the switch to this page has laid it out.
         QTimer::singleShot(0, this, [this, group = QPointer<QWidget>(group)] {
             if (group != nullptr) ensureWidgetVisible(group, 0, 0);

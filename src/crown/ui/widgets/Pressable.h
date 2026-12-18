@@ -13,6 +13,9 @@ namespace Crown::Ui {
     // A label in one of the simple interface's text roles; the colours and sizes live in SimpleTheme::styleSheet().
     QLabel *MakeText(const QString &text, TextRole role, QWidget *parent = nullptr);
 
+    // Display-only break opportunities in unbroken names, hosts and addresses.
+    QString BreakableText(const QString &text, qsizetype limit = 16);
+
     // Base of the simple interface's clickable surfaces: hover and press state, a pointing cursor, Space/Enter, a focus
     // ring only for keyboard focus. Subclasses paint themselves from SimpleTheme's colours.
     class Pressable : public QWidget {

@@ -44,30 +44,20 @@ namespace Crown::Ui {
 
     void RepairEntry::applyColors() {
         const auto &c = Colors();
-        // The labels' own sheet outranks the window's text roles: on the primary surface everything is on-primary.
-        m_title->setStyleSheet(QStringLiteral("color: %1;").arg(c.onPrimary.name()));
-        m_subtitle->setStyleSheet(QStringLiteral("color: %1;").arg(c.onPrimary.name()));
-        m_wrench->setColor(c.onPrimary);
-        m_chevron->setColor(c.onPrimary);
+        m_wrench->setColor(c.primary);
+        m_chevron->setColor(c.onSurfaceVariant);
         update();
     }
 
     void RepairEntry::paintEvent(QPaintEvent *) {
         const auto &c = Colors();
-        QColor bg = c.primary;
-        if (isEnabled() && (isHovered() || isPressed())) {
-            // The state layer of on-primary over primary: 8 % hovered, 12 % pressed.
-            const qreal amount = isPressed() ? 0.12 : 0.08;
-            bg = QColor::fromRgbF(bg.redF() + (c.onPrimary.redF() - bg.redF()) * amount,
-                                  bg.greenF() + (c.onPrimary.greenF() - bg.greenF()) * amount,
-                                  bg.blueF() + (c.onPrimary.blueF() - bg.blueF()) * amount);
-        }
+        const QColor bg = isHovered() || isPressed() ? c.containerHigh : c.container;
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
+        p.setPen(QPen(c.outlineVariant, 1));
         p.setBrush(bg);
-        p.drawRoundedRect(QRectF(rect()), 18, 18);
-        paintFocusRing(p, rect(), 18);
+        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+        paintFocusRing(p, rect(), 9);
     }
 
 }

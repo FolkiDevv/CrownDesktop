@@ -33,6 +33,8 @@ namespace Crown::Ui {
 
     public:
         explicit RoutingPage(QWidget *parent = nullptr);
+        enum class Tab { Mode, Services, OwnRules };
+        void openTab(Tab tab) { selectTab(static_cast<int>(tab)); }
 
     protected:
         // Back to the section: the mode may have changed in the classic interface, and a program's file may be gone.
