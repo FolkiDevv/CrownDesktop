@@ -50,6 +50,11 @@ namespace Crown::API::Telemetry {
 
     // What the «Телеметрия» section shows.
     crown::TelemetryStatus Status(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);
+    // The game's leaderboard (#240): a read with score 0 and no nickname, a finished run's score, a new nickname. Only
+    // while telemetry is on; waits up to 10 s for the backend, so call it off the GUI thread. rpcOK is false on any
+    // failure (telemetry off, invalid input, no answer), with the core's reason in coreError.
+    crown::TelemetryRunnerBoard Runner(::API::Client *client, int score, const QString &nickname, bool *rpcOK,
+                                       QString *coreError = nullptr);
 
     // A cause to send now: "foreground", "subscription" or "exit".
     void Trigger(::API::Client *client, bool *rpcOK, const QString &reason, QString *coreError = nullptr);

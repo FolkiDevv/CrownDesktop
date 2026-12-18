@@ -40,6 +40,11 @@
     {"file": "http/events.429.json", "schema": "Error", "operation": "postEvents", "status": "429"},
     {"file": "http/events.503.json", "schema": "Error", "operation": "postEvents", "status": "503"},
 
+    {"file": "http/runner.request.json", "schema": "RunnerRequest", "operation": "postRunner", "status": "request"},
+    {"file": "http/runner.200.json", "schema": "RunnerBoard", "operation": "postRunner", "status": "200"},
+    {"file": "http/sync.400.json", "schema": "Error", "operation": "postRunner", "status": "400"},
+    {"file": "http/sync.429.json", "schema": "Error", "operation": "postRunner", "status": "429"},
+    {"file": "http/sync.503.json", "schema": "Error", "operation": "postRunner", "status": "503"},
     {"file": "http/sync.request.json", "schema": "SyncRequest", "operation": "postSync", "status": "request"},
     {"file": "http/sync.200.json", "schema": "SyncResponse", "operation": "postSync", "status": "200"},
     {"file": "http/sync.200.empty.json", "schema": "SyncResponse", "operation": "postSync", "status": "200"},

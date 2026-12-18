@@ -11,7 +11,7 @@ import (
 func TestTelemetryMethodsAreFilled(t *testing.T) {
 	handlers := Handlers()
 	telemetry := telemetryHandlers()
-	if len(telemetry) != 12 {
+	if len(telemetry) != 13 {
 		t.Fatalf("telemetry handlers: %v", telemetry)
 	}
 	for name := range telemetry {
@@ -44,6 +44,9 @@ func TestTelemetryWithoutABackendIsOff(t *testing.T) {
 		Subscriptions: []*TelemetrySubscription{{Url: secret, Hwid: "HWID000000001"}}, AppVersion: "1.0.0-pre.1",
 	}, response); err != nil || response.Enabled {
 		t.Fatalf("enabled %v, %v", response.Enabled, err)
+	}
+	if err := call(t, "CrownTelemetryRunner", &TelemetryRunnerRequest{Score: 42}, &TelemetryRunnerBoard{}); err == nil {
+		t.Fatal("runner accepted a score with telemetry off")
 	}
 	record := &TelemetryRecordResponse{}
 	if err := call(t, "CrownTelemetryRecord", &TelemetryRecordRequest{Type: "subscription_update", FieldsJson: `{}`}, record); err != nil || record.Queued {
