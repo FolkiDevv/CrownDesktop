@@ -2,6 +2,7 @@ package netwatch
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
@@ -233,5 +234,34 @@ func TestControlBindsToTheInterface(t *testing.T) {
 	n, _, err := listener.ReadFrom(buffer)
 	if err != nil || string(buffer[:n]) != "netwatch" {
 		t.Fatalf("read %q, %v", buffer[:n], err)
+	}
+}
+
+// Describe names a network for the log of «Починка» (#217): interface, index and default gateways.
+func TestWatcherDescribe(t *testing.T) {
+	dual := Interface{
+		Index: 19, Name: "Ethernet 2", Up: true,
+		Addresses: prefixes("192.168.1.20/24", "2001:db8::20/64"),
+		Gateways:  addrs("192.168.1.1", "fe80::1"),
+	}
+	modem := Interface{Index: 9, Name: "Cellular", Up: true, Cellular: true, Addresses: prefixes("100.64.12.7/32"), Gateways: addrs("0.0.0.0")}
+	src, w := startFake(t, snap(19, dual, modem))
+	events := make(chan Event, 8)
+	t.Cleanup(w.Subscribe(func(event Event) { events <- event }))
+	h := w.Current().Handle
+	if got, want := w.Describe(h), fmt.Sprintf("network %d (Ethernet 2, index 19, gw 192.168.1.1 fe80::1)", h); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	src.set(snap(9, modem))
+	nextEvent(t, events)
+	cellular := w.Current().Handle
+	if got, want := w.Describe(cellular), fmt.Sprintf("network %d (Cellular, index 9, gw on-link)", cellular); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got, want := w.Describe(h), fmt.Sprintf("network %d (gone)", h); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := w.Describe(0); got != "no network" {
+		t.Errorf("got %q for no network", got)
 	}
 }

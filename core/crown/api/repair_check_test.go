@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/netip"
 	"slices"
 	"strings"
@@ -25,6 +26,9 @@ type fakeNetwork struct{ name string }
 func (fakeNetwork) Control() control.Func    { return nil }
 func (fakeNetwork) DNSServers() []netip.Addr { return nil }
 func (fakeNetwork) Alive() bool              { return true }
+
+// String names the network in the log line of a step, as prober.Physical does.
+func (n fakeNetwork) String() string { return "network (" + n.name + ")" }
 
 func newFakeNetwork(name string) prober.Network { return fakeNetwork{name} }
 
@@ -664,4 +668,75 @@ func TestRepairResultsRoundTrip(t *testing.T) {
 	if back := stepResultMessage(repair.Servers, results[repair.Servers]); !proto.Equal(back, message) {
 		t.Errorf("got %v, want %v", back, message)
 	}
+}
+
+// logged captures the log of the steps run in f.
+func logged(t *testing.T) *strings.Builder {
+	t.Helper()
+	var b strings.Builder
+	saved := log.Writer()
+	log.SetOutput(&b)
+	t.Cleanup(func() { log.SetOutput(saved) })
+	return &b
+}
+
+// The log line of a step names the physical network it ran on (#217): «Интернет без VPN», the time and the direct DNS
+// on the run's network, «нет физической сети» said as such, the steps on no network without one.
+func TestRepairLogNamesTheNetwork(t *testing.T) {
+	t.Run("on the internet check's network", func(t *testing.T) {
+		f := useChecks(t)
+		out := logged(t)
+		network := newFakeNetwork("Ethernet")
+		// Another network now: the time and the direct DNS still name the run's.
+		f.physical = newFakeNetwork("Radmin VPN")
+		internet := runInternet(t, f, network, probe([]regime.ProbeOutcome{up}, []regime.ProbeOutcome{up}))
+		whitelists := check(t, repair.Whitelists, nil, internet)
+		f.clock = func(context.Context, prober.Network) (repairClock, error) {
+			return repairClock{Found: true}, nil
+		}
+		clock := check(t, repair.Clock, nil, internet, whitelists)
+		f.direct = func(context.Context, prober.Network, string) (repairDNS, error) {
+			return repairDNS{Answered: true}, nil
+		}
+		check(t, repair.DNSDirect, &RepairInputs{DirectDns: "udp://1.1.1.1", ConnectionMethod: "tun"}, internet, whitelists, clock)
+		for _, want := range []string{
+			"crown repair: internet on network (Ethernet) -> ok map[asked:2 reached:2]\n",
+			"crown repair: whitelists -> ok",
+			"crown repair: clock on network (Ethernet) -> ok",
+			"crown repair: dns_direct on network (Ethernet) -> ok\n",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("log %q has no %q", out.String(), want)
+			}
+		}
+		if strings.Contains(out.String(), "whitelists on") || strings.Contains(out.String(), "Radmin") {
+			t.Errorf("log %q names a network for the whitelists or the network now", out.String())
+		}
+	})
+	t.Run("nothing answers", func(t *testing.T) {
+		f := useChecks(t)
+		out := logged(t)
+		runInternet(t, f, newFakeNetwork("Ethernet"), probe([]regime.ProbeOutcome{down}, []regime.ProbeOutcome{down}))
+		if want := "crown repair: internet on network (Ethernet) -> fail nothing_answers map[asked:2 reached:0]\n"; !strings.Contains(out.String(), want) {
+			t.Errorf("log %q has no %q", out.String(), want)
+		}
+	})
+	t.Run("the time without the internet check", func(t *testing.T) {
+		f := useChecks(t)
+		out := logged(t)
+		f.physical = newFakeNetwork("Wi-Fi")
+		f.clock = func(context.Context, prober.Network) (repairClock, error) { return repairClock{}, nil }
+		check(t, repair.Clock, nil, failed(repair.Internet, repair.FindingNothingAnswers))
+		if want := "crown repair: clock on network (Wi-Fi) -> skipped (no_time_source)\n"; !strings.Contains(out.String(), want) {
+			t.Errorf("log %q has no %q", out.String(), want)
+		}
+	})
+	t.Run("no network", func(t *testing.T) {
+		f := useChecks(t)
+		out := logged(t)
+		runInternet(t, f, nil, prober.Result{})
+		if want := "crown repair: internet on no physical network -> fail no_network\n"; !strings.Contains(out.String(), want) {
+			t.Errorf("log %q has no %q", out.String(), want)
+		}
+	})
 }

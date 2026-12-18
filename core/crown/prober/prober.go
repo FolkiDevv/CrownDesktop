@@ -81,6 +81,9 @@ func (p physical) Control() control.Func {
 func (p physical) DNSServers() []netip.Addr { return netwatch.DNSServers(p.handle) }
 func (p physical) Alive() bool              { return netwatch.Alive(p.handle) }
 
+// String names the network for the log: its interface, index and gateways (netwatch.Describe).
+func (p physical) String() string { return netwatch.Describe(p.handle) }
+
 // Result is what one check found.
 type Result struct {
 	Allowed, Blocked []regime.ProbeOutcome
