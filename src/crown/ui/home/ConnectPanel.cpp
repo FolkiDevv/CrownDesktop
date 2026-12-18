@@ -13,6 +13,7 @@
 #include "src/crown/ui/NavRail.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/Card.h"
 #include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Icons.h"
 

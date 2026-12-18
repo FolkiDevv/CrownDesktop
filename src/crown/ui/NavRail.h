@@ -40,6 +40,7 @@ namespace Crown::Ui {
 
     private:
         void refreshPlan();
+        void updateStatusVisibility();
         PlanButton *m_plan;
         QVBoxLayout *m_layout;
         QList<NavItem *> m_sections;

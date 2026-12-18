@@ -207,11 +207,13 @@ namespace Crown::Ui {
         m_layout->addWidget(m_status);
         m_plan = new PlanButton(this);
         m_layout->addWidget(m_plan);
-        m_plan->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(m_plan, &QWidget::customContextMenuRequested, m_plan, &Pressable::clicked);
-        connect(m_plan, &Pressable::clicked, this, [this] {
+        // The entire plan is a menu button, including keyboard activation and right-click.
+        const auto openPlanMenu = [this] {
             if (m_plan->groupId >= 0) emit subscriptionRequested(m_plan->groupId, m_plan);
-        });
+        };
+        m_plan->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_plan, &Pressable::clicked, this, openPlanMenu);
+        connect(m_plan, &QWidget::customContextMenuRequested, this, openPlanMenu);
         auto *events = Engine::EngineEvents::instance();
         connect(events, &Engine::EngineEvents::groupsChanged, this, &NavRail::refreshPlan);
         connect(events, &Engine::EngineEvents::subscriptionFinished, this, &NavRail::refreshPlan);
@@ -267,7 +269,11 @@ namespace Crown::Ui {
         m_dot->update();
         m_statusText->setText(text);
         m_status->setToolTip(text);
-        m_status->setVisible(m_plan->isHidden() && !text.isEmpty());
+        updateStatusVisibility();
+    }
+
+    void NavRail::updateStatusVisibility() {
+        m_status->setVisible(m_plan->isHidden() && !m_statusText->text().isEmpty());
     }
 
     void NavRail::refreshPlan() {
@@ -291,7 +297,7 @@ namespace Crown::Ui {
         } else {
             m_plan->setPlan(-1, {}, {}, -1);
         }
-        m_status->setVisible(!plan && !m_statusText->text().isEmpty());
+        updateStatusVisibility();
     }
 
     QSize NavRail::sizeHint() const {

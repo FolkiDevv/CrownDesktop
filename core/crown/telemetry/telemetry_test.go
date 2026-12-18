@@ -326,6 +326,21 @@ func TestExportStateWaitsForAChange(t *testing.T) {
 	}
 }
 
+func TestSidebarOwnershipLookupLeavesTelemetryOff(t *testing.T) {
+	for _, configured := range []bool{false, true} {
+		tm, _ := testTelemetry(configured)
+		if own := tm.IsOwn([]string{foreign, own1}); len(own) != 2 || own[0] || !own[1] {
+			t.Fatalf("configured=%v: unexpected ownership %v", configured, own)
+		}
+		if tm.Enabled() || len(tm.Pairs()) != 0 || tm.Status().PendingEvents != 0 {
+			t.Fatalf("configured=%v: lookup changed telemetry state", configured)
+		}
+		if !configured && (reconcile(tm, foreign, own1) != NoChange || tm.Enabled()) {
+			t.Fatal("reporting mixed subscriptions without a backend enabled telemetry")
+		}
+	}
+}
+
 func TestWithoutAnAddressTheStateIsEmptyAndIsOwnStillAnswers(t *testing.T) {
 	tm, _ := testTelemetry(false)
 	if err := tm.RestoreState([]byte("anything")); err != nil {
