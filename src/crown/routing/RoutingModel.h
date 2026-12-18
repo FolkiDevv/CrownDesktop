@@ -99,6 +99,9 @@ namespace Crown::Routing {
     // отдельности») or the group has none.
     std::optional<Direction> GroupDirection(const ServiceList &list, const QString &groupId, const Choices &choices);
 
+    // Mode tab: collapse a whole group only if all its services apply in the same direction.
+    QStringList ServiceSummary(const ServiceList &list, const Choices &choices, const QStringList &unavailable, Direction direction);
+
     // A rule of «Свои правила»: a program by the path of its file, or a site with its subdomains.
     struct OwnRule {
         enum class Kind {

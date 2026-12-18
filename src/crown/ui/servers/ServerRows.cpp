@@ -475,13 +475,14 @@ namespace Crown::Ui {
         top->setSpacing(4);
         auto *texts = new QVBoxLayout;
         texts->setSpacing(1);
-        auto *title = MakeText(name, TextRole::Title, this);
+        auto *title = MakeText(BreakableText(name, 10), TextRole::Title, this);
         title->setTextFormat(Qt::PlainText);
         texts->addWidget(title);
         texts->addWidget(MakeText(counts, TextRole::Sub, this));
         top->addLayout(texts, 1);
         m_refresh = new IconButton(QStringLiteral("refresh"), tr("Update the subscription"), IconButton::Style::Standard, this);
         m_more = new IconButton(QStringLiteral("more"), tr("Manage the subscription"), IconButton::Style::Standard, this);
+        m_more->setAccessibleName(tr("Manage subscription: %1").arg(name));
         top->addWidget(m_refresh, 0, Qt::AlignVCenter);
         top->addWidget(m_more, 0, Qt::AlignVCenter);
         column->addLayout(top);

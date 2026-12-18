@@ -23,6 +23,8 @@ namespace Crown::Ui::ConnectionMethod {
     Method FromKey(const QString &value);
 
     Method Current();
+    // Actual system mode, falling back to the choice while TUN permission is pending.
+    Method Effective();
 
     // Once, when the settings page is built: applies the choice to Throne and follows the core's restarts.
     void Install();

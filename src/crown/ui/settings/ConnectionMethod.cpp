@@ -294,6 +294,13 @@ namespace Crown::Ui::ConnectionMethod {
         return FromKey(CrownSettings::instance()->stringValue(Key, KeyOf(Method::Tun)));
     }
 
+    Method Effective() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->spmode_vpn) return Method::Tun;
+        if (settings->spmode_system_proxy) return Method::SystemProxy;
+        return Current();
+    }
+
     bool ServiceAvailable() {
         if (crownMethodConnection()->tunPrivileged()) return true;
 #ifdef Q_OS_WIN

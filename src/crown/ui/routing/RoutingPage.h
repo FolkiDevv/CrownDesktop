@@ -19,7 +19,7 @@ namespace Crown::Ui {
     class TrafficModeOption;
 
     // «Маршрутизация» (#164, the mockup's routingHTML, ADR 0007), the fourth section of the navigation:
-    // - «Режим трафика»: «Авто», «Умный», «Белые списки» as radio rows (TrafficModes::select);
+    // - «Режим трафика»: «Интеллектуальный», «Стандартный», «Белые списки» as radio rows (TrafficModes::select);
     // - «Сервисы»: Routing::RoutingSettings::services() with a «Напрямую» / «Через VPN» switch each; a group opens to its
     //   services, and its own switch moves all of them («настроены по отдельности» while they differ);
     // - «Свои правила»: «Добавить программу», «Добавить сайт» (RoutingDialogs), the lists «Напрямую» and «Через VPN», a
@@ -33,6 +33,13 @@ namespace Crown::Ui {
 
     public:
         explicit RoutingPage(QWidget *parent = nullptr);
+        struct RuleCounts {
+            int direct = 0;
+            int vpn = 0;
+            int missing = 0;
+        };
+        static RuleCounts ruleCounts();
+        static bool rulesPaused();
         enum class Tab { Mode, Services, OwnRules };
         void openTab(Tab tab) { selectTab(static_cast<int>(tab)); }
 
@@ -61,6 +68,7 @@ namespace Crown::Ui {
             QWidget *badge = nullptr;
         };
 
+        void refreshSummary();
         void refreshModes();
         void refreshNotice();
         void rebuildServices();
@@ -74,6 +82,11 @@ namespace Crown::Ui {
         QWidget *ownRuleRow(const Routing::OwnRule &rule, QWidget *parent);
 
         QList<TrafficModeOption *> m_modes;
+        QLabel *m_summaryHeading;
+        SettingsRow *m_scope;
+        SettingsRow *m_vpn;
+        SettingsRow *m_direct;
+        SettingsRow *m_ruleSummary;
         QWidget *m_noticeSlot;
         QLabel *m_noticeText;
         QWidget *m_rules;

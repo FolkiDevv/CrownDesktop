@@ -38,7 +38,7 @@ namespace {
     const QString kCrownModeWhitelist = QStringLiteral("whitelist");
 
     QString crownSmartRouteName() {
-        return QCoreApplication::translate("Crown::TrafficModes", "Crown · Smart");
+        return QCoreApplication::translate("Crown::TrafficModes", "Crown · Standard");
     }
 
     QString crownWhitelistRouteName() {
@@ -135,7 +135,7 @@ namespace {
         const auto desired = crownSmartTemplate(&error, &note);
         if (desired == nullptr) {
             qWarning() << "crown traffic modes: the smart routing profile does not parse:" << error;
-            return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of the smart mode is damaged.")};
+            return {-1, false, QCoreApplication::translate("Crown::TrafficModes", "The routing profile of Standard mode is damaged.")};
         }
         const auto ensured = Crown::ManagedRoutes::Ensure(Crown::TrafficModes::SmartRouteKey, *desired);
         if (ensured.id >= 0) Crown::CrownSettings::instance()->setValue(kCrownSmartTemplateKey, crownSmartDigest(*desired));
@@ -317,8 +317,8 @@ namespace Crown {
 
     QString TrafficModes::title(Mode mode) {
         switch (mode) {
-            case Mode::Auto: return tr("Auto");
-            case Mode::Smart: return tr("Smart");
+            case Mode::Auto: return tr("Intelligence");
+            case Mode::Smart: return tr("Standard");
             case Mode::Whitelist: return tr("Whitelists");
             case Mode::Custom: return tr("Own rules");
         }
@@ -327,7 +327,7 @@ namespace Crown {
 
     QString TrafficModes::description(Mode mode) {
         switch (mode) {
-            case Mode::Auto: return tr("«Smart» on an ordinary network, «Whitelists» where they are found. Switches by itself.");
+            case Mode::Auto: return tr("«Standard» on an ordinary network, «Whitelists» where they are found. Switches by itself.");
             case Mode::Smart: return tr("Russian sites go direct, the rest through the VPN.");
             case Mode::Whitelist: return tr("Everything through the VPN except the local network. For networks where only allowed sites open.");
             case Mode::Custom: return tr("Your own rules from the classic interface are in effect now. Choose a mode to go back to it.");

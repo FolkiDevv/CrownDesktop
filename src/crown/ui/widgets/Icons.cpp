@@ -12,6 +12,8 @@ namespace {
     // Copied verbatim from the mockup's table P (docs/design/desktop-mockup/index.html).
     const QHash<QString, QString> &crownIconMarkup() {
         static const QHash<QString, QString> markup{
+            {"shield", R"(<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/>)"},
+            {"time", R"(<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>)"},
             {"home", R"(<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>)"},
             {"globe", R"(<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>)"},
             {"sliders", R"(<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>)"},

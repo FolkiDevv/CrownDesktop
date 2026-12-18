@@ -194,6 +194,31 @@ namespace Crown::Routing {
         return choices.value(service.id, service.defaultDirection);
     }
 
+    QStringList ServiceSummary(const ServiceList &list, const Choices &choices, const QStringList &unavailable, Direction direction) {
+        QStringList names, fixed;
+        QSet<QString> collapsed;
+        for (const auto &group : list.groups) {
+            if (GroupDirection(list, group.id, choices) != direction) continue;
+            const auto ids = list.servicesOf(group.id);
+            if (std::any_of(ids.begin(), ids.end(), [&](const QString &id) { return unavailable.contains(id); })) continue;
+            collapsed.insert(group.id);
+            names << group.title;
+        }
+        for (const auto &service : list.services) {
+            if (unavailable.contains(service.id)) continue;
+            if (!collapsed.contains(service.group) && DirectionOf(service, choices) == direction) {
+                names << (service.id == QLatin1String("twitch")
+                              ? QCoreApplication::translate("Crown::Routing", "Twitch video") : service.title);
+            }
+            if (std::any_of(service.rules.begin(), service.rules.end(), [direction](const ServiceRule &rule) {
+                    return rule.fixed == direction;
+                })) {
+                fixed << QCoreApplication::translate("Crown::Routing", "%1 service addresses").arg(service.title);
+            }
+        }
+        return names + fixed;
+    }
+
     std::optional<Direction> GroupDirection(const ServiceList &list, const QString &groupId, const Choices &choices) {
         std::optional<Direction> shared;
         for (const auto &id : list.servicesOf(groupId)) {

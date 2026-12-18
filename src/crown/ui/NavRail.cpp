@@ -1,7 +1,17 @@
 #include "src/crown/ui/NavRail.h"
 
 #include <QHBoxLayout>
+#include <memory>
+
+#include "include/database/DatabaseManager.h"
+#include "include/database/GroupsRepo.h"
+#include "include/database/entities/Group.h"
+#include "include/engine/EngineEvents.h"
+#include "src/crown/managed/ManagedProfiles.h"
+#include "src/crown/subscriptions/SubscriptionTexts.h"
+#include "src/crown/telemetry/TelemetryClient.h"
 #include <QLabel>
+#include <QTextDocument>
 #include <QPainter>
 #include <QVBoxLayout>
 
@@ -37,6 +47,74 @@ namespace {
 }
 
 namespace Crown::Ui {
+
+    class PlanButton : public Pressable {
+    public:
+        explicit PlanButton(QWidget *parent) : Pressable(parent) {
+            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        }
+
+        void setPlan(int id, const QString &name, const QString &traffic, double share) {
+            groupId = id;
+            m_name = name.simplified();
+            m_traffic = traffic;
+            m_share = share;
+            const auto description = m_name + QStringLiteral(" · ") + m_traffic;
+            setAccessibleName(description);
+            setToolTip(Qt::convertFromPlainText(description, Qt::WhiteSpaceNormal));
+            setVisible(id >= 0);
+            update();
+        }
+
+        void setCompact(bool compact) {
+            m_compact = compact;
+            updateGeometry();
+            update();
+        }
+
+        QSize sizeHint() const override { return {40, m_compact ? 42 : 74}; }
+        int groupId = -1;
+
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            const auto &c = Colors();
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(QPen(c.outlineVariant, 1));
+            p.setBrush(isHovered() || isPressed() ? c.containerHigh : c.surface);
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+            Icons::Paint(p, m_compact ? QRectF((width() - 18) / 2, 10, 18, 18) : QRectF(width() - 27, 8, 18, 18),
+                         QStringLiteral("more"), c.onSurface);
+            if (m_share >= 0) {
+                const QRectF bar(10, m_compact ? 30 : 34, width() - 20, 4);
+                p.setPen(Qt::NoPen);
+                p.setBrush(c.containerHighest);
+                p.drawRoundedRect(bar, 2, 2);
+                p.setBrush(c.primary);
+                p.drawRoundedRect(QRectF(bar.topLeft(), QSizeF(bar.width() * m_share, 4)), 2, 2);
+            }
+            if (!m_compact) {
+                QFont f = font();
+                f.setPixelSize(14);
+                f.setWeight(QFont::DemiBold);
+                p.setFont(f);
+                p.setPen(c.onSurface);
+                p.drawText(QRect(10, 5, width() - 40, 24), Qt::AlignVCenter,
+                           p.fontMetrics().elidedText(m_name, Qt::ElideRight, width() - 40));
+                f.setPixelSize(12);
+                f.setWeight(QFont::Normal);
+                p.setFont(f);
+                p.setPen(c.onSurfaceVariant);
+                p.drawText(QRect(10, 40, width() - 20, 30), Qt::AlignVCenter | Qt::TextWordWrap, m_traffic);
+            }
+            paintFocusRing(p, rect(), 8);
+        }
+
+    private:
+        bool m_compact = false;
+        QString m_name, m_traffic;
+        double m_share = -1;
+    };
 
     class NavItem : public Pressable {
     public:
@@ -127,6 +205,20 @@ namespace Crown::Ui {
         m_status->hide();
         m_layout->addStretch(1);
         m_layout->addWidget(m_status);
+        m_plan = new PlanButton(this);
+        m_layout->addWidget(m_plan);
+        m_plan->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_plan, &QWidget::customContextMenuRequested, m_plan, &Pressable::clicked);
+        connect(m_plan, &Pressable::clicked, this, [this] {
+            if (m_plan->groupId >= 0) emit subscriptionRequested(m_plan->groupId, m_plan);
+        });
+        auto *events = Engine::EngineEvents::instance();
+        connect(events, &Engine::EngineEvents::groupsChanged, this, &NavRail::refreshPlan);
+        connect(events, &Engine::EngineEvents::subscriptionFinished, this, &NavRail::refreshPlan);
+        connect(events, &Engine::EngineEvents::subscriptionGroupChanged, this, &NavRail::refreshPlan);
+        connect(Telemetry::TelemetryClient::instance(), &Telemetry::TelemetryClient::ownSubscriptionsChanged,
+                this, &NavRail::refreshPlan);
+        refreshPlan();
         m_repair = new NavItem(QStringLiteral("wrench"), tr("Repair"), false, this);
         m_layout->addWidget(m_repair);
         connect(m_repair, &Pressable::clicked, this, &NavRail::repairRequested);
@@ -145,7 +237,8 @@ namespace Crown::Ui {
         // The Add page occupies index zero in SimpleWindow, but its action is never selected.
         const int index = int(m_sections.size());
         QWidget::setTabOrder(item, m_add);
-        QWidget::setTabOrder(m_add, m_repair);
+        QWidget::setTabOrder(m_add, m_plan);
+        QWidget::setTabOrder(m_plan, m_repair);
         connect(item, &Pressable::clicked, this, [this, index] { emit currentChanged(index); });
         item->setCompact(m_compact);
         return index;
@@ -161,6 +254,7 @@ namespace Crown::Ui {
         if (compact) m_layout->setContentsMargins(6, 12, 6, 12);
         else m_layout->setContentsMargins(12, 14, 12, 14);
         for (auto *item : m_sections) item->setCompact(compact);
+        m_plan->setCompact(compact);
         m_add->setCompact(compact);
         m_repair->setCompact(compact);
         m_statusText->setVisible(!compact);
@@ -173,7 +267,30 @@ namespace Crown::Ui {
         m_dot->update();
         m_statusText->setText(text);
         m_status->setToolTip(text);
-        m_status->setVisible(!text.isEmpty());
+        m_status->setVisible(m_plan->isHidden() && !text.isEmpty());
+    }
+
+    void NavRail::refreshPlan() {
+        const auto &repo = Configs::dataManager->groupsRepo;
+        const int service = Managed::ServiceGroupId();
+        std::shared_ptr<Configs::Group> plan;
+        for (const int id : repo->GetGroupsTabOrder()) {
+            const auto group = repo->GetGroup(id);
+            if (!group || id == service || group->archive || group->url.trimmed().isEmpty()) continue;
+            if (!plan) plan = group;
+            if (Telemetry::TelemetryClient::instance()->isOwnSubscription(group->url.trimmed())) {
+                plan = group;
+                break;
+            }
+        }
+        if (plan) {
+            const auto traffic = Subscriptions::Texts::Traffic(plan->sub_info);
+            m_plan->setPlan(plan->id, plan->name.isEmpty() ? tr("Subscription") : plan->name,
+                            traffic.isEmpty() ? tr("Quota not reported") : traffic, Subscriptions::Texts::LeftShare(plan->sub_info));
+        } else {
+            m_plan->setPlan(-1, {}, {}, -1);
+        }
+        m_status->setVisible(!plan && !m_statusText->text().isEmpty());
     }
 
     QSize NavRail::sizeHint() const {

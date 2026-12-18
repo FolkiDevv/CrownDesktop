@@ -15,6 +15,8 @@ namespace Crown::Ui {
         struct Item {
             QString text;
             std::function<void()> action;
+            bool separate = false;
+            bool enabled = true;
         };
 
         // Opens under anchor's bottom right corner; each action runs after the menu closed.

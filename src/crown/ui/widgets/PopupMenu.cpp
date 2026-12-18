@@ -1,6 +1,7 @@
 #include "src/crown/ui/widgets/PopupMenu.h"
 
 #include <QMenu>
+#include <QScreen>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -21,13 +22,16 @@ namespace Crown::Ui::PopupMenu {
         menu->setStyleSheet(QStringLiteral(R"(
 QMenu { background: %1; border: 1px solid %2; border-radius: 12px; padding: 6px 0; }
 QMenu::item { color: %3; font-size: 14px; padding: 9px 22px 9px 16px; background: transparent; }
+QMenu::separator { height: 1px; margin: 4px 10px; background: %2; }
 QMenu::item:selected { background: %4; }
 QMenu::item:disabled { color: %5; }
 )")
                                 .arg(c.containerHigh.name(), c.outlineVariant.name(), c.onSurface.name(), c.containerHighest.name(),
                                      c.onSurfaceVariant.name()));
         for (const auto &item : items) {
+            if (item.separate) menu->addSeparator();
             auto *action = menu->addAction(item.text);
+            action->setEnabled(item.enabled);
             const auto run = item.action;
             QObject::connect(action, &QAction::triggered, host, [run, host] {
                 // After the menu closed, so a dialog the action opens takes the focus.
@@ -35,7 +39,12 @@ QMenu::item:disabled { color: %5; }
             });
         }
         const QPoint below = anchor->mapToGlobal(QPoint(anchor->width(), anchor->height()));
-        menu->popup(QPoint(below.x() - menu->sizeHint().width(), below.y()));
+        const auto area = anchor->screen()->availableGeometry();
+        const auto size = menu->sizeHint();
+        const int rightAligned = below.x() - size.width();
+        const int x = rightAligned < area.left() ? below.x() - anchor->width() : rightAligned;
+        const int y = below.y() + size.height() > area.bottom() ? below.y() - anchor->height() - size.height() : below.y();
+        menu->popup(QPoint(x, y));
     }
 
 }

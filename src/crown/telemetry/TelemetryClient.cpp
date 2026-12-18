@@ -281,6 +281,11 @@ namespace Crown::Telemetry {
                 ownModel = true;
             }
         }
+        QMetaObject::invokeMethod(this, [this, gen, ownUrls] {
+            if (!current(gen) || m_displayOwnUrls == ownUrls) return;
+            m_displayOwnUrls = ownUrls;
+            emit ownSubscriptionsChanged();
+        }, Qt::QueuedConnection);
         request.app_version = QStringLiteral(NKR_VERSION).trimmed().toStdString();
         request.os_version = crownTelemetryOsVersion().toStdString();
         request.model = model.toStdString();

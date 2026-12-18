@@ -5,11 +5,11 @@
 #include <QResizeEvent>
 #include <QVBoxLayout>
 
-#include "include/database/DatabaseManager.h"
-#include "include/database/SettingsRepo.h"
 #include "include/engine/EngineEvents.h"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/connection/ConnectionModel.h"
+#include "src/crown/modes/AutoMode.h"
+#include "src/crown/modes/TrafficModes.h"
 #include "src/crown/routing/RoutingSettings.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/pages/SettingsPage.h"
@@ -29,15 +29,6 @@
 #include "src/crown/ui/widgets/Pressable.h"
 
 namespace {
-
-    // Throne's mode as it is, and the choice when neither is on: «Только прокси» (#165), or TUN not applied yet (no rights so
-    // far: the next connect asks).
-    Crown::Ui::ConnectionMethod::Method crownHomeMethod() {
-        const auto &settings = Configs::dataManager->settingsRepo;
-        if (settings->spmode_vpn) return Crown::Ui::ConnectionMethod::Method::Tun;
-        if (settings->spmode_system_proxy) return Crown::Ui::ConnectionMethod::Method::SystemProxy;
-        return Crown::Ui::ConnectionMethod::Current();
-    }
 
     // Quick access switches to a single column when the two shortcuts no longer fit.
     class CrownShortcuts : public QWidget {
@@ -109,13 +100,7 @@ namespace Crown::Ui {
         m_method = new Card(m_cards);
         parameters->addWidget(m_method);
         parameters->addWidget(m_modeCard);
-        connect(m_method, &Card::clicked, this, [this] {
-            if (crownHomeMethod() == ConnectionMethod::Method::ProxyOnly && !ProxyAddressRow::CurrentAddress().isEmpty()) {
-                showProxyMenu(m_method);
-            } else {
-                openMethodSettings();
-            }
-        });
+        connect(m_method, &Card::clicked, this, &HomePage::openMethodSettings);
         column->addWidget(m_connect);
         column->addWidget(m_problem);
         column->addWidget(m_whitelistZone);
@@ -139,6 +124,9 @@ namespace Crown::Ui {
             }
         });
         connect(Routing::RoutingSettings::instance(), &Routing::RoutingSettings::ownRulesChanged, this, &HomePage::refreshRules);
+        connect(TrafficModes::instance(), &TrafficModes::changed, this, &HomePage::refreshRules);
+        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &HomePage::refreshRules);
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &HomePage::refreshRules);
         connect(ConnectionModel::instance(), &ConnectionModel::targetChanged, this, &HomePage::refreshMethod);
         connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &HomePage::refreshMethod);
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &HomePage::refreshMethod);
@@ -201,9 +189,14 @@ namespace Crown::Ui {
     }
 
     void HomePage::refreshRules() {
-        const auto count = Routing::RoutingSettings::instance()->ownRules().size();
-        m_rules->setContent(QStringLiteral("sliders"), {}, tr("Own rules"),
-                            count ? tr("Rules: %1").arg(count) : tr("Add a program or a site"));
+        const auto rules = RoutingPage::ruleCounts();
+        const auto ready = rules.direct + rules.vpn;
+        const auto total = ready + rules.missing;
+        const bool live = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
+        const auto detail = RoutingPage::rulesPaused() ? tr("Paused")
+                          : !total ? tr("Add a program or a site")
+                          : live ? tr("%1 of %2 active").arg(ready).arg(total) : tr("%1 of %2 ready").arg(ready).arg(total);
+        m_rules->setContent(QStringLiteral("sliders"), {}, tr("Own rules"), detail);
     }
 
     void HomePage::refreshMethod() {
@@ -216,16 +209,17 @@ namespace Crown::Ui {
         m_proxy->setContent(QStringLiteral("link"), {}, tr("Local proxy"), address.isEmpty() ? tr("Port turned off") : address);
         const auto label = tr("Connection method");
         m_method->setToolTip(label);
-        switch (crownHomeMethod()) {
+        switch (ConnectionMethod::Effective()) {
             case ConnectionMethod::Method::Tun:
-                m_method->setContent(QStringLiteral("monitor"), label, tr("Whole computer (TUN)"), tr("Rules for all programs"));
+                m_method->setContent(QStringLiteral("monitor"), label, tr("Whole computer · TUN"), tr("Rules for all programs"));
                 break;
             case ConnectionMethod::Method::SystemProxy:
                 m_method->setContent(QStringLiteral("globe"), label, tr("System proxy"), tr("Programs using the system proxy"));
                 break;
             case ConnectionMethod::Method::ProxyOnly:
                 m_method->setContent(address.isEmpty() ? QStringLiteral("warn") : QStringLiteral("plug"), label,
-                                     tr("Proxy only"), address.isEmpty() ? tr("Port turned off") : address);
+                                     address.isEmpty() ? tr("Proxy only") : tr("Proxy only · %1").arg(address),
+                                     address.isEmpty() ? tr("Port turned off") : tr("Only apps configured with this address"));
                 m_method->setToolTip(proxyTip);
                 break;
         }

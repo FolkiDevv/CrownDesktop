@@ -50,7 +50,12 @@ namespace Crown::Telemetry {
         // The running core process got its stored state and the device: the other telemetry calls may start.
         [[nodiscard]] bool isRestored() const;
 
+        // Main thread only. Reuse the core's ownership check for the sidebar.
+        bool isOwnSubscription(const QString &url) const { return m_displayOwnUrls.contains(url); }
+
     signals:
+        void ownSubscriptionsChanged();
+
         // Main thread: after the stored state and the device went to a new core process. Not for a core without
         // telemetry (a build before #96). A new core connection (CoreSupervisor::rpcConnected) makes it stale.
         void restored();
@@ -80,6 +85,7 @@ namespace Crown::Telemetry {
         [[nodiscard]] bool readState(QByteArray *state) const;
         [[nodiscard]] bool current(quint64 gen) const;
 
+        QSet<QString> m_displayOwnUrls;
         QString m_path;
         QPointer<QObject> m_window;
         QThreadPool *m_serial = nullptr;

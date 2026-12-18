@@ -190,6 +190,17 @@ private slots:
         QVERIFY(all.contains("Service: Steam (2)"));
     }
 
+    void summaryFollowsGroupsExceptionsAndAvailability() {
+        const auto list = sampleList();
+        QCOMPARE(ServiceSummary(list, {}, {}, Direction::Direct),
+                 QStringList({"Игры и лаунчеры", "Популярные игры", "Twitch video"}));
+        QCOMPARE(ServiceSummary(list, {}, {}, Direction::Vpn), QStringList({"Twitch service addresses"}));
+        const Choices choices{{"steam", Direction::Vpn}};
+        QCOMPARE(ServiceSummary(list, choices, {}, Direction::Vpn), QStringList({"Steam", "Twitch service addresses"}));
+        QCOMPARE(ServiceSummary(list, choices, {"twitch"}, Direction::Direct), QStringList({"Популярные игры", "Epic Games"}));
+        QCOMPARE(ServiceSummary(list, {}, {"epic", "twitch", "cs2"}, Direction::Direct), QStringList({"Steam"}));
+    }
+
     void groupSwitch() {
         const auto list = sampleList();
         QCOMPARE(GroupDirection(list, "launchers", {}), std::optional<Direction>(Direction::Direct));

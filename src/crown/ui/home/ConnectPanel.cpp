@@ -129,12 +129,19 @@ namespace Crown::Ui {
         identity->addWidget(m_subtitle);
         auto *rates = new FlowLayout(m_rates, 12);
         // FlowLayout wraps whole readings first. A single oversized reading can still wrap inside the label.
-        rates->addWidget(m_elapsed);
+        auto *duration = new QWidget(m_rates);
+        auto *clock = new QHBoxLayout(duration);
+        clock->setContentsMargins(0, 0, 0, 0);
+        clock->setSpacing(5);
+        clock->addWidget(new LineIcon(QStringLiteral("time"), 15, duration));
+        clock->addWidget(m_elapsed);
+        rates->addWidget(duration);
         rates->addWidget(m_down);
         rates->addWidget(m_up);
         identity->addWidget(m_rates);
         row->addLayout(identity, 1);
         row->addWidget(m_button, 0, Qt::AlignVCenter);
+        m_elapsed->setToolTip(tr("Connection time"));
         m_down->setToolTip(tr("Download"));
         m_up->setToolTip(tr("Upload"));
         connect(m_button, &ConnectButton::clicked, this, &ConnectPanel::onClicked);
@@ -144,6 +151,7 @@ namespace Crown::Ui {
 
         auto *model = ConnectionModel::instance();
         connect(model, &ConnectionModel::phaseChanged, this, &ConnectPanel::refresh);
+        connect(model, &ConnectionModel::problemChanged, this, &ConnectPanel::refresh);
         connect(model, &ConnectionModel::targetChanged, this, &ConnectPanel::refresh);
         connect(model, &ConnectionModel::ratesChanged, this, &ConnectPanel::refreshRates);
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &ConnectPanel::refresh);
@@ -192,10 +200,12 @@ namespace Crown::Ui {
         auto navTone = NavRail::StatusTone::Off;
         switch (phase) {
             case ConnectionModel::Phase::Off:
-                title = tr("VPN is off");
+                title = tr("Disconnected");
                 if (model->hasServers()) {
-                    subtitle = tr("Press the button to connect");
-                    action = tr("Connect");
+                    const bool lost = model->problem() == ConnectionModel::Problem::ConnectionLost;
+                    if (lost) title = tr("Connection lost");
+                    subtitle = tr("Traffic goes directly");
+                    action = lost ? tr("Retry") : tr("Connect");
                 } else {
                     subtitle = tr("Add a server to connect");
                     action = tr("Add");
@@ -211,8 +221,12 @@ namespace Crown::Ui {
                 break;
             }
             case ConnectionModel::Phase::Protected:
-                title = tr("Protected");
-                m_elapsed->setText(tr("Connected %1").arg(ConnectionModel::formatDuration(model->connectedMs())));
+                title = tr("Connected");
+                {
+                    const auto seconds = model->connectedMs() / 1000;
+                    m_elapsed->setText(QStringLiteral("%1:%2:%3").arg(seconds / 3600, 2, 10, QLatin1Char('0'))
+                                           .arg(seconds / 60 % 60, 2, 10, QLatin1Char('0')).arg(seconds % 60, 2, 10, QLatin1Char('0')));
+                }
                 action = tr("Disconnect");
                 look = ConnectButton::Look::On;
                 navTone = NavRail::StatusTone::On;
