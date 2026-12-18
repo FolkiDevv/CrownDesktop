@@ -61,9 +61,10 @@ What proves the issue depends on its kind:
 - `ui`: the built app in a test VM (`reference/TEST-VM.md`), never on the host (`COMMON.md` rules 5 and 6).
 - `system`: the app in a test VM (`reference/TEST-VM.md`). Take the VM lock only for the run itself.
 
-Run it through a subagent: `Agent` with `model: "sonnet"`, `effort: "high"`, and `LIVE-CHECK.md` from this folder as
-its brief. Give it the exact steps, what each step must show, the build path, the stand it needs
-(`reference/STANDS.md`), where to save evidence (`$CROWN_TMP/<N>/live/`), and a time limit. Its report goes to
+Run it through a subagent on Claude Opus 5.5, effort `medium` (Claude Code: `Agent` with `model: "opus"`,
+`effort: "medium"`; on another provider: `delegate_task` with that model), with `LIVE-CHECK.md` from this folder as
+its brief, and the `vm-testing` skill for the VM itself. Never start any subagent on Sonnet. Give it the exact steps,
+what each step must show, the build path, the stand it needs (`reference/STANDS.md`), where to save evidence (`$CROWN_TMP/<N>/live/`), and a time limit. Its report goes to
 `$RUN/issues/<N>/live-check.md`. A failure there is rework for you: find the cause, fix it, rebuild, and run the
 failed steps again plus one control run of the main scenario.
 

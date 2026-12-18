@@ -9,9 +9,9 @@ with the reason, never a PASS.
 
 ## Where it runs
 
-Only in a test VM, UI checks included: follow `reference/TEST-VM.md`. Never start `Crown.exe` or `ThroneCore.exe`
-on the host, and never click or capture the host desktop (owner's order). Take the lock (`vm-lock <issue>`) for
-  the run only, `vm-reset` first, `vm-unlock` at the end, on failure too (`trap`).
+Only in a test VM, UI checks included: follow the `vm-testing` skill and `reference/TEST-VM.md`. Never start
+`Crown.exe` or `ThroneCore.exe` on the host, and never click or capture the host desktop (owner's order). Take the
+lock (`vm-lock <issue>`) for the run only, `vm-reset` first, `vm-unlock` at the end, on failure too (`trap`).
 
 ## Stands
 
