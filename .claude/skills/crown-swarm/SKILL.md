@@ -23,8 +23,10 @@ list.
 |---|---|---|---|
 | Coordinator | this thread | | plans lanes, starts and wakes agents, watches PRs, merges what the executor may not |
 | Executor | `delegate_task`, `isolation: "worktree"` | Claude Opus 5.5, `high` | one issue: code, tests, build, live check, review, PR, babysit, merge |
-| Live check | the executor, `Agent` | Claude Sonnet 5.5, `high` | runs the app in a test VM, reports what it saw |
+| Live check | the executor, `Agent` | Claude Opus 5.5, `medium` | runs the app in a test VM, reports what it saw |
 | Reviewers | the executor, through the review skills | as the skills say | bugs and security of the diff |
+
+Never use Claude Sonnet 5.5 for any role, a subagent or a reviewer included.
 
 Call `orchestrator_capabilities` once and use the IDs and option names it lists. The user's answers in section 1
 win over this table.
