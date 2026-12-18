@@ -106,8 +106,11 @@ func (s *Sender) Runner(ctx context.Context, score int32, nickname string) (Runn
 		return RunnerBoard{}, ctx.Err()
 	}
 	defer func() { <-s.attempting }()
-	if !current() || s.mustWait(s.now()) {
+	if !current() {
 		return RunnerBoard{}, errRunnerOff
+	}
+	if s.mustWait(s.now()) {
+		return RunnerBoard{}, errRunnerUnavailable
 	}
 
 	body, err := json.Marshal(struct {

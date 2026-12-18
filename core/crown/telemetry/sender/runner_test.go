@@ -138,7 +138,7 @@ func TestRunnerRetryAfter(t *testing.T) {
 		e := newEnv(t)
 		e.b.answer("/v1/runner", reply{code: code, retryAfter: "60"})
 		for i := 0; i < 2; i++ {
-			if _, err := e.s.Runner(context.Background(), 0, ""); err == nil {
+			if _, err := e.s.Runner(context.Background(), 0, ""); !errors.Is(err, errRunnerUnavailable) {
 				t.Fatal(code, "expected a failure")
 			}
 		}
