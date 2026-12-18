@@ -24,11 +24,11 @@ Write notes and reports in English. Write text for people (commits, PR title and
    coordinator resumes you from `$RUN/issues/<N>/`. Each finished piece (a decision, a build result, a live-check
    report, the PR link) goes to a file or to git right away.
 3. **Wait actively.** A background build or `gh run watch` you start does not reliably wake a delegated thread: four
-   executors once slept 3.5 hours on finished builds. Run long commands in the foreground (Bash timeout up to
-   600000, repeated if needed), or wait with `t3_background_wait` on the task id, or a Monitor `until` loop. The
-   same goes for CI and the PR-Agent bot: waiting on them is part of your task (`reference/PR-GATE.md`). End a turn
-   only with the final status line, a question to the owner, or the time limit; never with "waiting for the build",
-   "waiting for CI" or "waiting for the bot".
+   executors once slept 3.5 hours on finished builds. Run long commands in the foreground (the shell tool's longest
+   timeout, in Claude Code 600000 ms, repeated if needed), or wait with `t3_background_wait` on the task id, or a
+   Monitor `until` loop. The same goes for CI and the PR-Agent bot: waiting on them is part of your task
+   (`reference/PR-GATE.md`). End a turn only with the final status line, a question to the owner, or the time limit;
+   never with "waiting for the build", "waiting for CI" or "waiting for the bot".
 4. **Time limit.** The task names one. When it runs out, write down what is done and what is left, and end the turn
    with that.
 5. **The host belongs to the owner.** Their VPN runs here: an installed Crown in `C:\Program Files\Crown` (with its
@@ -56,8 +56,8 @@ Write notes and reports in English. Write text for people (commits, PR title and
 11. **Ask the way the owner allowed.** The coordinator's task repeats the owner's answers: autonomy or not, fast mode,
     merge rights. With autonomy, decide forks yourself with the safest, simplest option that follows Crown Android,
     and list each decision in the PR and your report under "Decisions". Without it, ask in your own thread with
-    `AskUserQuestion`, context and your recommendation first. Something only the owner can provide (a secret, a key,
-    rights in another repository): make the work run without it and file an issue "для владельца".
+    your question tool (Claude Code: `AskUserQuestion`), context and your recommendation first. Something only the
+    owner can provide (a secret, a key, rights in another repository): make the work run without it and file an issue "для владельца".
 12. Do not fight a tool for more than 15 minutes over one problem. Write down what failed and go on, or return the
     question to the coordinator in your last message.
 

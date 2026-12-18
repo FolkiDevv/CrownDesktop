@@ -28,4 +28,8 @@ A release is a `dev → main` PR merged with a merge commit; `.github/workflows/
 
 ### Local build, live checks, merge gate
 
-Before a local build, a live check of the app, or merging a PR, read the matching file in `.claude/skills/crown-swarm/reference/`: `BUILD.md` (toolchain, `build-crown.sh`), `TEST-VM.md` (the app never runs on the host: every live check, UI included, runs in a test VM), `STANDS.md` (local test servers and subscriptions), `PR-GATE.md` (CI, the PR-Agent bot, review threads, rebase). The `crown-swarm` skill runs several issues with a swarm of agents.
+Before a local build, a live check of the app, or merging a PR, read the matching file in `.agents/skills/crown-swarm/reference/`: `BUILD.md` (toolchain, `build-crown.sh`), `TEST-VM.md` (the app never runs on the host: every live check, UI included, runs in a test VM), `STANDS.md` (local test servers and subscriptions), `PR-GATE.md` (CI, the PR-Agent bot, review threads, rebase). The `vm-testing` skill runs a VM session: lock, reset, deploy, evidence, release. The `crown-swarm` skill runs several issues with a swarm of agents.
+
+### Skills
+
+The skills live in `.agents/skills/<name>/` for every agent. `.claude/skills/<name>/SKILL.md` only points Claude Code there: edit the skill in `.agents/skills/`, and keep the stub's `name` and `description` equal to it.

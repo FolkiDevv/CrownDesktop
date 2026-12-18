@@ -3,4 +3,4 @@ core-patches/**/*.patch -text
 *.sh text eol=lf
 # The crown-swarm kit runs from Git Bash, PowerShell and inside the test VMs: shell wrappers without an extension
 # break on CRLF, so the whole kit keeps LF.
-.claude/skills/crown-swarm/kit/** text eol=lf
+.agents/skills/crown-swarm/kit/** text eol=lf
