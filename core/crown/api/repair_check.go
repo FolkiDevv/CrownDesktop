@@ -116,11 +116,11 @@ func RepairCheck(ctx context.Context, request *RepairCheckRequest) (*RepairStepR
 	if repair.OwnerOf(step) == repair.OwnerClient {
 		return &RepairStepResult{Step: string(step), Status: string(repair.Client)}, nil
 	}
-	result, err := runCoreStep(ctx, step, repairStep{generation: generation, inputs: inputs})
+	result, on, err := runCoreStep(ctx, step, repairStep{generation: generation, inputs: inputs})
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("crown repair: %s -> %s", step, describe(result))
+	log.Print(logLine(step, on, result))
 	return stepResultMessage(step, stamped(result, started)), nil
 }
 
@@ -131,12 +131,23 @@ func stamped(result repair.StepResult, started time.Time) repair.StepResult {
 	return result
 }
 
-// runCoreStep runs the core's check of step within its time limit. Only the cancellation of ctx is an error.
-func runCoreStep(ctx context.Context, step repair.Step, s repairStep) (repair.StepResult, error) {
+// logLine is the line of a step's result for the log; on names the physical network the check ran on (stepOn), empty
+// for a check that ran on none.
+func logLine(step repair.Step, on string, result repair.StepResult) string {
+	if on == "" {
+		return fmt.Sprintf("crown repair: %s -> %s", step, describe(result))
+	}
+	return fmt.Sprintf("crown repair: %s on %s -> %s", step, on, describe(result))
+}
+
+// runCoreStep runs the core's check of step within its time limit and returns its result and the physical network it
+// ran on (stepOn), empty when it ran on none or did not answer in time. Only the cancellation of ctx is an error.
+func runCoreStep(ctx context.Context, step repair.Step, s repairStep) (repair.StepResult, string, error) {
 	stepCtx, cancel := context.WithTimeout(ctx, repairTimeout(step))
 	defer cancel()
 	type outcome struct {
 		result repair.StepResult
+		on     string
 		err    error
 	}
 	// Buffered: a check that ignores its context and ends after the limit must not block forever.
@@ -147,8 +158,8 @@ func runCoreStep(ctx context.Context, step repair.Step, s repairStep) (repair.St
 				answer <- outcome{err: fmt.Errorf("panic: %v", p)}
 			}
 		}()
-		result, err := s.check(stepCtx, step)
-		answer <- outcome{result, err}
+		result, on, err := s.check(stepCtx, step)
+		answer <- outcome{result, on, err}
 	}()
 	var o outcome
 	select {
@@ -157,52 +168,71 @@ func runCoreStep(ctx context.Context, step repair.Step, s repairStep) (repair.St
 	}
 	switch {
 	case ctx.Err() != nil:
-		return repair.StepResult{}, ctx.Err()
+		return repair.StepResult{}, "", ctx.Err()
 	case errors.Is(stepCtx.Err(), context.DeadlineExceeded):
 		// Also a check that answered as its time ran out: what it found then is the timeout's doing.
-		return repair.NotChecked(repair.SkipTimedOut), nil
+		return repair.NotChecked(repair.SkipTimedOut), o.on, nil
 	case o.err != nil:
 		result := repair.NotChecked(repair.SkipError)
 		result.Note = o.err.Error()
-		return result, nil
+		return result, o.on, nil
 	default:
-		return o.result, nil
+		return o.result, o.on, nil
 	}
 }
 
-// check runs the core's step (S/repair/DeviceRepairChecks.kt).
-func (s repairStep) check(ctx context.Context, step repair.Step) (repair.StepResult, error) {
+// check runs the core's step (S/repair/DeviceRepairChecks.kt) and names the physical network it ran on (stepOn):
+// «Интернет без VPN», the time and the direct DNS run on one; the other steps on none.
+func (s repairStep) check(ctx context.Context, step repair.Step) (repair.StepResult, string, error) {
 	switch step {
 	case repair.Internet:
 		return s.internet(ctx)
 	case repair.Whitelists:
-		return s.whitelists(), nil
+		return s.whitelists(), "", nil
 	case repair.Clock:
-		return s.clock(ctx)
+		network := s.network()
+		result, err := s.clock(ctx, network)
+		return result, stepOn(network), err
 	case repair.DNSDirect:
-		return s.directDNS(ctx)
+		network := s.network()
+		result, err := s.directDNS(ctx, network)
+		return result, stepOn(network), err
 	case repair.DNSVPN:
-		return s.vpnDNS(ctx)
+		result, err := s.vpnDNS(ctx)
+		return result, "", err
 	case repair.RUDirect:
-		return s.russianSites(), nil
+		return s.russianSites(), "", nil
 	default:
-		return repair.StepResult{}, fmt.Errorf("repair: %q is no step of the core", step)
+		return repair.StepResult{}, "", fmt.Errorf("repair: %q is no step of the core", step)
 	}
+}
+
+// stepOn names network for the log line of a step (logLine): its interface, index and gateways where it tells them, as
+// prober.Physical does; "no physical network" for none.
+func stepOn(network prober.Network) string {
+	if network == nil {
+		return "no physical network"
+	}
+	if named, ok := network.(fmt.Stringer); ok {
+		return named.String()
+	}
+	return "a physical network"
 }
 
 // internet: «Интернет без VPN». Every address of the configuration through the physical network; its answers stay for
 // the rest of the run.
-func (s repairStep) internet(ctx context.Context) (repair.StepResult, error) {
+func (s repairStep) internet(ctx context.Context) (repair.StepResult, string, error) {
 	measured, err := repairNet.Internet(ctx, CheckConfig())
 	if err != nil {
-		return repair.StepResult{}, err
+		return repair.StepResult{}, "", err
 	}
+	on := stepOn(measured.Network)
 	if measured.Network == nil {
-		return repair.Failed(repair.FindingNoNetwork), nil
+		return repair.Failed(repair.FindingNoNetwork), on, nil
 	}
 	if ctx.Err() != nil {
 		// Cut short: the answers prove nothing and must not stay for the run.
-		return repair.StepResult{}, ctx.Err()
+		return repair.StepResult{}, on, ctx.Err()
 	}
 	probe := measured.Result
 	run.remember(s.generation, measured.Network, &probe)
@@ -214,7 +244,7 @@ func (s repairStep) internet(ctx context.Context) (repair.StepResult, error) {
 		result = repair.Failed(repair.FindingNothingAnswers)
 	}
 	result.Values = values
-	return result, nil
+	return result, on, nil
 }
 
 // whitelists: «Белые списки в сети», the answers of «Интернет без VPN» told apart by regime.Classify. An answer that
@@ -237,9 +267,8 @@ func (s repairStep) whitelists() repair.StepResult {
 
 // clock: «Время на устройстве». It needs a physical network, not a passed internet check: a clock far off breaks the
 // HTTPS of «Интернет без VPN», and netcheck still tells the time over HTTP. Without any physical network it is
-// skipped/no_internet, as in Kotlin.
-func (s repairStep) clock(ctx context.Context) (repair.StepResult, error) {
-	network := s.network()
+// skipped/no_internet, as in Kotlin. network is the run's (repairStep.network).
+func (s repairStep) clock(ctx context.Context, network prober.Network) (repair.StepResult, error) {
 	if network == nil {
 		return repair.NotChecked(repair.SkipNoInternet), nil
 	}
@@ -258,9 +287,8 @@ func (s repairStep) clock(ctx context.Context) (repair.StepResult, error) {
 	return result, nil
 }
 
-// directDNS: «DNS напрямую», the direct DNS server of the settings through the physical network.
-func (s repairStep) directDNS(ctx context.Context) (repair.StepResult, error) {
-	network := s.network()
+// directDNS: «DNS напрямую», the direct DNS server of the settings through network, the run's (repairStep.network).
+func (s repairStep) directDNS(ctx context.Context, network prober.Network) (repair.StepResult, error) {
 	if network == nil {
 		return repair.NotChecked(repair.SkipNoInternet), nil
 	}
