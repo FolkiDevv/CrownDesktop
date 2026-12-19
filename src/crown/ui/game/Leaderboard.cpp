@@ -158,6 +158,9 @@ namespace Crown::Ui::Runner {
     void Leaderboard::request(int score, const QString &newName) {
         const auto ticket = ranking.begin(score);
         if (ticket.expired()) return;
+        // The focused editor or Refresh button is about to disappear or be disabled.
+        // Keep keyboard navigation and Esc on the page, away from the sidebar.
+        if (isVisible()) back->setFocus();
         editor->hide();
         rename->parentWidget()->show();
         rename->hide();
@@ -207,15 +210,16 @@ namespace Crown::Ui::Runner {
         const int best = board.best.value_or(0);
         const auto dash = QStringLiteral("—");
         auto *summary = new ScoreRow(true, 0, body);
-        auto *stats = spreadRow(summary);
+        auto *stats = new QHBoxLayout(summary);
         stats->setContentsMargins(12, 12, 12, 12);
+        stats->setSpacing(10);
         auto add = [&](const QString &title, const QString &value) {
             auto *item = new QWidget(summary);
             auto *pair = new QVBoxLayout(item);
             pair->setContentsMargins(0, 0, 0, 0);
-            pair->addWidget(MakeText(title, TextRole::Sub, item));
+            pair->addWidget(MakeText(title, TextRole::Sub, item), 1);
             pair->addWidget(MakeText(BreakableText(value, 8), TextRole::Title, item));
-            stats->addWidget(item);
+            stats->addWidget(item, 1);
         };
         add(tr("Your rank"), rank ? locale.toString(qlonglong(rank)) : dash);
         add(tr("Your best"), best ? locale.toString(best) : dash);
