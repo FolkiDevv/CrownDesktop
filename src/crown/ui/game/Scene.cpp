@@ -1,8 +1,10 @@
 #include "Scene.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
 
 #include <QPainter>
 #include <QPainterPath>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <QtMath>
 
@@ -16,6 +18,10 @@ namespace Crown::Ui::Runner {
 
         void pixel(QPainter &p, double x, double y, int w, int h, const QColor &c) {
             p.fillRect(qRound(x), qRound(y), w, h, c);
+        }
+
+        QPoint flake(int i, int width, double time) {
+            return {qRound(std::fmod(i * 73 + time * 3, width)), 14 + qRound(std::fmod(i * 19 + time * 6, 26.))};
         }
 
         void polygon(QPainter &p, const QPolygonF &points, const QColor &c) {
@@ -32,7 +38,7 @@ namespace Crown::Ui::Runner {
             }
         }
 
-        void chalet(QPainter &p, double x, double y, double t) {
+        void chalet(QPainter &p, double x, double y) {
             pixel(p, x - 10, y - 12, 21, 12, "#603653");
             pixel(p, x - 9, y - 9, 11, 9, "#98485c");
             pixel(p, x + 6, y - 19, 3, 9, "#604263");
@@ -45,6 +51,9 @@ namespace Crown::Ui::Runner {
             pixel(p, x - 12, y - 11, 26, 2, ice);
             for (int wx : {-7, -2, 5}) pixel(p, x + wx, y - 7, 3, 4, "#ffcc7c");
             pixel(p, x - 1, y - 16, 3, 3, "#ffedab");
+        }
+
+        void smoke(QPainter &p, double x, double y, double t) {
             p.save();
             for (int k = 0; k < 4; k++) {
                 const double u = std::fmod(k * .25 + t * .34, 1.);
@@ -115,7 +124,7 @@ namespace Crown::Ui::Runner {
         pixel(p, x, y - r, 1, 2 * r + 1, c);
     }
 
-    void actor(QPainter &p, Face face, bool ski, double time, int step, double bank, double edge, bool lightBackdrop) {
+    static void drawActor(QPainter &p, Face face, bool ski, int pompom, int step, double bank, double edge, bool lightBackdrop) {
         static const QImage crown = art("crown"), hat = art("hat");
         p.save();
         if (ski) {
@@ -144,12 +153,11 @@ namespace Crown::Ui::Runner {
         if (ski) {
             pixel(p, 2, 16, 16, 1, "#ffb657");
             p.drawImage(0, -3, hat);
-            const double bob = std::sin(time * 22);
             if (lightBackdrop) {
                 pixel(p, 2, 3, 13, 1, ice);
-                pixel(p, -3, bob - 1, 6, 6, ice);
+                pixel(p, -3, pompom - 1, 6, 6, ice);
             }
-            pixel(p, -2, bob, 4, 4, frost);
+            pixel(p, -2, pompom, 4, 4, frost);
         }
         const QColor ink("#39182b"), rose("#d24a78");
         pixel(p, 5, 19, 3, 2 - step, rose);
@@ -179,6 +187,29 @@ namespace Crown::Ui::Runner {
             }
         }
         p.restore();
+    }
+
+    void actor(QPainter &p, Face face, bool ski, double time, int step, double bank, double edge, bool lightBackdrop) {
+        const int pompom = ski ? qRound(std::sin(time * 22)) : 0;
+        if (face == Face::Sleep && ski && !lightBackdrop && bank == .06 && edge == 1 && !step) {
+            // Only the pompom moves within the sleeping skier. Keep the breathing transform live.
+            static const auto frames = [] {
+                std::array<QImage, 3> images;
+                for (int y = -1; y <= 1; ++y) {
+                    auto &image = images[y + 1];
+                    image = QImage(40 * 4, 32 * 4, QImage::Format_ARGB32_Premultiplied);
+                    image.fill(Qt::transparent);
+                    QPainter sprite(&image);
+                    sprite.scale(4, 4);
+                    sprite.translate(20, 28);
+                    drawActor(sprite, Face::Sleep, true, y, 0, .06, 1, false);
+                }
+                return images;
+            }();
+            p.drawImage(QRect(-20, -28, 40, 32), frames[pompom + 1]);
+        } else {
+            drawActor(p, face, ski, pompom, step, bank, edge, lightBackdrop);
+        }
     }
 
     void Scene::castle(QPainter &p, int width) const {
@@ -223,10 +254,7 @@ namespace Crown::Ui::Runner {
         pixel(p, 0, 44, width, 1, distantWall);
         for (int x = 4; x < width; x += 29) sparkle(p, x, 6 + ((x - 4) * 17) % 19, top, x % 3 == 1 ? 1 : 0);
         if (!course) {
-            static const QImage gem = art("gem"), spikes = art("spikes");
-            if (width > 177)
-                for (int i = -1; i <= 1; ++i)
-                    p.drawImage(width / 4 + i * 12 - 3, 18 + i * i * 5 + qRound(std::sin(idleTime * 3 + i)), gem);
+            static const QImage spikes = art("spikes");
             if (width > 210) p.drawImage(qRound(width * .71), 33, spikes);
             return;
         }
@@ -248,17 +276,50 @@ namespace Crown::Ui::Runner {
             pixel(p, x, y, 1, 47 - y, dark ? "#34304b" : "#dacfe6");
         }
         for (int x = 3; x < width; x += 14) pine(p, x, 43, 9 + x * 7 % 11, dark ? "#47436a" : "#aa9fc3");
-        if (width > 205) chalet(p, width - 40, 41 + 2 * std::sin((width - 63) / 24.), idleTime);
+        if (width > 205) chalet(p, width - 40, 41 + 2 * std::sin((width - 63) / 24.));
         for (int x = 0; x < width; x++) {
             int y = qRound(39 + 2 * std::sin((x - 23) / 24.));
             pixel(p, x, y, 1, 47 - y, dark ? "#696898" : "#95b9de");
             pixel(p, x, y, 1, 3, frost);
         }
-        if (!reduced)
-            for (int i = 0; i < 20; i++)
-                pixel(p, std::fmod(i * 73 + idleTime * 3, width), 14 + std::fmod(i * 19 + idleTime * 6, 26.), 1, 1,
-                      dark ? ice : frost);
+    }
+
+    QRegion Scene::idleDamage(QRect field, bool winter, double previous, double now) {
+        if (field.isEmpty()) return {};
+        const int width = (field.width() + 1) / 2;
+        // Scene coordinates are doubled. Include the mascot's entire jump and butterfly path.
+        QRegion dirty(QRect(0, 0, 128, field.height()));
+        if (winter) {
+            if (width > 205) dirty += QRect(2 * (width - 42), 12, 24, 36); // chimney smoke
+            // Snow spans the field but only needs a repaint when a flake moves or wraps.
+            for (int i = 0; i < 20; ++i) {
+                if (flake(i, width, previous) != flake(i, width, now)) {
+                    dirty += QRect(0, 28, field.width(), 54);
+                    break;
+                }
+            }
+        } else if (width > 177) {
+            dirty += QRect(2 * (width / 4 - 16), 32, 68, 36); // bobbing gems
+        }
+        return dirty.translated(field.topLeft()) & field;
+    }
+
+    void Scene::idleDetails(QPainter &p, int width) const {
         static const QImage gem = art("gem");
+        if (!winter) {
+            if (width > 177)
+                for (int i = -1; i <= 1; ++i)
+                    p.drawImage(width / 4 + i * 12 - 3, 18 + i * i * 5 + qRound(std::sin(idleTime * 3 + i)), gem);
+            return;
+        }
+        if (width > 205) smoke(p, width - 40, 41 + 2 * std::sin((width - 63) / 24.), idleTime);
+        if (!reduced) {
+            QRect flakes[20];
+            for (int i = 0; i < 20; ++i) flakes[i] = QRect(flake(i, width, idleTime), QSize(1, 1));
+            p.setPen(Qt::NoPen);
+            p.setBrush(dark ? ice : frost);
+            p.drawRects(flakes, 20);
+        }
         if (width > 190)
             for (int i = 0; i < 3; i++) p.drawImage(46 + i * 11, i == 1 ? 22 : 26, gem);
     }
@@ -396,7 +457,10 @@ namespace Crown::Ui::Runner {
             }
             if (!layer) {
                 for (double x = 266 - std::fmod(shift, 650.); x < width + 46; x += 650)
-                    if (x > -46) chalet(p, x, rim(x), reduced ? 0 : c.time);
+                    if (x > -46) {
+                        chalet(p, x, rim(x));
+                        smoke(p, x, rim(x), reduced ? 0 : c.time);
+                    }
                 for (auto v : c.views) {
                     const double y = rim(v.x + 32) - 3;
                     pixel(p, v.x, y, 64, 3, "#a288a2");
@@ -522,20 +586,43 @@ namespace Crown::Ui::Runner {
         actor(p, c.over ? Face::Dizzy : c.airborne ? Face::Surprise : Face::Smile, true, c.time, 0, .07 - c.pitch * .6);
     }
 
-    void Scene::draw(QPainter &p, QSize size) const {
+    void Scene::draw(QPainter &p, QSize size, IdleBackdrop &backdrop) const {
         if (size.isEmpty()) return;
         p.save();
-        p.scale(2, 2);
         const int width = (size.width() + 1) / 2;
+        if (!course) {
+            // The season is fixed for the lifetime of the owning Game.
+            const qreal dpr = p.device()->devicePixelRatioF();
+            const QSize pixels(qCeil(size.width() * dpr), qCeil(size.height() * dpr));
+            auto &image = backdrop.image;
+            if (image.size() != pixels || image.devicePixelRatio() != dpr || backdrop.dark != dark) {
+                backdrop.dark = dark;
+                image = QImage(pixels, QImage::Format_RGB32);
+                image.setDevicePixelRatio(dpr);
+                image.fill(Colors().surface);
+                QPainter layer(&image);
+                QPainterPath clip;
+                clip.addRoundedRect(QRectF(QPointF(), size), 8, 8);
+                layer.setClipPath(clip);
+                layer.scale(2, 2);
+                if (!dark) layer.fillRect(0, 0, width, 47, QColor(LightSky));
+                if (winter)
+                    village(layer, width);
+                else
+                    castle(layer, width);
+            }
+            p.drawImage(0, 0, image);
+        }
+        p.scale(2, 2);
         if (winter && course)
             snow(p, width, size.height() * .5);
         else {
-            // Give pale pixels a sky behind them on light surfaces.
-            if (!dark) p.fillRect(0, 0, width, 47, QColor(LightSky));
-            if (winter)
-                village(p, width);
-            else
+            if (!course)
+                idleDetails(p, width);
+            else {
+                if (!dark) p.fillRect(0, 0, width, 47, QColor(LightSky));
                 castle(p, width);
+            }
             mascot(p, width);
             if (course && !reduced) {
                 p.translate(23, 40);

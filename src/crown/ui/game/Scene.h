@@ -15,15 +15,22 @@ namespace Crown::Ui::Runner {
                bool lightBackdrop = false);
     void sparkle(QPainter &p, double x, double y, QColor color, int r = 1);
 
+    struct IdleBackdrop {
+        QImage image;
+        bool dark = false;
+    };
+
     struct Scene {
         bool winter, dark, reduced, asleep, hover, intro;
         double idleTime, greeting;
         const Course *course;
-        void draw(QPainter &p, QSize size) const;
+        static QRegion idleDamage(QRect field, bool winter, double previous, double now);
+        void draw(QPainter &p, QSize size, IdleBackdrop &backdrop) const;
 
     private:
         void castle(QPainter &p, int width) const;
         void village(QPainter &p, int width) const;
+        void idleDetails(QPainter &p, int width) const;
         void mascot(QPainter &p, int width) const;
         void snow(QPainter &p, int width, double h) const;
         void mountains(QPainter &p, int width, double h) const;
