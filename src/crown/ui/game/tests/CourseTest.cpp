@@ -1,5 +1,6 @@
 #include "../Audio.h"
 #include "../Places.h"
+#include "../Ranking.h"
 
 #include <QFile>
 #include <QSemaphore>
@@ -11,6 +12,33 @@ using namespace Crown::Ui::Runner;
 class CourseTest : public QObject {
     Q_OBJECT
 private slots:
+    void ranking() {
+        Ranking state;
+        QVERIFY(state.begin(70).expired());
+        state.setEnabled(true);
+        const auto first = state.begin(12);
+        QVERIFY(!first.expired());
+        QVERIFY(state.begin(0).expired());
+        QVERIFY(state.begin(23).expired());
+        QVERIFY(state.begin(18).expired());
+        QCOMPARE(state.complete(), 23);
+        QVERIFY(!state.begin(23).expired());
+        QVERIFY(state.begin(41).expired());
+        state.setEnabled(false);
+        QVERIFY(first.expired());
+        QVERIFY(state.begin(100).expired());
+        state.setEnabled(true);
+        QVERIFY(first.expired());
+        QVERIFY(!state.begin(0).expired());
+        QCOMPARE(state.complete(), 0);
+    }
+
+    void nicknames() {
+        QVERIFY(validNickname(QStringLiteral("Ёж")));
+        QVERIFY(validNickname(QStringLiteral("Run_1234567890-я")));
+        for (auto bad : {"", "a", "12345678901234567", "A B", "A!", "Aa\n", "<b>"}) QVERIFY(!validNickname(bad));
+    }
+
     void samples() {
         QVERIFY(pitchSample({}, 1.).isEmpty());
         QVERIFY(pitchSample("abc", 1.).isEmpty());

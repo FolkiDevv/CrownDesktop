@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"regexp"
-	"slices"
 	"time"
 
 	"ThroneCore/crown/telemetry"
@@ -88,25 +87,21 @@ func (s *Sender) Runner(ctx context.Context, score int32, nickname string) (Runn
 	if score < 0 || score > MaxRunnerScore {
 		return RunnerBoard{}, errRunnerScore
 	}
-	if !s.t.Enabled() {
-		return RunnerBoard{}, errRunnerOff
-	}
-	pairs := s.t.Pairs()
+	pairs, consent := s.t.RunnerConsent()
 	if len(pairs) == 0 {
 		return RunnerBoard{}, errRunnerOff
 	}
-	// current: the consent the request was made under still holds (the same own subscriptions, telemetry on).
-	current := func() bool { return s.t.Enabled() && slices.Equal(pairs, s.t.Pairs()) }
-
 	ctx, cancel := context.WithTimeout(ctx, RunnerTimeout)
 	defer cancel()
 	select {
 	case s.attempting <- struct{}{}:
+	case <-consent.Done():
+		return RunnerBoard{}, errRunnerOff
 	case <-ctx.Done():
 		return RunnerBoard{}, ctx.Err()
 	}
 	defer func() { <-s.attempting }()
-	if !current() {
+	if consent.Err() != nil {
 		return RunnerBoard{}, errRunnerOff
 	}
 	if s.mustWait(s.now()) {
@@ -123,12 +118,25 @@ func (s *Sender) Runner(ctx context.Context, score int32, nickname string) (Runn
 		return RunnerBoard{}, err
 	}
 	compressed := gzipBytes(body)
-	a := attemptRun{s: s, ctx: ctx, paths: plan(s.currentRoutes())}
+	// Derive the transport context directly from consent so SetDevice cancels
+	// the request even during connection setup. Keep the caller's deadline too.
+	deadline, _ := ctx.Deadline() // WithTimeout above always sets one.
+	sendCtx, stopSend := context.WithDeadline(consent, deadline)
+	defer stopSend()
+	stop := context.AfterFunc(ctx, stopSend)
+	defer stop()
+	if err := ctx.Err(); err != nil {
+		return RunnerBoard{}, err
+	}
+	a := attemptRun{s: s, ctx: sendCtx, paths: plan(s.currentRoutes())}
 	answer, err := a.post(func(Path) request {
 		return request{endpoint: "/v1/runner", body: compressed, gzipped: true, maxBody: maxRunnerBytes}
 	})
 	if a.current != nil {
 		a.current.close()
+	}
+	if consent.Err() != nil {
+		return RunnerBoard{}, errRunnerOff
 	}
 	if err != nil {
 		return RunnerBoard{}, errRunnerUnavailable
@@ -138,9 +146,6 @@ func (s *Sender) Runner(ctx context.Context, score int32, nickname string) (Runn
 		s.holdOff(retryAfter(answer.RetryAfter))
 		log.Printf("telemetry: runner answered %d", answer.Code)
 		return RunnerBoard{}, errRunnerUnavailable
-	}
-	if !current() {
-		return RunnerBoard{}, errRunnerOff
 	}
 	return runnerBoardOf(answer)
 }

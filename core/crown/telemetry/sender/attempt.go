@@ -234,6 +234,9 @@ func (a *attemptRun) post(build func(Path) request) (Answer, error) {
 		return a.current.post(a.ctx, build(a.current.path))
 	}
 	for _, path := range a.paths {
+		if err := a.ctx.Err(); err != nil {
+			return Answer{}, err
+		}
 		// The routes of now: another VPN may have come up while the paths before this one failed.
 		opened := open(path, a.s.currentRoutes(), a.s.base(), a.s.rootCAs, a.s.now)
 		if opened == nil {

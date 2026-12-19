@@ -76,6 +76,9 @@ type Telemetry struct {
 	queue    queue
 	revision int64
 	changed  chan struct{}
+	// Lifetime of the current Runner identities. Never restored or used by the farewell.
+	runnerConsent context.Context
+	revokeRunner  context.CancelFunc
 	// restoreClosed: SetDevice came, or the state was restored: Restore is refused from then on.
 	restoreClosed bool
 	// restoring is held by RestoreState for the whole restore and by SetDevice, so the two never overlap: the RPC
@@ -203,6 +206,10 @@ func (t *Telemetry) setDevice(subs []Subscription, device Device) (bool, Transit
 		}
 		// One new revision for the whole change.
 		if pairsChanged || transition != NoChange {
+			if t.revokeRunner != nil {
+				t.revokeRunner()
+				t.runnerConsent, t.revokeRunner = nil, nil
+			}
 			t.bumpLocked()
 		}
 	}
@@ -239,6 +246,21 @@ func (t *Telemetry) Pairs() []Identity {
 	t.access.Lock()
 	defer t.access.Unlock()
 	return slices.Clone(t.sw.Pairs)
+}
+
+// RunnerConsent snapshots the pairs and their lifetime under the same lock.
+// Switching off and back on invalidates old requests even for identical pairs
+// and even within one millisecond. A farewell's retained pairs never qualify.
+func (t *Telemetry) RunnerConsent() ([]Identity, context.Context) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	if !t.enabledLocked() || len(t.sw.Pairs) == 0 {
+		return nil, nil
+	}
+	if t.runnerConsent == nil {
+		t.runnerConsent, t.revokeRunner = context.WithCancel(context.Background())
+	}
+	return slices.Clone(t.sw.Pairs), t.runnerConsent
 }
 
 // OnSince is the wall ms of the last switch-on, 0 for never.

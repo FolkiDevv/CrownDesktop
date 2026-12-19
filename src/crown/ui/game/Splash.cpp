@@ -44,6 +44,12 @@ namespace Crown::Ui::Runner {
 
         protected:
             bool eventFilter(QObject *watched, QEvent *event) override {
+                if (watched == parentWidget() &&
+                    (event->type() == QEvent::Hide ||
+                     (event->type() == QEvent::WindowStateChange && parentWidget()->isMinimized()))) {
+                    close();
+                    return false;
+                }
                 if (!isVisible()) return false;
                 if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
                     close();
@@ -174,14 +180,16 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::showIntro(QWidget *connectButton) {
-        if (!isVisible() || settings.value("introSeen", false).toBool()) return;
-        settings.setValue("introSeen", true);
-        if (reduced || course || covered) return;
         auto *host = window();
-        const QPoint from = connectButton && connectButton->window() == host
+        if (settings.value("introSeen", false).toBool()) return;
+        settings.setValue("introSeen", true);
+        if (!host->isVisible() || host->isMinimized() || reduced || course || covered) return;
+        const QPoint from = connectButton && connectButton->isVisible() && connectButton->window() == host
                                 ? connectButton->mapTo(host, QPoint(2, connectButton->height() - 4))
                                 : QPoint(host->width() - 90, 104);
-        const QPoint to = mapTo(host, track().topLeft() + QPoint(46, 80));
+        // A fresh profile opens on Welcome. A short window may also put the track below the fold.
+        const QPoint landing = mapTo(host, track().topLeft() + QPoint(46, 80));
+        const QPoint to = isVisible() && host->rect().contains(landing) ? landing : QPoint(host->width() * .32, host->height() * .86);
         intro = new Splash(host, from, to, holiday(launchDate));
         connect(this, &QObject::destroyed, intro, &QWidget::close);
         connect(intro, &QObject::destroyed, this, [this] {

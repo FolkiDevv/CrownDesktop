@@ -27,8 +27,8 @@ namespace Crown::Ui {
         m_column = new QVBoxLayout(column);
         m_column->setContentsMargins(0, 0, 0, 0);
         m_column->setSpacing(12);
-        if (placement == Placement::Centre) row->addStretch(0);
-        row->addWidget(column, 1, Qt::AlignTop);
+        if (placement != Placement::Left) row->addStretch(0);
+        row->addWidget(column, 1, placement == Placement::CentreFillHeight ? Qt::Alignment{} : Qt::AlignTop);
         row->addStretch(0);
 
         if (!title.isEmpty()) {
