@@ -48,8 +48,8 @@ env:
   OPENSSL_WINDOWS_URL: https://github.com/throneproj/env_windows_legacy/releases/download/latest/openssl_x64.7z
   OPENSSL_WINDOWS_SHA256: 0cc10ca8bd88a08f1f4275edf8c3f285c5988803e693d4dc8a12a85a9e544412
   # The rule-set list of the route settings, from a fixed commit of throneproj/routeprofiles (branch rule-set).
-  SRSLIST_URL: https://raw.githubusercontent.com/throneproj/routeprofiles/cf78eaac980a88ed279098ee869b5ff49fa487ed/srslist.h
-  SRSLIST_SHA256: a5be47374eb2c4e21bf31b705821c5451399a1de74e59f98ea503c4e8702edde
+  SRSLIST_URL: https://raw.githubusercontent.com/throneproj/routeprofiles/d0e6767cef4a140229de321ef1625b59ec52743b/srslist.h
+  SRSLIST_SHA256: 3e9c0b4b7e06383835aecd2f985d7c028f3d914f80ed641a97e3f4aef0a0f1a8
   # How long the app builds of a run stay downloadable.
   ARTIFACT_DAYS: 7
   # The version of the app and of the installer (inputs.version).
