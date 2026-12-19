@@ -488,7 +488,10 @@ namespace Engine {
                 if (gen == m_acceptedGen && m_state == CoreState::Connected && !exiting()) startPrivilegeProbe(gen, attempt + 1);
             });
         }
-        if (attempt > 0) return;
+        if (attempt > 0) {
+            if (ok) emit privilegeProbeRecovered();
+            return;
+        }
         // Before the emit: a start from a coreStarted slot would otherwise wait for a second coreStarted.
         m_probing = false;
         emitCoreStarted();

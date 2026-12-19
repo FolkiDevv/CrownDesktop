@@ -18,6 +18,7 @@
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/engine/services/BackupArchive.h"
 #include "include/engine/services/SettingsService.h"
+#include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
 #include "include/sys/AutoRun.hpp"
@@ -121,6 +122,7 @@ namespace Crown::Ui {
             if (key == ConnectionMethod::Key) refresh();
         });
         connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
+        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, tun, refresh);
         // The core opens the port with every method (#170).
         page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 

@@ -91,6 +91,8 @@ namespace Engine {
         void rpcConnected();
         // Main thread, once a verified core connected and answered the privilege probe; profileId < 0 when nothing should start.
         void coreStarted(int profileId);
+        // A retry filled the privilege cache after coreStarted, without starting the core again.
+        void privilegeProbeRecovered();
         // Main thread. The core kept exiting and is no longer restarted until a restart is requested.
         void coreGaveUp(const QString &reason);
         // Main thread, from listen().

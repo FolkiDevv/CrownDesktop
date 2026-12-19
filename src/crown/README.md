@@ -98,6 +98,7 @@
 | `src/sys/windows/MiniDump.cpp` | #102: фильтр исключений после дампа и `.txt` пишет запись `Crown::CrashRecord::WriteWindows` |
 | `src/global/Logger.cpp` | #102: на `qFatal` (Windows) — `Crown::CrashRecord::WriteFatal`: `qAbort` Qt там — fail-fast мимо фильтра; ротация `.txt` в `crashes` трогает только `Throne_*.txt` |
 | `src/engine/supervisor/CoreSupervisor.cpp` | #102: stderr ядра идёт ещё и в `Crown::Telemetry::Crashes::CoreCrashTail`; при выходе с паникой хвост сохраняется в `core-crash-<id>.txt` |
+| `include/engine/supervisor/CoreSupervisor.h`, `src/engine/supervisor/CoreSupervisor.cpp` | #242 При успешной повторной проверке прав ядра сигнал `privilegeProbeRecovered` обновляет описание TUN в настройках. Повторно запускать профиль не нужно. |
 | `src/stats/connectionLister/connectionLister.cpp` | #164: `update` отдаёт новые байты каждого соединения ещё и `Crown::Routing::VpnTraffic::Credit` (байты через VPN по программам для «Добавить программу») |
 | `src/engine/connection/StartCoordinator.cpp` | #95: после Start, принятого ядром, конфиг sing-box запоминается для отчёта «Починки» (`Crown::Repair::Report::NoteStartConfig`) |
 | `src/sys/macos/TrayIcon.mm` | #169: `setIcon` делает картинку template-изображением, если `QIcon::isMask()` (значок «выключен» трея Crown) |
