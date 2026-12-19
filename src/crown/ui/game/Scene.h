@@ -6,10 +6,13 @@
 class QPainter;
 
 namespace Crown::Ui::Runner {
+    inline constexpr char LightSky[] = "#a2b9dc";
+
     enum class Face { Smile, Blink, Wink, Sleep, Surprise, Dizzy };
 
     QImage landmark(int id);
-    void actor(QPainter &p, Face face, bool ski, double time, int step = 0, double bank = 0, double edge = 1);
+    void actor(QPainter &p, Face face, bool ski, double time, int step = 0, double bank = 0, double edge = 1,
+               bool lightBackdrop = false);
     void sparkle(QPainter &p, double x, double y, QColor color, int r = 1);
 
     struct Scene {
