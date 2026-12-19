@@ -43,6 +43,20 @@ namespace {
     // The OS version of TelemetrySetDeviceRequest: at most 64 bytes.
     constexpr qsizetype kCrownTelemetryMaxOsVersion = 64;
 
+    QStringList crownTelemetryUrls(QList<Subscription::RequestIdentity> *identities = nullptr) {
+        const auto &groups = Configs::dataManager->groupsRepo;
+        QStringList urls;
+        for (const int gid : groups->GetAllGroupIds()) {
+            const auto group = groups->GetGroup(gid);
+            if (group == nullptr) continue;
+            const QString url = group->url.trimmed();
+            if (url.isEmpty()) continue;
+            urls << url;
+            if (identities) identities->append(Subscription::ResolveIdentity(group.get()));
+        }
+        return urls;
+    }
+
     // The core answers so while its telemetry is not built in (#96 not merged).
     bool crownTelemetryNotReady(const QString &error) {
         return error.contains(QLatin1String("telemetry: not ready"));
@@ -83,8 +97,11 @@ namespace Crown::Telemetry {
         m_deviceTimer->setInterval(kCrownTelemetryDeviceDelayMs);
         connect(m_deviceTimer, &QTimer::timeout, this, [this] {
             const quint64 gen = m_gen.load();
-            if (m_restoredGen.load() != gen) return; // the restore of this core sends the device itself
-            m_serial->start([this, gen] { sendDevice(gen); });
+            if (isRestored()) m_serial->start([this, gen] { sendDevice(gen); });
+            else m_serial->start([this, gen] {
+                // Queued behind restore. A successful restore already sent the device.
+                if (!isRestored()) refreshDisplayOnly(gen);
+            });
         });
     }
 
@@ -132,7 +149,11 @@ namespace Crown::Telemetry {
     void TelemetryClient::onCoreConnected() {
         if (Configs::dataManager->settingsRepo->prepare_exit) return;
         const quint64 gen = ++m_gen;
-        m_serial->start([this, gen] { restore(gen); });
+        m_serial->start([this, gen] {
+            restore(gen);
+            // Even an unreadable telemetry state must not prevent a local ownership check.
+            if (!isRestored()) refreshDisplayOnly(gen);
+        });
     }
 
     void TelemetryClient::scheduleDevice() {
@@ -242,28 +263,52 @@ namespace Crown::Telemetry {
         std::thread([this, gen] { exportLoop(gen); }).detach();
     }
 
+    void TelemetryClient::refreshDisplayOnly(quint64 gen, bool allowRetry) {
+        if (!gen || !current(gen) || !::API::defaultClient || !::API::defaultClient->IsConnected()) return;
+        bool ok = false;
+        lookupOwn(gen, crownTelemetryUrls(), &ok, allowRetry);
+    }
+
+    QList<bool> TelemetryClient::lookupOwn(quint64 gen, const QStringList &urls, bool *ok, bool allowRetry) {
+        *ok = false;
+        if (!current(gen)) return {};
+        const auto serial = ++m_lookupSerial;
+        QString error;
+        const auto own = Crown::API::Telemetry::IsOwn(::API::defaultClient, ok, urls, &error);
+        if (!*ok) {
+            if (!crownTelemetryNotReady(error)) qWarning() << "telemetry: own subscriptions not known:" << error;
+            // One local retry with fresh URLs. Never retry SetDevice or a send cause.
+            if (allowRetry && !urls.isEmpty() && current(gen)) {
+                QTimer::singleShot(kCrownTelemetryRetryMs, this, [this, gen, serial] {
+                    if (!current(gen)) return;
+                    m_serial->start([this, gen, serial] {
+                        if (serial == m_lookupSerial) refreshDisplayOnly(gen, false);
+                    });
+                });
+            }
+            return {};
+        }
+        QSet<QString> ownUrls;
+        for (qsizetype i = 0; i < urls.size(); ++i) {
+            if (own.value(i)) ownUrls.insert(urls[i]);
+        }
+        QMetaObject::invokeMethod(this, [this, gen, ownUrls] {
+            if (!current(gen) || m_displayOwnUrls == ownUrls) return;
+            m_displayOwnUrls = ownUrls;
+            emit ownSubscriptionsChanged();
+        }, Qt::QueuedConnection);
+        return own;
+    }
+
     void TelemetryClient::sendDevice(quint64 gen) {
         if (!current(gen)) return;
-        const auto &groups = Configs::dataManager->groupsRepo;
-        QStringList urls;
         QList<Subscription::RequestIdentity> identities;
-        for (const int gid : groups->GetAllGroupIds()) {
-            const auto group = groups->GetGroup(gid);
-            if (group == nullptr) continue;
-            const QString url = group->url.trimmed();
-            if (url.isEmpty()) continue; // an ordinary group, not a subscription
-            urls << url;
-            identities << Subscription::ResolveIdentity(group.get());
-        }
-
+        const auto urls = crownTelemetryUrls(&identities);
         bool ok = false;
-        QString error;
-        const auto own = Crown::API::Telemetry::IsOwn(::API::defaultClient, &ok, urls, &error);
-        if (!ok) {
-            if (!crownTelemetryNotReady(error)) qWarning() << "telemetry: own subscriptions not known:" << error;
-            return;
-        }
+        const auto own = lookupOwn(gen, urls, &ok);
+        if (!ok || !current(gen)) return;
 
+        QString error;
         crown::TelemetrySetDeviceRequest request;
         // The model the requests send in x-device-model: an own subscription's group may set its own.
         QString model = Subscription::ResolveIdentity(nullptr).device.model;

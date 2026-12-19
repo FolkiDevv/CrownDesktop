@@ -18,6 +18,7 @@
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/engine/services/BackupArchive.h"
 #include "include/engine/services/SettingsService.h"
+#include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
 #include "include/sys/AutoRun.hpp"
@@ -105,16 +106,14 @@ namespace Crown::Ui {
         auto *tun = addMethod(Method::Tun, tr("Whole computer (TUN)"), {});
         tun->setObjectName(QLatin1String(ConnectionMethodRowName));
         addMethod(Method::SystemProxy, tr("System proxy"),
-                  tr("Browsers and programs that use the system proxy go through the VPN. Games and some programs go directly."));
+                  tr("+ Browsers can connect without administrator rights.\n− Games and voice calls may bypass the VPN."));
         addMethod(Method::ProxyOnly, tr("Proxy only"),
-                  tr("Crown changes nothing in the system. Only the programs where you entered the proxy address go through the VPN."));
+                  tr("+ Choose individual apps without changing system settings.\n− Enter the proxy address in each app manually."));
         const auto refresh = [tun, methods] {
             methods->button(static_cast<int>(ConnectionMethod::Current()))->setChecked(true);
-            const auto description = ConnectionMethod::ServiceAvailable()
-                ? tr("All of the computer's traffic goes through the VPN. Works through the Crown service: "
-                     "connecting needs no administrator rights.")
-                : tr("All of the computer's traffic goes through the VPN. Before the first connection Crown "
-                     "asks for administrator permission once.");
+            const auto description = tr("+ Games and calls work without configuring each app.") + QLatin1Char('\n') +
+                (ConnectionMethod::ServiceAvailable() ? tr("− Routing rules apply to all apps.")
+                                                      : tr("− Setting up TUN may require administrator rights."));
             tun->setSubtitle(description);
             methods->button(static_cast<int>(Method::Tun))->setAccessibleDescription(description);
         };
@@ -123,6 +122,7 @@ namespace Crown::Ui {
             if (key == ConnectionMethod::Key) refresh();
         });
         connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
+        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, tun, refresh);
         // The core opens the port with every method (#170).
         page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 
@@ -140,15 +140,15 @@ namespace Crown::Ui {
             Engine::SettingsService::Update([on](Configs::SettingsValues &values) { values.start_minimal = on; });
 #endif
         });
-        page->addRow(SettingsPage::Slot::ConnectionMethod, autostart);
+        page->addRow(SettingsPage::Slot::Startup, autostart);
 
-        page->addRow(SettingsPage::Slot::ConnectionMethod,
+        page->addRow(SettingsPage::Slot::Startup,
                      crownSettingsThroneSwitch(page, tr("Connect when Crown starts"), tr("The VPN turns on by itself as soon as Crown starts"),
                                                {QStringLiteral("remember_enable")},
                                                [] { return crownSettingsValues().remember_enable; },
                                                [](Configs::SettingsValues &values, bool on) { values.remember_enable = on; }));
 
-        page->addRow(SettingsPage::Slot::ConnectionMethod,
+        page->addRow(SettingsPage::Slot::Subscriptions,
                      crownSettingsThroneSwitch(page, tr("Update subscriptions automatically"), tr("As the provider asks, otherwise once a day"),
                                                {QStringLiteral("sub_auto_update"), QStringLiteral("sub_respect_server_interval")},
                                                [] { return crownSettingsValues().sub_auto_update >= kCrownSettingsMinSubInterval; },
@@ -267,12 +267,6 @@ namespace Crown::Ui {
                                                {QStringLiteral("allow_beta_update")},
                                                [] { return crownSettingsValues().allow_beta_update; },
                                                [](Configs::SettingsValues &values, bool on) { values.allow_beta_update = on; });
-        for (auto *row : {autoCheck, beta}) {
-            row->setVisible(SettingsPage::AdvancedMode());
-            connect(CrownSettings::instance(), &CrownSettings::changed, row, [row](const QString &key) {
-                if (key == SettingsPage::AdvancedModeKey) row->setVisible(SettingsPage::AdvancedMode());
-            });
-        }
         page->addRow(SettingsPage::Slot::Updates, beta);
 
         const bool preview = version.isEmpty() || version.contains(QLatin1Char('-'));
@@ -282,8 +276,7 @@ namespace Crown::Ui {
                                 TextRole::Sub, page);
         footer->setAlignment(Qt::AlignCenter);
         footer->setContentsMargins(0, 16, 0, 8);
-        // Below every section, above the page's closing stretch.
-        page->column()->insertWidget(page->column()->count() - 1, footer);
+        page->addRow(SettingsPage::Slot::Updates, footer);
     }
 
 }

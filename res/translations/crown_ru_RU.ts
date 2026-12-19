@@ -137,6 +137,50 @@
 <context>
     <name>Crown::Routing</name>
     <message>
+        <source>Games and launchers</source>
+        <translation>Игры и лаунчеры</translation>
+    </message>
+    <message>
+        <source>Popular games</source>
+        <translation>Популярные игры</translation>
+    </message>
+    <message>
+        <source>AI services</source>
+        <translation>Нейросети</translation>
+    </message>
+    <message>
+        <source>store, sign-in and downloads</source>
+        <translation>магазин, вход и загрузки</translation>
+    </message>
+    <message>
+        <source>game traffic by process name</source>
+        <translation>сама игра, по имени процесса</translation>
+    </message>
+    <message>
+        <source>Messaging and voice channels</source>
+        <translation>Мессенджер и голосовые каналы</translation>
+    </message>
+    <message>
+        <source>Messaging</source>
+        <translation>Мессенджер</translation>
+    </message>
+    <message>
+        <source>Video goes direct, service addresses through the VPN</source>
+        <translation>Видео напрямую, служебные адреса — через VPN</translation>
+    </message>
+    <message>
+        <source>ChatGPT, Claude, Gemini and others</source>
+        <translation>ChatGPT, Claude, Gemini и другие</translation>
+    </message>
+    <message>
+        <source>Twitch video</source>
+        <translation>Видео Twitch</translation>
+    </message>
+    <message>
+        <source>%1 service addresses</source>
+        <translation>Служебные адреса %1</translation>
+    </message>
+    <message>
         <source>Own rules: programs direct</source>
         <translation>Свои правила: программы напрямую</translation>
     </message>
@@ -468,12 +512,12 @@
         <translation>Автообновление подписок</translation>
     </message>
     <message>
-        <source>Auto</source>
-        <translation>Авто</translation>
+        <source>Intelligence</source>
+        <translation>Интеллектуальный</translation>
     </message>
     <message>
-        <source>Smart</source>
-        <translation>Умный</translation>
+        <source>Standard</source>
+        <translation>Стандартный</translation>
     </message>
     <message>
         <source>Whitelists</source>
@@ -559,24 +603,8 @@
 <context>
     <name>Crown::TrafficModes</name>
     <message>
-        <source>Auto</source>
-        <translation>Авто</translation>
-    </message>
-    <message>
-        <source>«Smart» on an ordinary network, «Whitelists» where they are found. Switches by itself.</source>
-        <translation>«Умный» в обычной сети, «Белые списки» там, где они обнаружены. Переключается сам.</translation>
-    </message>
-    <message>
-        <source>Crown · Smart</source>
-        <translation>Crown · Умный</translation>
-    </message>
-    <message>
         <source>Crown · Whitelists</source>
         <translation>Crown · Белые списки</translation>
-    </message>
-    <message>
-        <source>The routing profile of the smart mode is damaged.</source>
-        <translation>Профиль маршрутизации умного режима повреждён.</translation>
     </message>
     <message>
         <source>The routing profile of the whitelist mode is damaged.</source>
@@ -587,8 +615,20 @@
         <translation>Сначала закройте настройки маршрутизации классического интерфейса, затем снова выберите режим.</translation>
     </message>
     <message>
-        <source>Smart</source>
-        <translation>Умный</translation>
+        <source>Crown · Standard</source>
+        <translation>Crown · Стандартный</translation>
+    </message>
+    <message>
+        <source>The routing profile of Standard mode is damaged.</source>
+        <translation>Профиль маршрутизации режима «Стандартный» повреждён.</translation>
+    </message>
+    <message>
+        <source>Intelligence</source>
+        <translation>Интеллектуальный</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Стандартный</translation>
     </message>
     <message>
         <source>Whitelists</source>
@@ -597,6 +637,10 @@
     <message>
         <source>Own rules</source>
         <translation>Свои правила</translation>
+    </message>
+    <message>
+        <source>«Standard» on an ordinary network, «Whitelists» where they are found. Switches by itself.</source>
+        <translation>В обычной сети действует «Стандартный». При ограниченном доступе автоматически включаются «Белые списки».</translation>
     </message>
     <message>
         <source>Russian sites go direct, the rest through the VPN.</source>
@@ -767,16 +811,28 @@
         <translation>Отдача</translation>
     </message>
     <message>
-        <source>VPN is off</source>
-        <translation>VPN выключен</translation>
+        <source>Connection time</source>
+        <translation>Время подключения</translation>
     </message>
     <message>
-        <source>Press the button to connect</source>
-        <translation>Нажмите кнопку, чтобы подключиться</translation>
+        <source>Disconnected</source>
+        <translation>Отключено</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Связь прервана</translation>
+    </message>
+    <message>
+        <source>Traffic goes directly</source>
+        <translation>Трафик идёт напрямую</translation>
     </message>
     <message>
         <source>Connect</source>
         <translation>Подключить</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Повторить</translation>
     </message>
     <message>
         <source>Add a server to connect</source>
@@ -799,12 +855,8 @@
         <translation>Отменить</translation>
     </message>
     <message>
-        <source>Protected</source>
-        <translation>Защищено</translation>
-    </message>
-    <message>
-        <source>Connected %1</source>
-        <translation>Подключено %1</translation>
+        <source>Connected</source>
+        <translation>Подключено</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -893,24 +945,32 @@
         <translation>Системный прокси</translation>
     </message>
     <message>
+        <source>+ Browsers can connect without administrator rights.
+− Games and voice calls may bypass the VPN.</source>
+        <translation>+ Браузеры подключаются без прав администратора.
+− Игры и голосовые звонки могут идти напрямую.</translation>
+    </message>
+    <message>
         <source>Proxy only</source>
         <translation>Только прокси</translation>
     </message>
     <message>
-        <source>Browsers and programs that use the system proxy go through the VPN. Games and some programs go directly.</source>
-        <translation>Через VPN идут браузеры и программы, которые используют системный прокси. Игры и часть программ пойдут напрямую.</translation>
+        <source>+ Choose individual apps without changing system settings.
+− Enter the proxy address in each app manually.</source>
+        <translation>+ Можно выбрать отдельные программы, не меняя настройки системы.
+− Адрес прокси нужно указать в каждой программе вручную.</translation>
     </message>
     <message>
-        <source>Crown changes nothing in the system. Only the programs where you entered the proxy address go through the VPN.</source>
-        <translation>Crown ничего не меняет в системе. Через VPN идут только программы, в которых вы сами указали адрес прокси.</translation>
+        <source>+ Games and calls work without configuring each app.</source>
+        <translation>+ Работает с играми и звонками без настройки приложений.</translation>
     </message>
     <message>
-        <source>All of the computer&apos;s traffic goes through the VPN. Works through the Crown service: connecting needs no administrator rights.</source>
-        <translation>Через VPN идёт весь трафик компьютера. Работает через службу Crown, права администратора при подключении не нужны.</translation>
+        <source>− Routing rules apply to all apps.</source>
+        <translation>− Правила маршрутизации затрагивают все программы.</translation>
     </message>
     <message>
-        <source>All of the computer&apos;s traffic goes through the VPN. Before the first connection Crown asks for administrator permission once.</source>
-        <translation>Через VPN идёт весь трафик компьютера. Перед первым подключением Crown один раз попросит разрешение администратора.</translation>
+        <source>− Setting up TUN may require administrator rights.</source>
+        <translation>− Для настройки TUN могут понадобиться права администратора.</translation>
     </message>
     <message>
         <source>Start Crown when you sign in</source>
@@ -975,32 +1035,12 @@
         <translation>Вы вне зоны белых списков</translation>
     </message>
     <message>
-        <source>Turn on «Auto»</source>
-        <translation>Включить «Авто»</translation>
+        <source>Turn on «Intelligence»</source>
+        <translation>Включить «Интеллектуальный»</translation>
     </message>
     <message>
-        <source>Turn on «Smart»</source>
-        <translation>Включить «Умный»</translation>
-    </message>
-    <message>
-        <source>Auto · whitelists</source>
-        <translation>Авто · белые списки</translation>
-    </message>
-    <message>
-        <source>Auto · smart mode</source>
-        <translation>Авто · умный режим</translation>
-    </message>
-    <message>
-        <source>Auto · checking the network</source>
-        <translation>Авто · проверяем сеть</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Auto» or «Smart».</source>
-        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». Нажмите, чтобы включить «Авто» или «Умный».</translation>
-    </message>
-    <message>
-        <source>This network opens any sites, and a server for whitelists is chosen. Click to turn on «Auto» or «Smart».</source>
-        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. Нажмите, чтобы включить «Авто» или «Умный».</translation>
+        <source>Turn on «Standard»</source>
+        <translation>Включить «Стандартный»</translation>
     </message>
     <message>
         <source>Add from the clipboard</source>
@@ -1079,6 +1119,26 @@
         <translation>Режим трафика</translation>
     </message>
     <message>
+        <source>Intelligence · Whitelists</source>
+        <translation>Интеллектуальный · Белые списки</translation>
+    </message>
+    <message>
+        <source>Intelligence · Standard</source>
+        <translation>Интеллектуальный · Стандартный</translation>
+    </message>
+    <message>
+        <source>Intelligence · checking the network</source>
+        <translation>Интеллектуальный · проверяем сеть</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Intelligence» or «Standard».</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». Нажмите, чтобы включить «Интеллектуальный» или «Стандартный».</translation>
+    </message>
+    <message>
+        <source>This network opens any sites, and a server for whitelists is chosen. Click to turn on «Intelligence» or «Standard».</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. Нажмите, чтобы включить «Интеллектуальный» или «Стандартный».</translation>
+    </message>
+    <message>
         <source>%1 ms</source>
         <translation>%1 мс</translation>
     </message>
@@ -1118,16 +1178,24 @@
         <translation>Быстрый доступ</translation>
     </message>
     <message>
+        <source>Paused</source>
+        <translation>Приостановлены</translation>
+    </message>
+    <message>
         <source>Own rules</source>
         <translation>Свои правила</translation>
     </message>
     <message>
-        <source>Rules: %1</source>
-        <translation>Правил — %1</translation>
-    </message>
-    <message>
         <source>Add a program or a site</source>
         <translation>Добавить программу или сайт</translation>
+    </message>
+    <message>
+        <source>%1 of %2 active</source>
+        <translation>Действуют %1 из %2</translation>
+    </message>
+    <message>
+        <source>%1 of %2 ready</source>
+        <translation>Готовы %1 из %2</translation>
     </message>
     <message>
         <source>The local proxy is turned off in the classic interface&apos;s settings</source>
@@ -1154,12 +1222,20 @@
         <translation>Способ подключения</translation>
     </message>
     <message>
-        <source>Whole computer (TUN)</source>
-        <translation>Весь компьютер (TUN)</translation>
+        <source>Proxy only · %1</source>
+        <translation>Только прокси · %1</translation>
+    </message>
+    <message>
+        <source>Only apps configured with this address</source>
+        <translation>Только программы с указанным адресом</translation>
     </message>
     <message>
         <source>Rules for all programs</source>
         <translation>Правила для всех программ</translation>
+    </message>
+    <message>
+        <source>Whole computer · TUN</source>
+        <translation>Весь компьютер · TUN</translation>
     </message>
     <message>
         <source>System proxy</source>
@@ -1402,16 +1478,16 @@
         <translation>Определим режим при подключении</translation>
     </message>
     <message>
-        <source>Auto · whitelists</source>
-        <translation>Авто · белые списки</translation>
-    </message>
-    <message>
         <source>Whitelists found: all traffic through the VPN</source>
         <translation>Найдены белые списки: весь трафик через VPN</translation>
     </message>
     <message>
-        <source>Auto · smart mode</source>
-        <translation>Авто · умный режим</translation>
+        <source>Intelligence · Whitelists</source>
+        <translation>Интеллектуальный · Белые списки</translation>
+    </message>
+    <message>
+        <source>Intelligence · Standard</source>
+        <translation>Интеллектуальный · Стандартный</translation>
     </message>
     <message>
         <source>Ordinary network: Russian sites go direct, the rest through the VPN</source>
@@ -1438,8 +1514,8 @@
         <translation>Заданы в классическом интерфейсе</translation>
     </message>
     <message>
-        <source>What goes through VPN</source>
-        <translation>Что идёт через VPN</translation>
+        <source>Routing</source>
+        <translation>Маршрутизация</translation>
     </message>
 </context>
 <context>
@@ -1455,6 +1531,14 @@
     <message>
         <source>Repair</source>
         <translation>Починка</translation>
+    </message>
+    <message>
+        <source>Subscription</source>
+        <translation>Подписка</translation>
+    </message>
+    <message>
+        <source>Quota not reported</source>
+        <translation>Лимит не указан</translation>
     </message>
 </context>
 <context>
@@ -2608,10 +2692,6 @@
         <translation>Сейчас сеть с белыми списками: весь трафик идёт через VPN. Сервисы и свои правила снова начнут действовать в обычной сети.</translation>
     </message>
     <message>
-        <source>Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode above.</source>
-        <translation>Маршрутизация сейчас задана в классическом интерфейсе. Сервисы и свои правила начнут действовать, когда вы выберете режим выше.</translation>
-    </message>
-    <message>
         <source>The list appears once Crown&apos;s core has started.</source>
         <translation>Список появится, когда запустится ядро Crown.</translation>
     </message>
@@ -2642,6 +2722,66 @@
     <message>
         <source>Through VPN</source>
         <translation>Через VPN</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Режим</translation>
+    </message>
+    <message>
+        <source>Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode on the Mode tab.</source>
+        <translation>Маршрутизация настроена в классическом интерфейсе. Сервисы и свои правила начнут действовать, когда вы выберете режим на вкладке «Режим».</translation>
+    </message>
+    <message>
+        <source>How traffic is routed</source>
+        <translation>Как идёт трафик</translation>
+    </message>
+    <message>
+        <source>After connecting</source>
+        <translation>После подключения</translation>
+    </message>
+    <message>
+        <source>The mode is chosen when you connect</source>
+        <translation>Определим режим при подключении</translation>
+    </message>
+    <message>
+        <source>Checking the network…</source>
+        <translation>Проверяем сеть…</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Все программы</translation>
+    </message>
+    <message>
+        <source>Apps using the system proxy</source>
+        <translation>Программы с системным прокси</translation>
+    </message>
+    <message>
+        <source>Proxy port disabled</source>
+        <translation>Порт прокси выключен</translation>
+    </message>
+    <message>
+        <source>Apps using proxy %1</source>
+        <translation>Программы с прокси %1</translation>
+    </message>
+    <message>
+        <source>No services</source>
+        <translation>Нет сервисов</translation>
+    </message>
+    <message>
+        <source>Own rules · %1</source>
+        <translation>Свои правила · %1</translation>
+    </message>
+    <message>
+        <source>Through VPN %1 · direct %2</source>
+        <translation>Через VPN %1 · напрямую %2</translation>
+    </message>
+    <message>
+        <source> · inactive %1</source>
+        <translation> · не действуют %1</translation>
+    </message>
+    <message>
+        <source>Paused in this mode</source>
+        <translation>Приостановлены в этом режиме</translation>
     </message>
     <message>
         <source>always through it</source>
@@ -2914,6 +3054,14 @@
         <translation>Задержка ещё не измерена</translation>
     </message>
     <message>
+        <source>My server</source>
+        <translation>Мой сервер</translation>
+    </message>
+    <message>
+        <source>Server · %1</source>
+        <translation>Сервер · %1</translation>
+    </message>
+    <message>
         <source>Auto · checking the servers</source>
         <translation>Авто · проверяем серверы</translation>
     </message>
@@ -3004,10 +3152,6 @@
         <translation>Серверы</translation>
     </message>
     <message>
-        <source>Checking the ping…</source>
-        <translation>Проверяем пинг…</translation>
-    </message>
-    <message>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
@@ -3076,8 +3220,8 @@
         <translation>Для белых списков</translation>
     </message>
     <message>
-        <source>They work when the network lets only whitelisted sites through, for example mobile internet through a modem or a phone. «Auto» turns them on by itself.</source>
-        <translation>Работают, когда сеть пропускает только сайты из белых списков, например мобильный интернет через модем или телефон. «Авто» включает их само.</translation>
+        <source>They work when the network lets only whitelisted sites through, for example mobile internet through a modem or a phone. Choose «Auto» in Servers to use them automatically.</source>
+        <translation>Работают, когда сеть пропускает только сайты из белых списков, например мобильный интернет через модем или телефон. При выборе сервера «Авто» они подключаются автоматически.</translation>
     </message>
     <message>
         <source>Best server of the country</source>
@@ -3110,10 +3254,6 @@
     <message>
         <source>Rename</source>
         <translation>Переименовать</translation>
-    </message>
-    <message>
-        <source>Share</source>
-        <translation>Поделиться</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3166,6 +3306,14 @@
     <message>
         <source>Could not open the page</source>
         <translation>Не удалось открыть страницу</translation>
+    </message>
+    <message>
+        <source>Share link</source>
+        <translation>Поделиться ссылкой</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>Обновить сейчас</translation>
     </message>
     <message>
         <source>Personal account</source>
@@ -3235,6 +3383,10 @@
         <translation>Подключение</translation>
     </message>
     <message>
+        <source>At startup</source>
+        <translation>При запуске</translation>
+    </message>
+    <message>
         <source>General</source>
         <translation>Общие</translation>
     </message>
@@ -3263,8 +3415,16 @@
         <translation>Обновления</translation>
     </message>
     <message>
+        <source>Subscriptions</source>
+        <translation>Подписки</translation>
+    </message>
+    <message>
         <source>Telemetry</source>
         <translation>Телеметрия</translation>
+    </message>
+    <message>
+        <source>Logs for support</source>
+        <translation>Журнал для поддержки</translation>
     </message>
     <message>
         <source>Support</source>
@@ -3272,7 +3432,7 @@
     </message>
     <message>
         <source>Advanced</source>
-        <translation>Для опытных</translation>
+        <translation>Расширенные</translation>
     </message>
     <message>
         <source>Application</source>
@@ -3281,14 +3441,6 @@
     <message>
         <source>Connection method</source>
         <translation>Способ подключения</translation>
-    </message>
-    <message>
-        <source>Advanced mode</source>
-        <translation>Расширенный режим</translation>
-    </message>
-    <message>
-        <source>Show the technical screens of the classic interface here</source>
-        <translation>Показать здесь технические экраны классического интерфейса</translation>
     </message>
     <message>
         <source>Classic interface</source>
@@ -3347,6 +3499,10 @@
     <message>
         <source>Manage the subscription</source>
         <translation>Управление подпиской</translation>
+    </message>
+    <message>
+        <source>Manage subscription: %1</source>
+        <translation>Управление подпиской %1</translation>
     </message>
     <message>
         <source>Your subscription %1</source>
@@ -3424,8 +3580,8 @@
         <translation>Обновление подписки: %1</translation>
     </message>
     <message>
-        <source>Smart mode: Russian sites go directly</source>
-        <translation>Умный режим: российские сайты — напрямую</translation>
+        <source>Standard mode: Russian sites go directly</source>
+        <translation>Режим «Стандартный»: российские сайты — напрямую</translation>
     </message>
     <message>
         <source>We turned on:</source>
@@ -3877,20 +4033,20 @@
         <translation>Вы вне зоны белых списков</translation>
     </message>
     <message>
-        <source>Turn on «Auto»</source>
-        <translation>Включить «Авто»</translation>
+        <source>Use Intelligence</source>
+        <translation>Интеллектуальный</translation>
     </message>
     <message>
-        <source>Turn on «Smart»</source>
-        <translation>Включить «Умный»</translation>
+        <source>Use Standard</source>
+        <translation>Стандартный</translation>
     </message>
     <message>
-        <source>This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by itself when they are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</translation>
+        <source>This network opens any sites, and the «Whitelists» mode is on. «Intelligence» turns the whitelists on by itself when they are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а включён режим «Белые списки». «Интеллектуальный» сам включит белые списки, когда они понадобятся.</translation>
     </message>
     <message>
-        <source>This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by itself when the whitelists are needed.</source>
-        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</translation>
+        <source>This network opens any sites, and a server for whitelists is chosen. «Intelligence» picks such a server by itself when the whitelists are needed.</source>
+        <translation>Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Интеллектуальный» сам выберет такой, когда белые списки понадобятся.</translation>
     </message>
 </context>
 <context>

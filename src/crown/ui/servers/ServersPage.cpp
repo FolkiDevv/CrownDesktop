@@ -40,7 +40,6 @@
 #include "src/crown/subscriptions/SubscriptionTexts.h"
 #include "src/crown/ui/SimpleWindow.h"
 #include "src/crown/ui/home/SubscriptionNotice.h"
-#include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/servers/ProviderPages.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/servers/ServerRows.h"
@@ -163,20 +162,12 @@ namespace Crown::Ui {
         auto *title = MakeText(tr("Servers"), TextRole::Page, head);
         title->setAccessibleName(tr("Servers"));
         headLayout->addWidget(title);
-        auto *actions = new QWidget(head);
-        auto *actionsLayout = new QHBoxLayout(actions);
-        actionsLayout->setContentsMargins(0, 0, 0, 0);
-        actionsLayout->setSpacing(12);
-        m_status = MakeText(tr("Checking the ping…"), TextRole::Sub, actions);
-        m_status->hide();
-        actionsLayout->addWidget(m_status);
-        auto *add = new TextButton(tr("Add"), TextButton::Style::Tonal, actions);
+        auto *add = new TextButton(tr("Add"), TextButton::Style::Tonal, head);
         add->setIconName(QStringLiteral("plus"));
         connect(add, &TextButton::clicked, this, [this] {
             if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Add);
         });
-        actionsLayout->addWidget(add);
-        headLayout->addWidget(actions);
+        headLayout->addWidget(add);
         column()->addWidget(head);
         column()->addStretch(1);
 
@@ -185,10 +176,7 @@ namespace Crown::Ui {
             m_live.insert(id, latency);
             updatePings();
         });
-        connect(m_warm, &Servers::WarmPings::testingChanged, this, [this] {
-            updatePings();
-            updateStatus();
-        });
+        connect(m_warm, &Servers::WarmPings::testingChanged, this, &ServersPage::updatePings);
         connect(m_warm, &Servers::WarmPings::reloadWanted, this, &ServersPage::reload);
 
         m_reloadTimer->setSingleShot(true);
@@ -275,7 +263,6 @@ namespace Crown::Ui {
             }
             updateSelection();
             updatePings();
-            updateStatus();
             return;
         }
         m_layout = layout;
@@ -327,7 +314,6 @@ namespace Crown::Ui {
 
         updateSelection();
         updatePings();
-        updateStatus();
         QTimer::singleShot(0, this, [this, scroll] {
             verticalScrollBar()->setValue(scroll);
             m_shownTimer->start();
@@ -361,7 +347,10 @@ namespace Crown::Ui {
         m_refreshButtons.insert(gid, refresh);
         connect(refresh, &IconButton::clicked, this, [this, gid] { updateSubscription(gid); });
         auto *more = card->moreButton();
-        connect(more, &IconButton::clicked, this, [this, gid, more] { subscriptionMenu(gid, more); });
+        const auto openMenu = [this, gid, more] { subscriptionMenu(gid, more); };
+        connect(more, &IconButton::clicked, this, openMenu);
+        card->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(card, &QWidget::customContextMenuRequested, this, openMenu);
         connect(card, &SubscriptionCard::announceClicked, this, [this, gid] {
             if (const auto whole = Subscriptions::NoticeBoard::instance()->announcementOf(gid)) AnnouncementDialog::Open(this, *whole);
         });
@@ -476,7 +465,10 @@ namespace Crown::Ui {
             auto *row = makeServerRow(server, group, true);
             const int id = server.id;
             auto *more = row->addTrailingButton(QStringLiteral("more"), tr("Server actions: %1").arg(server.name));
-            connect(more, &IconButton::clicked, this, [this, id, more] { serverMenu(id, more); });
+            const auto openMenu = [this, id, more] { serverMenu(id, more); };
+            connect(more, &IconButton::clicked, this, openMenu);
+            row->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(row, &QWidget::customContextMenuRequested, this, openMenu);
             group->addRow(row);
         }
         layout->addWidget(group);
@@ -492,7 +484,7 @@ namespace Crown::Ui {
         if (whitelist.isEmpty()) return;
         layout->addWidget(new ServerSectionHeader(tr("For whitelists"), {}, host));
         auto *hint = MakeText(tr("They work when the network lets only whitelisted sites through, for example mobile internet "
-                                 "through a modem or a phone. «Auto» turns them on by itself."),
+                                 "through a modem or a phone. Choose «Auto» in Servers to use them automatically."),
                               TextRole::Sub, host);
         hint->setWordWrap(true);
         hint->setContentsMargins(4, 0, 4, 0);
@@ -510,7 +502,10 @@ namespace Crown::Ui {
                 // An own server keeps its menu here too: this is the only place it is listed.
                 const int id = server.id;
                 auto *more = row->addTrailingButton(QStringLiteral("more"), tr("Server actions: %1").arg(server.name));
-                connect(more, &IconButton::clicked, this, [this, id, more] { serverMenu(id, more); });
+                const auto openMenu = [this, id, more] { serverMenu(id, more); };
+                connect(more, &IconButton::clicked, this, openMenu);
+                row->setContextMenuPolicy(Qt::CustomContextMenu);
+                connect(row, &QWidget::customContextMenuRequested, this, openMenu);
             } else {
                 // The ping stays in line with the own servers' rows.
                 row->addTrailingSpace();
@@ -660,10 +655,6 @@ namespace Crown::Ui {
         }
     }
 
-    void ServersPage::updateStatus() {
-        m_status->setVisible(m_warm->running());
-    }
-
     void ServersPage::checkShownRows() {
         if (!m_warm->isVisible()) return;
         const QRect view = viewport()->rect();
@@ -677,20 +668,18 @@ namespace Crown::Ui {
 
     void ServersPage::serverMenu(int profileId, QWidget *anchor) {
         QList<PopupMenu::Item> items;
-        items << PopupMenu::Item{tr("Connect"), [this, profileId] { connectTo(profileId); }};
+        items << PopupMenu::Item{tr("Connect"), [this, profileId] { connectTo(profileId); }, QStringLiteral("power")};
         items << PopupMenu::Item{tr("Check the ping"), [this, profileId] {
             if (!m_warm->testNow(profileId)) Snackbar::Show(this, tr("Another check is running. Try again in a moment."));
-        }};
-        items << PopupMenu::Item{tr("Rename"), [this, profileId] { renameServer(profileId); }};
-        items << PopupMenu::Item{tr("Share"), [this, profileId] { shareServer(profileId); }};
-        items << PopupMenu::Item{tr("Delete"), [this, profileId] { deleteServer(profileId); }};
-        if (SettingsPage::AdvancedMode()) {
-            items << PopupMenu::Item{tr("Edit the parameters"), [profileId] {
-                // Throne's editor, as a window of its own: the simple window's style sheet stays off it.
-                auto *dialog = new DialogEditProfile(QString(), profileId, nullptr);
-                QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
-            }};
-        }
+        }, QStringLiteral("pulse")};
+        items << PopupMenu::Item{tr("Edit the parameters"), [profileId] {
+            if (!Configs::dataManager->profilesRepo->GetProfile(profileId)) return;
+            auto *dialog = new DialogEditProfile(QString(), profileId, nullptr);
+            QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+        }, QStringLiteral("sliders")};
+        items << PopupMenu::Item{tr("Rename"), [this, profileId] { renameServer(profileId); }, QStringLiteral("edit")};
+        items << PopupMenu::Item{tr("Share link"), [this, profileId] { shareServer(profileId); }, QStringLiteral("share")};
+        items << PopupMenu::Item{tr("Delete"), [this, profileId] { deleteServer(profileId); }, QStringLiteral("trash"), true};
         PopupMenu::Show(anchor, items);
     }
 
@@ -762,8 +751,9 @@ namespace Crown::Ui {
 
     void ServersPage::subscriptionMenu(int groupId, QWidget *anchor) {
         const auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
-        if (group == nullptr) return;
+        if (!group || group->archive || group->url.trimmed().isEmpty()) return;
         QList<PopupMenu::Item> items;
+        items << PopupMenu::Item{tr("Update now"), [this, groupId] { updateSubscription(groupId); }, QStringLiteral("refresh"), false, !m_updating.contains(groupId)};
         // The provider's pages only when it names one Crown opens (Subscriptions::ProviderLinks).
         const QString cabinet = Subscriptions::ProviderLinks::Safe(group->sub_info.web_url, false);
         const QString support = Subscriptions::ProviderLinks::Safe(group->sub_info.support_url, true);
@@ -773,15 +763,21 @@ namespace Crown::Ui {
                 Snackbar::Show(self, tr("Could not open the page"));
             }
         };
-        if (!cabinet.isEmpty()) items << PopupMenu::Item{tr("Personal account"), [open, cabinet] { open(cabinet, false); }};
-        if (!support.isEmpty()) items << PopupMenu::Item{tr("Support"), [open, support] { open(support, true); }};
-        items << PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }};
-        items << PopupMenu::Item{tr("Share"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }};
-        if (SettingsPage::AdvancedMode()) {
-            items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }};
+        if (!cabinet.isEmpty()) items << PopupMenu::Item{tr("Personal account"), [open, cabinet] { open(cabinet, false); }, QStringLiteral("globe")};
+        if (!support.isEmpty()) items << PopupMenu::Item{tr("Support"), [open, support] { open(support, true); }, QStringLiteral("support")};
+        items << PopupMenu::Item{tr("Rename"), [this, groupId] { renameSubscription(groupId); }, QStringLiteral("edit"), !cabinet.isEmpty() || !support.isEmpty()};
+        items << PopupMenu::Item{tr("Share link"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }, QStringLiteral("share")};
+        items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }, QStringLiteral("sliders")};
+        items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }, QStringLiteral("trash"), true};
+        // The menu can outlive a group refresh. Keep its original target or do nothing.
+        for (auto &item : items) {
+            item.action = [self, groupId, url = group->url.trimmed(), run = item.action] {
+                if (!self) return;
+                const auto current = Configs::dataManager->groupsRepo->GetGroup(groupId);
+                if (current && !current->archive && current->url.trimmed() == url) run();
+            };
         }
-        items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }};
-        PopupMenu::Show(anchor, items);
+        PopupMenu::Show(anchor, items, isAncestorOf(anchor) ? PopupMenu::Placement::Below : PopupMenu::Placement::Beside);
     }
 
     void ServersPage::subscriptionParameters(int groupId) {

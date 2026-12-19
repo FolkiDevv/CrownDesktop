@@ -33,6 +33,8 @@ namespace Crown::Ui {
     protected:
         bool isHovered() const { return m_hovered; }
         bool isPressed() const { return m_pressed; }
+        // A reused row can change its target between mouse press and release.
+        void cancelPress() { m_pressed = false; }
         bool isKeyboardFocused() const { return m_keyboardFocus && hasFocus(); }
         // Draws a contrasting focus ring inside `rect` when the widget got focus from the keyboard.
         void paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius, bool filled = false) const;

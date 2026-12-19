@@ -12,6 +12,10 @@
 #include <QVBoxLayout>
 
 #include "include/ui/utils/ProcessIcon.h"
+#include "include/engine/EngineEvents.h"
+#include "src/crown/CrownSettings.h"
+#include "src/crown/ui/settings/ConnectionMethod.h"
+#include "src/crown/ui/settings/ProxyAddressRow.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
@@ -128,7 +132,7 @@ namespace Crown::Ui {
 
     RoutingPage::RoutingPage(QWidget *parent) : Page(tr("Routing"), Placement::Left, parent) {
         column()->setSpacing(0);
-        addTabs({tr("Traffic mode"), tr("Services"), tr("Own rules")});
+        addTabs({tr("Mode"), tr("Services"), tr("Own rules")});
 
         // The mockup's .banner with the note that services and own rules do not apply now.
         m_noticeSlot = new QWidget(this);
@@ -166,6 +170,26 @@ namespace Crown::Ui {
                 else Snackbar::Show(this, tr("«%1» mode is on").arg(TrafficModes::title(mode)));
             });
         }
+        modeRows->addSpacing(16);
+        m_summaryHeading = MakeText({}, TextRole::Section, modeList);
+        m_summaryHeading->setWordWrap(true);
+        modeRows->addWidget(m_summaryHeading);
+        modeRows->addSpacing(8);
+        auto *summary = new SettingsGroup(modeList);
+        m_scope = new SettingsRow({}, {}, summary);
+        summary->addRow(m_scope);
+        const auto shortcut = [this, summary](const QString &title, const QString &icon, Tab tab) {
+            auto *row = new SettingsRow(title, {}, summary);
+            row->setLeading(new LineIcon(icon, 19, row));
+            row->setChevron(true);
+            connect(row, &SettingsRow::clicked, this, [this, tab] { openTab(tab); });
+            summary->addRow(row);
+            return row;
+        };
+        m_vpn = shortcut(tr("Through VPN"), QStringLiteral("shield"), Tab::Services);
+        m_direct = shortcut(tr("Direct"), QStringLiteral("globe"), Tab::Services);
+        m_ruleSummary = shortcut(tr("Own rules"), QStringLiteral("sliders"), Tab::OwnRules);
+        modeRows->addWidget(summary);
         column()->addWidget(modeList);
 
         // Services and own rules: dimmed while they do not apply, as the mockup's .dim.
@@ -221,9 +245,19 @@ namespace Crown::Ui {
         m_rules->setGraphicsEffect(m_dim);
 
         auto *settings = RoutingSettings::instance();
+        connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::refreshSummary);
+        connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshSummary);
+        connect(settings, &RoutingSettings::availabilityChanged, this, &RoutingPage::refreshSummary);
+        connect(ConnectionModel::instance(), &ConnectionModel::targetChanged, this, &RoutingPage::refreshSummary);
+        connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &RoutingPage::refreshSummary);
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ConnectionMethod::Key) refreshSummary();
+        });
         connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::rebuildServices);
         connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshServices);
-        connect(settings, &RoutingSettings::ownRulesChanged, this, &RoutingPage::rebuildOwnRules);
+        connect(settings, &RoutingSettings::ownRulesChanged, this, [this] {
+            if (isVisible()) rebuildOwnRules();
+        });
         connect(settings, &RoutingSettings::availabilityChanged, this, &RoutingPage::refreshAvailability);
         connect(TrafficModes::instance(), &TrafficModes::changed, this, [this] {
             refreshModes();
@@ -235,7 +269,6 @@ namespace Crown::Ui {
         refreshModes();
         refreshNotice();
         rebuildServices();
-        rebuildOwnRules();
     }
 
     void RoutingPage::showEvent(QShowEvent *event) {
@@ -266,13 +299,70 @@ namespace Crown::Ui {
                 break;
             case TrafficModes::Mode::Custom:
                 text = tr("Routing is set in the classic interface now. Services and own rules start to apply when you choose a mode "
-                          "above.");
+                          "on the Mode tab.");
                 break;
             case TrafficModes::Mode::Smart: break;
         }
         m_noticeText->setText(text);
         m_noticeSlot->setVisible(!text.isEmpty());
         m_dim->setEnabled(!text.isEmpty());
+        refreshSummary();
+    }
+
+    Routing::OwnRuleSummary RoutingPage::summarizeRules(const QList<OwnRule> &rules) {
+        return Routing::SummarizeOwnRules(rules, crownProgramMissing);
+    }
+
+    bool RoutingPage::rulesPaused() {
+        const auto mode = TrafficModes::instance()->current();
+        const auto phase = ConnectionModel::instance()->phase();
+        const bool live = phase == ConnectionModel::Phase::Protected || phase == ConnectionModel::Phase::Reconnecting;
+        return mode == TrafficModes::Mode::Whitelist || mode == TrafficModes::Mode::Custom ||
+               (mode == TrafficModes::Mode::Auto && live && AutoMode::instance()->finding() == AutoMode::Finding::Whitelist);
+    }
+
+    void RoutingPage::refreshSummary() {
+        const auto mode = TrafficModes::instance()->current();
+        const bool live = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
+        const bool paused = rulesPaused();
+        const auto finding = AutoMode::instance()->finding();
+        const bool pending = mode == TrafficModes::Mode::Auto &&
+                             (!live || finding == AutoMode::Finding::None || finding == AutoMode::Finding::Checking);
+        m_summaryHeading->setText(live ? tr("How traffic is routed") : tr("After connecting"));
+        if (pending) {
+            m_scope->setTitle(live ? tr("Checking the network…") : tr("The mode is chosen when you connect"));
+        } else {
+            const auto detected = paused ? TrafficModes::Mode::Whitelist : TrafficModes::Mode::Smart;
+            m_scope->setTitle(TrafficModes::title(mode == TrafficModes::Mode::Auto ? detected : mode));
+        }
+        switch (ConnectionMethod::Effective()) {
+            case ConnectionMethod::Method::Tun: m_scope->setSubtitle(tr("All apps")); break;
+            case ConnectionMethod::Method::SystemProxy: m_scope->setSubtitle(tr("Apps using the system proxy")); break;
+            case ConnectionMethod::Method::ProxyOnly: {
+                const auto address = ProxyAddressRow::CurrentAddress();
+                m_scope->setSubtitle(address.isEmpty() ? tr("Proxy port disabled") : tr("Apps using proxy %1").arg(address));
+                break;
+            }
+        }
+        m_direct->setVisible(!paused && !pending);
+        m_vpn->setVisible(!paused && !pending);
+        if (!paused && !pending) {
+            auto *settings = RoutingSettings::instance();
+            const auto list = Routing::DisplayServices(settings->services());
+            const auto choices = settings->choices();
+            const auto unavailable = settings->unavailableServices();
+            const auto describe = [](const QStringList &names) {
+                if (names.isEmpty()) return tr("No services");
+                const auto first = names.mid(0, 3).join(QStringLiteral(" · "));
+                return names.size() > 3 ? tr("%1 and %2 more").arg(first).arg(names.size() - 3) : first;
+            };
+            m_direct->setSubtitle(describe(Routing::ServiceSummary(list, choices, unavailable, Direction::Direct)));
+            m_vpn->setSubtitle(describe(Routing::ServiceSummary(list, choices, unavailable, Direction::Vpn)));
+        }
+        m_ruleSummary->setTitle(tr("Own rules · %1").arg(m_ruleCounts.total()));
+        auto detail = tr("Through VPN %1 · direct %2").arg(m_ruleCounts.vpn).arg(m_ruleCounts.direct);
+        if (!m_ruleCounts.missingPrograms.isEmpty()) detail += tr(" · inactive %1").arg(m_ruleCounts.missingPrograms.size());
+        m_ruleSummary->setSubtitle(paused ? tr("Paused in this mode") : detail);
     }
 
     void RoutingPage::rebuildServices() {
@@ -283,7 +373,7 @@ namespace Crown::Ui {
         }
         m_groups.clear();
         m_serviceViews.clear();
-        m_list = RoutingSettings::instance()->services();
+        m_list = Routing::DisplayServices(RoutingSettings::instance()->services());
         auto *group = new SettingsGroup(m_rules);
         m_servicesHost->addWidget(group);
         m_services = group;
@@ -439,6 +529,8 @@ namespace Crown::Ui {
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
         const auto rules = RoutingSettings::instance()->ownRules();
+        m_ruleCounts = summarizeRules(rules);
+        refreshSummary();
         const struct {
             Direction direction;
             QString title;
@@ -490,7 +582,7 @@ namespace Crown::Ui {
         // «Файл не найден», «Выбрать снова» and the cross wrap in a narrow window instead of running off its edge.
         auto *layout = new FlowLayout(trailing, 8);
         layout->setPlacement(FlowLayout::Placement::Right);
-        if (program && crownProgramMissing(rule.value)) {
+        if (program && m_ruleCounts.missingPrograms.contains(rule.value)) {
             layout->addWidget(new CrownWarnBadge(tr("File not found"), trailing));
             auto *again = new TextButton(tr("Choose again"), TextButton::Style::Text, trailing);
             again->setAccessibleName(tr("Choose again: %1").arg(title));

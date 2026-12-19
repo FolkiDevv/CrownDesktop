@@ -98,6 +98,7 @@ namespace Crown::Ui {
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("route"), tr("Routing"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
+        connect(m_nav, &NavRail::subscriptionRequested, m_servers, &ServersPage::subscriptionMenu);
         connect(m_nav, &NavRail::repairRequested, this, &SimpleWindow::showRepair);
         connect(m_nav, &NavRail::currentChanged, this, [this](int index) { showSection(static_cast<Section>(index)); });
 

@@ -134,7 +134,7 @@ namespace Crown::Ui {
         }
         m_avatar->setVisible(!icon.isEmpty());
         m_avatarIcon->setIconName(icon);
-        m_label->setText(label);
+        m_label->setText(BreakableText(label, 10));
         m_label->setVisible(!label.isEmpty());
         m_title->setText(BreakableText(title, 10));
         m_title->setVisible(!title.isEmpty());

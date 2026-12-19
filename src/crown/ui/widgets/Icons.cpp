@@ -12,6 +12,8 @@ namespace {
     // Copied verbatim from the mockup's table P (docs/design/desktop-mockup/index.html).
     const QHash<QString, QString> &crownIconMarkup() {
         static const QHash<QString, QString> markup{
+            {"shield", R"(<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/>)"},
+            {"time", R"(<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>)"},
             {"home", R"(<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>)"},
             {"globe", R"(<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>)"},
             {"sliders", R"(<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>)"},
@@ -25,6 +27,11 @@ namespace {
             {"warn", R"(<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>)"},
             {"info", R"(<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>)"},
             {"refresh", R"(<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>)"},
+            {"edit", R"(<path d="m15 5 4 4M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1Z"/>)"},
+            {"trash", R"(<path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>)"},
+            {"share", R"(<circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 11 6-4M9 13l6 4"/>)"},
+            {"pulse", R"(<path d="M2 12h5l3-9 4 18 3-9h5"/>)"},
+            {"support", R"(<path d="M3 14v-3a9 9 0 0 1 18 0v5q0 5-7 5h-2M3 12h4v6H5q-2 0-2-2Zm18 0h-4v6h3"/>)"},
             {"more", R"(<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>)"},
             {"clip", R"(<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>)"},
             {"qr", R"(<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17 21h4v-4"/>)"},

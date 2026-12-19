@@ -8,11 +8,8 @@ namespace Crown::Ui {
 
     class SettingsRow;
     class SettingsSection;
-    class Switch;
 
-    // «Настройки»: «Подключение», «Общие» (the theme), «Обновления», «Телеметрия» (only while telemetry is on),
-    // «Поддержка», «Для опытных» («Расширенный режим» and, last, «Классический интерфейс»). Rows of the stage 1 tasks go into insertion points; see fillSlots() in SettingsPage.cpp
-    // and src/crown/README.md.
+    // Settings groups by tab. The Advanced tab always exposes the classic tools.
     class SettingsPage : public Page {
         Q_OBJECT
 
@@ -20,6 +17,8 @@ namespace Crown::Ui {
         enum class Slot {
             Repair,            // #88, at the top of Support: «Что-то не работает?»
             ConnectionMethod,  // #38, «Подключение»: the method and the switches (the traffic mode is in «Маршрутизация», #164)
+            Startup,
+            Subscriptions,
             Transfer,          // #38, «Общие» after the theme: «Перенос на другой компьютер»
             Updates,           // #38, «Обновления»
             AdvancedScreens,   // #39, «Для опытных» above «Классический интерфейс»; shown only in the advanced mode
@@ -34,20 +33,17 @@ namespace Crown::Ui {
         // Scrolls to the group of a slot: the home screen's method row opens the settings on «Способ подключения».
         void reveal(Slot slot);
 
-        // «Расширенный режим», kept in CrownSettings; CrownSettings::changed(AdvancedModeKey) reports a change.
-        static const QString AdvancedModeKey;
-        static bool AdvancedMode();
-
     private:
         void fillSlots();
         void askClassic();
-        void applyAdvancedMode(bool advanced);
         // «Телеметрия» has no rows of its own: it shows while one of its slot's rows does.
         void updateTelemetrySection();
         bool eventFilter(QObject *watched, QEvent *event) override;
 
         QWidget *m_repairSlot;
         SettingsSection *m_connection;
+        SettingsSection *m_startup;
+        SettingsSection *m_subscriptions;
         SettingsSection *m_general;
         SettingsSection *m_updates;
         SettingsSection *m_telemetry;
@@ -60,8 +56,6 @@ namespace Crown::Ui {
         QWidget *m_supportAnchor;
         QList<QPointer<QWidget>> m_telemetryRows;
         SettingsRow *m_classicRow;
-        Switch *m_advancedSwitch;
-        QList<QPointer<QWidget>> m_advancedRows;
     };
 
 }

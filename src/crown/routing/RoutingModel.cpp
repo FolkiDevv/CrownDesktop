@@ -194,6 +194,57 @@ namespace Crown::Routing {
         return choices.value(service.id, service.defaultDirection);
     }
 
+    ServiceList DisplayServices(ServiceList list) {
+        // The core's services.json has Russian labels and can update independently of the app.
+        // Only translate known text so a revised name or description from the list wins.
+        const auto localize = [](QString &text) {
+            if (text == QStringLiteral("Игры и лаунчеры")) text = QCoreApplication::translate("Crown::Routing", "Games and launchers");
+            else if (text == QStringLiteral("Популярные игры")) text = QCoreApplication::translate("Crown::Routing", "Popular games");
+            else if (text == QStringLiteral("Нейросети")) text = QCoreApplication::translate("Crown::Routing", "AI services");
+            else if (text == QStringLiteral("магазин, вход и загрузки")) text = QCoreApplication::translate("Crown::Routing", "store, sign-in and downloads");
+            else if (text == QStringLiteral("сама игра, по имени процесса")) text = QCoreApplication::translate("Crown::Routing", "game traffic by process name");
+            else if (text == QStringLiteral("Мессенджер и голосовые каналы")) text = QCoreApplication::translate("Crown::Routing", "Messaging and voice channels");
+            else if (text == QStringLiteral("Мессенджер")) text = QCoreApplication::translate("Crown::Routing", "Messaging");
+            else if (text == QStringLiteral("Видео напрямую, служебные адреса — через VPN"))
+                text = QCoreApplication::translate("Crown::Routing", "Video goes direct, service addresses through the VPN");
+            else if (text == QStringLiteral("ChatGPT, Claude, Gemini и другие")) text = QCoreApplication::translate("Crown::Routing", "ChatGPT, Claude, Gemini and others");
+        };
+        for (auto &group : list.groups) {
+            localize(group.title);
+            localize(group.subtitle);
+        }
+        for (auto &service : list.services) {
+            localize(service.title);
+            localize(service.subtitle);
+        }
+        return list;
+    }
+
+    QStringList ServiceSummary(const ServiceList &list, const Choices &choices, const QStringList &unavailable, Direction direction) {
+        QStringList names, fixed;
+        QSet<QString> collapsed;
+        for (const auto &group : list.groups) {
+            if (GroupDirection(list, group.id, choices) != direction) continue;
+            const auto ids = list.servicesOf(group.id);
+            if (std::any_of(ids.begin(), ids.end(), [&](const QString &id) { return unavailable.contains(id); })) continue;
+            collapsed.insert(group.id);
+            names << group.title;
+        }
+        for (const auto &service : list.services) {
+            if (unavailable.contains(service.id)) continue;
+            if (!collapsed.contains(service.group) && DirectionOf(service, choices) == direction) {
+                names << (service.id == QLatin1String("twitch")
+                              ? QCoreApplication::translate("Crown::Routing", "Twitch video") : service.title);
+            }
+            if (std::any_of(service.rules.begin(), service.rules.end(), [direction](const ServiceRule &rule) {
+                    return rule.fixed == direction;
+                })) {
+                fixed << QCoreApplication::translate("Crown::Routing", "%1 service addresses").arg(service.title);
+            }
+        }
+        return names + fixed;
+    }
+
     std::optional<Direction> GroupDirection(const ServiceList &list, const QString &groupId, const Choices &choices) {
         std::optional<Direction> shared;
         for (const auto &id : list.servicesOf(groupId)) {
@@ -202,6 +253,16 @@ namespace Crown::Routing {
             shared = direction;
         }
         return shared;
+    }
+
+    OwnRuleSummary SummarizeOwnRules(const QList<OwnRule> &rules, const std::function<bool(const QString &)> &programMissing) {
+        OwnRuleSummary summary;
+        for (const auto &rule : rules) {
+            if (rule.kind == OwnRule::Kind::Program && programMissing(rule.value)) summary.missingPrograms.insert(rule.value);
+            else if (rule.direction == Direction::Direct) ++summary.direct;
+            else ++summary.vpn;
+        }
+        return summary;
     }
 
     QJsonArray OwnRulesToJson(const QList<OwnRule> &rules) {

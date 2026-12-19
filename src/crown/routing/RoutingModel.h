@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -83,6 +84,9 @@ namespace Crown::Routing {
     // anything to match and a service left without rules.
     ServiceList ServiceListFromJson(const QJsonObject &json);
 
+    // Localize a copy for the two routing tabs only. Storage and profile generation use the original list.
+    ServiceList DisplayServices(ServiceList list);
+
     // The user's position of each switch moved, by service id. An id the current list does not have is kept, and skipped
     // while it is missing: the service may come back in a later version of the list.
     using Choices = QHash<QString, Direction>;
@@ -99,6 +103,9 @@ namespace Crown::Routing {
     // отдельности») or the group has none.
     std::optional<Direction> GroupDirection(const ServiceList &list, const QString &groupId, const Choices &choices);
 
+    // Mode tab: collapse a whole group only if all its services apply in the same direction.
+    QStringList ServiceSummary(const ServiceList &list, const Choices &choices, const QStringList &unavailable, Direction direction);
+
     // A rule of «Свои правила»: a program by the path of its file, or a site with its subdomains.
     struct OwnRule {
         enum class Kind {
@@ -113,6 +120,18 @@ namespace Crown::Routing {
 
     // At most this many «Свои правила»: the list goes into every config.
     inline constexpr int kMaxOwnRules = 512;
+
+    // A snapshot for the summaries and the missing-file badges. Mode and connection changes only read it.
+    struct OwnRuleSummary {
+        int direct = 0;
+        int vpn = 0;
+        QSet<QString> missingPrograms;
+
+        int ready() const { return direct + vpn; }
+        int total() const { return ready() + int(missingPrograms.size()); }
+    };
+
+    OwnRuleSummary SummarizeOwnRules(const QList<OwnRule> &rules, const std::function<bool(const QString &)> &programMissing);
 
     QJsonArray OwnRulesToJson(const QList<OwnRule> &rules);
     // Malformed entries and repeats of a kind and value are left out; at most kMaxOwnRules.

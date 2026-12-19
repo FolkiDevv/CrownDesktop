@@ -129,13 +129,15 @@ namespace Crown::Ui {
 
     void Pressable::focusInEvent(QFocusEvent *event) {
         const auto reason = event->reason();
-        m_keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+        if (reason != Qt::PopupFocusReason) {
+            m_keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+        }
         update();
         QWidget::focusInEvent(event);
     }
 
     void Pressable::focusOutEvent(QFocusEvent *event) {
-        m_keyboardFocus = false;
+        if (event->reason() != Qt::PopupFocusReason) m_keyboardFocus = false;
         update();
         QWidget::focusOutEvent(event);
     }
