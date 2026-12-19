@@ -106,6 +106,66 @@ func TestRunnerRefusesWithoutSending(t *testing.T) {
 
 }
 
+// The route provider runs once for the plan, then again before opening each path.
+// Change consent at the last lookup, after the sender has acquired its slot and
+// built the body. The first path failing must not authorize a fallback.
+func TestRunnerConsentBeforeEachSend(t *testing.T) {
+	for _, change := range []string{"off", "different pairs", "off and back on", "same pairs"} {
+		for _, path := range []Path{PathCore, PathDirect} {
+			t.Run(change+"/"+path.Key(), func(t *testing.T) {
+				e := newEnv(t)
+				core := dialTo{addr: e.b.addr(), fail: path == PathDirect}
+				direct := dialTo{addr: e.b.addr()}
+				lookups := 0
+				e.s.SetRoutes(func() Routes {
+					lookups++
+					if lookups == 2 && path == PathCore || lookups == 3 && path == PathDirect {
+						switch change {
+						case "off":
+							setDevice(e.tm)
+						case "different pairs":
+							setDevice(e.tm, ownURL+"2")
+						case "off and back on":
+							setDevice(e.tm)
+							setDevice(e.tm, ownURL)
+						case "same pairs":
+							setDevice(e.tm, ownURL)
+						}
+					}
+					return Routes{Core: core.dial, Direct: direct.dial}
+				})
+				e.b.answer("/v1/runner", reply{code: 200, body: fixture(t, "runner.200.json")})
+				_, err := e.s.Runner(context.Background(), 360, "")
+				if change == "same pairs" {
+					if err != nil || e.b.paths() != "/v1/runner" {
+						t.Fatalf("unchanged consent: %v, %s", err, e.b.paths())
+					}
+					return
+				}
+				if !errors.Is(err, errRunnerOff) || len(e.b.took()) != 0 || direct.count() != 0 ||
+					(path == PathCore && core.count() != 0) || (path == PathDirect && core.count() != 1) {
+					t.Fatalf("revoked: %v, requests %q, dials core=%d direct=%d", err, e.b.paths(), core.count(), direct.count())
+				}
+			})
+		}
+	}
+}
+
+func TestRunnerFailedScoreIsNotReplayed(t *testing.T) {
+	e := newEnv(t)
+	e.b.answer("/v1/runner", reply{code: 404}, reply{code: 200, body: fixture(t, "runner.200.json")})
+	if _, err := e.s.Runner(context.Background(), 360, ""); !errors.Is(err, errRunnerUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Runner(context.Background(), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := e.b.took()
+	if len(got) != 2 || got[0].json(t)["score"] != float64(360) || got[1].json(t)["score"] != nil || len(queued(e.tm)) != 0 {
+		t.Fatalf("unexpected replay: %s, queue %v", e.b.paths(), queued(e.tm))
+	}
+}
+
 // Without an answer, from an older backend without /v1/runner, and on a board the contract does not allow, the call
 // fails and the sender's state does not change.
 func TestRunnerFailures(t *testing.T) {

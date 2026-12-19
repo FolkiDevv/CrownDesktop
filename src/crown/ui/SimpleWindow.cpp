@@ -192,7 +192,12 @@ namespace Crown::Ui {
     void SimpleWindow::showEvent(QShowEvent *event) {
         QWidget::showEvent(event);
         ApplyDarkTitleBar(this, SimpleTheme::instance()->isDark());
-        QTimer::singleShot(0, m_home, &HomePage::showIntro);
+        // A tray-only start gets its opportunity on the first actual show.
+        // Consume it synchronously, before a hide/restore can intervene.
+        if (!m_introHandled) {
+            m_introHandled = true;
+            m_home->showIntro();
+        }
     }
 
 }

@@ -44,6 +44,12 @@ namespace Crown::Ui::Runner {
 
         protected:
             bool eventFilter(QObject *watched, QEvent *event) override {
+                if (watched == parentWidget() &&
+                    (event->type() == QEvent::Hide ||
+                     (event->type() == QEvent::WindowStateChange && parentWidget()->isMinimized()))) {
+                    close();
+                    return false;
+                }
                 if (!isVisible()) return false;
                 if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
                     close();
@@ -175,9 +181,9 @@ namespace Crown::Ui::Runner {
 
     void Game::showIntro(QWidget *connectButton) {
         auto *host = window();
-        if (!host->isVisible() || settings.value("introSeen", false).toBool()) return;
+        if (settings.value("introSeen", false).toBool()) return;
         settings.setValue("introSeen", true);
-        if (reduced || course || covered) return;
+        if (!host->isVisible() || host->isMinimized() || reduced || course || covered) return;
         const QPoint from = connectButton && connectButton->isVisible() && connectButton->window() == host
                                 ? connectButton->mapTo(host, QPoint(2, connectButton->height() - 4))
                                 : QPoint(host->width() - 90, 104);

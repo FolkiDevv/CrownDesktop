@@ -174,9 +174,9 @@ namespace Crown::Ui::Runner {
             if (ticket.expired()) return;
             bool ok = false;
             const auto status = Crown::API::Telemetry::Status(::API::defaultClient, &ok);
-            if (ticket.expired()) return;
             crown::TelemetryRunnerBoard board;
             if (ok && status.enabled.value_or(false) && client->isRestored()) {
+                if (ticket.expired()) return;
                 board = Crown::API::Telemetry::Runner(::API::defaultClient, score, newName, &ok);
                 ok = ok && board.top.size() == board.nicknames.size() && board.top.size() <= 10 &&
                      (newName.isEmpty() || board.nickname == newName.toStdString());
