@@ -1,5 +1,6 @@
 #include "Game.h"
 #include "Scene.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -101,7 +102,8 @@ namespace Crown::Ui::Runner {
                 const double right = std::min(width() - 68., std::max(width() * .70, end.x() + width() * .28));
                 const double top = start.y() < end.y() - 160 ? start.y() : 90;
                 const double size = unit(width() / 570.);
-                const QColor ice("#b0dafa"), snow("#f5fbff");
+                const bool dark = SimpleTheme::instance()->isDark();
+                const QColor ice(dark ? "#b0dafa" : "#5087bb"), snow(dark ? "#f5fbff" : "#85b8de");
                 auto path = [&](double v) {
                     const double y = mix(top, end.y(), ease((v - begin) / (stop - begin)));
                     const double x = v < turn     ? mix(start.x(), left, ease((v - begin) / (turn - begin)))
@@ -152,9 +154,17 @@ namespace Crown::Ui::Runner {
                       t > .73              ? Face::Wink
                       : t > .42 && t < .62 ? Face::Surprise
                                            : Face::Smile,
-                      true, t, 0, .06 * edge - angle * .48 + facing * .33 * (firstBank - nextBank), edge);
+                      true, t, 0, .06 * edge - angle * .48 + facing * .33 * (firstBank - nextBank), edge, !dark);
                 p.restore();
                 static const QImage powder(":/runner/powder.png");
+                static const QImage bluePowder = [] {
+                    QImage image = powder.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    QPainter tint(&image);
+                    tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+                    tint.fillRect(image.rect(), QColor(57, 134, 196, 150));
+                    tint.end();
+                    return image;
+                }();
                 const auto mid = path(turn);
                 for (int i = 0; i < 17; i++) {
                     const double age = t - turn - .015 * (i % 7);
@@ -166,7 +176,7 @@ namespace Crown::Ui::Runner {
                     const int z = std::max(1, qRound((1 + depth * (i % 4 ? 3 : 4 + i % 3)) * size));
                     p.setOpacity((1 - ease((age - .19) / .21)) * .87);
                     if (i % 4 == 0)
-                        p.drawImage(QRect(qRound(x) - 6 * z, qRound(y) - 5 * z, 13 * z, 10 * z), powder);
+                        p.drawImage(QRect(qRound(x) - 6 * z, qRound(y) - 5 * z, 13 * z, 10 * z), dark ? powder : bluePowder);
                     else
                         sparkle(p, x, y, snow, z);
                 }

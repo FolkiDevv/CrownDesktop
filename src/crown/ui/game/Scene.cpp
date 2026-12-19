@@ -115,7 +115,7 @@ namespace Crown::Ui::Runner {
         pixel(p, x, y - r, 1, 2 * r + 1, c);
     }
 
-    void actor(QPainter &p, Face face, bool ski, double time, int step, double bank, double edge) {
+    void actor(QPainter &p, Face face, bool ski, double time, int step, double bank, double edge, bool lightBackdrop) {
         static const QImage crown = art("crown"), hat = art("hat");
         p.save();
         if (ski) {
@@ -144,7 +144,12 @@ namespace Crown::Ui::Runner {
         if (ski) {
             pixel(p, 2, 16, 16, 1, "#ffb657");
             p.drawImage(0, -3, hat);
-            pixel(p, -2, std::sin(time * 22), 4, 4, frost);
+            const double bob = std::sin(time * 22);
+            if (lightBackdrop) {
+                pixel(p, 2, 3, 13, 1, ice);
+                pixel(p, -3, bob - 1, 6, 6, ice);
+            }
+            pixel(p, -2, bob, 4, 4, frost);
         }
         const QColor ink("#39182b"), rose("#d24a78");
         pixel(p, 5, 19, 3, 2 - step, rose);
@@ -251,7 +256,8 @@ namespace Crown::Ui::Runner {
         }
         if (!reduced)
             for (int i = 0; i < 20; i++)
-                pixel(p, std::fmod(i * 73 + idleTime * 3, width), 14 + std::fmod(i * 19 + idleTime * 6, 26.), 1, 1, ice);
+                pixel(p, std::fmod(i * 73 + idleTime * 3, width), 14 + std::fmod(i * 19 + idleTime * 6, 26.), 1, 1,
+                      dark ? ice : frost);
         static const QImage gem = art("gem");
         if (width > 190)
             for (int i = 0; i < 3; i++) p.drawImage(46 + i * 11, i == 1 ? 22 : 26, gem);
@@ -524,6 +530,8 @@ namespace Crown::Ui::Runner {
         if (winter && course)
             snow(p, width, size.height() * .5);
         else {
+            // Give pale pixels a sky behind them on light surfaces.
+            if (!dark) p.fillRect(0, 0, width, 47, QColor("#a2b9dc"));
             if (winter)
                 village(p, width);
             else
