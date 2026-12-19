@@ -751,7 +751,7 @@ namespace Crown::Ui {
 
     void ServersPage::subscriptionMenu(int groupId, QWidget *anchor) {
         const auto group = Configs::dataManager->groupsRepo->GetGroup(groupId);
-        if (group == nullptr) return;
+        if (!group || group->archive || group->url.trimmed().isEmpty()) return;
         QList<PopupMenu::Item> items;
         items << PopupMenu::Item{tr("Update now"), [this, groupId] { updateSubscription(groupId); }, QStringLiteral("refresh"), false, !m_updating.contains(groupId)};
         // The provider's pages only when it names one Crown opens (Subscriptions::ProviderLinks).
@@ -769,6 +769,14 @@ namespace Crown::Ui {
         items << PopupMenu::Item{tr("Share link"), [this, groupId] { SubscriptionDialogs::Share(this, groupId); }, QStringLiteral("share")};
         items << PopupMenu::Item{tr("All parameters"), [this, groupId] { subscriptionParameters(groupId); }, QStringLiteral("sliders")};
         items << PopupMenu::Item{tr("Delete the subscription"), [this, groupId] { deleteSubscription(groupId); }, QStringLiteral("trash"), true};
+        // The menu can outlive a group refresh. Keep its original target or do nothing.
+        for (auto &item : items) {
+            item.action = [self, groupId, url = group->url.trimmed(), run = item.action] {
+                if (!self) return;
+                const auto current = Configs::dataManager->groupsRepo->GetGroup(groupId);
+                if (current && !current->archive && current->url.trimmed() == url) run();
+            };
+        }
         PopupMenu::Show(anchor, items, isAncestorOf(anchor) ? PopupMenu::Placement::Below : PopupMenu::Placement::Beside);
     }
 

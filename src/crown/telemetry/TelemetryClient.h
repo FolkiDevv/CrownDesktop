@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 class QThreadPool;
 class QTimer;
@@ -77,6 +78,8 @@ namespace Crown::Telemetry {
 
         // Worker threads.
         void restore(quint64 gen);
+        QList<bool> lookupOwn(quint64 gen, const QStringList &urls, bool *ok, bool allowRetry = true);
+        void refreshDisplayOnly(quint64 gen, bool allowRetry = true);
         void sendDevice(quint64 gen);
         void exportLoop(quint64 gen);
         // A fresh CrownTelemetryExportState written under m_fileMu: whichever path writes last writes the latest state.
@@ -97,6 +100,8 @@ namespace Crown::Telemetry {
         // The generation whose core answered CrownTelemetryTrigger with "not ready".
         std::atomic<quint64> m_causesOffGen{0};
         std::mutex m_fileMu;
+        // Serial pool only. A newer lookup supersedes a pending display retry.
+        quint64 m_lookupSerial = 0;
         // The serial pool only: the URLs of the own subscriptions the last SetDevice saw (of any core process).
         QSet<QString> m_ownUrls;
         bool m_ownKnown = false;

@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QTextDocument>
 #include <QPainter>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -54,8 +55,10 @@ namespace Crown::Ui {
             setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         }
 
-        void setPlan(int id, const QString &name, const QString &traffic, double share) {
+        void setPlan(int id, const QString &url, const QString &name, const QString &traffic, double share) {
+            if (groupId != id || groupUrl != url) cancelPress();
             groupId = id;
+            groupUrl = url;
             m_name = name;
             m_traffic = traffic;
             m_share = share;
@@ -74,6 +77,7 @@ namespace Crown::Ui {
 
         QSize sizeHint() const override { return {40, m_compact ? 42 : 74}; }
         int groupId = -1;
+        QString groupUrl;
 
     protected:
         void paintEvent(QPaintEvent *) override {
@@ -207,19 +211,34 @@ namespace Crown::Ui {
         m_layout->addWidget(m_status);
         m_plan = new PlanButton(this);
         m_layout->addWidget(m_plan);
+        // A bulk update emits several events per group. Bound the delay even if events keep coming.
+        auto *planTimer = new QTimer(this);
+        planTimer->setSingleShot(true);
+        planTimer->setInterval(100);
+        connect(planTimer, &QTimer::timeout, this, &NavRail::refreshPlan);
+        const auto schedulePlan = [planTimer] {
+            if (!planTimer->isActive()) planTimer->start();
+        };
         // The entire plan is a menu button, including keyboard activation and right-click.
-        const auto openPlanMenu = [this] {
-            if (m_plan->groupId >= 0) emit subscriptionRequested(m_plan->groupId, m_plan);
+        const auto openPlanMenu = [this, planTimer] {
+            const int id = m_plan->groupId;
+            const auto url = m_plan->groupUrl;
+            if (planTimer->isActive()) {
+                planTimer->stop();
+                refreshPlan();
+            }
+            // Never redirect a click on a deleted or superseded plan to its replacement.
+            if (id >= 0 && id == m_plan->groupId && url == m_plan->groupUrl) emit subscriptionRequested(id, m_plan);
         };
         m_plan->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(m_plan, &Pressable::clicked, this, openPlanMenu);
         connect(m_plan, &QWidget::customContextMenuRequested, this, openPlanMenu);
         auto *events = Engine::EngineEvents::instance();
-        connect(events, &Engine::EngineEvents::groupsChanged, this, &NavRail::refreshPlan);
-        connect(events, &Engine::EngineEvents::subscriptionFinished, this, &NavRail::refreshPlan);
-        connect(events, &Engine::EngineEvents::subscriptionGroupChanged, this, &NavRail::refreshPlan);
+        connect(events, &Engine::EngineEvents::groupsChanged, this, schedulePlan);
+        connect(events, &Engine::EngineEvents::subscriptionFinished, this, schedulePlan);
+        connect(events, &Engine::EngineEvents::subscriptionGroupChanged, this, schedulePlan);
         connect(Telemetry::TelemetryClient::instance(), &Telemetry::TelemetryClient::ownSubscriptionsChanged,
-                this, &NavRail::refreshPlan);
+                this, schedulePlan);
         refreshPlan();
         m_repair = new NavItem(QStringLiteral("wrench"), tr("Repair"), false, this);
         m_layout->addWidget(m_repair);
@@ -292,10 +311,10 @@ namespace Crown::Ui {
         if (plan) {
             const auto traffic = Subscriptions::Texts::Traffic(plan->sub_info);
             const auto name = plan->name.simplified();
-            m_plan->setPlan(plan->id, name.isEmpty() ? tr("Subscription") : name,
+            m_plan->setPlan(plan->id, plan->url.trimmed(), name.isEmpty() ? tr("Subscription") : name,
                             traffic.isEmpty() ? tr("Quota not reported") : traffic, Subscriptions::Texts::LeftShare(plan->sub_info));
         } else {
-            m_plan->setPlan(-1, {}, {}, -1);
+            m_plan->setPlan(-1, {}, {}, {}, -1);
         }
         updateStatusVisibility();
     }
