@@ -2,7 +2,6 @@
 #include "Places.h"
 #include "src/crown/CrownSettings.h"
 #include "src/crown/servers/Countries.h"
-#include "Scene.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
@@ -15,6 +14,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPaintEvent>
 #include <QScrollArea>
 #include <QSlider>
 #include <QStyle>
@@ -260,9 +260,16 @@ namespace Crown::Ui::Runner {
     void Game::tick() {
         const double dt = clock.restart() / 1000.;
         if (!course) {
+            const double previous = idleTime;
             idleTime += std::min(dt, .12);
             greeting = std::max(0., greeting - dt);
-        } else if (running()) {
+            auto dirty = Scene::idleDamage(track(), winter, previous, idleTime);
+            // The album button covers the top of the chimney. Leave its rounded corners exposed.
+            if (winter && book->isVisible()) dirty -= book->geometry().adjusted(7, 0, -7, 0);
+            repaint(dirty);
+            return;
+        }
+        if (running()) {
             const auto count = album.visits.size();
             course->advance(std::min(dt, .06), width() / 2, album);
             if (count != album.visits.size()) {
@@ -287,6 +294,8 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::showEvent(QShowEvent *) {
+        // Set this after stylesheet polish. The game paints its own page surface.
+        setAttribute(Qt::WA_OpaquePaintEvent);
         unwatchAncestors();
         for (auto *w = parentWidget(); w; w = w->parentWidget()) {
             ancestors.append(w);
@@ -422,6 +431,8 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::layoutControls() {
+        // A resize or language change can move Play entirely outside its previous bounds.
+        idleLabel = {};
         // Keep the entire toolbar reachable beside the collapsed navigation rail.
         const bool compact = width() < 340;
         book->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
@@ -483,19 +494,31 @@ namespace Crown::Ui::Runner {
         return c.shield ? tr("Shield") : QString{};
     }
 
-    void Game::paintEvent(QPaintEvent *) {
+    void Game::paintEvent(QPaintEvent *event) {
         QPainter p(this);
         const auto &colors = Colors();
         const auto field = track();
+        if (course)
+            p.fillRect(rect(), colors.surface);
+        else
+            p.fillRect(0, 0, width(), field.top(), colors.surface);
         p.save();
         p.translate(field.topLeft());
-        QPainterPath clip;
-        clip.addRoundedRect(QRectF(QPointF(), field.size()), expanded() ? 11 : 8, expanded() ? 11 : 8);
-        p.setClipPath(clip);
+        if (course) {
+            QPainterPath clip;
+            clip.addRoundedRect(QRectF(QPointF(), field.size()), expanded() ? 11 : 8, expanded() ? 11 : 8);
+            p.setClipPath(clip);
+        } else {
+            p.setClipRect(QRect(QPoint(), field.size()));
+        }
         Scene{winter,   SimpleTheme::instance()->isDark(), reduced, asleep, hover, bool(intro), idleTime,
               greeting, course ? &*course : nullptr}
-            .draw(p, field.size());
+            .draw(p, field.size(), backdrop);
         p.restore();
+
+        if (!course && !hasFocus() && (ranked || !best) && !idleLabel.isEmpty() &&
+            !event->region().intersects(idleLabel))
+            return;
 
         const bool ski = expanded();
         p.setRenderHint(QPainter::Antialiasing);
@@ -558,6 +581,8 @@ namespace Crown::Ui::Runner {
         const auto text = action();
         const int w = p.fontMetrics().horizontalAdvance(text) + 47;
         const QRect label((width() - w) / 2, field.center().y() - (ski ? 17 : 13), w, 34);
+        if (!course) idleLabel = label.adjusted(-2, -2, 2, 2);
+        if (!event->region().intersects(label.adjusted(-2, -2, 2, 2))) return;
         p.setPen(ski ? QColor("#ffe8f2") : hover || hasFocus() ? colors.primary : colors.outlineVariant);
         p.setBrush(ski ? bg : hover || hasFocus() ? colors.secondaryContainer : colors.container);
         p.drawRoundedRect(label, 8, 8);

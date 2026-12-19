@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Audio.h"
+#include "Scene.h"
 
 #include <QElapsedTimer>
 #include <QPointer>
@@ -68,6 +69,8 @@ namespace Crown::Ui::Runner {
         bool muted = false, covered = false;
         int volume = 40, best = 0;
         double idleTime = 0, greeting = 0;
+        IdleBackdrop backdrop;
+        QRect idleLabel;
         QSettings settings;
         Album album;
         std::optional<Course> course;
