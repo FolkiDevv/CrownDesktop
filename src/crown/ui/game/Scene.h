@@ -6,6 +6,8 @@
 class QPainter;
 
 namespace Crown::Ui::Runner {
+    inline constexpr char LightSky[] = "#a2b9dc";
+
     enum class Face { Smile, Blink, Wink, Sleep, Surprise, Dizzy };
 
     QImage landmark(int id);

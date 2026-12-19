@@ -21,6 +21,20 @@ namespace Crown::Ui::Runner {
             return a + (b - a) * u;
         }
 
+        const QImage &snowPowder(bool dark) {
+            static const QImage powder(":/runner/powder.png");
+            if (dark || powder.isNull()) return powder;
+            static const QImage bluePowder = [] {
+                QImage image = powder.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                QPainter tint(&image);
+                tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+                tint.fillRect(image.rect(), QColor(57, 134, 196, 150));
+                tint.end();
+                return image;
+            }();
+            return bluePowder;
+        }
+
         class Splash final : public QWidget {
         public:
             Splash(QWidget *host, QPoint from, QPoint to, bool festive)
@@ -156,15 +170,7 @@ namespace Crown::Ui::Runner {
                                            : Face::Smile,
                       true, t, 0, .06 * edge - angle * .48 + facing * .33 * (firstBank - nextBank), edge, !dark);
                 p.restore();
-                static const QImage powder(":/runner/powder.png");
-                static const QImage bluePowder = [] {
-                    QImage image = powder.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-                    QPainter tint(&image);
-                    tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-                    tint.fillRect(image.rect(), QColor(57, 134, 196, 150));
-                    tint.end();
-                    return image;
-                }();
+                const auto &powder = snowPowder(dark);
                 const auto mid = path(turn);
                 for (int i = 0; i < 17; i++) {
                     const double age = t - turn - .015 * (i % 7);
@@ -175,8 +181,8 @@ namespace Crown::Ui::Runner {
                         mix(mid.y(), height() * (.5 + std::sin(a) * r), depth) + std::pow(std::max(0., age - .2), 2) * 310;
                     const int z = std::max(1, qRound((1 + depth * (i % 4 ? 3 : 4 + i % 3)) * size));
                     p.setOpacity((1 - ease((age - .19) / .21)) * .87);
-                    if (i % 4 == 0)
-                        p.drawImage(QRect(qRound(x) - 6 * z, qRound(y) - 5 * z, 13 * z, 10 * z), dark ? powder : bluePowder);
+                    if (i % 4 == 0 && !powder.isNull())
+                        p.drawImage(QRect(qRound(x) - 6 * z, qRound(y) - 5 * z, 13 * z, 10 * z), powder);
                     else
                         sparkle(p, x, y, snow, z);
                 }

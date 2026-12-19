@@ -531,7 +531,7 @@ namespace Crown::Ui::Runner {
             snow(p, width, size.height() * .5);
         else {
             // Give pale pixels a sky behind them on light surfaces.
-            if (!dark) p.fillRect(0, 0, width, 47, QColor("#a2b9dc"));
+            if (!dark) p.fillRect(0, 0, width, 47, QColor(LightSky));
             if (winter)
                 village(p, width);
             else

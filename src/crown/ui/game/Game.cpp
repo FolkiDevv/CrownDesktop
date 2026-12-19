@@ -589,16 +589,20 @@ namespace Crown::Ui::Runner {
         const int columns = std::clamp((window()->width() - 100) / 150, 1, 4);
         const int n = int(album.visits.size());
         const int count = std::min(PlaceCount, columns * std::max(3, (n + columns - 1) / columns + 1));
-        const auto &c = Colors();
-        const bool dark = SimpleTheme::instance()->isDark();
-        content->setStyleSheet(
-            QStringLiteral("QToolButton, QLabel {background:%1; border-radius:10px; font-size:12px; color:%2;}"
-                           "QToolButton {background:%6;}"
-                           "QToolButton:hover, QToolButton:focus {background:%3; color:%4;}"
-                           "QLabel {font-size:26px; color:%5;}")
-                .arg(c.container.name(), c.onSurface.name(), dark ? c.secondaryContainer.name() : "#d5a5bb",
-                     dark ? c.primary.name() : c.onSurface.name(), c.outlineVariant.name(),
-                     dark ? c.container.name() : "#a2b9dc"));
+        const auto styleAlbum = [content] {
+            const auto &c = Colors();
+            const bool dark = SimpleTheme::instance()->isDark();
+            content->setStyleSheet(
+                QStringLiteral("QToolButton, QLabel {background:%1; border-radius:10px; font-size:12px; color:%2;}"
+                               "QToolButton {background:%6;}"
+                               "QToolButton:hover, QToolButton:focus {background:%3; color:%4;}"
+                               "QLabel {font-size:26px; color:%5;}")
+                    .arg(c.container.name(), c.onSurface.name(), dark ? c.secondaryContainer.name() : "#d5a5bb",
+                         dark ? c.primary.name() : c.onSurface.name(), c.outlineVariant.name(),
+                         dark ? c.container.name() : LightSky));
+        };
+        connect(SimpleTheme::instance(), &SimpleTheme::changed, content, styleAlbum);
+        styleAlbum();
         for (int i = 0; i < count; ++i) {
             if (i >= n) {
                 auto *fog = new QLabel("?", content);
