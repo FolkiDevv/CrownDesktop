@@ -7,6 +7,10 @@ namespace Crown::Ui {
     class Card;
     class ContentSlot;
     class Page;
+    namespace Runner {
+        class Game;
+        class Leaderboard;
+    }
 
     // «Главная»: a stack of the welcome screen (no servers yet, #37) and the home screen. The home screen is made of
     // insertion points that the stage 1 tasks fill; see fillSlots() in HomePage.cpp and src/crown/README.md.
@@ -23,6 +27,8 @@ namespace Crown::Ui {
         // «Добро пожаловать» instead of the home screen (#37 decides when).
         void showWelcome(bool welcome);
         void setCompact(bool compact);
+        void showIntro();
+        void closeLeaderboard();
 
     private:
         bool eventFilter(QObject *watched, QEvent *event) override;
@@ -36,6 +42,8 @@ namespace Crown::Ui {
 
         Page *m_home;
         Page *m_welcome;
+        Runner::Game *m_game;
+        Runner::Leaderboard *m_board;
         QWidget *m_stub;
         ContentSlot *m_connect;
         ContentSlot *m_problem;

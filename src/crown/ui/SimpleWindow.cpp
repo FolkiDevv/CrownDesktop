@@ -119,6 +119,7 @@ namespace Crown::Ui {
         // The tray, a notification: the window comes up with the onboarding still on it.
         if (onboardingShown()) return;
         if (m_pages->currentWidget() == m_repair) m_repair->leave();
+        if (section == Section::Home) m_home->closeLeaderboard();
         m_pages->setCurrentIndex(static_cast<int>(section));
         m_nav->setCurrent(static_cast<int>(section));
     }
@@ -191,6 +192,7 @@ namespace Crown::Ui {
     void SimpleWindow::showEvent(QShowEvent *event) {
         QWidget::showEvent(event);
         ApplyDarkTitleBar(this, SimpleTheme::instance()->isDark());
+        QTimer::singleShot(0, m_home, &HomePage::showIntro);
     }
 
 }

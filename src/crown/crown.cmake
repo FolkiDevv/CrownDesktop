@@ -472,6 +472,8 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_NOTICES}
         ${CROWN_SOURCES_SERVER_HEALTH_PURE}
         ${CROWN_RUNNER}
+        src/crown/ui/game/Leaderboard.cpp
+        src/crown/ui/game/Leaderboard.h
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 

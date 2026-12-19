@@ -143,12 +143,16 @@ namespace Crown::Telemetry {
     void TelemetryClient::onCoreStateChanged(int state) {
         // A core going away: whatever its calls still return must not reach the file. The new process connects after
         // this (rpcConnected), so a call of the old generation can never be answered by it unnoticed.
-        if (state != static_cast<int>(Engine::CoreState::Connected)) ++m_gen;
+        if (state != static_cast<int>(Engine::CoreState::Connected)) {
+            ++m_gen;
+            invalidateDevice();
+        }
     }
 
     void TelemetryClient::onCoreConnected() {
         if (Configs::dataManager->settingsRepo->prepare_exit) return;
         const quint64 gen = ++m_gen;
+        invalidateDevice();
         m_serial->start([this, gen] {
             restore(gen);
             // Even an unreadable telemetry state must not prevent a local ownership check.
@@ -157,7 +161,13 @@ namespace Crown::Telemetry {
     }
 
     void TelemetryClient::scheduleDevice() {
+        invalidateDevice();
         m_deviceTimer->start();
+    }
+
+    void TelemetryClient::invalidateDevice() {
+        ++m_deviceRevision;
+        emit deviceEnabledChanged(false);
     }
 
     void TelemetryClient::trigger(const QString &reason) {
@@ -302,6 +312,7 @@ namespace Crown::Telemetry {
 
     void TelemetryClient::sendDevice(quint64 gen) {
         if (!current(gen)) return;
+        const auto revision = m_deviceRevision.load();
         QList<Subscription::RequestIdentity> identities;
         const auto urls = crownTelemetryUrls(&identities);
         bool ok = false;
@@ -330,6 +341,9 @@ namespace Crown::Telemetry {
         request.os_version = crownTelemetryOsVersion().toStdString();
         request.model = model.toStdString();
         const bool enabled = Crown::API::Telemetry::SetDevice(::API::defaultClient, &ok, request, &error);
+        QMetaObject::invokeMethod(this, [this, gen, revision, enabled] {
+            if (current(gen) && revision == m_deviceRevision.load()) emit deviceEnabledChanged(enabled);
+        }, Qt::QueuedConnection);
         if (!ok) {
             if (!crownTelemetryNotReady(error)) qWarning() << "telemetry: the device was not taken:" << error;
             return;
@@ -403,6 +417,7 @@ namespace Crown::Telemetry {
     }
 
     void TelemetryClient::onExit() {
+        invalidateDevice();
         const quint64 gen = m_gen.load();
         if (m_restoredGen.load() != gen || ::API::defaultClient == nullptr || !::API::defaultClient->IsConnected()) return;
         // prepare_exit is set by now: the exit's own calls check the generation only.

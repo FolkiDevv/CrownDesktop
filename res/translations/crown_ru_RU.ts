@@ -3024,6 +3024,89 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::Runner::Leaderboard</name>
+    <message>
+        <source>Leaderboard</source>
+        <translation>Таблица рекордов</translation>
+    </message>
+    <message>
+        <source>Back to game</source>
+        <translation>К игре</translation>
+    </message>
+    <message>
+        <source>Edit nickname</source>
+        <translation>Изменить ник</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Nickname</source>
+        <translation>Ник</translation>
+    </message>
+    <message>
+        <source>Your nickname is public. Use 2–16 Russian or Latin letters, digits, hyphens or underscores.</source>
+        <translation>Ник виден в рейтинге. От 2 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Loading results…</source>
+        <translation>Загружаем результаты…</translation>
+    </message>
+    <message>
+        <source>Leaderboard unavailable. Your local best is saved on this device.</source>
+        <translation>Рейтинг недоступен. Рекорд сохранён на устройстве.</translation>
+    </message>
+    <message>
+        <source>Choose a nickname</source>
+        <translation>Выбрать ник</translation>
+    </message>
+    <message>
+        <source>Your rank</source>
+        <translation>Ваше место</translation>
+    </message>
+    <message>
+        <source>Your best</source>
+        <translation>Ваш рекорд</translation>
+    </message>
+    <message>
+        <source>Points to first</source>
+        <translation>До первого места</translation>
+    </message>
+    <message>
+        <source>Top 10</source>
+        <translation>Топ-10</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Очки</translation>
+    </message>
+    <message>
+        <source>No results yet.</source>
+        <translation>В рейтинге пока нет результатов.</translation>
+    </message>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1 (вы)</translation>
+    </message>
+    <message>
+        <source>The best run per device counts. Scores are sent via telemetry.</source>
+        <translation>Учитывается лучший забег с каждого устройства. Очки передаются через телеметрию.</translation>
+    </message>
+    <message>
+        <source>Finish a run to join the leaderboard. Scores are sent via telemetry.</source>
+        <translation>Завершите забег, чтобы попасть в рейтинг. Очки передаются через телеметрию.</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ServerCard</name>
     <message>
         <source>Server</source>

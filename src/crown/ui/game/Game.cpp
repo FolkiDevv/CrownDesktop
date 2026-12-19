@@ -91,7 +91,7 @@ namespace Crown::Ui::Runner {
         album = Album(ids);
         setFocusPolicy(Qt::StrongFocus);
         setCursor(Qt::PointingHandCursor);
-        setMinimumWidth(316);
+        setMinimumWidth(240);
         auto tool = [this](QString name) {
             auto *b = new QToolButton(this);
             b->setObjectName(name);
@@ -422,6 +422,10 @@ namespace Crown::Ui::Runner {
     }
 
     void Game::layoutControls() {
+        // Keep the entire toolbar reachable beside the collapsed navigation rail.
+        const bool compact = width() < 340;
+        book->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        board->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         int right = width();
         for (auto *b : {toggle, mute, book, board}) {
             if (b->isHidden()) continue;

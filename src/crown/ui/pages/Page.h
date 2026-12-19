@@ -13,7 +13,7 @@ namespace Crown::Ui {
         Q_OBJECT
 
     public:
-        enum class Placement { Left, Centre };
+        enum class Placement { Left, Centre, CentreFillHeight };
 
         explicit Page(const QString &title, Placement placement = Placement::Left, QWidget *parent = nullptr);
 

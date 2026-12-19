@@ -4,6 +4,8 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QResizeEvent>
+#include <QScrollBar>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "include/engine/EngineEvents.h"
@@ -13,6 +15,8 @@
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/routing/RoutingSettings.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/game/Game.h"
+#include "src/crown/ui/game/Leaderboard.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/routing/RoutingPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
@@ -71,8 +75,10 @@ namespace Crown::Ui {
 
     HomePage::HomePage(QWidget *parent)
         : QStackedWidget(parent),
-          m_home(new Page({}, Page::Placement::Centre, this)),
-          m_welcome(new Page({}, Page::Placement::Centre, this)) {
+          m_home(new Page({}, Page::Placement::CentreFillHeight, this)),
+          m_welcome(new Page({}, Page::Placement::Centre, this)),
+          m_game(new Runner::Game(m_home)),
+          m_board(new Runner::Leaderboard(m_game, this)) {
         auto *column = m_home->column();
         m_stub = new QWidget(m_home);
         auto *stubLayout = new QVBoxLayout(m_stub);
@@ -113,7 +119,8 @@ namespace Crown::Ui {
         column->addWidget(quick);
         m_proxy = new Card(m_home);
         m_rules = new Card(m_home);
-        column->addWidget(new CrownShortcuts(m_proxy, m_rules, m_home));
+        auto *shortcuts = new CrownShortcuts(m_proxy, m_rules, m_home);
+        column->addWidget(shortcuts);
         connect(m_proxy, &Card::clicked, this, [this] {
             if (ProxyAddressRow::CurrentAddress().isEmpty()) openMethodSettings();
             else showProxyMenu(m_proxy);
@@ -139,7 +146,31 @@ namespace Crown::Ui {
         });
         refreshMethod();
         refreshRuleStatus();
+        const int spacer = column->count();
         column->addStretch(1);
+        column->addWidget(m_game);
+        connect(m_game, &Runner::Game::expandedChanged, this, [this, quick, shortcuts, column, spacer](bool expanded) {
+            quick->setVisible(!expanded);
+            shortcuts->setVisible(!expanded);
+            updateStub();
+            column->setStretch(spacer, expanded ? 0 : 1);
+            column->setStretch(spacer + 1, expanded ? 1 : 0);
+            QTimer::singleShot(0, this, [this] {
+                auto *scroll = m_home->verticalScrollBar();
+                scroll->setValue(m_game->expanded() ? scroll->maximum() : 0);
+            });
+        });
+        auto updateConnection = [this] {
+            m_game->setConnected(ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected);
+        };
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, updateConnection);
+        updateConnection();
+        connect(m_game, &Runner::Game::leaderboardRequested, this, [this] {
+            m_game->pause();
+            setCurrentWidget(m_board);
+            m_board->open();
+        });
+        connect(m_board, &Runner::Leaderboard::backRequested, this, &HomePage::closeLeaderboard);
 
         m_welcomeContent = new ContentSlot(m_welcome);
         m_welcome->column()->addWidget(m_welcomeContent);
@@ -147,6 +178,7 @@ namespace Crown::Ui {
 
         addWidget(m_home);
         addWidget(m_welcome);
+        addWidget(m_board);
         setCurrentWidget(m_home);
         fillSlots();
         // Content slots are populated last. Follow the visual order around the two fixed shortcuts.
@@ -154,6 +186,7 @@ namespace Crown::Ui {
         QWidget::setTabOrder(m_method, m_modeCard->content());
         QWidget::setTabOrder(m_modeCard->content(), m_proxy);
         QWidget::setTabOrder(m_proxy, m_rules);
+        QWidget::setTabOrder(m_rules, m_game);
         updateStub();
     }
 
@@ -252,19 +285,31 @@ namespace Crown::Ui {
     }
 
     void HomePage::showWelcome(bool welcome) {
+        if (!welcome && currentWidget() == m_board) return;
         setCurrentWidget(welcome ? m_welcome : m_home);
+    }
+
+    void HomePage::showIntro() {
+        m_game->showIntro(m_connect->findChild<ConnectButton *>());
+    }
+
+    void HomePage::closeLeaderboard() {
+        if (currentWidget() != m_board) return;
+        setCurrentWidget(m_home);
+        if (isVisible()) m_game->setFocus();
     }
 
     void HomePage::setCompact(bool compact) {
         m_home->setCompact(compact);
         m_welcome->setCompact(compact);
+        m_board->setCompact(compact);
     }
 
     void HomePage::updateStub() {
         const bool empty = m_connect->content() == nullptr && m_problem->content() == nullptr && m_messages->content() == nullptr &&
                            m_serverCard->content() == nullptr && m_modeCard->content() == nullptr;
         m_stub->setVisible(empty);
-        m_cards->setVisible(m_serverCard->content() != nullptr || m_modeCard->content() != nullptr);
+        m_cards->setVisible(!m_game->expanded() && (m_serverCard->content() != nullptr || m_modeCard->content() != nullptr));
     }
 
 }

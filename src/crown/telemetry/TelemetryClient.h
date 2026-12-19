@@ -55,6 +55,8 @@ namespace Crown::Telemetry {
         bool isOwnSubscription(const QString &url) const { return m_displayOwnUrls.contains(url); }
 
     signals:
+        // Main thread. False immediately while the core or device identity is changing.
+        void deviceEnabledChanged(bool enabled);
         void ownSubscriptionsChanged();
 
         // Main thread: after the stored state and the device went to a new core process. Not for a core without
@@ -71,6 +73,7 @@ namespace Crown::Telemetry {
         void onCoreConnected();
         void onCoreStateChanged(int state);
         void scheduleDevice();
+        void invalidateDevice();
         void onExit();
         void trigger(const QString &reason);
         // Worker threads: CrownTelemetryTrigger for the core of gen; false when it did not take the cause.
@@ -95,6 +98,7 @@ namespace Crown::Telemetry {
         QTimer *m_deviceTimer = nullptr;
         // Bumped whenever the core connection changes: a call of an older generation must never write the file.
         std::atomic<quint64> m_gen{0};
+        std::atomic<quint64> m_deviceRevision{0};
         // The generation whose RestoreState has answered (and whose SetDevice went out).
         std::atomic<quint64> m_restoredGen{0};
         // The generation whose core answered CrownTelemetryTrigger with "not ready".
