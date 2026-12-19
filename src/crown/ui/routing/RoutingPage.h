@@ -33,12 +33,7 @@ namespace Crown::Ui {
 
     public:
         explicit RoutingPage(QWidget *parent = nullptr);
-        struct RuleCounts {
-            int direct = 0;
-            int vpn = 0;
-            int missing = 0;
-        };
-        static RuleCounts ruleCounts();
+        static Routing::OwnRuleSummary summarizeRules(const QList<Routing::OwnRule> &rules);
         static bool rulesPaused();
         enum class Tab { Mode, Services, OwnRules };
         void openTab(Tab tab) { selectTab(static_cast<int>(tab)); }
@@ -87,6 +82,7 @@ namespace Crown::Ui {
         SettingsRow *m_vpn;
         SettingsRow *m_direct;
         SettingsRow *m_ruleSummary;
+        Routing::OwnRuleSummary m_ruleCounts;
         QWidget *m_noticeSlot;
         QLabel *m_noticeText;
         QWidget *m_rules;

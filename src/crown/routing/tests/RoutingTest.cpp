@@ -73,6 +73,40 @@ class RoutingTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void ownRuleSummaryChecksFilesOnlyWhenRebuilt() {
+        QList<OwnRule> rules{
+            {OwnRule::Kind::Program, Direction::Direct, "/opt/game"},
+            {OwnRule::Kind::Program, Direction::Vpn, "/opt/chat"},
+            {OwnRule::Kind::Domain, Direction::Vpn, "example.org"},
+        };
+        int probes = 0;
+        bool missing = true;
+        const auto probe = [&](const QString &path) {
+            ++probes;
+            return missing && path == QLatin1String("/opt/chat");
+        };
+        auto summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(probes, 2);
+        QCOMPARE(summary.direct, 1);
+        QCOMPARE(summary.vpn, 1);
+        QVERIFY(summary.missingPrograms.contains(QStringLiteral("/opt/chat")));
+        missing = false;
+        QCOMPARE(summary.ready(), 2);
+        QCOMPARE(summary.total(), 3);
+        QCOMPARE(probes, 2);
+
+        summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(summary.ready(), 3);
+        QCOMPARE(summary.vpn, 2);
+        QVERIFY(summary.missingPrograms.isEmpty());
+        QCOMPARE(probes, 4);
+        rules.removeFirst();
+        summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(summary.direct, 0);
+        QCOMPARE(summary.total(), 2);
+        QCOMPARE(probes, 5);
+    }
+
     void ownRulesThenServicesThenTheBase() {
         const QList<OwnRule> own = {
             {OwnRule::Kind::Domain, Direction::Vpn, "example.com"},

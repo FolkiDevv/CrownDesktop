@@ -25,12 +25,14 @@ namespace Crown::Ui {
         void setCompact(bool compact);
 
     private:
+        bool eventFilter(QObject *watched, QEvent *event) override;
         void fillSlots();
         void updateStub();
         void refreshMethod();
         void openMethodSettings();
         void showProxyMenu(QWidget *anchor);
-        void refreshRules();
+        void refreshRuleCounts();
+        void refreshRuleStatus();
 
         Page *m_home;
         Page *m_welcome;
@@ -47,6 +49,8 @@ namespace Crown::Ui {
         Card *m_method;
         Card *m_proxy;
         Card *m_rules;
+        int m_readyRules = 0;
+        int m_totalRules = 0;
     };
 
 }

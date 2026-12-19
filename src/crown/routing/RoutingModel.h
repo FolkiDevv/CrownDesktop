@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -119,6 +120,18 @@ namespace Crown::Routing {
 
     // At most this many «Свои правила»: the list goes into every config.
     inline constexpr int kMaxOwnRules = 512;
+
+    // A snapshot for the summaries and the missing-file badges. Mode and connection changes only read it.
+    struct OwnRuleSummary {
+        int direct = 0;
+        int vpn = 0;
+        QSet<QString> missingPrograms;
+
+        int ready() const { return direct + vpn; }
+        int total() const { return ready() + int(missingPrograms.size()); }
+    };
+
+    OwnRuleSummary SummarizeOwnRules(const QList<OwnRule> &rules, const std::function<bool(const QString &)> &programMissing);
 
     QJsonArray OwnRulesToJson(const QList<OwnRule> &rules);
     // Malformed entries and repeats of a kind and value are left out; at most kMaxOwnRules.

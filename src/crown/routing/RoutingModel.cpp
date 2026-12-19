@@ -255,6 +255,16 @@ namespace Crown::Routing {
         return shared;
     }
 
+    OwnRuleSummary SummarizeOwnRules(const QList<OwnRule> &rules, const std::function<bool(const QString &)> &programMissing) {
+        OwnRuleSummary summary;
+        for (const auto &rule : rules) {
+            if (rule.kind == OwnRule::Kind::Program && programMissing(rule.value)) summary.missingPrograms.insert(rule.value);
+            else if (rule.direction == Direction::Direct) ++summary.direct;
+            else ++summary.vpn;
+        }
+        return summary;
+    }
+
     QJsonArray OwnRulesToJson(const QList<OwnRule> &rules) {
         QJsonArray out;
         for (const auto &rule : rules) {

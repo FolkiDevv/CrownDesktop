@@ -1,5 +1,6 @@
 #include "src/crown/ui/pages/HomePage.h"
 
+#include <QEvent>
 #include <QGridLayout>
 #include <QLabel>
 #include <QResizeEvent>
@@ -123,10 +124,13 @@ namespace Crown::Ui {
                 shell->routingPage()->openTab(RoutingPage::Tab::OwnRules);
             }
         });
-        connect(Routing::RoutingSettings::instance(), &Routing::RoutingSettings::ownRulesChanged, this, &HomePage::refreshRules);
-        connect(TrafficModes::instance(), &TrafficModes::changed, this, &HomePage::refreshRules);
-        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &HomePage::refreshRules);
-        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &HomePage::refreshRules);
+        m_home->installEventFilter(this);
+        connect(Routing::RoutingSettings::instance(), &Routing::RoutingSettings::ownRulesChanged, this, [this] {
+            if (m_home->isVisible()) refreshRuleCounts();
+        });
+        connect(TrafficModes::instance(), &TrafficModes::changed, this, &HomePage::refreshRuleStatus);
+        connect(AutoMode::instance(), &AutoMode::stateChanged, this, &HomePage::refreshRuleStatus);
+        connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &HomePage::refreshRuleStatus);
         connect(ConnectionModel::instance(), &ConnectionModel::targetChanged, this, &HomePage::refreshMethod);
         connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &HomePage::refreshMethod);
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &HomePage::refreshMethod);
@@ -134,7 +138,7 @@ namespace Crown::Ui {
             if (key == ConnectionMethod::Key) refreshMethod();
         });
         refreshMethod();
-        refreshRules();
+        refreshRuleStatus();
         column->addStretch(1);
 
         m_welcomeContent = new ContentSlot(m_welcome);
@@ -188,14 +192,25 @@ namespace Crown::Ui {
         updateStub();
     }
 
-    void HomePage::refreshRules() {
-        const auto rules = RoutingPage::ruleCounts();
-        const auto ready = rules.direct + rules.vpn;
-        const auto total = ready + rules.missing;
+    bool HomePage::eventFilter(QObject *watched, QEvent *event) {
+        // Recheck files on return, including the transition from the welcome pane.
+        if (watched == m_home && event->type() == QEvent::Show) refreshRuleCounts();
+        return QStackedWidget::eventFilter(watched, event);
+    }
+
+    void HomePage::refreshRuleCounts() {
+        const auto rules = RoutingPage::summarizeRules(Routing::RoutingSettings::instance()->ownRules());
+        m_readyRules = rules.ready();
+        m_totalRules = rules.total();
+        refreshRuleStatus();
+    }
+
+    void HomePage::refreshRuleStatus() {
         const bool live = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
         const auto detail = RoutingPage::rulesPaused() ? tr("Paused")
-                          : !total ? tr("Add a program or a site")
-                          : live ? tr("%1 of %2 active").arg(ready).arg(total) : tr("%1 of %2 ready").arg(ready).arg(total);
+                          : !m_totalRules ? tr("Add a program or a site")
+                          : live ? tr("%1 of %2 active").arg(m_readyRules).arg(m_totalRules)
+                                 : tr("%1 of %2 ready").arg(m_readyRules).arg(m_totalRules);
         m_rules->setContent(QStringLiteral("sliders"), {}, tr("Own rules"), detail);
     }
 

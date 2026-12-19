@@ -247,7 +247,6 @@ namespace Crown::Ui {
         auto *settings = RoutingSettings::instance();
         connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::refreshSummary);
         connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshSummary);
-        connect(settings, &RoutingSettings::ownRulesChanged, this, &RoutingPage::refreshSummary);
         connect(settings, &RoutingSettings::availabilityChanged, this, &RoutingPage::refreshSummary);
         connect(ConnectionModel::instance(), &ConnectionModel::targetChanged, this, &RoutingPage::refreshSummary);
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, &RoutingPage::refreshSummary);
@@ -256,7 +255,9 @@ namespace Crown::Ui {
         });
         connect(settings, &RoutingSettings::servicesChanged, this, &RoutingPage::rebuildServices);
         connect(settings, &RoutingSettings::choicesChanged, this, &RoutingPage::refreshServices);
-        connect(settings, &RoutingSettings::ownRulesChanged, this, &RoutingPage::rebuildOwnRules);
+        connect(settings, &RoutingSettings::ownRulesChanged, this, [this] {
+            if (isVisible()) rebuildOwnRules();
+        });
         connect(settings, &RoutingSettings::availabilityChanged, this, &RoutingPage::refreshAvailability);
         connect(TrafficModes::instance(), &TrafficModes::changed, this, [this] {
             refreshModes();
@@ -268,13 +269,11 @@ namespace Crown::Ui {
         refreshModes();
         refreshNotice();
         rebuildServices();
-        rebuildOwnRules();
     }
 
     void RoutingPage::showEvent(QShowEvent *event) {
         Page::showEvent(event);
         TrafficModes::instance()->refresh();
-        refreshSummary();
         rebuildOwnRules();
     }
 
@@ -310,15 +309,8 @@ namespace Crown::Ui {
         refreshSummary();
     }
 
-    RoutingPage::RuleCounts RoutingPage::ruleCounts() {
-        RuleCounts counts;
-        const auto rules = RoutingSettings::instance()->ownRules();
-        for (const auto &rule : rules) {
-            if (rule.kind == OwnRule::Kind::Program && crownProgramMissing(rule.value)) ++counts.missing;
-            else if (rule.direction == Direction::Direct) ++counts.direct;
-            else ++counts.vpn;
-        }
-        return counts;
+    Routing::OwnRuleSummary RoutingPage::summarizeRules(const QList<OwnRule> &rules) {
+        return Routing::SummarizeOwnRules(rules, crownProgramMissing);
     }
 
     bool RoutingPage::rulesPaused() {
@@ -367,10 +359,9 @@ namespace Crown::Ui {
             m_direct->setSubtitle(describe(Routing::ServiceSummary(list, choices, unavailable, Direction::Direct)));
             m_vpn->setSubtitle(describe(Routing::ServiceSummary(list, choices, unavailable, Direction::Vpn)));
         }
-        const auto counts = ruleCounts();
-        m_ruleSummary->setTitle(tr("Own rules · %1").arg(counts.vpn + counts.direct + counts.missing));
-        auto detail = tr("Through VPN %1 · direct %2").arg(counts.vpn).arg(counts.direct);
-        if (counts.missing) detail += tr(" · inactive %1").arg(counts.missing);
+        m_ruleSummary->setTitle(tr("Own rules · %1").arg(m_ruleCounts.total()));
+        auto detail = tr("Through VPN %1 · direct %2").arg(m_ruleCounts.vpn).arg(m_ruleCounts.direct);
+        if (!m_ruleCounts.missingPrograms.isEmpty()) detail += tr(" · inactive %1").arg(m_ruleCounts.missingPrograms.size());
         m_ruleSummary->setSubtitle(paused ? tr("Paused in this mode") : detail);
     }
 
@@ -538,6 +529,8 @@ namespace Crown::Ui {
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
         const auto rules = RoutingSettings::instance()->ownRules();
+        m_ruleCounts = summarizeRules(rules);
+        refreshSummary();
         const struct {
             Direction direction;
             QString title;
@@ -589,7 +582,7 @@ namespace Crown::Ui {
         // «Файл не найден», «Выбрать снова» and the cross wrap in a narrow window instead of running off its edge.
         auto *layout = new FlowLayout(trailing, 8);
         layout->setPlacement(FlowLayout::Placement::Right);
-        if (program && crownProgramMissing(rule.value)) {
+        if (program && m_ruleCounts.missingPrograms.contains(rule.value)) {
             layout->addWidget(new CrownWarnBadge(tr("File not found"), trailing));
             auto *again = new TextButton(tr("Choose again"), TextButton::Style::Text, trailing);
             again->setAccessibleName(tr("Choose again: %1").arg(title));
