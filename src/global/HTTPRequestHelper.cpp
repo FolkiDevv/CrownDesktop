@@ -11,6 +11,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QStringList>
+#include <optional>
 
 
 
@@ -29,11 +30,14 @@ namespace Configs_network {
         QMutex subscriptionMutex;
         QNetworkProxy subscriptionProxy;
 
-        QNetworkProxy subscriptionRoute() {
+        std::optional<QNetworkProxy> subscriptionRoute(bool mixed) {
             QMutexLocker lock(&subscriptionMutex);
             const auto &settings = Configs::dataManager->settingsRepo;
-            if (settings->net_use_proxy || settings->kill_switch || Sys::KillSwitch::BlocksAppTraffic()) return {};
-            return subscriptionProxy;
+            if (settings->net_use_proxy || settings->kill_switch || Sys::KillSwitch::BlocksAppTraffic()) return std::nullopt;
+            // Only the private Tun bridge or an explicit bypass of the mixed inbound can go direct.
+            if (subscriptionProxy.type() == QNetworkProxy::Socks5Proxy) return subscriptionProxy;
+            if (mixed && subscriptionProxy.type() == QNetworkProxy::NoProxy) return subscriptionProxy;
+            return std::nullopt;
         }
 
         bool connectionFailed(const HTTPResponse &response) {
@@ -51,8 +55,6 @@ namespace Configs_network {
                 case QNetworkReply::ProxyConnectionClosedError:
                 case QNetworkReply::ProxyNotFoundError:
                 case QNetworkReply::ProxyTimeoutError:
-                case QNetworkReply::UnknownProxyError:
-                case QNetworkReply::UnknownNetworkError:
                     return true;
                 default:
                     return false;
@@ -126,12 +128,11 @@ namespace Configs_network {
         QString proxyError;
         const bool mixed = RequestUsesMixedInbound(options.useProxy, &proxyError);
         if (!proxyError.isEmpty()) return HTTPResponse{proxyError};
-        const auto fallback = options.subscription && !options.useProxy ? subscriptionRoute() : QNetworkProxy();
+        const auto fallback = options.subscription && !options.useProxy ? subscriptionRoute(mixed) : std::nullopt;
         auto result = getOnce(url, options, mixed ? MixedInboundProxy() : QNetworkProxy());
-        if ((mixed || fallback.type() == QNetworkProxy::Socks5Proxy) && fallback.type() != QNetworkProxy::DefaultProxy &&
-            connectionFailed(result) && fallback == subscriptionRoute()) {
+        if (fallback && connectionFailed(result) && fallback == subscriptionRoute(mixed)) {
             MW_show_log(QObject::tr("Subscription request through the tunnel failed. Retrying directly."));
-            auto direct = getOnce(url, options, fallback);
+            auto direct = getOnce(url, options, *fallback);
             if (!direct.error.isEmpty()) {
                 direct.error = QObject::tr("Tunnel: %1. Direct: %2").arg(result.error, direct.error);
             } else if (!direct.data.isEmpty()) {
