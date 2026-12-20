@@ -49,8 +49,8 @@ namespace Configs_network {
     // DefaultProxy disables fallback while no profile is running.
     void SetSubscriptionRoute(const QNetworkProxy &proxy);
 
-    // Whether an app request goes through the mixed inbound. With net_use_proxy, the system proxy mode, useProxy or an armed
-    // kill switch it needs a running profile, and without the mixed inbound a running Tun Mode captures the request instead.
+    // net_use_proxy, useProxy and an armed kill switch require a running profile. System proxy mode only applies
+    // while a profile is running. Without the mixed inbound a running Tun Mode captures the request instead.
     // False with *error set when nothing can proxy it.
     bool RequestUsesMixedInbound(bool useProxy, QString *error);
 

@@ -99,12 +99,14 @@ namespace Configs_network {
     bool RequestUsesMixedInbound(bool useProxy, QString *error) {
         const auto &settings = Configs::dataManager->settingsRepo;
         const bool guarded = Sys::KillSwitch::BlocksAppTraffic();
-        if (!settings->net_use_proxy && !settings->spmode_system_proxy && !useProxy && !guarded) return false;
+        const bool proxyRequired = settings->net_use_proxy || useProxy || guarded;
         if (Engine::Lifecycle::RunningProfileId() < 0) {
+            if (!proxyRequired) return false;
             *error = guarded ? QObject::tr("The kill switch blocks this request while no profile is running.")
                              : QObject::tr("Request with proxy but no profile started.");
             return false;
         }
+        if (!proxyRequired && !settings->spmode_system_proxy) return false;
         if (!settings->disable_mixed_inbound) return true;
         if (!settings->spmode_vpn) *error = QObject::tr("Request with proxy but the mixed inbound is disabled and Tun mode is off.");
         return false;
