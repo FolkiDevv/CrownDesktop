@@ -941,6 +941,7 @@ namespace Subscription {
                              Configs::SubUserInfo &subInfo, QString *error, QString *routing, FetchFailure *failure) {
         MW_show_log(">>>>>>>> " + QObject::tr("Requesting subscription: %1").arg(name));
         HttpGetOptions options;
+        options.subscription = true;
         options.maxBytes = kMaxSubscriptionBytes;
         options.userAgent = identity.userAgent;
         options.headers = identityHeaders(identity);

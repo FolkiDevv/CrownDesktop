@@ -189,6 +189,7 @@ namespace Crown {
                         return i;
                     }
                     break;
+                case Kind::SubscriptionBridge:
                 case Kind::XrayBridge:
                 case Kind::ExtraCore:
                 case Kind::SystemDns:

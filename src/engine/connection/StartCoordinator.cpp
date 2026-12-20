@@ -26,6 +26,9 @@
 #include "src/crown/repair/RepairReport.h"
 #include "src/crown/connection/StartPrepare.h"  // Crown hook: the «Авто» session and CrownPrepareStart before every Start
 
+#include "include/global/HTTPRequestHelper.hpp"
+#include <QNetworkProxy>
+#include <QUuid>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QHostAddress>
@@ -40,6 +43,48 @@
 #include <utility>
 
 namespace {
+    // Keep Qt in charge of TLS, redirects and per-host headers. The core can dial outside
+    // its Tun (including DNS under strict_route) through a private loopback SOCKS bridge.
+    QNetworkProxy subscriptionRoute(Configs::BuildConfigResult &result) {
+        if (result.tunIPv4CIDR.isEmpty()) return QNetworkProxy(QNetworkProxy::NoProxy);
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->kill_switch || Sys::KillSwitch::BlocksAppTraffic()) return {};
+        auto &config = result.coreConfig;
+        auto route = config["route"].toObject();
+        if (!route["auto_detect_interface"].toBool()) return {};
+        const auto outbounds = config["outbounds"].toArray();
+        if (std::none_of(outbounds.begin(), outbounds.end(), [](const QJsonValue &item) {
+            const auto outbound = item.toObject();
+            return outbound["tag"] == "direct" && outbound["type"] == "direct";
+        })) return {};
+
+        auto inbounds = config["inbounds"].toArray();
+        const QString tag = "subscription-direct";
+        QSet<int> ports;
+        for (const auto &value : std::as_const(inbounds)) {
+            const auto inbound = value.toObject();
+            if (inbound["tag"] == tag) return {};
+            ports.insert(inbound["listen_port"].toInt());
+        }
+        int port = 0;
+        for (int attempt = 0; attempt < 3 && !port; ++attempt) {
+            const int candidate = MkPort("127.0.0.1");
+            if (!ports.contains(candidate)) port = candidate;
+        }
+        if (!port) return {};
+        const QString secret = QUuid::createUuid().toString(QUuid::Id128);
+        inbounds.append(QJsonObject{{"type", "socks"}, {"tag", tag}, {"listen", "127.0.0.1"}, {"listen_port", port},
+                                    {"users", QJsonArray{QJsonObject{{"username", "crown"}, {"password", secret}}}}});
+        config["inbounds"] = inbounds;
+        auto rules = route["rules"].toArray();
+        if (rules.size() == result.routeRuleOrigins.size())
+            result.routeRuleOrigins.prepend({Configs::RouteRuleOriginKind::SubscriptionBridge, -1, {}});
+        rules.prepend(QJsonObject{{"inbound", tag}, {"action", "route"}, {"outbound", "direct"}});
+        route["rules"] = rules;
+        config["route"] = route;
+        return QNetworkProxy(QNetworkProxy::Socks5Proxy, "127.0.0.1", port, "crown", secret);
+    }
+
 #ifdef Q_OS_LINUX
     constexpr bool kStartCoordinatorLinux = true;
 #else
@@ -242,6 +287,7 @@ namespace Engine {
         };
         // switching: this start stops the running profile itself first (below).
         auto profile_start_stage2 = [=, this](const Engine::SlowOperation &slowStart, bool switching) {
+            const auto fallback = subscriptionRoute(*result);
             libcore::LoadConfigReq req;
             req.core_config = QJsonObject2QString(result->coreConfig, true).toStdString();
             req.tun_ipv4_cidr = result->tunIPv4CIDR.toStdString();
@@ -349,6 +395,7 @@ namespace Engine {
             Configs::SetRunningProfiles(result->involvedProfiles);
             Configs::SetRunningRoute(result->routeId);
             Configs::SetRunningRouteRules({result->routeRuleOrigins, result->outboundNames, result->vpnEndpointProfiles});
+            Configs_network::SetSubscriptionRoute(fallback);
             m_state->setRunning(ent, !result->tunIPv4CIDR.isEmpty());
             if (Configs::dataManager->settingsRepo->spmode_system_proxy) m_hooks.applySystemProxy(true);
 
@@ -605,6 +652,7 @@ namespace Engine {
             // Cleared here too: a restart prompt armed before the UI-thread teardown would have no id to start.
             Configs::ClearRunningProfiles();
             m_stats->setOutboundNames({});
+            Configs_network::SetSubscriptionRoute({});
             m_state->setRunning(nullptr, false);
 
             startCoordinatorRunOnMain([=, this] {
