@@ -18,6 +18,8 @@ namespace Configs_network {
         int networkError = 0;
         // The body grew past HttpGetOptions::maxBytes.
         bool tooLarge = false;
+        // A later hop can fail without a status even though the original server answered.
+        bool redirected = false;
     };
 
     struct DownloadProgressReport
@@ -29,6 +31,7 @@ namespace Configs_network {
 
     struct HttpGetOptions {
         bool useProxy = false;
+        bool subscription = false;
         // > 0 aborts the transfer once the body exceeds it and reports an error.
         qint64 maxBytes = 0;
         // Empty sends the global User-Agent.
@@ -43,6 +46,9 @@ namespace Configs_network {
         std::function<QList<QPair<QByteArray, QByteArray>>(const QUrl &hop)> hopHeaders;
     };
 
+    // DefaultProxy disables fallback while no profile is running.
+    void SetSubscriptionRoute(const QNetworkProxy &proxy);
+
     // Whether an app request goes through the mixed inbound. With net_use_proxy, the system proxy mode, useProxy or an armed
     // kill switch it needs a running profile, and without the mixed inbound a running Tun Mode captures the request instead.
     // False with *error set when nothing can proxy it.
@@ -53,6 +59,8 @@ namespace Configs_network {
 
     class NetworkRequestHelper : QObject {
         Q_OBJECT
+
+        static HTTPResponse getOnce(const QString &url, const HttpGetOptions &options, const QNetworkProxy &proxy);
 
         explicit NetworkRequestHelper(QObject *parent) : QObject(parent){};
 
