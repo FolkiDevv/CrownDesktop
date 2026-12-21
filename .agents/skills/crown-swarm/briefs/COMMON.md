@@ -26,7 +26,7 @@ Write notes and reports in English. Write text for people (commits, PR title and
 3. **Wait actively.** A background build or `gh run watch` you start does not reliably wake a delegated thread: four
    executors once slept 3.5 hours on finished builds. Run long commands in the foreground (the shell tool's longest
    timeout, in Claude Code 600000 ms, repeated if needed), or wait with `t3_background_wait` on the task id, or a
-   Monitor `until` loop. The same goes for CI and the PR-Agent bot: waiting on them is part of your task
+   Monitor `until` loop. The same goes for CI and Scored review: waiting on them is part of your task
    (`reference/PR-GATE.md`). End a turn only with the final status line, a question to the owner, or the time limit;
    never with "waiting for the build", "waiting for CI" or "waiting for the bot".
 4. **Time limit.** The task names one. When it runs out, write down what is done and what is left, and end the turn
