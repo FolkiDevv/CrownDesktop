@@ -17,9 +17,30 @@ import (
 
 	"ThroneCore/crown/auto"
 	"ThroneCore/crown/checkconfig"
+	"ThroneCore/crown/netwatch"
 	"ThroneCore/crown/telemetry/sender"
 	"ThroneCore/crown/update"
 )
+
+func TestUpdateNetworkResponse(t *testing.T) {
+	wifi := netwatch.Network{Handle: 1, Index: 3, Name: "wifi0"}
+	if got := updateNetworkResponse(wifi, false); got.InterfaceIndex != 3 || got.InterfaceName != wifi.Name {
+		t.Fatalf("wrong physical interface: %v", got)
+	}
+	for _, n := range []netwatch.Network{
+		{Index: 3, Name: "wifi0"},
+		{Handle: 1, Name: "wifi0"},
+		{Handle: 1, Index: -1, Name: "wifi0"},
+		{Handle: 1, Index: 3},
+	} {
+		if got := updateNetworkResponse(n, false); got.InterfaceIndex != 0 || got.InterfaceName != "" {
+			t.Fatalf("unexpected interface for %v: %v", n, got)
+		}
+	}
+	if got := updateNetworkResponse(wifi, true); got.InterfaceIndex != 0 || got.InterfaceName != "" {
+		t.Fatalf("unexpected interface with foreign VPN: %v", got)
+	}
+}
 
 const testSum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 

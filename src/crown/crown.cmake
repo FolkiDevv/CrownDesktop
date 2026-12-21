@@ -230,7 +230,15 @@ set(CROWN_SOURCES_UPDATES
         src/crown/ui/update/UpdateUi.cpp
 )
 if (WIN32)
-    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp)
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp src/crown/update/WifiWindows.cpp)
+    set_property(SOURCE src/crown/update/WifiWindows.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+    target_link_libraries(Throne PRIVATE ole32 uuid iphlpapi)
+elseif (APPLE)
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/WifiMac.mm)
+    set_source_files_properties(src/crown/update/WifiMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc" SKIP_UNITY_BUILD_INCLUSION ON)
+    target_link_libraries(Throne PRIVATE "-framework Network")
+else ()
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/WifiLinux.cpp)
 endif ()
 
 # ---- #105 Remote changes: applying them, the notification and «Изменения администратора» ----
@@ -482,6 +490,12 @@ target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tra
 if (CROWN_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(crown_update_cache_test src/crown/update/CacheTest.cpp)
+    target_include_directories(crown_update_cache_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_update_cache_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_update_cache_test PROPERTIES AUTOMOC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_update_cache_test COMMAND crown_update_cache_test)
+
     set(CROWN_SNAPSHOT_TEST_SOURCES
             src/crown/telemetry/tests/SnapshotTest.h
             src/crown/telemetry/tests/SnapshotTest.cpp

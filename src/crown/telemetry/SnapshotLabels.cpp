@@ -322,6 +322,7 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"update_dismissed_version", snapSkip(kSnapState)},
             {"update_preview_chosen", snapSkip(kSnapState)},
             {"update_check_auto", snapSend(true)},
+            {"update_wifi_download", snapSend(true)},
             // Importer: the digest of the clipboard last offered, and the ones declined.
             {"import_clipboard_seen", snapSkip(QStringLiteral("a digest of the clipboard"))},
             {"import_clipboard_declined", snapSkip(QStringLiteral("digests of the clipboard"))},

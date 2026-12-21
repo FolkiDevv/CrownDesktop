@@ -3214,6 +3214,95 @@ func (*CancelUpdateCheckResponse) Descriptor() ([]byte, []int) {
 	return file_crown_proto_rawDescGZIP(), []int{47}
 }
 
+type UpdateNetworkRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateNetworkRequest) Reset() {
+	*x = UpdateNetworkRequest{}
+	mi := &file_crown_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateNetworkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateNetworkRequest) ProtoMessage() {}
+
+func (x *UpdateNetworkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateNetworkRequest.ProtoReflect.Descriptor instead.
+func (*UpdateNetworkRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{48}
+}
+
+type UpdateNetworkResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Default physical interface under the tunnel. Zero when unknown.
+	InterfaceIndex uint32 `protobuf:"varint,1,opt,name=interface_index,json=interfaceIndex,proto3" json:"interface_index,omitempty"`
+	InterfaceName  string `protobuf:"bytes,2,opt,name=interface_name,json=interfaceName,proto3" json:"interface_name,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *UpdateNetworkResponse) Reset() {
+	*x = UpdateNetworkResponse{}
+	mi := &file_crown_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateNetworkResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateNetworkResponse) ProtoMessage() {}
+
+func (x *UpdateNetworkResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateNetworkResponse.ProtoReflect.Descriptor instead.
+func (*UpdateNetworkResponse) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *UpdateNetworkResponse) GetInterfaceIndex() uint32 {
+	if x != nil {
+		return x.InterfaceIndex
+	}
+	return 0
+}
+
+func (x *UpdateNetworkResponse) GetInterfaceName() string {
+	if x != nil {
+		return x.InterfaceName
+	}
+	return ""
+}
+
 var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
@@ -3459,8 +3548,11 @@ const file_crown_proto_rawDesc = "" +
 	"\x05route\x18\x01 \x01(\tR\x05route\"5\n" +
 	"\x18CancelUpdateCheckRequest\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\"\x1b\n" +
-	"\x19CancelUpdateCheckResponse2\xe6\n" +
-	"\n" +
+	"\x19CancelUpdateCheckResponse\"\x16\n" +
+	"\x14UpdateNetworkRequest\"g\n" +
+	"\x15UpdateNetworkResponse\x12'\n" +
+	"\x0finterface_index\x18\x01 \x01(\rR\x0einterfaceIndex\x12%\n" +
+	"\x0einterface_name\x18\x02 \x01(\tR\rinterfaceName2\xb7\v\n" +
 	"\fCrownService\x12L\n" +
 	"\x11CrownPrepareStart\x12\x1a.crown.PrepareStartRequest\x1a\x1b.crown.PrepareStartResponse\x12R\n" +
 	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponse\x12F\n" +
@@ -3470,7 +3562,8 @@ const file_crown_proto_rawDesc = "" +
 	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12^\n" +
 	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponse\x12^\n" +
 	"\x17CrownGetRoutingServices\x12 .crown.GetRoutingServicesRequest\x1a!.crown.GetRoutingServicesResponse\x12N\n" +
-	"\x16CrownQueryRoutingState\x12\x1f.crown.QueryRoutingStateRequest\x1a\x13.crown.RoutingState\x12M\n" +
+	"\x16CrownQueryRoutingState\x12\x1f.crown.QueryRoutingStateRequest\x1a\x13.crown.RoutingState\x12O\n" +
+	"\x12CrownUpdateNetwork\x12\x1b.crown.UpdateNetworkRequest\x1a\x1c.crown.UpdateNetworkResponse\x12M\n" +
 	"\x14CrownNextUpdateRoute\x12\x19.crown.UpdateRouteRequest\x1a\x1a.crown.UpdateRouteResponse\x12[\n" +
 	"\x16CrownCancelUpdateCheck\x12\x1f.crown.CancelUpdateCheckRequest\x1a .crown.CancelUpdateCheckResponse\x12I\n" +
 	"\x10CrownCheckUpdate\x12\x19.crown.CheckUpdateRequest\x1a\x1a.crown.CheckUpdateResponse\x12F\n" +
@@ -3492,7 +3585,7 @@ func file_crown_proto_rawDescGZIP() []byte {
 	return file_crown_proto_rawDescData
 }
 
-var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_crown_proto_goTypes = []any{
 	(*PrepareStartRequest)(nil),        // 0: crown.PrepareStartRequest
 	(*OwnServer)(nil),                  // 1: crown.OwnServer
@@ -3542,9 +3635,11 @@ var file_crown_proto_goTypes = []any{
 	(*UpdateRouteResponse)(nil),        // 45: crown.UpdateRouteResponse
 	(*CancelUpdateCheckRequest)(nil),   // 46: crown.CancelUpdateCheckRequest
 	(*CancelUpdateCheckResponse)(nil),  // 47: crown.CancelUpdateCheckResponse
-	nil,                                // 48: crown.RepairStepResult.ValuesEntry
-	nil,                                // 49: crown.RepairServers.DelaysEntry
-	nil,                                // 50: crown.RepairDevice.StateEntry
+	(*UpdateNetworkRequest)(nil),       // 48: crown.UpdateNetworkRequest
+	(*UpdateNetworkResponse)(nil),      // 49: crown.UpdateNetworkResponse
+	nil,                                // 50: crown.RepairStepResult.ValuesEntry
+	nil,                                // 51: crown.RepairServers.DelaysEntry
+	nil,                                // 52: crown.RepairDevice.StateEntry
 }
 var file_crown_proto_depIdxs = []int32{
 	2,  // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
@@ -3557,16 +3652,16 @@ var file_crown_proto_depIdxs = []int32{
 	31, // 7: crown.RepairCheckRequest.done:type_name -> crown.RepairStepResult
 	30, // 8: crown.RepairCheckRequest.inputs:type_name -> crown.RepairInputs
 	32, // 9: crown.RepairStepResult.fix_change:type_name -> crown.RepairFixChange
-	48, // 10: crown.RepairStepResult.values:type_name -> crown.RepairStepResult.ValuesEntry
+	50, // 10: crown.RepairStepResult.values:type_name -> crown.RepairStepResult.ValuesEntry
 	33, // 11: crown.RepairStepResult.servers:type_name -> crown.RepairServers
-	49, // 12: crown.RepairServers.delays:type_name -> crown.RepairServers.DelaysEntry
+	51, // 12: crown.RepairServers.delays:type_name -> crown.RepairServers.DelaysEntry
 	31, // 13: crown.RepairVerdictRequest.results:type_name -> crown.RepairStepResult
 	36, // 14: crown.RepairVerdict.fixes:type_name -> crown.RepairVerdictFix
 	31, // 15: crown.RepairExportRequest.results:type_name -> crown.RepairStepResult
 	35, // 16: crown.RepairExportRequest.verdict:type_name -> crown.RepairVerdict
 	39, // 17: crown.RepairExportRequest.device:type_name -> crown.RepairDevice
 	38, // 18: crown.RepairExportRequest.profiles:type_name -> crown.RepairProfile
-	50, // 19: crown.RepairDevice.state:type_name -> crown.RepairDevice.StateEntry
+	52, // 19: crown.RepairDevice.state:type_name -> crown.RepairDevice.StateEntry
 	31, // 20: crown.RepairRecordRunRequest.results:type_name -> crown.RepairStepResult
 	41, // 21: crown.RepairRecordRunRequest.servers:type_name -> crown.RepairRunServer
 	0,  // 22: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
@@ -3578,33 +3673,35 @@ var file_crown_proto_depIdxs = []int32{
 	14, // 28: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
 	16, // 29: crown.CrownService.CrownGetRoutingServices:input_type -> crown.GetRoutingServicesRequest
 	22, // 30: crown.CrownService.CrownQueryRoutingState:input_type -> crown.QueryRoutingStateRequest
-	44, // 31: crown.CrownService.CrownNextUpdateRoute:input_type -> crown.UpdateRouteRequest
-	46, // 32: crown.CrownService.CrownCancelUpdateCheck:input_type -> crown.CancelUpdateCheckRequest
-	24, // 33: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
-	26, // 34: crown.CrownService.CrownRepairPlan:input_type -> crown.RepairPlanRequest
-	29, // 35: crown.CrownService.CrownRepairCheck:input_type -> crown.RepairCheckRequest
-	34, // 36: crown.CrownService.CrownRepairVerdict:input_type -> crown.RepairVerdictRequest
-	37, // 37: crown.CrownService.CrownRepairExport:input_type -> crown.RepairExportRequest
-	40, // 38: crown.CrownService.CrownRepairRecordRun:input_type -> crown.RepairRecordRunRequest
-	3,  // 39: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
-	5,  // 40: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
-	7,  // 41: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
-	9,  // 42: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
-	11, // 43: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
-	13, // 44: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
-	15, // 45: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
-	18, // 46: crown.CrownService.CrownGetRoutingServices:output_type -> crown.GetRoutingServicesResponse
-	23, // 47: crown.CrownService.CrownQueryRoutingState:output_type -> crown.RoutingState
-	45, // 48: crown.CrownService.CrownNextUpdateRoute:output_type -> crown.UpdateRouteResponse
-	47, // 49: crown.CrownService.CrownCancelUpdateCheck:output_type -> crown.CancelUpdateCheckResponse
-	25, // 50: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
-	27, // 51: crown.CrownService.CrownRepairPlan:output_type -> crown.RepairPlanResponse
-	31, // 52: crown.CrownService.CrownRepairCheck:output_type -> crown.RepairStepResult
-	35, // 53: crown.CrownService.CrownRepairVerdict:output_type -> crown.RepairVerdict
-	43, // 54: crown.CrownService.CrownRepairExport:output_type -> crown.RepairExportResponse
-	42, // 55: crown.CrownService.CrownRepairRecordRun:output_type -> crown.RepairRecordRunResponse
-	39, // [39:56] is the sub-list for method output_type
-	22, // [22:39] is the sub-list for method input_type
+	48, // 31: crown.CrownService.CrownUpdateNetwork:input_type -> crown.UpdateNetworkRequest
+	44, // 32: crown.CrownService.CrownNextUpdateRoute:input_type -> crown.UpdateRouteRequest
+	46, // 33: crown.CrownService.CrownCancelUpdateCheck:input_type -> crown.CancelUpdateCheckRequest
+	24, // 34: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
+	26, // 35: crown.CrownService.CrownRepairPlan:input_type -> crown.RepairPlanRequest
+	29, // 36: crown.CrownService.CrownRepairCheck:input_type -> crown.RepairCheckRequest
+	34, // 37: crown.CrownService.CrownRepairVerdict:input_type -> crown.RepairVerdictRequest
+	37, // 38: crown.CrownService.CrownRepairExport:input_type -> crown.RepairExportRequest
+	40, // 39: crown.CrownService.CrownRepairRecordRun:input_type -> crown.RepairRecordRunRequest
+	3,  // 40: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
+	5,  // 41: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
+	7,  // 42: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
+	9,  // 43: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
+	11, // 44: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
+	13, // 45: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
+	15, // 46: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
+	18, // 47: crown.CrownService.CrownGetRoutingServices:output_type -> crown.GetRoutingServicesResponse
+	23, // 48: crown.CrownService.CrownQueryRoutingState:output_type -> crown.RoutingState
+	49, // 49: crown.CrownService.CrownUpdateNetwork:output_type -> crown.UpdateNetworkResponse
+	45, // 50: crown.CrownService.CrownNextUpdateRoute:output_type -> crown.UpdateRouteResponse
+	47, // 51: crown.CrownService.CrownCancelUpdateCheck:output_type -> crown.CancelUpdateCheckResponse
+	25, // 52: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
+	27, // 53: crown.CrownService.CrownRepairPlan:output_type -> crown.RepairPlanResponse
+	31, // 54: crown.CrownService.CrownRepairCheck:output_type -> crown.RepairStepResult
+	35, // 55: crown.CrownService.CrownRepairVerdict:output_type -> crown.RepairVerdict
+	43, // 56: crown.CrownService.CrownRepairExport:output_type -> crown.RepairExportResponse
+	42, // 57: crown.CrownService.CrownRepairRecordRun:output_type -> crown.RepairRecordRunResponse
+	40, // [40:58] is the sub-list for method output_type
+	22, // [22:40] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
 	22, // [22:22] is the sub-list for extension extendee
 	0,  // [0:22] is the sub-list for field type_name
@@ -3621,7 +3718,7 @@ func file_crown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_crown_proto_rawDesc), len(file_crown_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   51,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -60,6 +60,7 @@ func Handlers() map[string]Handler {
 		"CrownRefreshCheckConfig": handle(RefreshCheckConfig),
 		"CrownGetRoutingServices": handle(GetRoutingServices),
 		"CrownQueryRoutingState":  handle(QueryRoutingState),
+		"CrownUpdateNetwork":      handle(UpdateNetwork),
 		"CrownNextUpdateRoute":    handle(NextUpdateRoute),
 		"CrownCancelUpdateCheck":  handle(CancelUpdateCheck),
 		"CrownCheckUpdate":        handle(CheckUpdate),

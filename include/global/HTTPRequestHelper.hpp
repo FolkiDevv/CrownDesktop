@@ -29,6 +29,7 @@ namespace Configs_network {
         // Called on the download worker before the request and from its event loop.
         // Avoid GUI access. Captures must stay valid until DownloadAsset returns.
         std::function<bool()> allowed;
+        bool background = false;
         bool networkFailure = false;
         int status = 0;
     };

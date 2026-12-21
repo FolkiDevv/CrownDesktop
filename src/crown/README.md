@@ -70,6 +70,7 @@
 | `src/ui/app/GuiStartup.cpp` | `Crown::Ui::LoadTranslator(locale)` после `Crown::Brand::Install`: переводчик Crown сверху |
 | `include/ui/mainwindow.h` | `friend class Crown::Ui::ClassicScreens`: экраны «Расширенного режима» берут слот диалога (`setDialogInUse`) и список действий для горячих клавиш (`getActionsForShortcut`) |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `request_unattended_exit` спрашивает `Crown::Ui::ActiveHidden(this)`: перезапуск остаётся в трее, только если скрыт активный интерфейс |
+| `include/ui/app/dialog_update.h`, `src/ui/app/dialog_update.cpp` | #259: `DialogUpdate::setUpdateText` меняет подпись кнопки на «Установить», когда обновление готово |
 | `src/ui/mainWindow/mainwindow_system.cpp` | `MainWindow::CheckUpdate` (меню классического интерфейса) вызывает `Crown::Ui::UpdateUi::CheckFromClassic(this)` |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | «Check for updates» выключен, если `Crown::Update::Updater::Supported()` ложно (сборка без версии или платформа без релиза) |
 | `src/ui/mainWindow/mainwindow_policy.cpp` | `requestCorePrivileges` без подтверждения сначала отдаёт вопрос `Crown::Ui::ConnectionMethod::AskCorePrivileges()`: в простом интерфейсе диалоги Throne о правах не показываются |
@@ -258,6 +259,7 @@
 - `Crown::Ui::Install` запускает `UpdateUi::Install()`: фоновая проверка через минуту после запуска, затем каждые 12 часов.
 - Ключи `CrownSettings`:
   - `update_check_auto` — фоновая проверка, по умолчанию включена;
+  - `update_wifi_download` — фоновая загрузка на безлимитном Wi-Fi при включённой проверке, по умолчанию включена. Ядро сообщает физический интерфейс через `CrownUpdateNetwork`. Перед установкой и после перезапуска клиент заново сверяет файл `.ready` с размером и SHA-256 из метаданных релиза;
   - `update_dismissed_version` — версия, для которой выбрали «Позже»: фоновая проверка о ней больше не напоминает;
   - `update_preview_chosen` — пользователь сам менял `allow_beta_update`. Пока ключа нет, `allow_beta_update` следует сборке: включён в preview и выключен в stable.
 - Предложение фоновой проверки показывается в простом окне, когда оно на экране. В классическом интерфейсе фоновая проверка ничего не показывает.

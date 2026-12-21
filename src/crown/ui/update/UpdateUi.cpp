@@ -81,6 +81,26 @@ namespace {
     // An offer the background check opens by itself waits before it takes clicks, as other dialogs that open by themselves.
     constexpr int kCrownUpdateArmMs = 800;
 
+    QString crownUpdateAction() {
+        if (Updater::instance()->ready()) {
+            return Updater::InstallsItself() ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Install")
+                                            : QCoreApplication::translate("Crown::Ui::UpdateUi", "Save archive");
+        }
+        return Updater::InstallsItself() ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Update")
+                                        : QCoreApplication::translate("Crown::Ui::UpdateUi", "Download");
+    }
+
+    void crownActOnOffer(const QString &version, const QString &hash) {
+        auto *updater = Updater::instance();
+        const auto &current = updater->offer();
+        if (!current || version != current->version || hash != current->sha256) {
+            updater->check(true);
+            return;
+        }
+        crownUpdatePrompt().pending = false;
+        updater->install();
+    }
+
     void crownUpdateShowOffer(QWidget *inWindow, const Offer &offer, bool background) {
         auto *dialog = new Crown::Ui::InWindowDialog(inWindow);
         dialog->setTitle(crownUpdateTitle(offer));
@@ -106,13 +126,10 @@ namespace {
             QMetaObject::invokeMethod(Updater::instance(), [] { crownUpdateOfferIfDue(); }, Qt::QueuedConnection);
         });
         if (background) dialog->setArmDelay(kCrownUpdateArmMs);
-        dialog->addButton(Updater::InstallsItself() ? QCoreApplication::translate("Crown::Ui::UpdateUi", "Update") : QCoreApplication::translate("Crown::Ui::UpdateUi", "Download"),
-                          [] {
-                              // Answered: an offer this one replaced is not shown again.
-                              crownUpdatePrompt().pending = false;
-                              Updater::instance()->install();
-                          },
-                          Crown::Ui::TextButton::Style::Filled);
+        auto *action = dialog->addButton(crownUpdateAction(), [version, hash = offer.sha256] {
+            crownActOnOffer(version, hash);
+        }, Crown::Ui::TextButton::Style::Filled);
+        QObject::connect(Updater::instance(), &Updater::stateChanged, action, [action] { action->setText(crownUpdateAction()); });
         dialog->open();
     }
 
@@ -167,9 +184,10 @@ namespace {
         auto *dialog = new DialogUpdate(offer->version, offer->preview, offer->notes, QUrl(offer->pageUrl), true, {},
                                         crownUpdateClassicParent());
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [] {
-            crownUpdatePrompt().pending = false;
-            Updater::instance()->install();
+        dialog->setUpdateText(crownUpdateAction());
+        QObject::connect(Updater::instance(), &Updater::stateChanged, dialog, [dialog] { dialog->setUpdateText(crownUpdateAction()); });
+        QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [version = offer->version, hash = offer->sha256] {
+            crownActOnOffer(version, hash);
         });
         dialog->open();
     }
@@ -225,6 +243,11 @@ namespace Crown::Ui::UpdateUi {
             crownUpdatePrompt().pending = true;
             crownUpdateOfferIfDue();
         });
+        // If the window returned during prefetch, its Show event found
+        // the updater busy. Retry after the completion handler has unwound.
+        QObject::connect(updater, &Updater::stateChanged, updater, [] {
+            if (Updater::instance()->state() == Updater::State::Idle) crownUpdateOfferIfDue();
+        }, Qt::QueuedConnection);
         QObject::connect(updater, &Updater::installFailed, updater, [](const QString &error) {
             auto *u = Updater::instance();
             const auto page = u->offer() ? u->offer()->pageUrl : QString();
@@ -280,6 +303,8 @@ namespace Crown::Ui::UpdateUi {
             }
             if (version.isEmpty()) {
                 row->setSubtitle(QCoreApplication::translate("Crown::Ui::UpdateUi", "Development build"));
+            } else if (u->ready() && u->offer()) {
+                row->setSubtitle(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown %1 is ready · %2").arg(u->offer()->version, crownUpdateAction()));
             } else if (u->offer()) {
                 row->setSubtitle(QCoreApplication::translate("Crown::Ui::UpdateUi", "Version %1 · Crown %2 is available").arg(version, u->offer()->version));
             } else {
@@ -297,6 +322,7 @@ namespace Crown::Ui::UpdateUi {
                 Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "This build does not check for updates"));
                 return;
             }
+            if (u->prefetching() || u->ready()) return crownManualResult(true, {});
             if (u->state() == Updater::State::Downloading || u->state() == Updater::State::Installing) return;
             Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Checking for updates…"));
             u->check(true);
@@ -309,6 +335,7 @@ namespace Crown::Ui::UpdateUi {
             MessageBoxInfo(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "This build does not check for updates"));
             return;
         }
+        if (updater->prefetching() || updater->ready()) return crownManualResult(true, {});
         const auto state = updater->state();
         if (state == Updater::State::Downloading || state == Updater::State::Installing) {
             const QString version = updater->offer() ? updater->offer()->version : QString();
