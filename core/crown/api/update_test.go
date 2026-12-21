@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net"
@@ -72,9 +73,23 @@ func TestCheckUpdateFromTestSource(t *testing.T) {
 	}
 
 	request.AllowPreview = false
+	request.CheckId, request.Route = rand.Text(), "direct"
 	response.Reset()
 	if err := call(t, "CrownCheckUpdate", request, &response); err != nil || response.GetFound() {
 		t.Errorf("previews off: %v, %v", &response, err)
+	}
+}
+
+func TestCancelBeforeFirstAttempt(t *testing.T) {
+	id := rand.Text()
+	for _, cancelled := range []string{id, rand.Text()} {
+		if _, err := CancelUpdateCheck(t.Context(), &CancelUpdateCheckRequest{CheckId: cancelled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := &CheckUpdateRequest{CheckId: id, Route: "system"}
+	if _, err := CheckUpdate(t.Context(), req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled first attempt after delayed RPC: %v", err)
 	}
 }
 
@@ -224,8 +239,8 @@ func TestUpdateRetryEndpoints(t *testing.T) {
 			viaDirect.Store(0)
 			tunnelStatus.Store(tc.first)
 			directStatus.Store(tc.second)
-			req := &CheckUpdateRequest{CheckId: tc.name, CurrentVersion: "1.0.0", Platform: "windows-x64"}
-			plan := &UpdateRouteRequest{CheckId: tc.name, TunnelAvailable: true, DirectAllowed: tc.permit}
+			req := &CheckUpdateRequest{CheckId: rand.Text(), CurrentVersion: "1.0.0", Platform: "windows-x64"}
+			plan := &UpdateRouteRequest{CheckId: req.CheckId, TunnelAvailable: true, DirectAllowed: tc.permit}
 			var found bool
 			for range 2 {
 				var selected UpdateRouteResponse
@@ -245,8 +260,16 @@ func TestUpdateRetryEndpoints(t *testing.T) {
 					break
 				}
 				if tc.cancel {
-					if err := call(t, "CrownCancelUpdateCheck", &CancelUpdateCheckRequest{CheckId: tc.name}, &CancelUpdateCheckResponse{}); err != nil {
+					if err := call(t, "CrownCancelUpdateCheck", &CancelUpdateCheckRequest{CheckId: req.CheckId}, &CancelUpdateCheckResponse{}); err != nil {
 						t.Fatal(err)
+					}
+					// Cancellation runs on another thread. An older RPC can arrive last.
+					if _, err := CancelUpdateCheck(t.Context(), &CancelUpdateCheckRequest{CheckId: "older"}); err != nil {
+						t.Fatal(err)
+					}
+					req.Route = "direct"
+					if _, err := CheckUpdate(t.Context(), req); !errors.Is(err, context.Canceled) {
+						t.Fatalf("cancelled retry after delayed RPC: %v", err)
 					}
 				}
 				plan.Previous, plan.Failure = selected.Route, "network"
@@ -260,7 +283,7 @@ func TestUpdateRetryEndpoints(t *testing.T) {
 	viaDirect.Store(0)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	req := &CheckUpdateRequest{CheckId: "in-flight", Route: "tunnel", CurrentVersion: "1.0.0", Platform: "windows-x64"}
+	req := &CheckUpdateRequest{CheckId: rand.Text(), Route: "tunnel", CurrentVersion: "1.0.0", Platform: "windows-x64"}
 	done := make(chan error, 1)
 	go func() { _, err := CheckUpdate(ctx, req); done <- err }()
 	select {

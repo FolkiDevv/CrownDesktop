@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"ThroneCore/crown/update"
@@ -17,11 +18,15 @@ var updateRoutes = telemetryRoutes
 
 // The updater issues one check at a time. A cancellation can arrive while a
 // request is in flight, between routes or before the worker enters the RPC.
-// Remember the last cancelled ID so a late retry cannot start a new transfer.
+// Only a retryable tunnel failure grants one direct retry. A delayed cancel
+// for a different check cannot restore a revoked grant.
 var updateCheck struct {
 	sync.Mutex
-	active, cancelled string
-	stop              context.CancelFunc
+	active, retry string
+	stop          context.CancelFunc
+	// Cancellation RPCs run on separate threads and can arrive out of order.
+	// Keep recent IDs for first attempts; retries always require a matching grant.
+	cancelled [16]string
 }
 
 func CancelUpdateCheck(_ context.Context, req *CancelUpdateCheckRequest) (*CancelUpdateCheckResponse, error) {
@@ -31,22 +36,29 @@ func CancelUpdateCheck(_ context.Context, req *CancelUpdateCheckRequest) (*Cance
 	}
 	updateCheck.Lock()
 	defer updateCheck.Unlock()
-	updateCheck.cancelled = id
+	if !slices.Contains(updateCheck.cancelled[:], id) {
+		copy(updateCheck.cancelled[1:], updateCheck.cancelled[:])
+		updateCheck.cancelled[0] = id
+	}
+	if updateCheck.retry == id {
+		updateCheck.retry = ""
+	}
 	if updateCheck.active == id {
 		updateCheck.stop()
 	}
 	return &CancelUpdateCheckResponse{}, nil
 }
 
-func startUpdateCheck(ctx context.Context, id string) (context.Context, func(), error) {
+func startUpdateCheck(ctx context.Context, id string, direct bool) (context.Context, func(), error) {
 	updateCheck.Lock()
 	defer updateCheck.Unlock()
-	if id == updateCheck.cancelled {
+	if slices.Contains(updateCheck.cancelled[:], id) || (direct && updateCheck.retry != id) {
 		return nil, nil, context.Canceled
 	}
 	if len(id) > 64 || updateCheck.active != "" {
 		return nil, nil, errors.New("invalid or overlapping update check")
 	}
+	updateCheck.retry = ""
 	ctx, stop := context.WithCancel(ctx)
 	updateCheck.active, updateCheck.stop = id, stop
 	return ctx, func() {
@@ -82,7 +94,8 @@ func NextUpdateRoute(ctx context.Context, request *UpdateRouteRequest) (*UpdateR
 		}
 	}
 	updateCheck.Lock()
-	cancelled := request.GetCheckId() != "" && updateCheck.cancelled == request.GetCheckId()
+	id := request.GetCheckId()
+	cancelled := id != "" && (slices.Contains(updateCheck.cancelled[:], id) || (request.GetPrevious() == "tunnel" && updateCheck.retry != id))
 	updateCheck.Unlock()
 	next := route.NextRoute(request.GetPrevious(), request.GetFailure(), request.GetStatus(), request.GetTunnelAvailable(), direct, cancelled || ctx.Err() != nil)
 	return &UpdateRouteResponse{Route: next}, nil
@@ -93,7 +106,9 @@ func NextUpdateRoute(ctx context.Context, request *UpdateRouteRequest) (*UpdateR
 // caller still gets only the running outbound, or normal networking when idle.
 func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdateResponse, error) {
 	if id := request.GetCheckId(); id != "" {
-		checked, done, err := startUpdateCheck(ctx, id)
+		// The loopback test source starts directly and never uses a retry route.
+		directRetry := request.GetSource() == "" && request.GetRoute() == "direct"
+		checked, done, err := startUpdateCheck(ctx, id, directRetry)
 		if err != nil {
 			return nil, err
 		}
@@ -147,7 +162,15 @@ func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdate
 		AllowPreview: request.GetAllowPreview(),
 		Platform:     request.GetPlatform(),
 	})
-	if request.GetRoute() == "tunnel" && request.GetSource() == "" && ctx.Err() == nil && update.CanRetry(err) {
+	if request.GetRoute() == "tunnel" && request.GetSource() == "" && update.CanRetry(err) {
+		updateCheck.Lock()
+		if ctx.Err() == nil && request.GetCheckId() != "" {
+			updateCheck.retry = request.GetCheckId()
+		}
+		updateCheck.Unlock()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return &CheckUpdateResponse{RetryableError: err.Error()}, nil
 	}
 	if err != nil || offer == nil {
