@@ -18,6 +18,12 @@ namespace Crown::Update {
             else if (m_state == State::Cancelled) m_state = State::Restart;
         }
 
+        // A click or cancellation can arrive while the OS checks the connection.
+        template<typename Probe>
+        bool allowed(Probe probe) const {
+            return (automatic() && probe() && !cancelled()) || joined();
+        }
+
         bool automatic() const { return m_state == State::Automatic; }
         bool joined() const { return m_state == State::Joined; }
         bool restart() const { return m_state == State::Restart; }

@@ -627,8 +627,7 @@ namespace Crown::Update {
             bool deferred = false;
             std::function<bool()> allowed;
             if (token) allowed = [&] {
-                // Joining while the OS answers must not interrupt this transfer.
-                if ((token->automatic() && crownWifiEligible() && !token->cancelled()) || token->joined()) return true;
+                if (token->allowed(crownWifiEligible)) return true;
                 deferred = true;
                 return false;
             };

@@ -32,6 +32,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         QCOMPARE(file.write("xyz"), 3);
         file.close();
+        QVERIFY(PackageHash(ready, 3) != hash);
         QVERIFY(file.rename(package));
         QVERIFY(PackageHash(package, 3) != hash);
         QVERIFY(PackageHash(ready, 3).isEmpty());
@@ -41,6 +42,30 @@ private slots:
         using Crown::Update::NetworkManagerUnmetered;
         for (unsigned value = 0; value <= 5; ++value)
             QCOMPARE(NetworkManagerUnmetered(value), value == 2 || value == 4);
+    }
+
+    void networkChangesDuringTransfer() {
+        Crown::Update::Prefetch transfer;
+        QVERIFY(transfer.allowed([] { return true; }));
+        QVERIFY(!transfer.allowed([] { return false; }));
+        QVERIFY(transfer.allowed([&] {
+            transfer.requestInstall();
+            return false;
+        }));
+        int probes = 0;
+        QVERIFY(transfer.allowed([&] { ++probes; return false; }));
+        QCOMPARE(probes, 0);
+    }
+
+    void cancellationDuringProbe() {
+        Crown::Update::Prefetch transfer;
+        QVERIFY(!transfer.allowed([&] {
+            transfer.cancelAutomatic();
+            return true;
+        }));
+        transfer.requestInstall();
+        QVERIFY(!transfer.allowed([] { return true; }));
+        QVERIFY(transfer.restart());
     }
 
     void joinTransfer() {
