@@ -3,16 +3,20 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"ThroneCore/crown/auto"
 	"ThroneCore/crown/checkconfig"
+	"ThroneCore/crown/telemetry/sender"
 	"ThroneCore/crown/update"
 )
 
@@ -154,5 +158,124 @@ func TestIdleUpdatesUseSystemNetwork(t *testing.T) {
 	request.Route = "direct"
 	if err := call(t, "CrownCheckUpdate", request, &CheckUpdateResponse{}); err == nil {
 		t.Fatal("bound retry unexpectedly permitted while idle")
+	}
+}
+
+func TestUpdateRetryEndpoints(t *testing.T) {
+	useFake(t)
+	// Both servers receive requests for the same nominal release origin. The
+	// production RPC selects the dialer; only the network endpoints are fake.
+	var viaTunnel, viaDirect atomic.Int32
+	var tunnelStatus, directStatus atomic.Int32
+	serving := make(chan struct{})
+	endpoint := func(count, status *atomic.Int32) sender.Dial {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			count.Add(1)
+			code := int(status.Load())
+			if code == 0 {
+				close(serving)
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+				return
+			}
+			if code == http.StatusOK {
+				_ = json.NewEncoder(w).Encode(map[string]any{"format": update.VersionFileFormat, "version": "2.0.0", "tag": "v2.0.0", "channel": "stable", "files": []map[string]any{{"name": "Crown-Setup-windows-x64.exe", "sha256": testSum, "size": 42}}})
+				return
+			}
+			w.WriteHeader(code)
+		}))
+		t.Cleanup(server.Close)
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+	}
+	tunnel := endpoint(&viaTunnel, &tunnelStatus)
+	direct := endpoint(&viaDirect, &directStatus)
+	oldSource, oldRoutes := updateSource, updateRoutes
+	oldDial := currentDialer()
+	t.Cleanup(func() {
+		updateSource, updateRoutes = oldSource, oldRoutes
+		wiringAccess.Lock()
+		coreDialer = oldDial
+		wiringAccess.Unlock()
+	})
+	updateSource, _ = update.TestSource("http://127.0.0.1:1")
+	updateRoutes = func() sender.Routes { return sender.Routes{Core: tunnel, Direct: direct} }
+	wiringAccess.Lock()
+	coreDialer = checkconfig.DialFunc(tunnel)
+	wiringAccess.Unlock()
+	for _, tc := range []struct {
+		name                  string
+		first, second         int32
+		permit, cancel, found bool
+		wantDirect            int32
+	}{
+		{"success", 200, 200, true, false, true, 0},
+		{"retry", 503, 200, true, false, true, 1},
+		{"both-fail", 503, 502, true, false, false, 1},
+		{"forbidden", 503, 200, false, false, false, 0},
+		{"cancel-between", 503, 200, true, true, false, 0},
+		{"permanent", 403, 200, true, false, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viaTunnel.Store(0)
+			viaDirect.Store(0)
+			tunnelStatus.Store(tc.first)
+			directStatus.Store(tc.second)
+			req := &CheckUpdateRequest{CheckId: tc.name, CurrentVersion: "1.0.0", Platform: "windows-x64"}
+			plan := &UpdateRouteRequest{CheckId: tc.name, TunnelAvailable: true, DirectAllowed: tc.permit}
+			var found bool
+			for range 2 {
+				var selected UpdateRouteResponse
+				if err := call(t, "CrownNextUpdateRoute", plan, &selected); err != nil {
+					t.Fatal(err)
+				}
+				if selected.Route == "" {
+					break
+				}
+				req.Route = selected.Route
+				var response CheckUpdateResponse
+				if err := call(t, "CrownCheckUpdate", req, &response); err != nil {
+					break
+				}
+				found = response.Found
+				if response.RetryableError == "" {
+					break
+				}
+				if tc.cancel {
+					if err := call(t, "CrownCancelUpdateCheck", &CancelUpdateCheckRequest{CheckId: tc.name}, &CancelUpdateCheckResponse{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				plan.Previous, plan.Failure = selected.Route, "network"
+			}
+			if found != tc.found || viaTunnel.Load() != 1 || viaDirect.Load() != tc.wantDirect {
+				t.Fatalf("found=%v tunnel=%d direct=%d", found, viaTunnel.Load(), viaDirect.Load())
+			}
+		})
+	}
+	tunnelStatus.Store(0)
+	viaDirect.Store(0)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	req := &CheckUpdateRequest{CheckId: "in-flight", Route: "tunnel", CurrentVersion: "1.0.0", Platform: "windows-x64"}
+	done := make(chan error, 1)
+	go func() { _, err := CheckUpdate(ctx, req); done <- err }()
+	select {
+	case <-serving:
+	case <-ctx.Done():
+		t.Fatal("request did not reach tunnel")
+	}
+	if err := call(t, "CrownCancelUpdateCheck", &CancelUpdateCheckRequest{CheckId: req.CheckId}, &CancelUpdateCheckResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("in-flight request: %v", err)
+	}
+	req.Route = "direct"
+	if _, err := CheckUpdate(ctx, req); !errors.Is(err, context.Canceled) || viaDirect.Load() != 0 {
+		t.Fatalf("late retry: %v direct=%d", err, viaDirect.Load())
 	}
 }

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"ThroneCore/crown/update"
 	"ThroneCore/crown/update/route"
@@ -10,6 +11,51 @@ import (
 
 // updateSource is where CrownCheckUpdate reads the version files from without a test source; tests replace it.
 var updateSource = update.GitHub
+
+// Tests substitute independent tunnel and physical-network endpoints.
+var updateRoutes = telemetryRoutes
+
+// The updater issues one check at a time. A cancellation can arrive while a
+// request is in flight, between routes or before the worker enters the RPC.
+// Remember the last cancelled ID so a late retry cannot start a new transfer.
+var updateCheck struct {
+	sync.Mutex
+	active, cancelled string
+	stop              context.CancelFunc
+}
+
+func CancelUpdateCheck(_ context.Context, req *CancelUpdateCheckRequest) (*CancelUpdateCheckResponse, error) {
+	id := req.GetCheckId()
+	if id == "" || len(id) > 64 {
+		return nil, errors.New("invalid update check ID")
+	}
+	updateCheck.Lock()
+	defer updateCheck.Unlock()
+	updateCheck.cancelled = id
+	if updateCheck.active == id {
+		updateCheck.stop()
+	}
+	return &CancelUpdateCheckResponse{}, nil
+}
+
+func startUpdateCheck(ctx context.Context, id string) (context.Context, func(), error) {
+	updateCheck.Lock()
+	defer updateCheck.Unlock()
+	if id == updateCheck.cancelled {
+		return nil, nil, context.Canceled
+	}
+	if len(id) > 64 || updateCheck.active != "" {
+		return nil, nil, errors.New("invalid or overlapping update check")
+	}
+	ctx, stop := context.WithCancel(ctx)
+	updateCheck.active, updateCheck.stop = id, stop
+	return ctx, func() {
+		updateCheck.Lock()
+		defer updateCheck.Unlock()
+		stop()
+		updateCheck.active, updateCheck.stop = "", nil
+	}, nil
+}
 
 // The GUI checks the kill switch, explicit proxy and custom rules. The
 // core additionally sees the effective whitelist and any third-party VPN.
@@ -32,10 +78,13 @@ func NextUpdateRoute(ctx context.Context, request *UpdateRouteRequest) (*UpdateR
 		if request.GetPrevious() == "" {
 			direct = !request.GetTunnelAvailable() && updateIdle()
 		} else {
-			direct = request.GetTunnelAvailable() && currentDialer() != nil && updateDirectAllowed(ctx) && !telemetryRoutes().ForeignVPN
+			direct = request.GetTunnelAvailable() && currentDialer() != nil && updateDirectAllowed(ctx) && !updateRoutes().ForeignVPN
 		}
 	}
-	next := route.NextRoute(request.GetPrevious(), request.GetFailure(), request.GetStatus(), request.GetTunnelAvailable(), direct, ctx.Err() != nil)
+	updateCheck.Lock()
+	cancelled := request.GetCheckId() != "" && updateCheck.cancelled == request.GetCheckId()
+	updateCheck.Unlock()
+	next := route.NextRoute(request.GetPrevious(), request.GetFailure(), request.GetStatus(), request.GetTunnelAvailable(), direct, cancelled || ctx.Err() != nil)
 	return &UpdateRouteResponse{Route: next}, nil
 }
 
@@ -43,6 +92,14 @@ func NextUpdateRoute(ctx context.Context, request *UpdateRouteRequest) (*UpdateR
 // user's IP and requires a fresh, explicit decision from the client. A legacy
 // caller still gets only the running outbound, or normal networking when idle.
 func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdateResponse, error) {
+	if id := request.GetCheckId(); id != "" {
+		checked, done, err := startUpdateCheck(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		ctx = checked
+	}
 	checker := &update.Checker{
 		Source: updateSource,
 		Dialer: func() update.DialFunc {
@@ -72,7 +129,7 @@ func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdate
 				return nil, errors.New("update route changed during check")
 			}
 		case "direct":
-			routes := telemetryRoutes()
+			routes := updateRoutes()
 			if routes.ForeignVPN || !updateDirectAllowed(ctx) {
 				return nil, errors.New("direct updates blocked by network policy")
 			}

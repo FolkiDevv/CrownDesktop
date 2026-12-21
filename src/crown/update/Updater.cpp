@@ -9,6 +9,8 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QUuid>
+#include "include/engine/app/ExitController.h"
 #include <QNetworkProxy>
 #include "include/engine/Lifecycle.h"
 #include "include/sys/KillSwitch.hpp"
@@ -68,8 +70,11 @@ namespace Crown::Update {
             return !inputs.whitelistServerSelected && (inputs.mode == "smart" || inputs.mode == "auto");
         }
 
-        QString crownNextRoute(int profile, const QString &previous, const QString &failure, int status, QString *error) {
+        QString crownNextRoute(int profile, const QString &previous, const QString &failure, int status, QString *error,
+                               const std::atomic_bool &cancelled, const std::string &checkId = {}) {
+            if (cancelled) return {};
             crown::UpdateRouteRequest request;
+            request.check_id = checkId;
             request.previous = previous.toStdString();
             request.failure = failure.toStdString();
             request.status = status;
@@ -77,6 +82,7 @@ namespace Crown::Update {
             request.direct_allowed = crownDirectAllowed();
             crown::UpdateRouteResponse reply;
             if (!API::detail::Call(::API::defaultClient, "CrownNextUpdateRoute", request, reply, error)) return {};
+            if (cancelled) return {};
             const auto route = QString::fromStdString(reply.route.value_or(""));
             if (route == "tunnel" && previous.isEmpty() && profile == Engine::Lifecycle::RunningProfileId()) return route;
             if (route == "direct" && profile == Engine::Lifecycle::RunningProfileId() && crownDirectAllowed()) {
@@ -87,12 +93,12 @@ namespace Crown::Update {
             return {};
         }
 
-        QString crownDownload(const QString &url, const QString &relative, qint64 limit) {
+        QString crownDownload(const QString &url, const QString &relative, qint64 limit, const std::atomic_bool &quitting) {
             QString error;
             const bool local = !crownUpdateSource().isEmpty();
             const int profile = Engine::Lifecycle::RunningProfileId();
-            auto route = local ? QStringLiteral("direct") : crownNextRoute(profile, {}, {}, 0, &error);
-            while (!route.isEmpty()) {
+            auto route = local ? QStringLiteral("direct") : crownNextRoute(profile, {}, {}, 0, &error, quitting);
+            while (!route.isEmpty() && !quitting) {
                 QNetworkProxy proxy(QNetworkProxy::NoProxy);
                 if (route == "tunnel") {
                     if (RequestUsesMixedInbound(true, &error)) proxy = MixedInboundProxy();
@@ -102,13 +108,13 @@ namespace Crown::Update {
                                                         : Engine::Lifecycle::RunningProfileId() < 0 || !UpdateDirectProxy(&proxy))) {
                     return error.isEmpty() ? QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates") : error;
                 }
-                AssetAttempt attempt{&proxy};
+                AssetAttempt attempt{&proxy, [&quitting] { return !quitting; }};
                 error = NetworkRequestHelper::DownloadAsset(url, relative, false, true, limit, &attempt);
                 if (error.isEmpty() || route != "tunnel") break;
                 const auto failure = attempt.status >= 400 ? QStringLiteral("http")
                     : attempt.networkFailure ? QStringLiteral("network") : QString();
                 if (failure.isEmpty()) break;
-                route = crownNextRoute(profile, route, failure, attempt.status, &error);
+                route = crownNextRoute(profile, route, failure, attempt.status, &error, quitting);
             }
             return error;
         }
@@ -281,7 +287,10 @@ namespace Crown::Update {
                 m_offer.reset();
                 emit stateChanged();
             }
-            if (m_state == State::Checking) m_channelChanged = true;
+            if (m_state == State::Checking) {
+                m_channelChanged = true;
+                cancelCheck();
+            }
             const bool now = AllowPreview();
             if (m_appliedPreviewDefault.has_value() && *m_appliedPreviewDefault == now) {
                 m_appliedPreviewDefault.reset();
@@ -291,7 +300,10 @@ namespace Crown::Update {
             CrownSettings::instance()->setValue(QString::fromLatin1(kCrownUpdatePreviewChosenKey), true);
         });
         connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
-            if (key == QLatin1String(AutoCheckKey)) scheduleAuto();
+            if (key == QLatin1String(AutoCheckKey)) {
+                if (!AutoCheck() && !m_manualPending) cancelCheck();
+                scheduleAuto();
+            }
         });
     }
 
@@ -331,6 +343,13 @@ namespace Crown::Update {
     void Updater::start() {
         if (m_started) return;
         m_started = true;
+        const auto shutdown = [this] {
+            m_quitting = true;
+            if (m_autoTimer) m_autoTimer->stop();
+            cancelCheck();
+        };
+        connect(Engine::host()->exitController(), &Engine::ExitController::shutdownStarted, this, shutdown);
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, shutdown);
         // What an earlier update left: the installer that ran, or a download cut short. Only the known names, never the
         // folder: the data folder is the user's, a link there must not steer a recursive delete.
         const QString dir = Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir) + QLatin1Char('/');
@@ -386,7 +405,20 @@ namespace Crown::Update {
         if (!m_autoTimer->isActive()) m_autoTimer->start(kCrownUpdateFirstCheckMs);
     }
 
+    void Updater::cancelCheck() {
+        if (m_checkId.isEmpty() || m_checkCancelled.exchange(true)) return;
+        // The worker is blocked in CheckUpdate. Cancel its HTTP context on
+        // another RPC, scoped to this check even if a new one starts first.
+        runOnNewThread([id = m_checkId.toStdString()] {
+            crown::CancelUpdateCheckRequest request;
+            request.check_id = id;
+            crown::CancelUpdateCheckResponse reply;
+            API::detail::Call(::API::defaultClient, "CrownCancelUpdateCheck", request, reply, nullptr, 2000);
+        });
+    }
+
     void Updater::check(bool manual) {
+        if (m_quitting) return;
         if (manual) m_manualPending = true;
         if (m_state != State::Idle) {
             // A running check answers for this one too; a download or installation already acts on an offer, and the
@@ -399,8 +431,11 @@ namespace Crown::Update {
             emit checked(manual, false, tr("This build does not check for updates"));
             return;
         }
+        m_checkCancelled = false;
+        m_checkId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         setState(State::Checking);
         crown::CheckUpdateRequest request;
+        request.check_id = m_checkId.toStdString();
         request.current_version = CurrentVersion().toStdString();
         request.allow_preview = AllowPreview();
         request.platform = Platform().toStdString();
@@ -409,15 +444,17 @@ namespace Crown::Update {
             bool rpcOK = false;
             QString error;
             const int profile = Engine::Lifecycle::RunningProfileId();
-            auto route = request.source.value_or("").empty() ? crownNextRoute(profile, {}, {}, 0, &error) : QStringLiteral("direct");
+            const auto id = request.check_id.value();
+            auto route = request.source.value_or("").empty()
+                ? crownNextRoute(profile, {}, {}, 0, &error, m_checkCancelled, id) : QStringLiteral("direct");
             crown::CheckUpdateResponse reply;
-            while (!route.isEmpty()) {
+            while (!route.isEmpty() && !m_checkCancelled) {
                 request.route = route.toStdString();
                 reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
                 if (!rpcOK || route != "tunnel" || reply.retryable_error.value_or("").empty()) break;
                 rpcOK = false;
                 error = crownUpdateText(reply.retryable_error);
-                route = crownNextRoute(profile, route, QStringLiteral("network"), 0, &error);
+                route = crownNextRoute(profile, route, QStringLiteral("network"), 0, &error, m_checkCancelled, id);
             }
             std::optional<Offer> offer;
             if (rpcOK && reply.found.value_or(false)) {
@@ -442,12 +479,14 @@ namespace Crown::Update {
     }
 
     void Updater::finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer) {
-        if (std::exchange(m_channelChanged, false)) {
-            // The answer is for the channel just left: ask again, for the same caller.
-            MW_show_log(QStringLiteral("Crown update: the channel changed during the check, checking again"));
-            m_offer.reset();
+        m_checkId.clear();
+        if (m_quitting) return;
+        if (m_checkCancelled) {
+            const bool changed = std::exchange(m_channelChanged, false);
+            if (changed) m_offer.reset();
             setState(State::Idle);
-            check(false);
+            // A manual click while cancellation drained still needs an answer.
+            if (m_manualPending || (changed && AutoCheck())) check(m_manualPending);
             return;
         }
         const bool manual = std::exchange(m_manualPending, false);
@@ -494,7 +533,7 @@ namespace Crown::Update {
     }
 
     void Updater::install() {
-        if (m_state != State::Idle || !m_offer || !Supported()) return;
+        if (m_quitting || m_state != State::Idle || !m_offer || !Supported()) return;
         const Offer offer = *m_offer;
         setState(State::Downloading);
         MW_show_log(QStringLiteral("Crown update: downloading %1 of %2").arg(offer.file, offer.version));
@@ -507,8 +546,9 @@ namespace Crown::Update {
                 error = tr("Could not create the folder %1").arg(QDir::toNativeSeparators(dir));
             } else {
                 QFile::remove(path);
-                error = crownDownload(offer.fileUrl, relative, offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
+                error = crownDownload(offer.fileUrl, relative, offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes, m_quitting);
             }
+            if (m_quitting) return;
             if (error.isEmpty()) {
                 const auto size = QFileInfo(path).size();
                 const auto sum = crownUpdateSha256(path);
@@ -523,6 +563,7 @@ namespace Crown::Update {
                 }
                 if (!error.isEmpty()) QFile::remove(path);
             }
+            if (m_quitting) return;
             QString result = path;
             bool installed = false;
             const bool installsItself = InstallsItself();
@@ -557,6 +598,7 @@ namespace Crown::Update {
     }
 
     void Updater::finishDownload(const QString &path, const QString &error, bool installed) {
+        if (m_quitting) return;
         if (!error.isEmpty()) {
             failInstall(error);
             return;

@@ -26,6 +26,7 @@ namespace Configs_network {
     // failures and HTTP status codes are eligible for its retry policy.
     struct AssetAttempt {
         const QNetworkProxy *proxy;
+        std::function<bool()> allowed;
         bool networkFailure = false;
         int status = 0;
     };

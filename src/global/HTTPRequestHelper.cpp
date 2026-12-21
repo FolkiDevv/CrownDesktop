@@ -274,6 +274,7 @@ namespace Configs_network {
             request.setSslConfiguration(c);
         }
 
+        if (attempt && attempt->allowed && !attempt->allowed()) return QStringLiteral("cancelled");
         auto _reply = accessManager.get(request);
         connect(_reply, &QNetworkReply::sslErrors, _reply, [insecure](const QList<QSslError> &errors) {
             QStringList error_str;
@@ -322,7 +323,19 @@ namespace Configs_network {
         connect(_reply, &QNetworkReply::readyRead, _reply, [&] { drain(kDownloadAssetBatchBytes); });
         QEventLoop loop;
         connect(_reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QTimer eligibility;
+        bool interrupted = false;
+        if (attempt && attempt->allowed) {
+            connect(&eligibility, &QTimer::timeout, &loop, [&] {
+                if (!attempt->allowed()) {
+                    interrupted = true;
+                    _reply->abort();
+                }
+            });
+            eligibility.start(1000);
+        }
         loop.exec();
+        eligibility.stop();
         reportDownloadProgress({}, false);
         if (_reply->error() == QNetworkReply::NetworkError::NoError) drain(1);
         auto netErr = _reply->error();
@@ -335,6 +348,7 @@ namespace Configs_network {
             tmp.remove();
             return error;
         };
+        if (interrupted) return fail(QStringLiteral("cancelled"));
         if (openFailed) {
             return fail(QObject::tr("Could not open file."));
         }

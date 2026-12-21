@@ -48,6 +48,7 @@ service CrownService {
   // with sha256 before it runs anything. A failed download or a malformed version file is the call's error; a channel
   // without a version file (404) has no release.
   rpc CrownNextUpdateRoute(UpdateRouteRequest) returns (UpdateRouteResponse);
+  rpc CrownCancelUpdateCheck(CancelUpdateCheckRequest) returns (CancelUpdateCheckResponse);
   rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
   // «Починка» (connection repair). The core holds the policy and the texts: the order of the checks and what each
   // needs, the network checks, the verdict, the report and its redaction (ReportRedactor). The client runs the steps,
@@ -356,6 +357,8 @@ message CheckUpdateRequest {
   string source = 4;
   // Empty for older callers. "system" when idle, "tunnel" then "direct" when connected.
   string route = 5;
+  // Same ID across the two attempts. Empty on older clients.
+  string check_id = 6;
 }
 
 message CheckUpdateResponse {
@@ -564,8 +567,15 @@ message UpdateRouteRequest {
   int32 status = 3;
   bool tunnel_available = 4;
   bool direct_allowed = 5;
+  string check_id = 6;
 }
 
 message UpdateRouteResponse {
   string route = 1;
 }
+
+message CancelUpdateCheckRequest {
+  string check_id = 1;
+}
+
+message CancelUpdateCheckResponse {}
