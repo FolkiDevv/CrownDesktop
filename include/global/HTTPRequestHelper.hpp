@@ -26,6 +26,8 @@ namespace Configs_network {
     // failures and HTTP status codes are eligible for its retry policy.
     struct AssetAttempt {
         const QNetworkProxy *proxy;
+        // Called on the download worker before the request and from its event loop.
+        // Avoid GUI access. Captures must stay valid until DownloadAsset returns.
         std::function<bool()> allowed;
         bool networkFailure = false;
         int status = 0;
