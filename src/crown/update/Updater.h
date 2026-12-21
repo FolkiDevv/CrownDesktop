@@ -1,7 +1,7 @@
 #pragma once
 
 #include <optional>
-#include <atomic>
+#include "src/crown/update/Prefetch.h"
 #include <memory>
 
 #include <QObject>
@@ -63,7 +63,7 @@ namespace Crown::Update {
         static bool AutoCheck();
         static bool WifiDownload();
         bool ready() const { return m_ready; }
-        bool prefetching() const { return bool(m_background); }
+        bool prefetching() const { return m_background && m_background->automatic(); }
 
         // Applies the build's preview default and starts the background check: a minute after the start, then every 12
         // hours, while AutoCheck() is on.
@@ -120,8 +120,7 @@ namespace Crown::Update {
         bool m_autoOffer = false;
         bool m_polling = false;
         int m_attempts = 0;
-        enum class Transfer { Automatic, Joined, Cancelled };
-        std::shared_ptr<std::atomic<Transfer>> m_background;
+        std::shared_ptr<Prefetch> m_background;
         QTimer *m_wifiTimer = nullptr;
         QTimer *m_autoTimer = nullptr;
         bool m_started = false;

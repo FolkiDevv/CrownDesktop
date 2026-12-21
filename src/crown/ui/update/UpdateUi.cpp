@@ -243,6 +243,11 @@ namespace Crown::Ui::UpdateUi {
             crownUpdatePrompt().pending = true;
             crownUpdateOfferIfDue();
         });
+        // If the window returned during prefetch, its Show event found
+        // the updater busy. Retry after the completion handler has unwound.
+        QObject::connect(updater, &Updater::stateChanged, updater, [] {
+            if (Updater::instance()->state() == Updater::State::Idle) crownUpdateOfferIfDue();
+        }, Qt::QueuedConnection);
         QObject::connect(updater, &Updater::installFailed, updater, [](const QString &error) {
             auto *u = Updater::instance();
             const auto page = u->offer() ? u->offer()->pageUrl : QString();

@@ -20,6 +20,13 @@ namespace Crown::Update {
         return QString::fromLatin1(hash.result().toHex());
     }
 
+    inline bool PublishPackage(const QString &path, const QString &ready) {
+        // A transient file lock can outlast the first stale-cache cleanup.
+        // Never replace a directory, or follow a link at the cache path.
+        QFile::remove(ready);
+        return QFile::rename(path, ready);
+    }
+
     inline bool EnoughSpace(qint64 available, qint64 expected) {
         return available >= (expected > 0 ? expected : MaxPackageBytes);
     }

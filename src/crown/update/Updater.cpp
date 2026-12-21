@@ -301,7 +301,7 @@ namespace Crown::Update {
             if (!keys.contains(QStringLiteral("allow_beta_update"))) return;
             // What was found belongs to the other channel: the next check finds it again if this one offers it too.
             if (m_background) {
-                m_background->store(Transfer::Cancelled);
+                m_background->changeChannel();
                 m_channelChanged = true;
             }
             if (m_state == State::Idle && m_offer) {
@@ -329,8 +329,7 @@ namespace Crown::Update {
             }
             if (key == QLatin1String(AutoCheckKey) || key == QLatin1String(WifiKey)) {
                 if (m_background && (!AutoCheck() || !WifiDownload())) {
-                    auto automatic = Transfer::Automatic;
-                    m_background->compare_exchange_strong(automatic, Transfer::Cancelled);
+                    m_background->cancelAutomatic();
                 }
                 pollWifi();
             }
@@ -606,8 +605,7 @@ namespace Crown::Update {
         if (m_background) {
             // Join this transfer. Only an explicit install click lifts the
             // Wi-Fi restriction and may continue to the installer.
-            auto automatic = Transfer::Automatic;
-            m_background->compare_exchange_strong(automatic, Transfer::Joined);
+            m_background->requestInstall();
             return;
         }
         if (m_state != State::Idle || !m_offer || !Supported()) return;
@@ -618,7 +616,7 @@ namespace Crown::Update {
     void Updater::transfer(bool background) {
         const Offer offer = *m_offer;
         const bool cached = std::exchange(m_ready, false);
-        if (background) m_background = std::make_shared<std::atomic<Transfer>>(Transfer::Automatic);
+        if (background) m_background = std::make_shared<Prefetch>();
         setState(State::Downloading);
         MW_show_log(QStringLiteral("Crown update: %1 %2 of %3").arg(cached ? "verifying" : "downloading", offer.file, offer.version));
         runOnNewThread([this, offer, cached, token = m_background] {
@@ -629,9 +627,8 @@ namespace Crown::Update {
             bool deferred = false;
             std::function<bool()> allowed;
             if (token) allowed = [&] {
-                const auto mode = token->load();
-                if (mode == Transfer::Joined) return true;
-                if (mode == Transfer::Automatic && crownWifiEligible()) return true;
+                // Joining while the OS answers must not interrupt this transfer.
+                if ((token->automatic() && crownWifiEligible() && !token->cancelled()) || token->joined()) return true;
                 deferred = true;
                 return false;
             };
@@ -672,7 +669,7 @@ namespace Crown::Update {
             if (m_quitting) return;
             if (token) {
                 if (error.isEmpty()) {
-                    if (token->load() == Transfer::Cancelled || !QFile::rename(path, crownCachePath())) {
+                    if (token->cancelled() || !PublishPackage(path, crownCachePath())) {
                         QFile::remove(path);
                         error = QStringLiteral("could not cache update");
                     }
@@ -715,8 +712,7 @@ namespace Crown::Update {
 
     void Updater::finishPrefetch(bool deferred, const QString &error) {
         if (m_quitting) return;
-        const auto mode = m_background->load();
-        m_background.reset();
+        const auto completed = std::exchange(m_background, nullptr);
         if (std::exchange(m_channelChanged, false)) {
             QFile::remove(crownCachePath());
             m_offer.reset();
@@ -727,7 +723,13 @@ namespace Crown::Update {
         }
         m_ready = error.isEmpty();
         setState(State::Idle);
-        if (mode == Transfer::Joined) {
+        if (completed->restart()) {
+            // A click after cancellation can use an already published,
+            // verified cache or start a fresh transfer once cleanup finished.
+            install();
+            return;
+        }
+        if (completed->joined()) {
             if (m_ready || deferred) install();
             else failInstall(error);
             return;

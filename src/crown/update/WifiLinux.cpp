@@ -23,9 +23,8 @@ namespace Crown::Update {
         const QDBusReply<QVariantMap> reply = bus.call(get, QDBus::Block, 1000);
         if (!reply.isValid()) return false;
         const auto properties = reply.value();
-        // NM_DEVICE_TYPE_WIFI, NM_DEVICE_STATE_ACTIVATED and NM_METERED_NO.
-        // Leave guessed and unknown costs to the manual download.
+        // NM_DEVICE_TYPE_WIFI and NM_DEVICE_STATE_ACTIVATED.
         return properties.value("DeviceType").toUInt() == 2 && properties.value("State").toUInt() == 100
-            && properties.value("Metered").toUInt() == 2 && properties.value("IpInterface").toString() == name;
+            && NetworkManagerUnmetered(properties.value("Metered").toUInt()) && properties.value("IpInterface").toString() == name;
     }
 }

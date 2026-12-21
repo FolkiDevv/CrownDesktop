@@ -15,10 +15,14 @@ namespace Crown::Update {
         if (GetIfEntry2(&adapter) != NO_ERROR || adapter.Type != IF_TYPE_IEEE80211 || adapter.OperStatus != IfOperStatusUp) return false;
 
         using Microsoft::WRL::ComPtr;
-        if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return false;
+        const auto result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        // Qt may already have initialized this worker as an STA. Use its
+        // apartment in that case, without balancing someone else's call.
+        if (FAILED(result) && result != RPC_E_CHANGED_MODE) return false;
         struct Apartment {
-            ~Apartment() { CoUninitialize(); }
-        } apartment;
+            bool owned;
+            ~Apartment() { if (owned) CoUninitialize(); }
+        } apartment{SUCCEEDED(result)};
         ComPtr<INetworkListManager> manager;
         if (FAILED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&manager)))) return false;
         ComPtr<IEnumNetworkConnections> connections;
