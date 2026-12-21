@@ -517,6 +517,7 @@ void SnapshotTest::effectiveValuesAndUi() {
     const auto built = build(input(v, QJsonObject{{"traffic_mode", "smart"}, {"connection_method", "proxy"}, {"advanced_mode", true}}));
     QCOMPARE(setting(built, "vpn_mtu").toInt(), Configs::SettingsValues{}.vpn_mtu);
     QCOMPARE(setting(built, "crown.update_check_auto").toBool(), true);
+    QCOMPARE(setting(built, "crown.update_wifi_download").toBool(), true);
     QCOMPARE(setting(built, "crown.traffic_mode").toString(), QStringLiteral("smart"));
     QVERIFY(!built.content.value("settings").toObject().contains("crown.managed_route_smart"));
     const auto ui = built.content.value("ui").toObject();

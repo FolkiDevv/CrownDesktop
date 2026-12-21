@@ -10,6 +10,8 @@ public:
     DialogUpdate(const QString &version, bool preRelease, const QString &notes, const QUrl &releaseUrl, bool canUpdate,
                  const QString &notice, QWidget *parent = nullptr);
 
+    void setUpdateText(const QString &text);
+
 signals:
     void updateRequested();
 };

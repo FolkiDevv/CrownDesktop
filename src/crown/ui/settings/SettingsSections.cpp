@@ -262,6 +262,18 @@ namespace Crown::Ui {
         });
         page->addRow(SettingsPage::Slot::Updates, autoCheck);
 
+        auto *wifi = new SettingsRow(tr("Download updates on Wi-Fi"), tr("Only on unmetered Wi-Fi. You choose when to install."), page);
+        auto *wifiSwitch = wifi->addSwitch(Crown::Update::Updater::WifiDownload());
+        wifi->setEnabled(Crown::Update::Updater::AutoCheck());
+        connect(wifiSwitch, &Switch::toggled, wifi, [](bool on) {
+            CrownSettings::instance()->setValue(QString::fromLatin1(Crown::Update::Updater::WifiKey), on);
+        });
+        connect(CrownSettings::instance(), &CrownSettings::changed, wifi, [wifi, wifiSwitch](const QString &key) {
+            if (key == QLatin1String(Crown::Update::Updater::WifiKey)) wifiSwitch->setChecked(Crown::Update::Updater::WifiDownload());
+            if (key == QLatin1String(Crown::Update::Updater::AutoCheckKey)) wifi->setEnabled(Crown::Update::Updater::AutoCheck());
+        });
+        page->addRow(SettingsPage::Slot::Updates, wifi);
+
         // Throne's key, shared with the classic interface; until the user changes it, it follows the build (Updater).
         auto *beta = crownSettingsThroneSwitch(page, tr("Pre-release versions"), tr("Also offer versions of the preview channel"),
                                                {QStringLiteral("allow_beta_update")},

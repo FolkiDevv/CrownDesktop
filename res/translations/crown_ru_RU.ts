@@ -3959,6 +3959,14 @@
         <translation>При запуске Crown и дважды в день</translation>
     </message>
     <message>
+        <source>Download updates on Wi-Fi</source>
+        <translation>Скачивать обновления по Wi-Fi</translation>
+    </message>
+    <message>
+        <source>Only on unmetered Wi-Fi. You choose when to install.</source>
+        <translation>Только по безлимитному Wi-Fi. Вы решаете, когда установить обновление.</translation>
+    </message>
+    <message>
         <source>Pre-release versions</source>
         <translation>Предварительные версии</translation>
     </message>
@@ -4030,6 +4038,14 @@
         <translation>Обновление не установлено</translation>
     </message>
     <message>
+        <source>Install</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <source>Save archive</source>
+        <translation>Сохранить архив</translation>
+    </message>
+    <message>
         <source>Download in browser</source>
         <translation>Скачать в браузере</translation>
     </message>
@@ -4076,6 +4092,10 @@
     <message>
         <source>Development build</source>
         <translation>Сборка для разработки</translation>
+    </message>
+    <message>
+        <source>Crown %1 is ready · %2</source>
+        <translation>Crown %1 готова · %2</translation>
     </message>
     <message>
         <source>Version %1 · Crown %2 is available</source>

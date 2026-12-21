@@ -285,7 +285,7 @@ namespace Configs_network {
         });
         connect(_reply, &QNetworkReply::downloadProgress, _reply, [&](qint64 bytesReceived, qint64 bytesTotal)
         {
-            reportDownloadProgress(DownloadProgressReport{fileName, bytesReceived, bytesTotal}, true);
+            if (!attempt || !attempt->background) reportDownloadProgress(DownloadProgressReport{fileName, bytesReceived, bytesTotal}, true);
         });
 
         const auto filePath = Configs::GetBasePath() + "/" + fileName;
@@ -336,7 +336,7 @@ namespace Configs_network {
         }
         loop.exec();
         eligibility.stop();
-        reportDownloadProgress({}, false);
+        if (!attempt || !attempt->background) reportDownloadProgress({}, false);
         if (_reply->error() == QNetworkReply::NetworkError::NoError) drain(1);
         auto netErr = _reply->error();
         const QString netErrStr = _reply->errorString();
