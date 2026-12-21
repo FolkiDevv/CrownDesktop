@@ -716,8 +716,9 @@ namespace Crown::Update {
             QFile::remove(crownCachePath());
             m_offer.reset();
             m_autoOffer = false;
+            const bool manual = completed->installRequested();
             setState(State::Idle);
-            if (AutoCheck()) check(false);
+            if (manual || AutoCheck()) check(manual);
             return;
         }
         m_ready = error.isEmpty();

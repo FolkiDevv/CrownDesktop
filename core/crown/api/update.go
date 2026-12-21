@@ -73,11 +73,14 @@ func startUpdateCheck(ctx context.Context, id string, direct bool) (context.Cont
 // UpdateNetwork identifies the physical default, never Crown's virtual
 // adapter. The client asks the OS about cost for this specific interface.
 func UpdateNetwork(_ context.Context, _ *UpdateNetworkRequest) (*UpdateNetworkResponse, error) {
-	n := netwatch.Current()
-	if n.Handle == 0 || n.Index <= 0 || n.Name == "" || telemetryRoutes().ForeignVPN {
-		return &UpdateNetworkResponse{}, nil
+	return updateNetworkResponse(netwatch.Current(), telemetryRoutes().ForeignVPN), nil
+}
+
+func updateNetworkResponse(n netwatch.Network, foreignVPN bool) *UpdateNetworkResponse {
+	if n.Handle == 0 || n.Index <= 0 || n.Name == "" || foreignVPN {
+		return &UpdateNetworkResponse{}
 	}
-	return &UpdateNetworkResponse{InterfaceIndex: uint32(n.Index), InterfaceName: n.Name}, nil
+	return &UpdateNetworkResponse{InterfaceIndex: uint32(n.Index), InterfaceName: n.Name}
 }
 
 // The GUI checks the kill switch, explicit proxy and custom rules. The

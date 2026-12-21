@@ -83,6 +83,21 @@ private slots:
         QVERIFY(!transfer.restart());
     }
 
+    void channelChangeRequiresNewOffer() {
+        for (bool clickFirst : {true, false}) {
+            Crown::Update::Prefetch transfer;
+            if (clickFirst) transfer.requestInstall();
+            transfer.changeChannel();
+            QCOMPARE(transfer.installRequested(), clickFirst);
+            if (!clickFirst) transfer.requestInstall();
+            QVERIFY(transfer.installRequested());
+            QVERIFY(transfer.cancelled());
+            QVERIFY(!transfer.joined());
+            QVERIFY(!transfer.restart());
+            QVERIFY(!transfer.allowed([] { return true; }));
+        }
+    }
+
     void installDuringCleanup() {
         Crown::Update::Prefetch transfer;
         transfer.cancelAutomatic();

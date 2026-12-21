@@ -13,7 +13,12 @@ namespace Crown::Update {
 
         void changeChannel() { m_state = State::Obsolete; }
 
+        // GUI only. A channel change invalidates the package, not the user's
+        // request for an answer. Never install a different offer on that click.
+        bool installRequested() const { return m_installRequested; }
+
         void requestInstall() {
+            m_installRequested = true;
             if (automatic()) m_state = State::Joined;
             else if (m_state == State::Cancelled) m_state = State::Restart;
         }
@@ -35,5 +40,6 @@ namespace Crown::Update {
     private:
         enum class State { Automatic, Joined, Cancelled, Restart, Obsolete };
         std::atomic<State> m_state{State::Automatic};
+        bool m_installRequested = false;
     };
 }
