@@ -1,4 +1,4 @@
-package update
+package route
 
 // NextRoute selects one attempt for a release file. Callers must check the
 // current network policy again after a failure, before supplying directAllowed.
