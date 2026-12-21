@@ -21,6 +21,7 @@ package update
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"ThroneCore/crown/update/route"
 )
 
 const (
@@ -388,6 +391,25 @@ type statusError struct {
 
 func (e *statusError) Error() string {
 	return fmt.Sprintf("%s: HTTP %d", e.address, e.code)
+}
+
+// CanRetry distinguishes transport failures from TLS policy, redirect,
+// parsing and integrity failures.
+func CanRetry(err error) bool {
+	var status *statusError
+	var cert *tls.CertificateVerificationError
+	var op *net.OpError
+	var dns *net.DNSError
+	switch {
+	case err == nil, errors.Is(err, context.Canceled), errors.As(err, &cert):
+		return false
+	case errors.As(err, &status):
+		return route.NextRoute("tunnel", "http", int32(status.code), true, true, false) == "direct"
+	case errors.As(err, &op), errors.As(err, &dns), errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return route.NextRoute("tunnel", "network", 0, true, true, false) == "direct"
+	default:
+		return false
+	}
 }
 
 func get(ctx context.Context, client *http.Client, address string, limit int64) ([]byte, error) {

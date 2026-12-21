@@ -4030,6 +4030,18 @@
         <translation>Обновление не установлено</translation>
     </message>
     <message>
+        <source>Download in browser</source>
+        <translation>Скачать в браузере</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
         <source>Quit Crown, unpack the archive and move Crown.app to Applications in place of the old one.</source>
         <translation>Закройте Crown, распакуйте архив и перенесите Crown.app в «Программы» вместо старого.</translation>
     </message>
@@ -4134,6 +4146,10 @@
 </context>
 <context>
     <name>Crown::Update::Updater</name>
+    <message>
+        <source>No permitted route for updates</source>
+        <translation>Нет разрешённого подключения для обновлений</translation>
+    </message>
     <message>
         <source>Could not save the update to %1</source>
         <translation>Не удалось сохранить обновление в %1</translation>

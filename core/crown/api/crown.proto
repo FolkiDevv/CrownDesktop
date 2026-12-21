@@ -47,6 +47,8 @@ service CrownService {
   // platform's file from that release's version file. The client downloads the file itself and compares its SHA-256
   // with sha256 before it runs anything. A failed download or a malformed version file is the call's error; a channel
   // without a version file (404) has no release.
+  rpc CrownNextUpdateRoute(UpdateRouteRequest) returns (UpdateRouteResponse);
+  rpc CrownCancelUpdateCheck(CancelUpdateCheckRequest) returns (CancelUpdateCheckResponse);
   rpc CrownCheckUpdate(CheckUpdateRequest) returns (CheckUpdateResponse);
   // «Починка» (connection repair). The core holds the policy and the texts: the order of the checks and what each
   // needs, the network checks, the verdict, the report and its redaction (ReportRedactor). The client runs the steps,
@@ -353,9 +355,15 @@ message CheckUpdateRequest {
   // Empty for FolkiDevv/CrownDesktop on GitHub. A test build sets a local server here, http://<loopback>:<port>
   // (core/crown/update TestSource); any other address is refused.
   string source = 4;
+  // Empty for older callers. "system" when idle, "tunnel" then "direct" when connected.
+  string route = 5;
+  // Same ID across the two attempts. Empty on older clients.
+  string check_id = 6;
 }
 
 message CheckUpdateResponse {
+  // Recheck network policy before making an explicit direct request.
+  string retryable_error = 10;
   // A newer release was found; the other fields are empty without one.
   bool found = 1;
   // The version without the v: 1.0.0-pre.4 or 1.0.0.
@@ -552,3 +560,22 @@ message RepairExportResponse {
   // The archive's suggested file name.
   string file_name = 2;
 }
+
+message UpdateRouteRequest {
+  string previous = 1;
+  string failure = 2;
+  int32 status = 3;
+  bool tunnel_available = 4;
+  bool direct_allowed = 5;
+  string check_id = 6;
+}
+
+message UpdateRouteResponse {
+  string route = 1;
+}
+
+message CancelUpdateCheckRequest {
+  string check_id = 1;
+}
+
+message CancelUpdateCheckResponse {}

@@ -7,7 +7,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPointer>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -116,11 +116,61 @@ namespace {
         dialog->open();
     }
 
-    void crownUpdateShowMessage(QWidget *inWindow, const QString &title, const QString &text) {
-        auto *dialog = new Crown::Ui::InWindowDialog(inWindow);
-        dialog->setTitle(title);
-        dialog->addParagraph(text);
-        dialog->addButton(QCoreApplication::translate("Crown::Ui::UpdateUi", "OK"));
+    void crownUpdateRecovery(const QString &title, const QString &error,
+                             const std::function<void()> &retry, const QString &page = {}) {
+        const auto browser = [page] {
+            // The updater validates the page against the exact repository and version.
+            QDesktopServices::openUrl(QUrl(page.isEmpty() ? QStringLiteral("https://github.com/FolkiDevv/CrownDesktop/releases") : page));
+        };
+        const auto download = QCoreApplication::translate("Crown::Ui::UpdateUi", "Download in browser");
+        const auto again = QCoreApplication::translate("Crown::Ui::UpdateUi", "Retry");
+        if (auto *window = Crown::Ui::Window(); window && Crown::Ui::SimpleActive()) {
+            Crown::Ui::ShowActive(nullptr);
+            auto *dialog = new Crown::Ui::InWindowDialog(window);
+            dialog->setTitle(title);
+            dialog->addParagraph(error);
+            dialog->addButton(QCoreApplication::translate("Crown::Ui::UpdateUi", "Cancel"));
+            dialog->addButton(download, browser);
+            dialog->addButton(again, retry, Crown::Ui::TextButton::Style::Filled);
+            dialog->open();
+            return;
+        }
+        auto *box = new QMessageBox(QMessageBox::Warning, title, {}, QMessageBox::Cancel, crownUpdateClassicParent());
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setTextFormat(Qt::PlainText);
+        box->setText(error);
+        QObject::connect(box->addButton(download, QMessageBox::ActionRole), &QPushButton::clicked, box, browser);
+        QObject::connect(box->addButton(again, QMessageBox::AcceptRole), &QPushButton::clicked, box, retry);
+        box->open();
+    }
+
+    // A check can outlive the settings row or the interface that started it.
+    // Present each answer once, in whichever interface is active now.
+    void crownManualResult(bool ok, const QString &error) {
+        const auto title = QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update");
+        if (!ok) {
+            crownUpdateRecovery(title, QCoreApplication::translate("Crown::Ui::UpdateUi", "Could not check for updates: %1").arg(error),
+                                [] { Updater::instance()->check(true); });
+            return;
+        }
+        const auto &offer = Updater::instance()->offer();
+        const auto current = QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown is up to date");
+        if (auto *window = Crown::Ui::Window(); window && Crown::Ui::SimpleActive()) {
+            if (offer) crownUpdateShowOffer(window, *offer, false);
+            else Crown::Ui::Snackbar::Show(window, current);
+            return;
+        }
+        if (!offer) {
+            MessageBoxInfo(title, current);
+            return;
+        }
+        auto *dialog = new DialogUpdate(offer->version, offer->preview, offer->notes, QUrl(offer->pageUrl), true, {},
+                                        crownUpdateClassicParent());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [] {
+            crownUpdatePrompt().pending = false;
+            Updater::instance()->install();
+        });
         dialog->open();
     }
 
@@ -147,16 +197,6 @@ namespace {
         crownUpdateShowOffer(window, *offer, true);
     }
 
-    // Shows the outcome of an installation in the active interface.
-    void crownUpdateShowOutcome(const QString &title, const QString &text) {
-        if (auto *window = Crown::Ui::Window(); window != nullptr && Crown::Ui::SimpleActive()) {
-            Crown::Ui::ShowActive(nullptr);
-            crownUpdateShowMessage(window, title, text);
-            return;
-        }
-        MessageBoxWarning(title, text);
-    }
-
     class CrownUpdateShowWatcher : public QObject {
     public:
         using QObject::QObject;
@@ -176,16 +216,22 @@ namespace Crown::Ui::UpdateUi {
 
     void Install() {
         auto *updater = Updater::instance();
-        QObject::connect(updater, &Updater::checked, updater, [](bool manual, bool ok, const QString &) {
+        QObject::connect(updater, &Updater::checked, updater, [](bool manual, bool ok, const QString &error) {
+            if (manual) return crownManualResult(ok, error);
             const auto &offer = Updater::instance()->offer();
-            if (manual || !ok || !offer) return;
+            if (!ok || !offer) return;
             const auto dismissed = CrownSettings::instance()->stringValue(QString::fromLatin1(kCrownUpdateDismissedKey), {});
             if (offer->version == dismissed) return;
             crownUpdatePrompt().pending = true;
             crownUpdateOfferIfDue();
         });
         QObject::connect(updater, &Updater::installFailed, updater, [](const QString &error) {
-            crownUpdateShowOutcome(QCoreApplication::translate("Crown::Ui::UpdateUi", "The update was not installed"), error);
+            auto *u = Updater::instance();
+            const auto page = u->offer() ? u->offer()->pageUrl : QString();
+            crownUpdateRecovery(QCoreApplication::translate("Crown::Ui::UpdateUi", "The update was not installed"), error,
+                                [u, page] {
+                                    if (u->offer() && u->offer()->pageUrl == page) u->install();
+                                }, page);
         });
         QObject::connect(updater, &Updater::saved, updater, [](const QString &path) {
             const QString folder = QFileInfo(path).absolutePath();
@@ -244,35 +290,20 @@ namespace Crown::Ui::UpdateUi {
         QObject::connect(updater, &Updater::stateChanged, row, refresh);
         QObject::connect(updater, &Updater::checked, row, refresh);
 
-        // The answer to this row's own check: the last click asked for it.
-        auto *asked = new QObject(row);
-        asked->setProperty("crownAsked", false);
-        QObject::connect(updater, &Updater::checked, row, [row, asked](bool manual, bool ok, const QString &error) {
-            if (!manual || !asked->property("crownAsked").toBool()) return;
-            asked->setProperty("crownAsked", false);
-            if (!ok) {
-                Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Could not check for updates: %1").arg(error));
-            } else if (const auto &offer = Updater::instance()->offer()) {
-                crownUpdateShowOffer(row, *offer, false);
-            } else {
-                Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown is up to date"));
-            }
-        });
         row->setClickable(true);
-        QObject::connect(row, &SettingsRow::clicked, row, [row, asked] {
+        QObject::connect(row, &SettingsRow::clicked, row, [row] {
             auto *u = Updater::instance();
             if (!Updater::Supported()) {
                 Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "This build does not check for updates"));
                 return;
             }
             if (u->state() == Updater::State::Downloading || u->state() == Updater::State::Installing) return;
-            asked->setProperty("crownAsked", true);
             Snackbar::Show(row, QCoreApplication::translate("Crown::Ui::UpdateUi", "Checking for updates…"));
             u->check(true);
         });
     }
 
-    void CheckFromClassic(QWidget *parent) {
+    void CheckFromClassic(QWidget *) {
         auto *updater = Updater::instance();
         if (!Updater::Supported()) {
             MessageBoxInfo(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "This build does not check for updates"));
@@ -287,33 +318,6 @@ namespace Crown::Ui::UpdateUi {
                                : QCoreApplication::translate("Crown::Ui::UpdateUi", "Installing Crown %1…").arg(version));
             return;
         }
-        // One answer, to the check running: another click while it runs adds nothing.
-        static QPointer<QObject> waiting;
-        if (waiting) return;
-        auto *once = new QObject(parent);
-        waiting = once;
-        QObject::connect(updater, &Updater::checked, once, [once, parent](bool manual, bool ok, const QString &error) {
-            if (!manual) return;
-            once->deleteLater();
-            waiting = nullptr;
-            if (!ok) {
-                MessageBoxWarning(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "Could not check for updates: %1").arg(error));
-                return;
-            }
-            const auto &offer = Updater::instance()->offer();
-            if (!offer) {
-                MessageBoxInfo(QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown update"), QCoreApplication::translate("Crown::Ui::UpdateUi", "Crown is up to date"));
-                return;
-            }
-            auto *dialog = new DialogUpdate(offer->version, offer->preview, offer->notes, QUrl(offer->pageUrl), true, {},
-                                            parent != nullptr ? parent : crownUpdateClassicParent());
-            dialog->setAttribute(Qt::WA_DeleteOnClose);
-            QObject::connect(dialog, &DialogUpdate::updateRequested, dialog, [] {
-                crownUpdatePrompt().pending = false;
-                Updater::instance()->install();
-            });
-            dialog->open();
-        });
         updater->check(true);
     }
 

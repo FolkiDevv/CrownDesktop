@@ -22,6 +22,19 @@ namespace Configs_network {
         bool redirected = false;
     };
 
+    // The updater chooses a fresh route for each attempt. Only network
+    // failures and HTTP status codes are eligible for its retry policy.
+    struct AssetAttempt {
+        const QNetworkProxy *proxy;
+        // Called on the download worker before the request and from its event loop.
+        // Avoid GUI access. Captures must stay valid until DownloadAsset returns.
+        std::function<bool()> allowed;
+        bool networkFailure = false;
+        int status = 0;
+    };
+
+    bool UpdateDirectProxy(QNetworkProxy *proxy);
+
     struct DownloadProgressReport
     {
         QString fileName;
@@ -76,7 +89,7 @@ namespace Configs_network {
 
         // maxBytes > 0 stops a download that grows past it.
         static QString DownloadAsset(const QString &url, const QString &fileName, bool useProxy = false, bool strictTls = false,
-                                     qint64 maxBytes = 0);
+                                     qint64 maxBytes = 0, AssetAttempt *attempt = nullptr);
 
         // Receives DownloadAsset progress on the main thread: show false ends the report. Without a sink nothing is reported.
         using DownloadProgressSink = std::function<void(const DownloadProgressReport &report, bool show)>;

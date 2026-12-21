@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <atomic>
 
 #include <QObject>
 #include <QString>
@@ -94,12 +95,16 @@ namespace Crown::Update {
         void setState(State state);
         void applyPreviewDefault();
         void scheduleAuto();
+        void cancelCheck();
         void finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer);
         void finishDownload(const QString &path, const QString &error, bool installed);
         void failInstall(const QString &error);
 
         State m_state = State::Idle;
         bool m_manualPending = false;
+        QString m_checkId;
+        std::atomic_bool m_checkCancelled{false};
+        std::atomic_bool m_quitting{false};
         // allow_beta_update changed while a check ran: its answer belongs to the other channel.
         bool m_channelChanged = false;
         std::optional<Offer> m_offer;

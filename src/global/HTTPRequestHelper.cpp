@@ -78,6 +78,13 @@ namespace Configs_network {
         }
     } // namespace
 
+    bool UpdateDirectProxy(QNetworkProxy *proxy) {
+        const auto route = subscriptionRoute(true);
+        if (!route) return false;
+        *proxy = *route;
+        return true;
+    }
+
     void SetSubscriptionRoute(const QNetworkProxy &proxy) {
         QMutexLocker lock(&subscriptionMutex);
         subscriptionProxy = proxy;
@@ -250,13 +257,14 @@ namespace Configs_network {
     }
 
     QString NetworkRequestHelper::DownloadAsset(const QString &url, const QString &fileName, bool useProxy, bool strictTls,
-                                                qint64 maxBytes) {
+                                                qint64 maxBytes, AssetAttempt *attempt) {
         QNetworkRequest request;
         QNetworkAccessManager accessManager;
         accessManager.setTransferTimeout(kDownloadAssetIdleTimeoutMs);
         request.setUrl(url);
         QString proxyError;
-        if (RequestUsesMixedInbound(useProxy, &proxyError)) accessManager.setProxy(MixedInboundProxy());
+        if (attempt) accessManager.setProxy(*attempt->proxy);
+        else if (RequestUsesMixedInbound(useProxy, &proxyError)) accessManager.setProxy(MixedInboundProxy());
         else if (!proxyError.isEmpty()) return proxyError;
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         const bool insecure = Configs::dataManager->settingsRepo->net_insecure && !strictTls;
@@ -266,6 +274,7 @@ namespace Configs_network {
             request.setSslConfiguration(c);
         }
 
+        if (attempt && attempt->allowed && !attempt->allowed()) return QStringLiteral("cancelled");
         auto _reply = accessManager.get(request);
         connect(_reply, &QNetworkReply::sslErrors, _reply, [insecure](const QList<QSslError> &errors) {
             QStringList error_str;
@@ -314,7 +323,19 @@ namespace Configs_network {
         connect(_reply, &QNetworkReply::readyRead, _reply, [&] { drain(kDownloadAssetBatchBytes); });
         QEventLoop loop;
         connect(_reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QTimer eligibility;
+        bool interrupted = false;
+        if (attempt && attempt->allowed) {
+            connect(&eligibility, &QTimer::timeout, &loop, [&] {
+                if (!attempt->allowed()) {
+                    interrupted = true;
+                    _reply->abort();
+                }
+            });
+            eligibility.start(1000);
+        }
         loop.exec();
+        eligibility.stop();
         reportDownloadProgress({}, false);
         if (_reply->error() == QNetworkReply::NetworkError::NoError) drain(1);
         auto netErr = _reply->error();
@@ -327,6 +348,7 @@ namespace Configs_network {
             tmp.remove();
             return error;
         };
+        if (interrupted) return fail(QStringLiteral("cancelled"));
         if (openFailed) {
             return fail(QObject::tr("Could not open file."));
         }
@@ -335,6 +357,12 @@ namespace Configs_network {
         }
         if (tooLarge) {
             return fail(QObject::tr("Download failed: the file is larger than %1 bytes.").arg(maxBytes));
+        }
+        if (attempt) {
+            HTTPResponse failure;
+            failure.networkError = netErr;
+            attempt->networkFailure = connectionFailed(failure);
+            attempt->status = httpStatus;
         }
         // Our own aborts are reported above, so a cancel is the idle transfer timeout firing.
         if (netErr == QNetworkReply::NetworkError::OperationCanceledError) {
@@ -352,6 +380,7 @@ namespace Configs_network {
         }
         // Qt strips it from a body it decompresses itself.
         if (contentLength.isValid() && contentLength.toLongLong() != written) {
+            if (attempt) attempt->networkFailure = true;
             return fail(QObject::tr("Download failed: the file arrived incomplete."));
         }
 
