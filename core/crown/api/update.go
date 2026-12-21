@@ -18,8 +18,23 @@ func updateDirectAllowed(ctx context.Context) bool {
 	return err == nil && !state.GetWhitelistRules() && state.GetWantedMode() != "whitelist" && state.GetZoneUse() == ""
 }
 
+// System networking does not bind around a VPN. It is only valid before
+// the first attempt, with no Crown instance, even if an old mode is saved.
+func updateIdle() bool {
+	wiringAccess.Lock()
+	defer wiringAccess.Unlock()
+	return coreDialer == nil && coreBox == nil
+}
+
 func NextUpdateRoute(ctx context.Context, request *UpdateRouteRequest) (*UpdateRouteResponse, error) {
-	direct := request.GetDirectAllowed() && updateDirectAllowed(ctx) && !telemetryRoutes().ForeignVPN
+	direct := false
+	if request.GetDirectAllowed() {
+		if request.GetPrevious() == "" {
+			direct = !request.GetTunnelAvailable() && updateIdle()
+		} else {
+			direct = request.GetTunnelAvailable() && currentDialer() != nil && updateDirectAllowed(ctx) && !telemetryRoutes().ForeignVPN
+		}
+	}
 	next := route.NextRoute(request.GetPrevious(), request.GetFailure(), request.GetStatus(), request.GetTunnelAvailable(), direct, ctx.Err() != nil)
 	return &UpdateRouteResponse{Route: next}, nil
 }
@@ -52,17 +67,19 @@ func CheckUpdate(ctx context.Context, request *CheckUpdateRequest) (*CheckUpdate
 			if dial == nil {
 				return nil, errors.New("update tunnel unavailable")
 			}
+		case "system":
+			if !updateIdle() {
+				return nil, errors.New("update route changed during check")
+			}
 		case "direct":
 			routes := telemetryRoutes()
 			if routes.ForeignVPN || !updateDirectAllowed(ctx) {
 				return nil, errors.New("direct updates blocked by network policy")
 			}
-			if routes.Core != nil {
-				if routes.Direct == nil {
-					return nil, errors.New("no physical network for update")
-				}
-				dial = update.DialFunc(routes.Direct)
+			if routes.Core == nil || routes.Direct == nil {
+				return nil, errors.New("no active tunnel and physical network for retry")
 			}
+			dial = update.DialFunc(routes.Direct)
 		default:
 			return nil, errors.New("unknown update route")
 		}

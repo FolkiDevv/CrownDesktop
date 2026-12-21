@@ -68,18 +68,21 @@ namespace Crown::Update {
             return !inputs.whitelistServerSelected && (inputs.mode == "smart" || inputs.mode == "auto");
         }
 
-        QString crownNextRoute(const QString &previous, const QString &failure, int status, QString *error) {
+        QString crownNextRoute(int profile, const QString &previous, const QString &failure, int status, QString *error) {
             crown::UpdateRouteRequest request;
             request.previous = previous.toStdString();
             request.failure = failure.toStdString();
             request.status = status;
-            request.tunnel_available = Engine::Lifecycle::RunningProfileId() >= 0;
+            request.tunnel_available = profile >= 0;
             request.direct_allowed = crownDirectAllowed();
             crown::UpdateRouteResponse reply;
             if (!API::detail::Call(::API::defaultClient, "CrownNextUpdateRoute", request, reply, error)) return {};
             const auto route = QString::fromStdString(reply.route.value_or(""));
-            if (route == "tunnel" && previous.isEmpty()) return route;
-            if (route == "direct" && crownDirectAllowed()) return route;
+            if (route == "tunnel" && previous.isEmpty() && profile == Engine::Lifecycle::RunningProfileId()) return route;
+            if (route == "direct" && profile == Engine::Lifecycle::RunningProfileId() && crownDirectAllowed()) {
+                if (previous.isEmpty() && profile < 0) return QStringLiteral("system");
+                if (previous == "tunnel" && profile >= 0) return route;
+            }
             if (error->isEmpty()) *error = QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates");
             return {};
         }
@@ -87,14 +90,16 @@ namespace Crown::Update {
         QString crownDownload(const QString &url, const QString &relative, qint64 limit) {
             QString error;
             const bool local = !crownUpdateSource().isEmpty();
-            auto route = local ? QStringLiteral("direct") : crownNextRoute({}, {}, 0, &error);
+            const int profile = Engine::Lifecycle::RunningProfileId();
+            auto route = local ? QStringLiteral("direct") : crownNextRoute(profile, {}, {}, 0, &error);
             while (!route.isEmpty()) {
                 QNetworkProxy proxy(QNetworkProxy::NoProxy);
                 if (route == "tunnel") {
                     if (RequestUsesMixedInbound(true, &error)) proxy = MixedInboundProxy();
                     else if (!error.isEmpty()) return error;
                     // With no mixed inbound only a running Tun captures the connection.
-                } else if (!local && Engine::Lifecycle::RunningProfileId() >= 0 && !UpdateDirectProxy(&proxy)) {
+                } else if (!local && (route == "system" ? Engine::Lifecycle::RunningProfileId() >= 0
+                                                        : Engine::Lifecycle::RunningProfileId() < 0 || !UpdateDirectProxy(&proxy))) {
                     return error.isEmpty() ? QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates") : error;
                 }
                 AssetAttempt attempt{&proxy};
@@ -103,7 +108,7 @@ namespace Crown::Update {
                 const auto failure = attempt.status >= 400 ? QStringLiteral("http")
                     : attempt.networkFailure ? QStringLiteral("network") : QString();
                 if (failure.isEmpty()) break;
-                route = crownNextRoute(route, failure, attempt.status, &error);
+                route = crownNextRoute(profile, route, failure, attempt.status, &error);
             }
             return error;
         }
@@ -403,7 +408,8 @@ namespace Crown::Update {
         runOnNewThread([this, request]() mutable {
             bool rpcOK = false;
             QString error;
-            auto route = request.source.value_or("").empty() ? crownNextRoute({}, {}, 0, &error) : QStringLiteral("direct");
+            const int profile = Engine::Lifecycle::RunningProfileId();
+            auto route = request.source.value_or("").empty() ? crownNextRoute(profile, {}, {}, 0, &error) : QStringLiteral("direct");
             crown::CheckUpdateResponse reply;
             while (!route.isEmpty()) {
                 request.route = route.toStdString();
@@ -411,7 +417,7 @@ namespace Crown::Update {
                 if (!rpcOK || route != "tunnel" || reply.retryable_error.value_or("").empty()) break;
                 rpcOK = false;
                 error = crownUpdateText(reply.retryable_error);
-                route = crownNextRoute(route, QStringLiteral("network"), 0, &error);
+                route = crownNextRoute(profile, route, QStringLiteral("network"), 0, &error);
             }
             std::optional<Offer> offer;
             if (rpcOK && reply.found.value_or(false)) {

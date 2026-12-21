@@ -1524,7 +1524,7 @@ type CheckUpdateRequest struct {
 	// Empty for FolkiDevv/CrownDesktop on GitHub. A test build sets a local server here, http://<loopback>:<port>
 	// (core/crown/update TestSource); any other address is refused.
 	Source string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
-	// Empty for older callers, otherwise "tunnel" or "direct".
+	// Empty for older callers. "system" when idle, "tunnel" then "direct" when connected.
 	Route         string `protobuf:"bytes,5,opt,name=route,proto3" json:"route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

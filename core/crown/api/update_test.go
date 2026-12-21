@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"ThroneCore/crown/auto"
+	"ThroneCore/crown/checkconfig"
 	"ThroneCore/crown/update"
 )
 
@@ -95,6 +98,11 @@ func TestCheckUpdateRefusesForeignSource(t *testing.T) {
 
 func TestUpdateRouteRechecksWhitelist(t *testing.T) {
 	watcher := useFake(t)
+	wiringAccess.Lock()
+	original := coreDialer
+	coreDialer = checkconfig.DialFunc(func(context.Context, string, string) (net.Conn, error) { return nil, context.Canceled })
+	wiringAccess.Unlock()
+	t.Cleanup(func() { wiringAccess.Lock(); coreDialer = original; wiringAccess.Unlock() })
 	request := &UpdateRouteRequest{TunnelAvailable: true, DirectAllowed: true}
 	var response UpdateRouteResponse
 	if err := call(t, "CrownNextUpdateRoute", request, &response); err != nil || response.Route != "tunnel" {
@@ -115,5 +123,36 @@ func TestUpdateRouteRejectsUnknown(t *testing.T) {
 		if err := call(t, "CrownCheckUpdate", request, &CheckUpdateResponse{}); err == nil {
 			t.Errorf("%q with no tunnel was accepted", r)
 		}
+	}
+}
+
+func TestIdleUpdatesUseSystemNetwork(t *testing.T) {
+	watcher := useFake(t)
+	watcher.setState(auto.State{WhitelistRules: true})
+	server := releaseServer(t)
+	previous := updateSource
+	t.Cleanup(func() { updateSource = previous })
+	updateSource, _ = update.TestSource(server.URL)
+	for _, tc := range []struct {
+		previous string
+		allowed  bool
+		want     string
+	}{
+		{"", true, "direct"}, {"", false, ""}, {"tunnel", true, ""},
+	} {
+		request := &UpdateRouteRequest{Previous: tc.previous, Failure: "network", DirectAllowed: tc.allowed}
+		var response UpdateRouteResponse
+		if err := call(t, "CrownNextUpdateRoute", request, &response); err != nil || response.Route != tc.want {
+			t.Fatalf("%+v: %q, %v", tc, response.Route, err)
+		}
+	}
+	request := &CheckUpdateRequest{CurrentVersion: "1.0.0-pre.1", AllowPreview: true, Platform: "windows-x64", Route: "system"}
+	var found CheckUpdateResponse
+	if err := call(t, "CrownCheckUpdate", request, &found); err != nil || !found.Found {
+		t.Fatalf("system route: %v, %v", found.Found, err)
+	}
+	request.Route = "direct"
+	if err := call(t, "CrownCheckUpdate", request, &CheckUpdateResponse{}); err == nil {
+		t.Fatal("bound retry unexpectedly permitted while idle")
 	}
 }
