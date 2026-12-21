@@ -2,8 +2,10 @@ package update
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -466,6 +468,19 @@ func TestCheckFailures(t *testing.T) {
 	}
 }
 
+func TestRetryClassification(t *testing.T) {
+	for _, err := range []error{context.DeadlineExceeded, io.ErrUnexpectedEOF, &net.DNSError{Err: "failed"}, &statusError{code: 503}} {
+		if !CanRetry(fmt.Errorf("wrapped: %w", err)) {
+			t.Errorf("not retryable: %v", err)
+		}
+	}
+	for _, err := range []error{context.Canceled, &tls.CertificateVerificationError{Err: io.EOF}, &statusError{code: 403}, fmt.Errorf("invalid release")} {
+		if CanRetry(err) {
+			t.Errorf("unexpected retry: %v", err)
+		}
+	}
+}
+
 // #110: every request goes through the dialer, the way the apps' traffic goes, also when it is refused there. The
 // direct fetch that went around the VPN when the GitHub API limit was spent is gone.
 func TestCheckNeverGoesDirect(t *testing.T) {
@@ -488,6 +503,20 @@ func TestCheckNeverGoesDirect(t *testing.T) {
 		t.Errorf("directly: %v", got)
 	}
 
+	if !CanRetry(err) {
+		t.Fatal("the caller was not offered a direct retry")
+	}
+	through := checker.Dialer
+	checker.Dialer = nil
+	request := Request{Current: "1.0.0-pre.1", AllowPreview: true, Platform: "windows-x64"}
+	retried, err := checker.Check(context.Background(), request)
+	if err != nil || retried == nil || retried.Version.Tag() != "v1.0.0-pre.2" {
+		t.Fatalf("direct retry: %+v, %v", retried, err)
+	}
+	if got := direct.took(); len(got) != 2 {
+		t.Fatalf("direct requests: %v", got)
+	}
+	checker.Dialer = through
 	proxy.status = nil
 	proxy.files = map[string][]byte{previewPath: fileOf("1.0.0-pre.3").bytes(t)}
 	offer, err := checker.Check(context.Background(), Request{Current: "1.0.0-pre.1", AllowPreview: true, Platform: "windows-x64"})

@@ -9,6 +9,11 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QNetworkProxy>
+#include "include/engine/Lifecycle.h"
+#include "include/sys/KillSwitch.hpp"
+#include "src/crown/api/CrownCall.h"
+#include "src/crown/modes/AutoMode.h"
 
 #include <algorithm>
 #include <utility>
@@ -51,6 +56,56 @@ namespace Crown::Update {
 #else
             return {};
 #endif
+        }
+
+        // A direct connection exposes the public IP. Custom routing is
+        // opaque to us, so only allow a bypass for managed, unrestricted modes.
+        bool crownDirectAllowed() {
+            const auto &settings = Configs::dataManager->settingsRepo;
+            if (settings->kill_switch || settings->net_use_proxy || Sys::KillSwitch::BlocksAppTraffic()) return false;
+            if (Engine::Lifecycle::RunningProfileId() < 0) return true;
+            const auto inputs = AutoMode::CurrentInputs();
+            return !inputs.whitelistServerSelected && (inputs.mode == "smart" || inputs.mode == "auto");
+        }
+
+        QString crownNextRoute(const QString &previous, const QString &failure, int status, QString *error) {
+            crown::UpdateRouteRequest request;
+            request.previous = previous.toStdString();
+            request.failure = failure.toStdString();
+            request.status = status;
+            request.tunnel_available = Engine::Lifecycle::RunningProfileId() >= 0;
+            request.direct_allowed = crownDirectAllowed();
+            crown::UpdateRouteResponse reply;
+            if (!API::detail::Call(::API::defaultClient, "CrownNextUpdateRoute", request, reply, error)) return {};
+            const auto route = QString::fromStdString(reply.route.value_or(""));
+            if (route == "tunnel" && previous.isEmpty()) return route;
+            if (route == "direct" && crownDirectAllowed()) return route;
+            if (error->isEmpty()) *error = QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates");
+            return {};
+        }
+
+        QString crownDownload(const QString &url, const QString &relative, qint64 limit) {
+            QString error;
+            const bool local = !crownUpdateSource().isEmpty();
+            auto route = local ? QStringLiteral("direct") : crownNextRoute({}, {}, 0, &error);
+            while (!route.isEmpty()) {
+                QNetworkProxy proxy(QNetworkProxy::NoProxy);
+                if (route == "tunnel") {
+                    if (RequestUsesMixedInbound(true, &error)) proxy = MixedInboundProxy();
+                    else if (!error.isEmpty()) return error;
+                    // With no mixed inbound only a running Tun captures the connection.
+                } else if (!local && Engine::Lifecycle::RunningProfileId() >= 0 && !UpdateDirectProxy(&proxy)) {
+                    return error.isEmpty() ? QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates") : error;
+                }
+                AssetAttempt attempt{&proxy};
+                error = NetworkRequestHelper::DownloadAsset(url, relative, false, true, limit, &attempt);
+                if (error.isEmpty() || route != "tunnel") break;
+                const auto failure = attempt.status >= 400 ? QStringLiteral("http")
+                    : attempt.networkFailure ? QStringLiteral("network") : QString();
+                if (failure.isEmpty()) break;
+                route = crownNextRoute(route, failure, attempt.status, &error);
+            }
+            return error;
         }
 
         QString crownUpdateFileFor(const QString &platform) {
@@ -345,10 +400,19 @@ namespace Crown::Update {
         request.allow_preview = AllowPreview();
         request.platform = Platform().toStdString();
         if (const auto source = crownUpdateSource(); !source.isEmpty()) request.source = source.toStdString();
-        runOnNewThread([this, request] {
+        runOnNewThread([this, request]() mutable {
             bool rpcOK = false;
             QString error;
-            const auto reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
+            auto route = request.source.value_or("").empty() ? crownNextRoute({}, {}, 0, &error) : QStringLiteral("direct");
+            crown::CheckUpdateResponse reply;
+            while (!route.isEmpty()) {
+                request.route = route.toStdString();
+                reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
+                if (!rpcOK || route != "tunnel" || reply.retryable_error.value_or("").empty()) break;
+                rpcOK = false;
+                error = crownUpdateText(reply.retryable_error);
+                route = crownNextRoute(route, QStringLiteral("network"), 0, &error);
+            }
             std::optional<Offer> offer;
             if (rpcOK && reply.found.value_or(false)) {
                 offer = Offer{
@@ -437,10 +501,7 @@ namespace Crown::Update {
                 error = tr("Could not create the folder %1").arg(QDir::toNativeSeparators(dir));
             } else {
                 QFile::remove(path);
-                // The way any request of Crown goes (the proxy while one is set, the kill switch's rules); TLS is never
-                // relaxed for it.
-                error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true,
-                                                            offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
+                error = crownDownload(offer.fileUrl, relative, offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
             }
             if (error.isEmpty()) {
                 const auto size = QFileInfo(path).size();

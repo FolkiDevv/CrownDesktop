@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"ThroneCore/crown/auto"
 	"ThroneCore/crown/update"
 )
 
@@ -89,5 +90,30 @@ func TestCheckUpdateRefusesForeignSource(t *testing.T) {
 	request := &CheckUpdateRequest{CurrentVersion: "1.0.0", Platform: "windows-x64", Source: "https://example.com:443"}
 	if err := call(t, "CrownCheckUpdate", request, &CheckUpdateResponse{}); err == nil {
 		t.Error("a source outside loopback was taken")
+	}
+}
+
+func TestUpdateRouteRechecksWhitelist(t *testing.T) {
+	watcher := useFake(t)
+	request := &UpdateRouteRequest{TunnelAvailable: true, DirectAllowed: true}
+	var response UpdateRouteResponse
+	if err := call(t, "CrownNextUpdateRoute", request, &response); err != nil || response.Route != "tunnel" {
+		t.Fatalf("first: %v %v", response.Route, err)
+	}
+	watcher.setState(auto.State{Session: true, WhitelistRules: true})
+	request.Previous = "tunnel"
+	request.Failure = "network"
+	response.Reset()
+	if err := call(t, "CrownNextUpdateRoute", request, &response); err != nil || response.Route != "" {
+		t.Fatalf("after policy change: %v %v", response.Route, err)
+	}
+}
+
+func TestUpdateRouteRejectsUnknown(t *testing.T) {
+	for _, r := range []string{"unknown", "tunnel"} {
+		request := &CheckUpdateRequest{CurrentVersion: "1.0.0", Platform: "windows-x64", Route: r}
+		if err := call(t, "CrownCheckUpdate", request, &CheckUpdateResponse{}); err == nil {
+			t.Errorf("%q with no tunnel was accepted", r)
+		}
 	}
 }
