@@ -97,9 +97,9 @@ PR into `dev` with the `file-pr` skill:
 - no secrets, no local paths, no agent ids, no device details from a dev stack;
 - the `no-changelog` label if the change is invisible to the user.
 
-Then follow `reference/PR-GATE.md` to the merge: CI, the PR-Agent verdict, a thread answer for every finding,
+Then follow `reference/PR-GATE.md` to the merge: CI, the Scored review status, a thread answer for every finding,
 `DIRTY` checks while you wait. Merge yourself only as the owner's answers allow. If a merge needs the coordinator
-(`--admin`, sensitive paths, only the bot's general verdict left), end the turn with the final status line. Waiting
+(protected paths or unresolved blockers), end the turn with the final status line. Waiting
 on CI or the bot is not a reason to end the turn (`COMMON.md` rule 3).
 
 ## 8. Rework and rebase

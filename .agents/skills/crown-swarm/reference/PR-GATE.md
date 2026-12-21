@@ -12,7 +12,7 @@ A PR into `dev` merges, squash, when all of these hold on its head commit:
    `dev` the macOS app is skipped.
 2. **Changelog**: a user-visible change has a line under `#### Unreleased` in `CROWN_CHANGELOG.md`; otherwise the
    `no-changelog` label, then re-run the "Release plan" job.
-3. **An approval** on that head from the approver the owner named, by default the PR-Agent bot.
+3. **An approval** on that head from the approver the owner named, by default the Scored review workflow.
 4. **No open review threads.**
 5. **Not `DIRTY`**: no conflict with `dev`.
 
@@ -31,22 +31,19 @@ turns your PR `DIRTY`: the bot does not approve it and it cannot merge. On `DIRT
 
 GitHub sometimes answers 500 on GraphQL or the merge: retry after a minute or two.
 
-## PR-Agent
+## Scored review
 
-Workflow "PR review" (`.github/workflows/pr-review.yml`) runs after CI finishes on a PR head. It approves only when
-CI is fully green, the diff is at most 3000 changed lines, no file is under its sensitive paths (`.github/**`,
-`script/**`, `CMakeLists.txt`, `cmake/**`, `core-patches/**`, `go.mod`/`go.sum`, `crown.properties`, `3rdparty/**`,
-`dist/**`, `docker/**`, `*migration*`, ...), and the model sees no risk.
+After CI the trusted workflow scores impact and confidence independently.
+Read the current head's Scored review commit status, editable summary and
+actual approval. A verified regression at impact 7+ and confidence 8+ or
+a proven requirement failure blocks. Check unresolved serious risks once.
+Give counterevidence for false positives and request a rerun on the same
+head. No empty push, advisory-only edits or admin bypass.
 
-- **Its refusal is not a review object.** It updates its "PR Reviewer Guide" comment and logs
-  `Not auto-approving: computed verdict is …` in its run. Find the run in `gh run list --workflow pr-review.yml`
-  (runs are listed under `dev`), or use `pr-status.sh <N> --verdict`. Approval shows as `reviewDecision=APPROVED`.
-- **Verdict `needs_review` or `changes_required`**: answer every concrete finding (below) and push. After two rounds
-  without approval, send the final status to the coordinator.
-- **Big UI PRs get `needs_review` regardless.** When CI is green, the live check passed, our review passed, and every
-  concrete finding is fixed or refuted with a code reference, stop the rounds and send the final status: merging it
-  is the coordinator's call under the owner's answers.
-- **A PR touching a sensitive path** is never approved by the bot: the coordinator merges it if the owner allowed.
+Use the review skill's single ledger across local review and PR follow-ups.
+Batch confirmed blockers once and recheck affected behavior once. Stop on
+any remaining blocker, failed coverage or required owner decision. A new
+head needs fresh CI and approval even after the edit budget is exhausted.
 
 ## Answer every finding in its own thread
 
@@ -74,7 +71,7 @@ GitHub's macOS runners often stay unallocated: the job ends `cancelled` after ab
 blocks the merge; a runner that was never acquired after two re-runs does not, if the PR says so.
 
 To prove a macOS build of a PR (macOS-only code), run `gh workflow run ci.yml --ref <branch>`. That run is on the PR
-head, so PR-Agent sees "CI on reviewed head: pending" while it runs and does not approve. When it finishes, re-run
+head, so check its result separately from the PR-triggered workflow. When it finishes, re-run
 the "PR review" run of that head (`gh run rerun <id>`; find it by time under `dev`).
 
 ## Rebase
