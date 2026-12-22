@@ -101,7 +101,7 @@ func watchParent(pid int, name string) {
 			time.Sleep(time.Second * 10)
 			err = parent.Signal(syscall.Signal(0))
 			if err != nil {
-				sysdns.Release()
+				sysdns.ReleaseForExit()
 				log.Fatalln(name+" exited:", err)
 			}
 		}
@@ -113,7 +113,7 @@ func releaseOnSignal() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	received := <-signals
-	sysdns.Release()
+	sysdns.ReleaseForExit()
 	log.Fatalln("received", received)
 }
 
@@ -169,7 +169,7 @@ func RunCore(attached *elevation.Attached) {
 	// Crown: the telemetry build values; the state lives in the client (CrownTelemetryExportState).
 	telemetry.Setup()
 	rpc.Serve(conn, debug)
-	sysdns.Release()
+	sysdns.ReleaseForExit()
 	log.Fatal("IPC connection dropped, exiting")
 }
 

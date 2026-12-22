@@ -21,4 +21,6 @@ func Apply(tun.DefaultInterfaceMonitor) error {
 
 func Release() {}
 
+func ReleaseForExit() {}
+
 func RestoreStale() {}

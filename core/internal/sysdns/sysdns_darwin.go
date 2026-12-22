@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strconv"
@@ -44,7 +46,18 @@ const (
 	restoreAttemptGap = 500 * time.Millisecond
 	retryFirstDelay   = 5 * time.Second
 	retryMaxDelay     = time.Minute
+
+	// Crown (FolkiDevv/CrownDesktop#271): networksetup waits without end while another program holds the lock of the
+	// network preferences.
+	networksetupTimeout = 5 * time.Second
+	staleRetries        = 10
 )
+
+// The most an exiting core spends on the system DNS; a variable for the test.
+var exitReleaseTimeout = 15 * time.Second
+
+// errCommandTimeout: the lock covers every service, so after one timeout the others are not tried either.
+var errCommandTimeout = errors.New("did not finish in time")
 
 // record is written before every change, so whatever a dead core left behind can be put back by the next one.
 type record struct {
@@ -172,6 +185,23 @@ func Release() {
 	go retryRelease(followGen)
 }
 
+// ReleaseForExit is Release for a core about to exit: it gives up after exitReleaseTimeout, so that nothing it waits for
+// can keep a core without its client running, on its ports and its Tun. The record stays for the next core.
+func ReleaseForExit() {
+	// The log goes to the client: once it is gone, a line written meanwhile would end the core halfway through.
+	signal.Ignore(syscall.SIGPIPE)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Release()
+	}()
+	select {
+	case <-done:
+	case <-time.After(exitReleaseTimeout):
+		log.Println("system DNS: not restored in time, the next core restores it")
+	}
+}
+
 // releaseLocked returns the services still pointed at Address; the record stays under this PID while anything is left,
 // so the next core finishes the job once this process is gone.
 func releaseLocked() ([]string, error) {
@@ -179,6 +209,9 @@ func releaseLocked() ([]string, error) {
 	for service := range owned.Services {
 		if err := restoreLocked(service); err != nil {
 			errs = append(errs, E.Cause(err, "restore ", service))
+			if errors.Is(err, errCommandTimeout) {
+				break
+			}
 		}
 	}
 	if err := releaseRedirectLocked(); err != nil {
@@ -221,7 +254,7 @@ func retryRelease(gen int) {
 
 // dropMissingServicesLocked forgets services deleted or renamed since they were pointed, which no retry can put back.
 func dropMissingServicesLocked() {
-	output, err := networksetup("-listnetworkserviceorder").ReadOutput()
+	output, err := networksetup("-listnetworkserviceorder")
 	if err != nil {
 		return
 	}
@@ -245,6 +278,36 @@ func RestoreStale() {
 	mu.Lock()
 	defer mu.Unlock()
 	restoreStaleLocked()
+	if staleRecordLeft() {
+		go retryRestoreStale()
+	}
+}
+
+// Crown (#271): what RestoreStale could not put back, or left to a core that was still exiting, is tried again for a few
+// minutes: with Tun off nothing else in this process would.
+func retryRestoreStale() {
+	delay := retryFirstDelay
+	for range staleRetries {
+		time.Sleep(delay)
+		delay = min(delay*2, retryMaxDelay)
+		mu.Lock()
+		// From Prepare on, the leftovers are part of owned.
+		if owned.PID != 0 {
+			mu.Unlock()
+			return
+		}
+		restoreStaleLocked()
+		left := staleRecordLeft()
+		mu.Unlock()
+		if !left {
+			return
+		}
+	}
+}
+
+func staleRecordLeft() bool {
+	stored, err := loadRecord()
+	return err == nil && stored.PID != os.Getpid()
 }
 
 func follow(gen int) {
@@ -323,7 +386,9 @@ func restoreLocked(service string) error {
 		if attempt > 0 {
 			time.Sleep(restoreAttemptGap)
 		}
-		if err = putBack(service, owned.Services[service]); err != nil {
+		if err = putBack(service, owned.Services[service]); errors.Is(err, errCommandTimeout) {
+			return err
+		} else if err != nil {
 			continue
 		}
 		delete(owned.Services, service)
@@ -363,6 +428,9 @@ func restoreStaleLocked() map[string][]string {
 		for service, previous := range stored.Services {
 			if err = putBack(service, previous); err != nil {
 				log.Println("system DNS: restore", service+":", err)
+				if errors.Is(err, errCommandTimeout) {
+					break
+				}
 				continue
 			}
 			delete(stored.Services, service)
@@ -659,7 +727,7 @@ type networkService struct {
 
 // listServices includes disabled services, which can be enabled while the Tun runs, and skips deviceless ones such as other VPNs.
 func listServices() ([]networkService, error) {
-	output, err := networksetup("-listnetworkserviceorder").ReadOutput()
+	output, err := networksetup("-listnetworkserviceorder")
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +741,7 @@ func listServices() ([]networkService, error) {
 }
 
 func dnsServers(service string) ([]string, error) {
-	output, err := networksetup("-getdnsservers", service).ReadOutput()
+	output, err := networksetup("-getdnsservers", service)
 	if err != nil {
 		return nil, err
 	}
@@ -694,16 +762,36 @@ func setDNSServers(service string, servers []string) error {
 	if len(servers) == 0 {
 		args = append(args, "Empty")
 	}
-	output, err := networksetup(args...).Read()
-	return withOutput(err, output)
+	_, err := networksetup(args...)
+	return err
 }
 
 // networksetup runs with root as its real user too, as under sudo: it judges the real user, which a setuid core keeps,
 // and it may refuse that user as not an admin; its plist backup also runs through a shell that drops to the real user.
-func networksetup(args ...string) *shell.Shell {
-	command := shell.Exec("/usr/sbin/networksetup", args...)
-	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 0, Gid: 0}}
-	return command
+// It returns the standard output; an error carries both outputs.
+func networksetup(args ...string) (string, error) {
+	root := &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 0, Gid: 0}}
+	return runBounded(networksetupTimeout, root, "/usr/sbin/networksetup", args...)
+}
+
+func runBounded(timeout time.Duration, attributes *syscall.SysProcAttr, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, name, args...)
+	command.SysProcAttr = attributes
+	// A child that outlives the killed command keeps its output pipes open.
+	command.WaitDelay = time.Second
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	if err == nil {
+		return strings.TrimSpace(stdout.String()), nil
+	}
+	if ctx.Err() != nil {
+		err = errCommandTimeout
+	}
+	err = E.Cause(err, "execute (", name, ") ", strings.Join(args, " "))
+	return "", withOutput(err, stdout.String()+stderr.String())
 }
 
 func withOutput(err error, output string) error {
