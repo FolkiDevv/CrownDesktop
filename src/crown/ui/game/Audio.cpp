@@ -42,11 +42,13 @@ namespace Crown::Ui::Runner {
                     if (done) CloseHandle(done);
                 }
             };
-            thread_local Output output;
+            // Per sound, never thread_local: that destructor runs under the loader lock when the pool's thread expires.
+            // waveOutClose never returns there, and from then on no new thread of the process can start.
+            Output output;
             auto &[device, done] = output;
             if (!done) return;
-            if (!device && waveOutOpen(&device, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(done), 0,
-                                       CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+            if (waveOutOpen(&device, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(done), 0, CALLBACK_EVENT) !=
+                MMSYSERR_NOERROR) {
                 device = nullptr;
                 return;
             }
@@ -59,10 +61,7 @@ namespace Crown::Ui::Runner {
                 const bool played = written && WaitForSingleObject(done, DWORD(pcm.size() / 96 + 300)) == WAIT_OBJECT_0;
                 if (!played || !(buffer.dwFlags & WHDR_DONE)) waveOutReset(device);
                 waveOutUnprepareHeader(device, &buffer, sizeof(buffer));
-                if (played) return;
             }
-            waveOutClose(device);
-            device = nullptr;
 #elif defined(Q_OS_MACOS)
             AudioStreamBasicDescription format{48000,
                                                kAudioFormatLinearPCM,

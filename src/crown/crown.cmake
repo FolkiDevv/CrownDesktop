@@ -620,6 +620,14 @@ if (CROWN_TESTS)
     set_target_properties(crown_runner_test PROPERTIES AUTOMOC ON AUTORCC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_runner_test COMMAND crown_runner_test)
 
+    # Plays at 1 % volume and needs a sound device: without one (CI, the VMs) it is skipped.
+    qt_add_executable(crown_runner_audio_test src/crown/ui/game/tests/AudioTest.cpp src/crown/ui/game/Audio.cpp
+            res/crown/runner/runner.qrc)
+    target_link_libraries(crown_runner_audio_test PRIVATE Qt6::Core ${CROWN_RUNNER_AUDIO})
+    set_target_properties(crown_runner_audio_test PROPERTIES AUTORCC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_runner_audio_test COMMAND crown_runner_audio_test)
+    set_tests_properties(crown_runner_audio_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+
     # Interactive fixture for the VM, intentionally excluded from ctest.
     qt_add_executable(crown_runner_demo EXCLUDE_FROM_ALL
             src/crown/ui/game/tests/Demo.cpp ${CROWN_RUNNER}
