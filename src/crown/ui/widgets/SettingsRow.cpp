@@ -119,6 +119,10 @@ namespace Crown::Ui {
         update();
     }
 
+    void SettingsRow::addBelow(QWidget *widget) {
+        m_grid->addWidget(widget, 2, 0, 1, 4);
+    }
+
     void SettingsRow::setValue(const QString &value) {
         m_value->setText(value);
         m_value->setVisible(!value.isEmpty());

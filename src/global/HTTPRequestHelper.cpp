@@ -285,6 +285,7 @@ namespace Configs_network {
         });
         connect(_reply, &QNetworkReply::downloadProgress, _reply, [&](qint64 bytesReceived, qint64 bytesTotal)
         {
+            if (attempt && attempt->progress) attempt->progress(bytesReceived, bytesTotal);
             if (!attempt || !attempt->background) reportDownloadProgress(DownloadProgressReport{fileName, bytesReceived, bytesTotal}, true);
         });
 

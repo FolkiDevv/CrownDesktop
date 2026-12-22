@@ -32,6 +32,7 @@ namespace Configs_network {
         bool background = false;
         bool networkFailure = false;
         int status = 0;
+        std::function<void(qint64, qint64)> progress = {};
     };
 
     bool UpdateDirectProxy(QNetworkProxy *proxy);

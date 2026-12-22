@@ -30,6 +30,7 @@ namespace Crown::Ui {
         // A row inside an expanded group: indented, on the lowest surface (the mockup's .srow.child).
         void setNested(bool nested);
         void setValue(const QString &value);
+        void addBelow(QWidget *widget);
         void setChevron(bool chevron);
         // Takes ownership. A row has at most one trailing control.
         void setTrailing(QWidget *widget);

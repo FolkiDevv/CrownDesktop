@@ -77,6 +77,8 @@ namespace Crown::Update {
         void install();
 
         State state() const { return m_state; }
+        // Absent outside the network transfer, -1 while the total is unknown.
+        std::optional<int> downloadPercent() const { return m_downloadPercent; }
         // The update the last check found; empty when it found none.
         const std::optional<Offer> &offer() const { return m_offer; }
         // The update installs itself: on Windows always (the installer, silently); on Linux and macOS when this user can
@@ -88,6 +90,7 @@ namespace Crown::Update {
 
     signals:
         void stateChanged();
+        void downloadProgressChanged();
         // After every check. ok is false on an error (error says why); offer() holds what was found.
         void checked(bool manual, bool ok, const QString &error);
         // Linux, macOS: the verified archive is at path.
@@ -109,6 +112,7 @@ namespace Crown::Update {
         void failInstall(const QString &error);
 
         State m_state = State::Idle;
+        std::optional<int> m_downloadPercent;
         bool m_manualPending = false;
         QString m_checkId;
         std::atomic_bool m_checkCancelled{false};
