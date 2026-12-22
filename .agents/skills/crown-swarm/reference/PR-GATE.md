@@ -8,8 +8,8 @@ whole gate on one screen (`--verdict` adds the bot's last verdict).
 A PR into `dev` merges, squash, when all of these hold on its head commit:
 
 1. **CI green** (`.github/workflows/ci.yml`): `gofmt`, `go vet`, `go test` of `core/` (also with
-   `-tags with_clash_api ./crown/...`), the app built for Windows x64 and Linux x64, and "Release plan". On PRs into
-   `dev` the macOS app is skipped.
+   `-tags with_clash_api ./crown/...`), the app built for Windows x64 and Linux x64, and "Release plan". The macOS app
+   is skipped on PRs into `dev`; `.github/workflows/macos.yml` builds it on `dev` every night.
 2. **Changelog**: a user-visible change has a line under `#### Unreleased` in `CROWN_CHANGELOG.md`; otherwise the
    `no-changelog` label, then re-run the "Release plan" job.
 3. **An approval** on that head from the approver the owner named, by default the Scored review workflow.

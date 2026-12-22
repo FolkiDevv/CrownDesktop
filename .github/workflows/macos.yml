@@ -1,0 +1,21 @@
+name: macOS
+# The macOS app of dev, built every night by the macOS job of crown-build.yml: ci.yml leaves it out on pull requests
+# into dev and pushes to dev, because hosted macOS arm64 runners are often not assigned. The run also keeps the macOS
+# caches of dev, which release pull requests start from. A job that ends "cancelled" with no steps got no runner: rerun
+# it with gh run rerun <run id> --failed.
+on:
+  schedule:
+    # 04:23 in Moscow; the start of the hour is the busiest time for scheduled runs.
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/crown-build.yml
+    with:
+      macos-only: true

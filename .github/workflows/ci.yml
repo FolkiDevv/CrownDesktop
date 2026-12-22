@@ -2,8 +2,9 @@ name: CI
 # Pull request checks (CrownDesktop#6): the Go checks of the core, the app built for Windows x64, Linux x64 and macOS
 # arm64 and packed as release assets (crown-build.yml, which release.yml runs too), and the release plan. Features reach
 # dev through pull requests, dev reaches main through release pull requests (docs/agents/release.md).
-# Pushes to dev run it too, which also fills the caches pull requests start from. No step needs a secret, so pull
-# requests from forks run it unchanged.
+# Pushes to dev run it too, which also fills the caches pull requests start from. macOS is built only on pull requests
+# into main and manual runs here; macos.yml builds it on dev every night. No step needs a secret, so pull requests from
+# forks run it unchanged.
 on:
   push:
     branches:
@@ -20,7 +21,7 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  # The Go checks of the core and the app builds of the three platforms, packed as release assets (crown-build.yml).
+  # The Go checks of the core and the app builds, packed as release assets (crown-build.yml).
   build:
     name: Build
     uses: ./.github/workflows/crown-build.yml
