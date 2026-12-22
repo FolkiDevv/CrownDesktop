@@ -8,6 +8,7 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
@@ -32,17 +33,16 @@ namespace Crown::Ui {
         texts->addWidget(m_title);
         texts->addWidget(m_text);
 
-        auto *actions = new QHBoxLayout;
+        auto *actions = new FlowLayout(nullptr);
         actions->setContentsMargins(0, 8, 0, 0);
         actions->setSpacing(8);
         // «Авто» first and filled: it turns the whitelists on by itself where they are.
-        m_auto = new TextButton(tr("Turn on «Auto»"), TextButton::Style::Filled, this);
-        m_smart = new TextButton(tr("Turn on «Smart»"), TextButton::Style::Text, this);
+        m_auto = new TextButton(tr("Use Intelligence"), TextButton::Style::Filled, this);
+        m_smart = new TextButton(tr("Use Standard"), TextButton::Style::Text, this);
         connect(m_auto, &TextButton::clicked, this, [this] { leave(true); });
         connect(m_smart, &TextButton::clicked, this, [this] { leave(false); });
         actions->addWidget(m_auto);
         actions->addWidget(m_smart);
-        actions->addStretch(1);
         texts->addLayout(actions);
         row->addLayout(texts, 1);
 
@@ -67,9 +67,9 @@ namespace Crown::Ui {
         setVisible(show);
         if (!show) return;
         m_text->setText(warning == AutoMode::ZoneWarning::Mode
-                            ? tr("This network opens any sites, and the «Whitelists» mode is on. «Auto» turns the whitelists on by "
+                            ? tr("This network opens any sites, and the «Whitelists» mode is on. «Intelligence» turns the whitelists on by "
                                  "itself when they are needed.")
-                            : tr("This network opens any sites, and a server for whitelists is chosen. «Auto» picks such a server by "
+                            : tr("This network opens any sites, and a server for whitelists is chosen. «Intelligence» picks such a server by "
                                  "itself when the whitelists are needed."));
         // A reconnection in flight: the choice is on its way.
         const auto phase = ConnectionModel::instance()->phase();

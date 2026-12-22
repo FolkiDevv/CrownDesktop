@@ -61,9 +61,10 @@ What proves the issue depends on its kind:
 - `ui`: the built app in a test VM (`reference/TEST-VM.md`), never on the host (`COMMON.md` rules 5 and 6).
 - `system`: the app in a test VM (`reference/TEST-VM.md`). Take the VM lock only for the run itself.
 
-Run it through a subagent: `Agent` with `model: "sonnet"`, `effort: "high"`, and `LIVE-CHECK.md` from this folder as
-its brief. Give it the exact steps, what each step must show, the build path, the stand it needs
-(`reference/STANDS.md`), where to save evidence (`$CROWN_TMP/<N>/live/`), and a time limit. Its report goes to
+Run it through a subagent on Claude Opus 5.5, effort `medium` (Claude Code: `Agent` with `model: "opus"`,
+`effort: "medium"`; on another provider: `delegate_task` with that model), with `LIVE-CHECK.md` from this folder as
+its brief, and the `vm-testing` skill for the VM itself. Never start any subagent on Sonnet. Give it the exact steps,
+what each step must show, the build path, the stand it needs (`reference/STANDS.md`), where to save evidence (`$CROWN_TMP/<N>/live/`), and a time limit. Its report goes to
 `$RUN/issues/<N>/live-check.md`. A failure there is rework for you: find the cause, fix it, rebuild, and run the
 failed steps again plus one control run of the main scenario.
 
@@ -96,9 +97,9 @@ PR into `dev` with the `file-pr` skill:
 - no secrets, no local paths, no agent ids, no device details from a dev stack;
 - the `no-changelog` label if the change is invisible to the user.
 
-Then follow `reference/PR-GATE.md` to the merge: CI, the PR-Agent verdict, a thread answer for every finding,
+Then follow `reference/PR-GATE.md` to the merge: CI, the Scored review status, a thread answer for every finding,
 `DIRTY` checks while you wait. Merge yourself only as the owner's answers allow. If a merge needs the coordinator
-(`--admin`, sensitive paths, only the bot's general verdict left), end the turn with the final status line. Waiting
+(protected paths or unresolved blockers), end the turn with the final status line. Waiting
 on CI or the bot is not a reason to end the turn (`COMMON.md` rule 3).
 
 ## 8. Rework and rebase

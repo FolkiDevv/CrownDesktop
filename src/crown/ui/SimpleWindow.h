@@ -73,6 +73,7 @@ namespace Crown::Ui {
         Section m_section = Section::Home;
         QElapsedTimer m_sinceDeactivated;
         bool m_compact = false;
+        bool m_introHandled = false;
     };
 
 }

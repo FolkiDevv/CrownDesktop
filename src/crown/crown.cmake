@@ -123,6 +123,7 @@ set(CROWN_SOURCES_SERVERS
         src/crown/ui/servers/ServersPage.cpp
         src/crown/ui/widgets/PopupMenu.h
         src/crown/ui/widgets/PopupMenu.cpp
+        src/crown/ui/widgets/PopupPosition.cpp
         src/crown/ui/widgets/TextField.h
         src/crown/ui/widgets/TextField.cpp
 )
@@ -229,7 +230,15 @@ set(CROWN_SOURCES_UPDATES
         src/crown/ui/update/UpdateUi.cpp
 )
 if (WIN32)
-    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp)
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/Installer.h src/crown/update/InstallerWindows.cpp src/crown/update/WifiWindows.cpp)
+    set_property(SOURCE src/crown/update/WifiWindows.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+    target_link_libraries(Throne PRIVATE ole32 uuid iphlpapi)
+elseif (APPLE)
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/WifiMac.mm)
+    set_source_files_properties(src/crown/update/WifiMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc" SKIP_UNITY_BUILD_INCLUSION ON)
+    target_link_libraries(Throne PRIVATE "-framework Network")
+else ()
+    list(APPEND CROWN_SOURCES_UPDATES src/crown/update/WifiLinux.cpp)
 endif ()
 
 # ---- #105 Remote changes: applying them, the notification and «Изменения администратора» ----
@@ -415,6 +424,32 @@ set(CROWN_SOURCES_SERVER_HEALTH_PURE
         src/crown/connection/ServerHealth.cpp
 )
 
+# ---- #241 Seasonal game, independent of the home page and telemetry ----
+set(CROWN_RUNNER_MODEL
+        src/crown/ui/game/Course.cpp
+        src/crown/ui/game/Course.h
+        src/crown/ui/game/Places.cpp
+        src/crown/ui/game/Places.h
+        res/crown/runner/runner.qrc
+)
+set(CROWN_RUNNER
+        ${CROWN_RUNNER_MODEL}
+        src/crown/ui/game/Audio.cpp
+        src/crown/ui/game/Audio.h
+        src/crown/ui/game/Game.cpp
+        src/crown/ui/game/Game.h
+        src/crown/ui/game/Scene.cpp
+        src/crown/ui/game/Scene.h
+        src/crown/ui/game/Splash.cpp
+)
+set_source_files_properties(src/crown/ui/game/Audio.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+if (WIN32)
+    set(CROWN_RUNNER_AUDIO winmm)
+elseif (APPLE)
+    set(CROWN_RUNNER_AUDIO "-framework AudioToolbox")
+endif ()
+target_link_libraries(Throne PRIVATE ${CROWN_RUNNER_AUDIO})
+
 set(CROWN_SOURCES
         ${CROWN_SOURCES_SKELETON}
         ${CROWN_SOURCES_HOME}
@@ -444,6 +479,9 @@ set(CROWN_SOURCES
         ${CROWN_SOURCES_TELEMETRY_DEVICE}
         ${CROWN_SOURCES_NOTICES}
         ${CROWN_SOURCES_SERVER_HEALTH_PURE}
+        ${CROWN_RUNNER}
+        src/crown/ui/game/Leaderboard.cpp
+        src/crown/ui/game/Leaderboard.h
 )
 target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tray/tray.qrc)
 
@@ -452,6 +490,12 @@ target_sources(Throne PRIVATE ${CROWN_SOURCES} res/crown/crown.qrc res/crown/tra
 if (CROWN_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(crown_update_cache_test src/crown/update/CacheTest.cpp)
+    target_include_directories(crown_update_cache_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_update_cache_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_update_cache_test PROPERTIES AUTOMOC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_update_cache_test COMMAND crown_update_cache_test)
+
     set(CROWN_SNAPSHOT_TEST_SOURCES
             src/crown/telemetry/tests/SnapshotTest.h
             src/crown/telemetry/tests/SnapshotTest.cpp
@@ -527,6 +571,15 @@ if (CROWN_TESTS)
     set_target_properties(crown_wrap_lines_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_wrap_lines_test COMMAND crown_wrap_lines_test)
 
+    qt_add_executable(crown_popup_position_test
+            src/crown/ui/widgets/tests/PopupPositionTest.cpp
+            src/crown/ui/widgets/PopupPosition.cpp
+    )
+    target_include_directories(crown_popup_position_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_popup_position_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_popup_position_test PROPERTIES AUTOMOC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_popup_position_test COMMAND crown_popup_position_test)
+
     # The tray icon's look by state, method and taskbar, and its pictures (#169): `cmake --build build --target crown_tray_look_test`.
     qt_add_executable(crown_tray_look_test
             src/crown/ui/tray/tests/TrayLookTest.cpp
@@ -561,6 +614,22 @@ if (CROWN_TESTS)
     set_property(TARGET crown_server_health_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_server_health_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_server_health_test COMMAND crown_server_health_test)
+
+    qt_add_executable(crown_runner_test src/crown/ui/game/tests/CourseTest.cpp ${CROWN_RUNNER_MODEL})
+    target_link_libraries(crown_runner_test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(crown_runner_test PROPERTIES AUTOMOC ON AUTORCC ON UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_runner_test COMMAND crown_runner_test)
+
+    # Interactive fixture for the VM, intentionally excluded from ctest.
+    qt_add_executable(crown_runner_demo EXCLUDE_FROM_ALL
+            src/crown/ui/game/tests/Demo.cpp ${CROWN_RUNNER}
+            src/crown/CrownSettings.cpp src/crown/ui/theme/SimpleTheme.cpp
+            src/crown/servers/Countries.cpp src/global/CountryHelper.cpp
+            src/crown/ui/widgets/Pressable.cpp src/crown/ui/widgets/Buttons.cpp
+            src/crown/ui/widgets/Icons.cpp src/crown/ui/widgets/Overlays.cpp)
+    target_include_directories(crown_runner_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_runner_demo PRIVATE Qt6::Widgets ${CROWN_RUNNER_AUDIO})
+    set_target_properties(crown_runner_demo PROPERTIES AUTOMOC ON AUTORCC ON UNITY_BUILD OFF)
 endif ()
 
 # <windows.h> stays in its own translation unit.

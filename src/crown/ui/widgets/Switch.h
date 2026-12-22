@@ -6,7 +6,7 @@ class QVariantAnimation;
 
 namespace Crown::Ui {
 
-    // A Material 3 switch: 52x32 track, the thumb grows and slides when on.
+    // A Material 3 switch: 36x21 track, the thumb slides when on.
     class Switch : public Pressable {
         Q_OBJECT
 
@@ -19,8 +19,8 @@ namespace Crown::Ui {
         // As a click does: animates and emits `toggled`.
         void toggle();
 
-        // Room around the 52x32 track for the 20 px hover halo and the focus ring.
-        QSize sizeHint() const override { return {60, 40}; }
+        // Room around the track for the hover halo and the focus ring.
+        QSize sizeHint() const override { return {44, 32}; }
         QSize minimumSizeHint() const override { return sizeHint(); }
 
     signals:

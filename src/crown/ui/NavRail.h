@@ -8,9 +8,9 @@ class QVBoxLayout;
 namespace Crown::Ui {
 
     class NavItem;
+    class PlanButton;
 
-    // The window's side navigation: «Добавить», then «Главная / Серверы / Маршрутизация / Настройки», a status line at
-    // the bottom.
+    // Sections followed by Add, subscription or connection status and Repair.
     // Compact (a column of icons) on a narrow window.
     class NavRail : public QWidget {
         Q_OBJECT
@@ -32,13 +32,20 @@ namespace Crown::Ui {
 
     signals:
         void currentChanged(int index);
+        void repairRequested();
+        void subscriptionRequested(int groupId, QWidget *anchor);
 
     protected:
         void paintEvent(QPaintEvent *event) override;
 
     private:
+        void refreshPlan();
+        void updateStatusVisibility();
+        PlanButton *m_plan;
         QVBoxLayout *m_layout;
-        QList<NavItem *> m_items;
+        QList<NavItem *> m_sections;
+        NavItem *m_add;
+        NavItem *m_repair;
         QWidget *m_status;
         QWidget *m_dot;
         QLabel *m_statusText;

@@ -96,8 +96,8 @@ namespace Crown::Telemetry {
     QString RemoteChangeText::Value(const QString &key, const QJsonValue &value) {
         if (key == QLatin1String("traffic_mode")) {
             const QString mode = value.toString();
-            if (mode == QLatin1String("auto")) return tr("Auto");
-            if (mode == QLatin1String("smart")) return tr("Smart");
+            if (mode == QLatin1String("auto")) return tr("Intelligence");
+            if (mode == QLatin1String("smart")) return tr("Standard");
             if (mode == QLatin1String("whitelist")) return tr("Whitelists");
             if (mode == QLatin1String("apps")) return tr("Selected apps only");
             if (mode == QLatin1String("custom")) return tr("Own rules");

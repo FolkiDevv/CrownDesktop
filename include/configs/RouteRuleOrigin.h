@@ -8,6 +8,7 @@ namespace Configs
     enum class RouteRuleOriginKind {
         ProfileRule,
         RawRule,
+        SubscriptionBridge,
         XrayBridge,
         ExtraCore,
         SystemDns,

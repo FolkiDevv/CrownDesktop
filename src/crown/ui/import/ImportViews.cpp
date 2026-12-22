@@ -55,7 +55,8 @@ namespace {
 
     Crown::Ui::Card *crownAddTile(const CrownAddWay &way, QWidget *parent) {
         auto *tile = new Crown::Ui::Card(parent);
-        tile->setRadius(16);
+        tile->setRadius(9);
+        tile->setEmphasized(way.icon == QStringLiteral("clip"));
         tile->setContent(way.icon, {}, way.title, way.subtitle, false);
         const auto run = way.run;
         QObject::connect(tile, &Crown::Ui::Card::clicked, tile, [tile, run] { run(Importer::Of(tile)); });
@@ -96,31 +97,6 @@ namespace {
         bool m_single = false;
     };
 
-    // Crown's own app icon (res/crown/Crown.png, made from Crown Android's in #4) above «Добро пожаловать»: the mockup's
-    // square there stands for it.
-    class CrownWelcomeMark : public QWidget {
-    public:
-        explicit CrownWelcomeMark(QWidget *parent) : QWidget(parent) {
-            setFixedSize(72, 72);
-        }
-
-    protected:
-        void paintEvent(QPaintEvent *) override {
-            const qreal ratio = devicePixelRatioF();
-            if (m_icon.isNull() || m_icon.devicePixelRatio() != ratio) {
-                // Scaled once per screen density: a 512 px picture drawn straight at 72 px comes out jagged.
-                m_icon = QImage(QStringLiteral(":/Throne/Crown.png"))
-                             .scaled(QSize(72, 72) * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                m_icon.setDevicePixelRatio(ratio);
-            }
-            QPainter p(this);
-            p.drawImage(QPointF(0, 0), m_icon);
-        }
-
-    private:
-        QImage m_icon;
-    };
-
     // «Где взять ссылку?»: an outlined box (the mockup's .whereis).
     class CrownWhereIs : public QWidget {
     public:
@@ -144,8 +120,8 @@ namespace {
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing);
             p.setPen(QPen(Crown::Ui::Colors().outlineVariant, 1));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
+            p.setBrush(Crown::Ui::Colors().containerLow);
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
         }
     };
 
@@ -177,18 +153,13 @@ namespace Crown::Ui {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 6, 0, 0);
         layout->setSpacing(10);
-        auto *mark = new CrownWelcomeMark(this);
-        layout->addWidget(mark, 0, Qt::AlignHCenter);
-        layout->addSpacing(6);
         auto *title = MakeText(tr("Welcome"), TextRole::Page, this);
-        title->setAlignment(Qt::AlignHCenter);
         // Two lines in a narrow window rather than cut off.
         title->setWordWrap(true);
         layout->addWidget(title);
         auto *intro = MakeText(tr("To connect, add a server. The quickest way is a link from your VPN service."), TextRole::Sub, this);
-        intro->setAlignment(Qt::AlignHCenter);
         layout->addWidget(intro);
-        layout->addSpacing(10);
+        layout->addSpacing(4);
         layout->addWidget(new CrownAddGrid(this));
         layout->addSpacing(4);
         layout->addWidget(new CrownWhereIs(this));

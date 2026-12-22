@@ -3,6 +3,9 @@
 #include <QDateTime>
 #include <QTimer>
 
+#include "include/database/DatabaseManager.h"
+#include "include/database/GroupsRepo.h"
+#include "include/database/entities/Group.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
 #include "src/crown/connection/ConnectionModel.h"
@@ -49,8 +52,8 @@ namespace Crown::Ui {
     }
 
     void ServerCard::refresh() {
-        const auto icon = QStringLiteral("spark");
-        const auto label = tr("Server");
+        const auto icon = QStringLiteral("globe");
+        auto label = tr("Server");
         auto *model = ConnectionModel::instance();
         const auto profile = model->targetProfile();
         if (profile == nullptr) {
@@ -74,6 +77,16 @@ namespace Crown::Ui {
         const bool autoCard = off ? current.kind == Servers::Choice::Kind::Auto : choice->isAutoSelector(profile->id);
         const bool countryCard = off ? current.kind == Servers::Choice::Kind::Country
                                      : profile->id == choice->countryProfileId() && current.kind == Servers::Choice::Kind::Country;
+
+        const auto active = autoCard || countryCard ? choice->runningPick() : profile;
+        if (active && (phase == ConnectionModel::Phase::Protected || (off && !autoCard && !countryCard))) {
+            const auto group = Configs::dataManager->groupsRepo->GetGroup(active->gid);
+            if (group && group->url.trimmed().isEmpty()) label = tr("My server");
+            else if (group && !off) {
+                const auto name = group->name.simplified();
+                if (!name.isEmpty()) label = tr("Server · %1").arg(name);
+            }
+        }
 
         if (autoCard) {
             if (starting) {

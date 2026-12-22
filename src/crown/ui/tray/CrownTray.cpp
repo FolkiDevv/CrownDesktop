@@ -133,8 +133,8 @@ namespace Crown::Ui {
         m_zoneSeparator = m_menu->addSeparator();
         m_zoneTitle->setText(tr("You are outside the whitelist zone"));
         m_zoneTitle->setEnabled(false);
-        m_zoneAuto->setText(tr("Turn on «Auto»"));
-        m_zoneSmart->setText(tr("Turn on «Smart»"));
+        m_zoneAuto->setText(tr("Turn on «Intelligence»"));
+        m_zoneSmart->setText(tr("Turn on «Standard»"));
         connect(m_zoneAuto, &QAction::triggered, this, [this] { leaveWhitelists(true); });
         connect(m_zoneSmart, &QAction::triggered, this, [this] { leaveWhitelists(false); });
         m_menu->addAction(m_zoneTitle);
@@ -349,11 +349,11 @@ namespace Crown::Ui {
             return TrafficModes::title(mode);
         }
         switch (AutoMode::instance()->finding()) {
-            case AutoMode::Finding::Whitelist: return tr("Auto · whitelists");
+            case AutoMode::Finding::Whitelist: return tr("Intelligence · Whitelists");
             case AutoMode::Finding::Normal:
-            case AutoMode::Finding::NoInternet: return tr("Auto · smart mode");
+            case AutoMode::Finding::NoInternet: return tr("Intelligence · Standard");
             case AutoMode::Finding::Checking:
-            case AutoMode::Finding::None: return tr("Auto · checking the network");
+            case AutoMode::Finding::None: return tr("Intelligence · checking the network");
         }
         return TrafficModes::title(mode);
     }
@@ -383,8 +383,8 @@ namespace Crown::Ui {
         // Not now (a reconnect): the next repeat tells it, onZoneWarning stops the repeats when it ends.
         if (warning == AutoMode::ZoneWarning::None) return;
         const QString text = warning == AutoMode::ZoneWarning::Mode
-                                 ? tr("This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Auto» or «Smart».")
-                                 : tr("This network opens any sites, and a server for whitelists is chosen. Click to turn on «Auto» or «Smart».");
+                                 ? tr("This network opens any sites, and the «Whitelists» mode is on. Click to turn on «Intelligence» or «Standard».")
+                                 : tr("This network opens any sites, and a server for whitelists is chosen. Click to turn on «Intelligence» or «Standard».");
         showNotification(tr("You are outside the whitelist zone"), text, [] { crownTrayOpenWindow(false, true); });
     }
 

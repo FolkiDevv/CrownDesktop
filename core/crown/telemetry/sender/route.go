@@ -188,6 +188,11 @@ func (r *route) post(ctx context.Context, req request) (Answer, error) {
 	for name, value := range req.headers {
 		httpRequest.Header.Set(name, value)
 	}
+	// Route selection may have blocked since the attempt began. In particular,
+	// Runner's context expires when consent or the identity pairs change.
+	if err := ctx.Err(); err != nil {
+		return Answer{}, err
+	}
 	response, err := r.client.Do(httpRequest)
 	if err != nil {
 		return Answer{}, errNoAnswer

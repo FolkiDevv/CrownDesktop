@@ -6,7 +6,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-#include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/repair/RepairEntry.h"  // #88
@@ -33,16 +32,11 @@ namespace {
 
 namespace Crown::Ui {
 
-    const QString SettingsPage::AdvancedModeKey = QStringLiteral("advanced_mode");
-
-    bool SettingsPage::AdvancedMode() {
-        return CrownSettings::instance()->boolValue(AdvancedModeKey, false);
-    }
-
     SettingsPage::SettingsPage(QWidget *parent) : Page(tr("Settings"), Placement::Left, parent) {
         column()->setSpacing(0);
 
-        // The mockup's .repair: under the title, above «Подключение».
+        addTabs({tr("Connection"), tr("Application"), tr("Support"), tr("Advanced")});
+
         m_repairSlot = new QWidget(this);
         auto *repairLayout = new QVBoxLayout(m_repairSlot);
         repairLayout->setContentsMargins(0, 10, 0, 0);
@@ -50,9 +44,12 @@ namespace Crown::Ui {
         m_repairSlot->hide();
         column()->addWidget(m_repairSlot);
 
-        m_connection = new SettingsSection(tr("Connection"), this);
+        m_connection = new SettingsSection(tr("Connection method"), this);
         m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
         column()->addWidget(m_connection);
+
+        m_startup = new SettingsSection(tr("At startup"), this);
+        column()->addWidget(m_startup);
 
         m_general = new SettingsSection(tr("General"), this);
         auto *themeRow = new SettingsRow(tr("Theme"), tr("Crown's crimson palette"), this);
@@ -80,20 +77,19 @@ namespace Crown::Ui {
         m_updatesAnchor = crownSettingsAnchor(m_updates);
         column()->addWidget(m_updates);
 
+        m_subscriptions = new SettingsSection(tr("Subscriptions"), this);
+        column()->addWidget(m_subscriptions);
+
         m_telemetry = new SettingsSection(tr("Telemetry"), this);
         m_telemetryAnchor = crownSettingsAnchor(m_telemetry);
         m_telemetry->hide();
         column()->addWidget(m_telemetry);
 
-        m_support = new SettingsSection(tr("Support"), this);
+        m_support = new SettingsSection(tr("Logs for support"), this);
         m_supportAnchor = crownSettingsAnchor(m_support);
         column()->addWidget(m_support);
 
         m_advanced = new SettingsSection(tr("Advanced"), this);
-        auto *advancedRow = new SettingsRow(tr("Advanced mode"), tr("Show the technical screens of the classic interface here"), this);
-        m_advancedSwitch = advancedRow->addSwitch(AdvancedMode());
-        connect(m_advancedSwitch, &Switch::toggled, this, [](bool on) { CrownSettings::instance()->setValue(AdvancedModeKey, on); });
-        m_advanced->addRow(advancedRow);
         m_classicRow = new SettingsRow(tr("Classic interface"),
                                        tr("Only when support asks you to. The next start opens the new interface again."), this);
         m_classicRow->setChevron(true);
@@ -102,11 +98,19 @@ namespace Crown::Ui {
         column()->addWidget(m_advanced);
         column()->addStretch(1);
 
-        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
-            if (key == AdvancedModeKey) applyAdvancedMode(AdvancedMode());
+        connect(this, &Page::tabChanged, this, [this](int index) {
+            m_connection->setVisible(index == 0);
+            m_startup->setVisible(index == 0);
+            m_subscriptions->setVisible(index == 1);
+            m_general->setVisible(index == 1);
+            m_updates->setVisible(index == 1);
+            updateTelemetrySection();
+            m_repairSlot->setVisible(index == 2 && m_repairSlot->layout()->count() > 0);
+            m_support->setVisible(index == 2);
+            m_advanced->setVisible(index == 3);
         });
         fillSlots();
-        applyAdvancedMode(AdvancedMode());
+        selectTab(0);
     }
 
     // Insertion points of the settings. Each task replaces only the "(free)" line under its own header, so parallel
@@ -132,15 +136,15 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair:
                 m_repairSlot->layout()->addWidget(row);
-                m_repairSlot->show();
+                m_repairSlot->setVisible(currentTab() == 2);
                 break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
+            case Slot::Startup: m_startup->addRow(row); break;
+            case Slot::Subscriptions: m_subscriptions->addRow(row); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
             case Slot::Updates: m_updates->insertRow(row, m_updatesAnchor); break;
             case Slot::AdvancedScreens:
                 m_advanced->insertRow(row, m_classicRow);
-                m_advancedRows << row;
-                row->setVisible(AdvancedMode());
                 break;
             case Slot::Telemetry:
                 m_telemetry->insertRow(row, m_telemetryAnchor);
@@ -162,7 +166,7 @@ namespace Crown::Ui {
         for (const auto &row : std::as_const(m_telemetryRows)) {
             if (row && !row->isHidden()) shown = true;
         }
-        m_telemetry->setVisible(shown);
+        m_telemetry->setVisible(shown && currentTab() == 1);
     }
 
     void SettingsPage::reveal(Slot slot) {
@@ -170,24 +174,22 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair: group = m_repairSlot; break;
             case Slot::ConnectionMethod: group = m_connection; break;
+            case Slot::Startup: group = m_startup; break;
+            case Slot::Subscriptions: group = m_subscriptions; break;
             case Slot::Transfer: group = m_general; break;
             case Slot::Updates: group = m_updates; break;
             case Slot::AdvancedScreens: group = m_advanced; break;
             case Slot::Telemetry: group = m_telemetry; break;
             case Slot::Support: group = m_support; break;
         }
+        if (group == m_connection || group == m_startup) selectTab(0);
+        else if (group == m_advanced) selectTab(3);
+        else if (group == m_repairSlot || group == m_support) selectTab(2);
+        else selectTab(1);
         // After the switch to this page has laid it out.
         QTimer::singleShot(0, this, [this, group = QPointer<QWidget>(group)] {
             if (group != nullptr) ensureWidgetVisible(group, 0, 0);
         });
-    }
-
-    void SettingsPage::applyAdvancedMode(bool advanced) {
-        if (m_advancedSwitch->isChecked() != advanced) m_advancedSwitch->setChecked(advanced);
-        for (const auto &row : std::as_const(m_advancedRows)) {
-            if (row) row->setVisible(advanced);
-        }
-        m_classicRow->setVisible(advanced);
     }
 
     void SettingsPage::askClassic() {

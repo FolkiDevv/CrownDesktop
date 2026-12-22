@@ -23,6 +23,7 @@ import (
 	"log"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -314,6 +315,39 @@ func (w *Watcher) DNSServers(h Handle) []netip.Addr {
 	return servers
 }
 
+// Describe names network h for the log: its handle, interface name and index and default gateways, as
+// "network 2 (Ethernet, index 19, gw 192.168.1.1)"; an on-link default route is "gw on-link". A network that is gone is
+// "network 2 (gone)", no network "no network".
+func (w *Watcher) Describe(h Handle) string {
+	if h == 0 {
+		return "no network"
+	}
+	w.access.Lock()
+	defer w.access.Unlock()
+	known := w.tracker.byHandle(h)
+	if known == nil {
+		return fmt.Sprintf("network %d (gone)", h)
+	}
+	var gateways []string
+	for _, f := range []*family{known.id.v4, known.id.v6} {
+		if f == nil {
+			continue
+		}
+		for _, gateway := range f.gateways {
+			if gateway.IsUnspecified() {
+				gateways = append(gateways, "on-link")
+			} else {
+				gateways = append(gateways, gateway.String())
+			}
+		}
+	}
+	label := fmt.Sprintf("network %d (%s, index %d", h, known.Name, known.Index)
+	if len(gateways) > 0 {
+		label += ", gw " + strings.Join(gateways, " ")
+	}
+	return label + ")"
+}
+
 // TunnelsUp is how many TUN and VPN interfaces are up with an address that is not loopback or link-local at the last
 // snapshot: Crown's own TUN and those of other VPNs (the telemetry sender binds no socket around another VPN, #100).
 func (w *Watcher) TunnelsUp() int {
@@ -385,3 +419,6 @@ func TunnelsUp() int { return watcher().TunnelsUp() }
 // Cellular reports whether network h is on a WWAN interface. It is for the journal and the state only: the «Авто»
 // rules on the desktop do not depend on it.
 func Cellular(h Handle) bool { return watcher().Cellular(h) }
+
+// Describe names network h for the log; see Watcher.Describe.
+func Describe(h Handle) string { return watcher().Describe(h) }

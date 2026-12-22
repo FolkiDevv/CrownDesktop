@@ -14,6 +14,8 @@ namespace Crown::API::Telemetry {
         constexpr int kMaxSendLogWaitMs = 100000;
         // A waiting call waits this much longer than the core: the answer is on its way when the wait runs out.
         constexpr int kWaitMarginMs = 10000;
+        // CrownTelemetryRunner waits for the backend at most this (sender.RunnerTimeout).
+        constexpr int kRunnerWaitMs = 10000;
         // CrownTelemetrySendLog packs the log before it answers, even without a wait: never under the channel's default.
         constexpr int kMinSendLogTimeoutMs = 30000;
 
@@ -75,6 +77,16 @@ namespace Crown::API::Telemetry {
         request.state = ToBytes(state);
         crown::TelemetryRestoreStateResponse reply;
         *rpcOK = Call(client, "CrownTelemetryRestoreState", request, reply, coreError);
+    }
+
+    crown::TelemetryRunnerBoard Runner(::API::Client *client, int score, const QString &nickname, bool *rpcOK,
+                                       QString *coreError) {
+        crown::TelemetryRunnerRequest request;
+        if (score != 0) request.score = score;
+        if (!nickname.isEmpty()) request.nickname = nickname.toStdString();
+        crown::TelemetryRunnerBoard reply;
+        *rpcOK = Call(client, "CrownTelemetryRunner", request, reply, coreError, kRunnerWaitMs + kWaitMarginMs);
+        return *rpcOK ? reply : crown::TelemetryRunnerBoard{};
     }
 
     crown::TelemetryStatus Status(::API::Client *client, bool *rpcOK, QString *coreError) {

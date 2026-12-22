@@ -36,6 +36,8 @@ namespace Crown::Ui {
     public:
         explicit ServersPage(QWidget *parent = nullptr);
 
+        void subscriptionMenu(int groupId, QWidget *anchor);
+
     protected:
         void showEvent(QShowEvent *event) override;
         void hideEvent(QHideEvent *event) override;
@@ -71,11 +73,9 @@ namespace Crown::Ui {
         void updateSelection();
         void updateAutoRow();
         void updatePings();
-        void updateStatus();
         void checkShownRows();
 
         void serverMenu(int profileId, QWidget *anchor);
-        void subscriptionMenu(int groupId, QWidget *anchor);
         void updateSubscription(int groupId);
         void renameServer(int profileId);
         void shareServer(int profileId);
@@ -95,7 +95,6 @@ namespace Crown::Ui {
         QSet<int> m_updating;
 
         QWidget *m_content = nullptr;
-        QLabel *m_status;
         ServerRow *m_autoRow = nullptr;
         QHash<int, ServerRow *> m_serverRows;
         QHash<QString, CountryRowRef> m_countryRows;

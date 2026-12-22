@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: pr-status.sh <PR number> [--verdict]
 # One screen for the merge gate of a CrownDesktop PR: head, merge state, checks, approval, open review threads.
-# --verdict also scans the last PR review runs for PR-Agent's verdict line on this PR (slower: reads run logs).
+# --verdict shows the status attached to this exact head.
 set -uo pipefail
 N=${1:?PR number}; R=FolkiDevv/CrownDesktop
 gh pr view "$N" -R "$R" --json number,state,headRefOid,mergeStateStatus,reviewDecision,isDraft,labels \
@@ -12,10 +12,7 @@ open=$(gh api graphql -F n="$N" -f query='query($n:Int!){repository(owner:"Folki
   --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
 echo "open review threads: $open"
 if [ "${2:-}" = "--verdict" ]; then
-  for id in $(gh run list -R "$R" --workflow pr-review.yml --limit 8 --json databaseId --jq '.[].databaseId'); do
-    log=$(gh run view "$id" -R "$R" --log 2>/dev/null) || continue
-    grep -q "pull/$N\b" <<< "$log" || continue
-    echo "PR review run $id:"; grep -iE "verdict|approv" <<< "$log" | sed 's/^.*\t//' | tail -3
-    break
-  done
+  head=$(gh pr view "$N" -R "$R" --json headRefOid --jq .headRefOid) || exit 1
+  gh api "repos/$R/commits/$head/status" --jq '[.statuses[] | select(.context == "Scored review")][0] |
+    if . then "\(.state) \(.description) \(.target_url)" else "No scored review on this head" end'
 fi

@@ -7,6 +7,7 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/routing/RoutingSettings.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/routing/RoutingPage.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
@@ -25,7 +26,10 @@ namespace Crown::Ui {
         row->addWidget(m_text, 1);
 
         connect(this, &Card::clicked, this, [this] {
-            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Routing);
+            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) {
+                window->showSection(SimpleWindow::Section::Routing);
+                window->routingPage()->openTab(RoutingPage::Tab::Services);
+            }
         });
         auto *settings = Routing::RoutingSettings::instance();
         connect(settings, &Routing::RoutingSettings::availabilityChanged, this, &RoutingNotice::refresh);

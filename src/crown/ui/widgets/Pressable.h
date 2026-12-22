@@ -13,6 +13,9 @@ namespace Crown::Ui {
     // A label in one of the simple interface's text roles; the colours and sizes live in SimpleTheme::styleSheet().
     QLabel *MakeText(const QString &text, TextRole role, QWidget *parent = nullptr);
 
+    // Display-only break opportunities in unbroken names, hosts and addresses.
+    QString BreakableText(const QString &text, qsizetype limit = 16);
+
     // Base of the simple interface's clickable surfaces: hover and press state, a pointing cursor, Space/Enter, a focus
     // ring only for keyboard focus. Subclasses paint themselves from SimpleTheme's colours.
     class Pressable : public QWidget {
@@ -30,9 +33,11 @@ namespace Crown::Ui {
     protected:
         bool isHovered() const { return m_hovered; }
         bool isPressed() const { return m_pressed; }
+        // A reused row can change its target between mouse press and release.
+        void cancelPress() { m_pressed = false; }
         bool isKeyboardFocused() const { return m_keyboardFocus && hasFocus(); }
-        // Draws the focus ring just outside `rect` when the widget got focus from the keyboard.
-        void paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius) const;
+        // Draws a contrasting focus ring inside `rect` when the widget got focus from the keyboard.
+        void paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius, bool filled = false) const;
         virtual void activate();
 
         void enterEvent(QEnterEvent *event) override;

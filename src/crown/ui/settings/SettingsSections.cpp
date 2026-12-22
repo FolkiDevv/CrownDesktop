@@ -1,6 +1,8 @@
 #include "src/crown/ui/settings/SettingsSections.h"
 
 #include <QAction>
+#include <QButtonGroup>
+#include <QRadioButton>
 #include <QCoreApplication>
 #include <QDir>
 #include <QLabel>
@@ -16,6 +18,7 @@
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/engine/services/BackupArchive.h"
 #include "include/engine/services/SettingsService.h"
+#include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
 #include "include/sys/AutoRun.hpp"
@@ -81,46 +84,47 @@ namespace Crown::Ui {
         // Once the window exists: the page is built inside its constructor.
         QTimer::singleShot(0, page, [] { ConnectionMethod::Install(); });
 
-        auto *methodRow = new SettingsRow(tr("Connection method"), {}, page);
-        methodRow->setObjectName(QLatin1String(ConnectionMethodRowName));
-        auto *method = new SegmentedButton(methodRow);
-        method->setAccessibleName(tr("Connection method"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::Tun), tr("Whole computer (TUN)"), QStringLiteral("monitor"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::SystemProxy), tr("System proxy"), QStringLiteral("globe"));
-        method->addOption(ConnectionMethod::KeyOf(ConnectionMethod::Method::ProxyOnly), tr("Proxy only"), QStringLiteral("plug"));
-        // Under the method, with every one of them (#170): the core opens the port with each.
-        auto *addressRow = new ProxyAddressRow(page);
-        const auto refresh = [methodRow, method] {
-            const auto current = ConnectionMethod::Current();
-            method->setCurrent(ConnectionMethod::KeyOf(current));
-            if (current == ConnectionMethod::Method::SystemProxy) {
-                methodRow->setSubtitle(tr("Browsers and programs that use the system proxy go through the VPN. Games and some "
-                                          "programs go directly."));
-                return;
-            }
-            if (current == ConnectionMethod::Method::ProxyOnly) {
-                methodRow->setSubtitle(tr("Crown changes nothing in the system. Only the programs where you entered the proxy "
-                                          "address go through the VPN."));
-                return;
-            }
-            methodRow->setSubtitle(ConnectionMethod::ServiceAvailable()
-                                       ? tr("All of the computer's traffic goes through the VPN. Works through the Crown service: "
-                                            "connecting needs no administrator rights.")
-                                       : tr("All of the computer's traffic goes through the VPN. Before the first connection Crown "
-                                            "asks for administrator permission once."));
+        using Method = ConnectionMethod::Method;
+        auto *methods = new QButtonGroup(page);
+        const auto addMethod = [page, methods](Method id, const QString &title, const QString &detail) {
+            auto *row = new SettingsRow(title, detail, page);
+            auto *radio = new QRadioButton(row);
+            radio->setAccessibleName(title);
+            radio->setAccessibleDescription(detail);
+            radio->setCursor(Qt::PointingHandCursor);
+            methods->addButton(radio, static_cast<int>(id));
+            row->setLeading(radio);
+            row->setClickable(true);
+            row->setFocusPolicy(Qt::NoFocus);
+            connect(row, &SettingsRow::clicked, radio, &QRadioButton::click);
+            connect(radio, &QRadioButton::clicked, row, [row, id] {
+                if (ConnectionMethod::Current() != id) ConnectionMethod::Choose(id, row);
+            });
+            page->addRow(SettingsPage::Slot::ConnectionMethod, row);
+            return row;
+        };
+        auto *tun = addMethod(Method::Tun, tr("Whole computer (TUN)"), {});
+        tun->setObjectName(QLatin1String(ConnectionMethodRowName));
+        addMethod(Method::SystemProxy, tr("System proxy"),
+                  tr("+ Browsers can connect without administrator rights.\n− Games and voice calls may bypass the VPN."));
+        addMethod(Method::ProxyOnly, tr("Proxy only"),
+                  tr("+ Choose individual apps without changing system settings.\n− Enter the proxy address in each app manually."));
+        const auto refresh = [tun, methods] {
+            methods->button(static_cast<int>(ConnectionMethod::Current()))->setChecked(true);
+            const auto description = tr("+ Games and calls work without configuring each app.") + QLatin1Char('\n') +
+                (ConnectionMethod::ServiceAvailable() ? tr("− Routing rules apply to all apps.")
+                                                      : tr("− Setting up TUN may require administrator rights."));
+            tun->setSubtitle(description);
+            methods->button(static_cast<int>(Method::Tun))->setAccessibleDescription(description);
         };
         refresh();
-        connect(method, &SegmentedButton::currentChanged, methodRow, [methodRow](const QString &id) {
-            ConnectionMethod::Choose(ConnectionMethod::FromKey(id), methodRow);
-        });
-        connect(CrownSettings::instance(), &CrownSettings::changed, methodRow, [refresh](const QString &key) {
+        connect(CrownSettings::instance(), &CrownSettings::changed, tun, [refresh](const QString &key) {
             if (key == ConnectionMethod::Key) refresh();
         });
-        // A grant or a restarted core changes whether the service is there.
-        connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, methodRow, refresh);
-        methodRow->setTrailing(method);
-        page->addRow(SettingsPage::Slot::ConnectionMethod, methodRow);
-        page->addRow(SettingsPage::Slot::ConnectionMethod, addressRow);
+        connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
+        connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, tun, refresh);
+        // The core opens the port with every method (#170).
+        page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 
         auto *autostart = new SettingsRow(tr("Start Crown when you sign in"), tr("The window will not open: Crown appears in the tray"), page);
         auto *autostartSwitch = autostart->addSwitch(AutoRun_IsEnabled());
@@ -136,15 +140,15 @@ namespace Crown::Ui {
             Engine::SettingsService::Update([on](Configs::SettingsValues &values) { values.start_minimal = on; });
 #endif
         });
-        page->addRow(SettingsPage::Slot::ConnectionMethod, autostart);
+        page->addRow(SettingsPage::Slot::Startup, autostart);
 
-        page->addRow(SettingsPage::Slot::ConnectionMethod,
+        page->addRow(SettingsPage::Slot::Startup,
                      crownSettingsThroneSwitch(page, tr("Connect when Crown starts"), tr("The VPN turns on by itself as soon as Crown starts"),
                                                {QStringLiteral("remember_enable")},
                                                [] { return crownSettingsValues().remember_enable; },
                                                [](Configs::SettingsValues &values, bool on) { values.remember_enable = on; }));
 
-        page->addRow(SettingsPage::Slot::ConnectionMethod,
+        page->addRow(SettingsPage::Slot::Subscriptions,
                      crownSettingsThroneSwitch(page, tr("Update subscriptions automatically"), tr("As the provider asks, otherwise once a day"),
                                                {QStringLiteral("sub_auto_update"), QStringLiteral("sub_respect_server_interval")},
                                                [] { return crownSettingsValues().sub_auto_update >= kCrownSettingsMinSubInterval; },
@@ -258,17 +262,23 @@ namespace Crown::Ui {
         });
         page->addRow(SettingsPage::Slot::Updates, autoCheck);
 
+        auto *wifi = new SettingsRow(tr("Download updates on Wi-Fi"), tr("Only on unmetered Wi-Fi. You choose when to install."), page);
+        auto *wifiSwitch = wifi->addSwitch(Crown::Update::Updater::WifiDownload());
+        wifi->setEnabled(Crown::Update::Updater::AutoCheck());
+        connect(wifiSwitch, &Switch::toggled, wifi, [](bool on) {
+            CrownSettings::instance()->setValue(QString::fromLatin1(Crown::Update::Updater::WifiKey), on);
+        });
+        connect(CrownSettings::instance(), &CrownSettings::changed, wifi, [wifi, wifiSwitch](const QString &key) {
+            if (key == QLatin1String(Crown::Update::Updater::WifiKey)) wifiSwitch->setChecked(Crown::Update::Updater::WifiDownload());
+            if (key == QLatin1String(Crown::Update::Updater::AutoCheckKey)) wifi->setEnabled(Crown::Update::Updater::AutoCheck());
+        });
+        page->addRow(SettingsPage::Slot::Updates, wifi);
+
         // Throne's key, shared with the classic interface; until the user changes it, it follows the build (Updater).
         auto *beta = crownSettingsThroneSwitch(page, tr("Pre-release versions"), tr("Also offer versions of the preview channel"),
                                                {QStringLiteral("allow_beta_update")},
                                                [] { return crownSettingsValues().allow_beta_update; },
                                                [](Configs::SettingsValues &values, bool on) { values.allow_beta_update = on; });
-        for (auto *row : {autoCheck, beta}) {
-            row->setVisible(SettingsPage::AdvancedMode());
-            connect(CrownSettings::instance(), &CrownSettings::changed, row, [row](const QString &key) {
-                if (key == SettingsPage::AdvancedModeKey) row->setVisible(SettingsPage::AdvancedMode());
-            });
-        }
         page->addRow(SettingsPage::Slot::Updates, beta);
 
         const bool preview = version.isEmpty() || version.contains(QLatin1Char('-'));
@@ -278,8 +288,7 @@ namespace Crown::Ui {
                                 TextRole::Sub, page);
         footer->setAlignment(Qt::AlignCenter);
         footer->setContentsMargins(0, 16, 0, 8);
-        // Below every section, above the page's closing stretch.
-        page->column()->insertWidget(page->column()->count() - 1, footer);
+        page->addRow(SettingsPage::Slot::Updates, footer);
     }
 
 }

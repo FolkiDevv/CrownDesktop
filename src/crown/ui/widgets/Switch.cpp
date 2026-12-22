@@ -24,7 +24,7 @@ namespace {
         return font;
     }
 
-    constexpr int crownSegmentPadding = 14;
+    constexpr int crownSegmentPadding = 10;
     constexpr int crownSegmentIcon = 16;
     constexpr int crownSegmentHeight = 34;
 
@@ -69,22 +69,21 @@ namespace Crown::Ui {
         p.setRenderHint(QPainter::Antialiasing);
         if (!isEnabled()) p.setOpacity(0.38);
         const qreal t = m_progress;
-        const QRectF track = QRectF(0, 0, 52, 32).translated((width() - 52) / 2.0, (height() - 32) / 2.0);
+        const QRectF track = QRectF(0, 0, 36, 21).translated((width() - 36) / 2.0, (height() - 21) / 2.0);
         // Off: container track with an outline; on: primary track.
-        p.setPen(QPen(crownSwitchMix(c.outline, c.primary, t), 2));
+        p.setPen(QPen(crownSwitchMix(c.outline, c.primary, t), 1));
         p.setBrush(crownSwitchMix(c.containerHighest, c.primary, t));
-        p.drawRoundedRect(track.adjusted(1, 1, -1, -1), 15, 15);
+        p.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
 
-        qreal thumb = 16 + 8 * t;
-        if (isPressed()) thumb = 28;
-        const qreal cx = track.left() + 16 + 20 * t;
+        const qreal thumb = isPressed() ? 17 : 15;
+        const qreal cx = track.left() + 10.5 + 15 * t;
         const QPointF centre(cx, track.center().y());
         if (isEnabled() && (isHovered() || isPressed())) {
             QColor halo = t > 0.5 ? c.primary : c.onSurface;
             halo.setAlphaF(0.08);
             p.setPen(Qt::NoPen);
             p.setBrush(halo);
-            p.drawEllipse(centre, 20, 20);
+            p.drawEllipse(centre, 14, 14);
         }
         p.setPen(Qt::NoPen);
         p.setBrush(crownSwitchMix(c.outline, c.onPrimary, t));
@@ -208,11 +207,10 @@ namespace Crown::Ui {
         if (!isEnabled()) p.setOpacity(0.45);
         const auto widths = segmentWidths();
         const auto rects = segmentRects();
-        const auto rows = lines(width());
         const int content = heightForWidth(width());
         const qreal top = qMax(0, (height() - content) / 2);
         const QRectF outer = QRectF(0, top, width(), content).adjusted(0.5, 0.5, -0.5, -0.5);
-        const qreal radius = crownSegmentHeight / 2.0;
+        const qreal radius = 9;
         QPainterPath clip;
         clip.addRoundedRect(outer, radius, radius);
 
@@ -225,13 +223,15 @@ namespace Crown::Ui {
             QColor bg = Qt::transparent;
             QColor fg = c.onSurface;
             if (i == m_current) {
-                bg = c.secondaryContainer;
-                fg = c.onSecondaryContainer;
+                bg = c.containerHighest;
+                fg = c.onSurface;
             } else if (i == m_hovered && isEnabled()) {
                 bg = c.onSurface;
                 bg.setAlphaF(0.08);
             }
-            p.fillRect(seg, bg);
+            p.setPen(Qt::NoPen);
+            p.setBrush(bg);
+            p.drawRoundedRect(seg.adjusted(1, 2, -1, -2), 6, 6);
             // An option widened to fill a wrapped line keeps its icon and text in the middle.
             qreal tx = seg.left() + qMax<qreal>(0, (seg.width() - widths[i]) / 2) + crownSegmentPadding;
             if (!m_options[i].icon.isEmpty()) {
@@ -243,14 +243,8 @@ namespace Crown::Ui {
             const QRectF textRect(tx, seg.top(), seg.right() - crownSegmentPadding / 2.0 - tx, seg.height());
             p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_options[i].text, Qt::ElideRight, int(textRect.width())));
         }
-        // The lines between the options of a line, and between the lines.
-        for (int r = 0; r < rows.size(); r++) {
-            const auto &row = rows[r];
-            for (int k = 0; k + 1 < row.size(); k++) p.fillRect(QRectF(rects[row[k]].right(), rects[row[k]].top(), 1, crownSegmentHeight), c.outline);
-            if (r + 1 < rows.size()) p.fillRect(QRectF(0, rects[row.first()].bottom(), width(), 1), c.outline);
-        }
         p.restore();
-        p.setPen(QPen(c.outline, 1));
+        p.setPen(QPen(c.outlineVariant, 1));
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(outer, radius, radius);
         if (m_keyboardFocus && hasFocus()) {

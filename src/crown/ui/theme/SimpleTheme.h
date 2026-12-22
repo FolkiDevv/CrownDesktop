@@ -6,9 +6,7 @@
 
 namespace Crown::Ui {
 
-    // The colour roles of the simple interface: the crimson Material 3 scheme of Crown for Android (SimpleTheme.kt,
-    // LightColors / DarkColors) plus the amber warning, error and "good" colours of the approved mockup
-    // (docs/design/desktop-mockup). Every colour of the simple interface comes from here.
+    // Desktop light surfaces and the original Crown dark scheme share the same semantic roles.
     struct Palette {
         QColor primary, onPrimary, primaryContainer, onPrimaryContainer;
         QColor secondary, secondaryContainer, onSecondaryContainer;

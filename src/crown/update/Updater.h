@@ -1,6 +1,8 @@
 #pragma once
 
 #include <optional>
+#include "src/crown/update/Prefetch.h"
+#include <memory>
 
 #include <QObject>
 #include <QString>
@@ -45,6 +47,7 @@ namespace Crown::Update {
 
         // CrownSettings: the background check runs (bool, true when absent).
         static constexpr auto AutoCheckKey = "update_check_auto";
+        static constexpr auto WifiKey = "update_wifi_download";
 
         static Updater *instance();
 
@@ -58,6 +61,9 @@ namespace Crown::Update {
         static bool PreviewBuild();
         static bool AllowPreview();
         static bool AutoCheck();
+        static bool WifiDownload();
+        bool ready() const { return m_ready; }
+        bool prefetching() const { return m_background && m_background->automatic(); }
 
         // Applies the build's preview default and starts the background check: a minute after the start, then every 12
         // hours, while AutoCheck() is on.
@@ -71,6 +77,8 @@ namespace Crown::Update {
         void install();
 
         State state() const { return m_state; }
+        // Absent outside the network transfer, -1 while the total is unknown.
+        std::optional<int> downloadPercent() const { return m_downloadPercent; }
         // The update the last check found; empty when it found none.
         const std::optional<Offer> &offer() const { return m_offer; }
         // The update installs itself: on Windows always (the installer, silently); on Linux and macOS when this user can
@@ -82,6 +90,7 @@ namespace Crown::Update {
 
     signals:
         void stateChanged();
+        void downloadProgressChanged();
         // After every check. ok is false on an error (error says why); offer() holds what was found.
         void checked(bool manual, bool ok, const QString &error);
         // Linux, macOS: the verified archive is at path.
@@ -94,15 +103,29 @@ namespace Crown::Update {
         void setState(State state);
         void applyPreviewDefault();
         void scheduleAuto();
-        void finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer);
+        void cancelCheck();
+        void finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer, bool ready);
+        void pollWifi();
+        void transfer(bool background);
+        void finishPrefetch(bool deferred, const QString &error);
         void finishDownload(const QString &path, const QString &error, bool installed);
         void failInstall(const QString &error);
 
         State m_state = State::Idle;
+        std::optional<int> m_downloadPercent;
         bool m_manualPending = false;
+        QString m_checkId;
+        std::atomic_bool m_checkCancelled{false};
+        std::atomic_bool m_quitting{false};
         // allow_beta_update changed while a check ran: its answer belongs to the other channel.
         bool m_channelChanged = false;
         std::optional<Offer> m_offer;
+        bool m_ready = false;
+        bool m_autoOffer = false;
+        bool m_polling = false;
+        int m_attempts = 0;
+        std::shared_ptr<Prefetch> m_background;
+        QTimer *m_wifiTimer = nullptr;
         QTimer *m_autoTimer = nullptr;
         bool m_started = false;
         // The value of allow_beta_update the build's default just wrote: its settingsChanged is not the user's choice.

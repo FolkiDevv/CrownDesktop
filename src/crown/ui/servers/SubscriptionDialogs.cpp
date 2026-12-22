@@ -152,7 +152,7 @@ namespace Crown::Ui::SubscriptionDialogs {
         }
         // The mockup's «Режим трафика «Авто»» comes with #33; until then a clean profile runs «Умный».
         if (TrafficModes::instance()->current() == TrafficModes::Mode::Smart) {
-            enabled << crownSubDialogCheckRow(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Smart mode: Russian sites go directly"));
+            enabled << crownSubDialogCheckRow(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Standard mode: Russian sites go directly"));
         }
         if (!enabled.isEmpty()) {
             dialog->contentLayout()->addSpacing(4);

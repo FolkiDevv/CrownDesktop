@@ -15,7 +15,7 @@
 
 namespace {
 
-    constexpr qreal crownRowRadius = 16;
+    constexpr qreal crownRowRadius = 9;
     // Below this width for the texts, a wide trailing control moves under them.
     constexpr int crownRowMinTextWidth = 220;
 
@@ -41,10 +41,10 @@ namespace Crown::Ui {
 
     SettingsRow::SettingsRow(const QString &title, const QString &subtitle, QWidget *parent)
         : Pressable(parent), m_grid(new QGridLayout(this)) {
-        m_grid->setContentsMargins(16, 12, 14, 12);
+        m_grid->setContentsMargins(16, 9, 14, 9);
         m_grid->setHorizontalSpacing(14);
         m_grid->setVerticalSpacing(10);
-        setMinimumHeight(60);
+        setMinimumHeight(48);
         // Not Fixed: the height follows the wrapped texts and controls of a narrow window (as Card).
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
@@ -114,9 +114,13 @@ namespace Crown::Ui {
 
     void SettingsRow::setNested(bool nested) {
         m_nested = nested;
-        m_grid->setContentsMargins(nested ? 32 : 16, nested ? 8 : 12, 14, nested ? 8 : 12);
-        setMinimumHeight(nested ? 48 : 60);
+        m_grid->setContentsMargins(nested ? 32 : 16, 8, 14, 8);
+        setMinimumHeight(48);
         update();
+    }
+
+    void SettingsRow::addBelow(QWidget *widget) {
+        m_grid->addWidget(widget, 2, 0, 1, 4);
     }
 
     void SettingsRow::setValue(const QString &value) {
@@ -199,10 +203,10 @@ namespace Crown::Ui {
         const auto &c = Colors();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
+        p.setPen(QPen(c.outlineVariant, 1));
         const bool hot = isClickable() && isEnabled() && (isHovered() || isPressed());
         p.setBrush(hot ? c.container : m_nested ? c.containerLowest : c.containerLow);
-        const auto shape = crownRowShape(QRectF(rect()), m_roundTop, m_roundBottom);
+        const auto shape = crownRowShape(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_roundTop, m_roundBottom);
         p.drawPath(shape);
         if (isKeyboardFocused()) {
             // Follows the row's own corners, which a plain rectangle would cut off.
@@ -214,7 +218,7 @@ namespace Crown::Ui {
 
     SettingsGroup::SettingsGroup(QWidget *parent) : QWidget(parent), m_layout(new QVBoxLayout(this)) {
         m_layout->setContentsMargins(0, 0, 0, 0);
-        m_layout->setSpacing(2);
+        m_layout->setSpacing(0);
     }
 
     void SettingsGroup::addRow(QWidget *row) {
@@ -249,7 +253,7 @@ namespace Crown::Ui {
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(8);
         auto *header = MakeText(title, TextRole::Section, this);
-        header->setContentsMargins(4, 20, 4, 0);
+        header->setContentsMargins(0, 12, 0, 0);
         layout->addWidget(header);
         layout->addWidget(m_group);
     }

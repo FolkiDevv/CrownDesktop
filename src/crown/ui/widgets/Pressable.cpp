@@ -3,6 +3,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
+#include <QTextBoundaryFinder>
 
 #include "src/crown/ui/theme/SimpleTheme.h"
 
@@ -15,6 +16,47 @@ namespace Crown::Ui {
         label->setTextFormat(Qt::PlainText);
         if (role != TextRole::Page && role != TextRole::Section) label->setWordWrap(true);
         return label;
+    }
+
+    // `text` with zero-width spaces as break points inside long runs, for display only. Only between whole characters
+    // (grapheme clusters) of simple scripts: a break point inside a flag, an emoji sequence, a combining mark, or between
+    // joining letters (Arabic, Devanagari, …) would change how the name is drawn. So a long name in such a script without
+    // a space is not broken.
+    QString BreakableText(const QString &text, qsizetype limit) {
+        const auto simple = [](char32_t c) {
+            const auto script = QChar::script(c);
+            const auto joining = QChar::joiningType(c);
+            // Common holds the Arabic tatweel, which joins.
+            return (script == QChar::Script_Latin || script == QChar::Script_Common || script == QChar::Script_Cyrillic ||
+                    script == QChar::Script_Greek) &&
+                   (joining == QChar::Joining_None || joining == QChar::Joining_Transparent);
+        };
+        const auto codePoint = [&text](qsizetype i) -> char32_t {
+            if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+                return QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+            }
+            return text.at(i).unicode();
+        };
+        QString out;
+        out.reserve(text.size() * 2);
+        QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+        qsizetype start = 0;
+        qsizetype run = 0;
+        char32_t previous = 0;
+        for (qsizetype end = finder.toNextBoundary(); end > 0; end = finder.toNextBoundary()) {
+            const char32_t first = codePoint(start);
+            // Only a plain space is a break point (simplified() made every other breaking space one); a no-break space is not.
+            if (first == U' ') {
+                run = 0;
+            } else {
+                if (run >= limit && simple(previous) && simple(first)) out += QChar(0x200B);
+                run++;
+            }
+            out += QStringView(text).mid(start, end - start);
+            previous = first;
+            start = end;
+        }
+        return out;
     }
 
     Pressable::Pressable(QWidget *parent) : QWidget(parent) {
@@ -36,13 +78,15 @@ namespace Crown::Ui {
         emit clicked();
     }
 
-    void Pressable::paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius) const {
+    void Pressable::paintFocusRing(QPainter &painter, const QRectF &rect, qreal radius, bool filled) const {
         if (!m_keyboardFocus || !hasFocus()) return;
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Colors().primary, 2));
+        painter.setPen(QPen(filled ? Colors().onPrimary : Colors().primary, 2));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius, radius);
+        const int inset = filled ? 3 : 1;
+        const qreal corner = filled ? qMax<qreal>(0, radius - inset) : radius;
+        painter.drawRoundedRect(rect.adjusted(inset, inset, -inset, -inset), corner, corner);
         painter.restore();
     }
 
@@ -85,13 +129,15 @@ namespace Crown::Ui {
 
     void Pressable::focusInEvent(QFocusEvent *event) {
         const auto reason = event->reason();
-        m_keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+        if (reason != Qt::PopupFocusReason) {
+            m_keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+        }
         update();
         QWidget::focusInEvent(event);
     }
 
     void Pressable::focusOutEvent(QFocusEvent *event) {
-        m_keyboardFocus = false;
+        if (event->reason() != Qt::PopupFocusReason) m_keyboardFocus = false;
         update();
         QWidget::focusOutEvent(event);
     }

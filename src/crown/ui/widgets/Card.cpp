@@ -17,10 +17,9 @@ namespace {
                                 base.blueF() + (content.blueF() - base.blueF()) * amount);
     }
 
-    // The card's round avatar: primary container, or the inverted warning colours on a warning card.
     class CrownCardAvatar : public QWidget {
     public:
-        CrownCardAvatar(Crown::Ui::Card *card, QWidget *parent) : QWidget(parent), m_card(card) { setFixedSize(42, 42); }
+        CrownCardAvatar(Crown::Ui::Card *card, QWidget *parent) : QWidget(parent), m_card(card) { setFixedSize(36, 36); }
 
     protected:
         void paintEvent(QPaintEvent *) override {
@@ -29,8 +28,8 @@ namespace {
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing);
             p.setPen(Qt::NoPen);
-            p.setBrush(warning ? c.onWarningContainer : c.primaryContainer);
-            p.drawEllipse(QRectF(rect()));
+            p.setBrush(warning ? c.onWarningContainer : m_card->isEmphasized() ? c.primary : c.primaryContainer);
+            p.drawRoundedRect(QRectF(rect()), 10, 10);
         }
 
     private:
@@ -88,8 +87,14 @@ namespace Crown::Ui {
     void Card::applyToneColors() {
         if (m_avatarIcon == nullptr) return;
         const auto &c = Colors();
-        m_avatarIcon->setColor(m_tone == Tone::Warning ? c.warningContainer : c.onPrimaryContainer);
+        m_avatarIcon->setColor(m_tone == Tone::Warning ? c.warningContainer : m_emphasized ? c.onPrimary : c.primary);
         m_avatar->update();
+    }
+
+    void Card::setEmphasized(bool emphasized) {
+        m_emphasized = emphasized;
+        applyToneColors();
+        update();
     }
 
     void Card::setRadius(qreal radius) {
@@ -102,7 +107,7 @@ namespace Crown::Ui {
         m_avatar = new CrownCardAvatar(this, this);
         auto *inner = new QHBoxLayout(m_avatar);
         inner->setContentsMargins(0, 0, 0, 0);
-        m_avatarIcon = new LineIcon(QString(), 22, m_avatar);
+        m_avatarIcon = new LineIcon(QString(), 20, m_avatar);
         inner->addWidget(m_avatarIcon, 0, Qt::AlignCenter);
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &Card::applyToneColors);
         return m_avatar;
@@ -116,35 +121,57 @@ namespace Crown::Ui {
             m_label = MakeText({}, TextRole::Label, this);
             m_title = MakeText({}, TextRole::Title, this);
             m_subtitle = MakeText({}, TextRole::Sub, this);
-            // The stretches keep the texts in the middle of a card stretched to a taller neighbour (the mockup's
-            // align-items:center); a card of its own height gives them nothing.
             texts->addStretch(1);
             texts->addWidget(m_label);
             texts->addWidget(m_title);
-            texts->addWidget(m_subtitle);
             texts->addStretch(1);
-            m_layout->addLayout(texts, 1);
-            m_chevron = new LineIcon(QStringLiteral("chevR"), 22, this);
+            m_details = new QBoxLayout(QBoxLayout::TopToBottom);
+            m_details->addLayout(texts);
+            m_details->addWidget(m_subtitle);
+            m_layout->addLayout(m_details, 1);
+            m_chevron = new LineIcon(QStringLiteral("chevR"), 18, this);
             m_layout->addWidget(m_chevron, 0, Qt::AlignVCenter);
         }
         m_avatar->setVisible(!icon.isEmpty());
         m_avatarIcon->setIconName(icon);
-        m_label->setText(label);
+        m_label->setText(BreakableText(label, 10));
         m_label->setVisible(!label.isEmpty());
-        m_title->setText(title);
+        m_title->setText(BreakableText(title, 10));
         m_title->setVisible(!title.isEmpty());
-        m_subtitle->setText(subtitle);
+        m_subtitle->setText(BreakableText(subtitle, 10));
         m_subtitle->setVisible(!subtitle.isEmpty());
         m_chevron->setVisible(chevron);
+        arrangeContent();
+        setAccessibleDescription(subtitle);
         setAccessibleName(label.isEmpty() ? title : label + QStringLiteral(": ") + title);
         applyToneColors();
+    }
+
+    void Card::resizeEvent(QResizeEvent *event) {
+        Pressable::resizeEvent(event);
+        arrangeContent();
+    }
+
+    void Card::arrangeContent() {
+        if (!m_details) return;
+        const bool parameter = !m_label->isHidden();
+        const bool wide = parameter && width() >= 460;
+        const bool narrow = width() < 360;
+        m_layout->setContentsMargins(narrow ? 10 : 16, 10, narrow ? 8 : 14, 10);
+        m_layout->setSpacing(narrow ? 8 : 14);
+        m_details->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        m_details->setSpacing(wide ? 14 : 2);
+        m_details->setStretch(0, wide ? 5 : 0);
+        m_details->setStretch(1, wide ? 4 : 0);
+        m_subtitle->setAlignment(Qt::AlignVCenter | (wide ? Qt::AlignRight : Qt::AlignLeft));
+        setMinimumHeight(parameter ? 76 : 66);
     }
 
     void Card::paintEvent(QPaintEvent *) {
         const auto &c = Colors();
         QColor bg, fg;
         switch (m_tone) {
-            case Tone::Normal: bg = c.container; fg = c.onSurface; break;
+            case Tone::Normal: bg = c.containerLow; fg = c.onSurface; break;
             case Tone::Warning: bg = c.warningContainer; fg = c.onWarningContainer; break;
             case Tone::Error: bg = c.errorContainer; fg = c.onErrorContainer; break;
             case Tone::Info: bg = c.secondaryContainer; fg = c.onSecondaryContainer; break;
@@ -154,9 +181,9 @@ namespace Crown::Ui {
         else if (interactive && (isHovered() || isPressed())) bg = crownCardLayer(bg, fg, 0.08);
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
+        p.setPen(m_tone == Tone::Normal ? QPen(m_emphasized ? c.primary : c.outlineVariant, 1) : QPen(Qt::NoPen));
         p.setBrush(bg);
-        p.drawRoundedRect(QRectF(rect()), m_radius, m_radius);
+        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_radius, m_radius);
         paintFocusRing(p, rect(), m_radius);
     }
 

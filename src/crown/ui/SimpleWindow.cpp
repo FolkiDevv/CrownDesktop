@@ -28,7 +28,7 @@
 namespace {
 
     // Below this window width the navigation becomes a column of icons.
-    constexpr int crownCompactWidth = 640;
+    constexpr int crownCompactWidth = 681;
 
 }
 
@@ -98,6 +98,8 @@ namespace Crown::Ui {
         m_nav->addItem(QStringLiteral("globe"), tr("Servers"));
         m_nav->addItem(QStringLiteral("route"), tr("Routing"));
         m_nav->addItem(QStringLiteral("sliders"), tr("Settings"));
+        connect(m_nav, &NavRail::subscriptionRequested, m_servers, &ServersPage::subscriptionMenu);
+        connect(m_nav, &NavRail::repairRequested, this, &SimpleWindow::showRepair);
         connect(m_nav, &NavRail::currentChanged, this, [this](int index) { showSection(static_cast<Section>(index)); });
 
         connect(SimpleTheme::instance(), &SimpleTheme::changed, this, &SimpleWindow::applyTheme);
@@ -117,6 +119,7 @@ namespace Crown::Ui {
         // The tray, a notification: the window comes up with the onboarding still on it.
         if (onboardingShown()) return;
         if (m_pages->currentWidget() == m_repair) m_repair->leave();
+        if (section == Section::Home) m_home->closeLeaderboard();
         m_pages->setCurrentIndex(static_cast<int>(section));
         m_nav->setCurrent(static_cast<int>(section));
     }
@@ -124,6 +127,7 @@ namespace Crown::Ui {
     void SimpleWindow::showRepair() {
         if (m_pages->currentWidget() == m_repair || onboardingShown()) return;
         m_pages->setCurrentWidget(m_repair);
+        m_nav->setCurrent(-1);
         m_repair->enter();
     }
 
@@ -188,6 +192,12 @@ namespace Crown::Ui {
     void SimpleWindow::showEvent(QShowEvent *event) {
         QWidget::showEvent(event);
         ApplyDarkTitleBar(this, SimpleTheme::instance()->isDark());
+        // A tray-only start gets its opportunity on the first actual show.
+        // Consume it synchronously, before a hide/restore can intervene.
+        if (!m_introHandled) {
+            m_introHandled = true;
+            m_home->showIntro();
+        }
     }
 
 }

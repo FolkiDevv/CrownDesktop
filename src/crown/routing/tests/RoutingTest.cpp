@@ -73,6 +73,40 @@ class RoutingTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void ownRuleSummaryChecksFilesOnlyWhenRebuilt() {
+        QList<OwnRule> rules{
+            {OwnRule::Kind::Program, Direction::Direct, "/opt/game"},
+            {OwnRule::Kind::Program, Direction::Vpn, "/opt/chat"},
+            {OwnRule::Kind::Domain, Direction::Vpn, "example.org"},
+        };
+        int probes = 0;
+        bool missing = true;
+        const auto probe = [&](const QString &path) {
+            ++probes;
+            return missing && path == QLatin1String("/opt/chat");
+        };
+        auto summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(probes, 2);
+        QCOMPARE(summary.direct, 1);
+        QCOMPARE(summary.vpn, 1);
+        QVERIFY(summary.missingPrograms.contains(QStringLiteral("/opt/chat")));
+        missing = false;
+        QCOMPARE(summary.ready(), 2);
+        QCOMPARE(summary.total(), 3);
+        QCOMPARE(probes, 2);
+
+        summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(summary.ready(), 3);
+        QCOMPARE(summary.vpn, 2);
+        QVERIFY(summary.missingPrograms.isEmpty());
+        QCOMPARE(probes, 4);
+        rules.removeFirst();
+        summary = SummarizeOwnRules(rules, probe);
+        QCOMPARE(summary.direct, 0);
+        QCOMPARE(summary.total(), 2);
+        QCOMPARE(probes, 5);
+    }
+
     void ownRulesThenServicesThenTheBase() {
         const QList<OwnRule> own = {
             {OwnRule::Kind::Domain, Direction::Vpn, "example.com"},
@@ -188,6 +222,30 @@ private slots:
         const QStringList all = names(rules);
         QCOMPARE(QSet<QString>(all.cbegin(), all.cend()).size(), all.size());
         QVERIFY(all.contains("Service: Steam (2)"));
+    }
+
+    void localizedServiceLabelsAreDisplayOnly() {
+        auto list = sampleList();
+        list.groups[1].subtitle = "сама игра, по имени процесса";
+        list.services[1].title = "Новое название";
+        const auto shown = DisplayServices(list);
+        QCOMPARE(shown.groups[0].title, QString("Games and launchers"));
+        QCOMPARE(shown.groups[1].subtitle, QString("game traffic by process name"));
+        QCOMPARE(shown.services[1].title, list.services[1].title);
+        QCOMPARE(shown.services[1].id, list.services[1].id);
+        QCOMPARE(list.groups[0].title, QString("Игры и лаунчеры"));
+        QVERIFY(ServiceSummary(shown, {}, {}, Direction::Direct).contains("Popular games"));
+    }
+
+    void summaryFollowsGroupsExceptionsAndAvailability() {
+        const auto list = sampleList();
+        QCOMPARE(ServiceSummary(list, {}, {}, Direction::Direct),
+                 QStringList({"Игры и лаунчеры", "Популярные игры", "Twitch video"}));
+        QCOMPARE(ServiceSummary(list, {}, {}, Direction::Vpn), QStringList({"Twitch service addresses"}));
+        const Choices choices{{"steam", Direction::Vpn}};
+        QCOMPARE(ServiceSummary(list, choices, {}, Direction::Vpn), QStringList({"Steam", "Twitch service addresses"}));
+        QCOMPARE(ServiceSummary(list, choices, {"twitch"}, Direction::Direct), QStringList({"Популярные игры", "Epic Games"}));
+        QCOMPARE(ServiceSummary(list, {}, {"epic", "twitch", "cs2"}, Direction::Direct), QStringList({"Steam"}));
     }
 
     void groupSwitch() {

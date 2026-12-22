@@ -40,8 +40,8 @@ type ConnAnswered struct {
 }
 
 // ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the same kind
-// (TCP or UDP) of the server (the driver tells a silent server from a silent address). It is no bad result, only a
-// reason to check the server now; a result of the server after Since makes it say nothing new. UDP: the silent traffic
+// (TCP or UDP) of the server (the driver tells a silent server from a silent address). One stall brings the check
+// forward. Repeated independent stalls can redirect traffic even if checks pass. UDP: the silent traffic
 // is UDP, so the server's UDP is checked too. A zero Since means the time of the event.
 type ConnStalled struct {
 	Server string
@@ -137,8 +137,12 @@ type Select struct {
 }
 
 // CloseConns: close the connections of Policy through Server. TCP closes at once, so the application reconnects; UDP
-// opens again through the server for UDP (Machine.ForUDP) with its next packet.
-type CloseConns struct{ Policy, Server string }
+// opens again through the server for UDP (Machine.ForUDP) with its next packet, unless TCPOnly is set (TCP-only stall
+// eviction leaves healthy UDP flows intact; UDP stalls are handled via MoveUDP).
+type CloseConns struct {
+	Policy, Server string
+	TCPOnly        bool
+}
 
 // Notify is an event of Policy for the «Авто» watcher and the client.
 type Notify struct {
@@ -184,6 +188,8 @@ type Reason string
 const (
 	// ReasonFailover: the selected server failed, and Server answered after the failure.
 	ReasonFailover Reason = "failover"
+	// ReasonStalls: real traffic repeatedly stalled and a backup just answered.
+	ReasonStalls Reason = "stalls"
 	// ReasonUp: a server of a higher tier answered in the same wave as the failover, or after a change of the preferred
 	// tier.
 	ReasonUp Reason = "up"

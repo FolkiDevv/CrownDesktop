@@ -100,6 +100,8 @@ type episode struct {
 	// failover: the selection moved to a server that answered in it. A server of a higher tier that answers in the same
 	// episode then takes the selection, without the hold.
 	failover bool
+	// stalls: waves to find a fresh backup despite passing checks.
+	stalls bool
 	// round: a round of Silent; its checks skip the pauses of the failed servers.
 	round bool
 }
@@ -160,7 +162,7 @@ func (p *policy) evaluate() bool {
 	case Working, Recovering:
 		p.answers()
 		p.state = Running
-		if p.ep != nil && !p.ep.failover && !p.ep.upgrade {
+		if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
 			p.ep = nil
 		}
 		if s, why := p.better(); s != nil {
@@ -168,7 +170,7 @@ func (p *policy) evaluate() bool {
 		}
 	case Doubtful:
 		p.state = Checking
-		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
@@ -198,7 +200,7 @@ func (p *policy) evaluate() bool {
 			break
 		}
 		// A search of its own: an episode left from a failover or a round would end with its last check.
-		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.round || p.ep.at.Before(sel.failedAt) {
+		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 		p.ep.deep = true
@@ -216,7 +218,7 @@ func (p *policy) evaluate() bool {
 		}
 	}
 	// Done once its checks are in; in Start it waits for the selected server's first result.
-	if p.ep != nil && (p.ep.failover || p.ep.upgrade) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
+	if p.ep != nil && (p.ep.failover || p.ep.upgrade || (p.ep.stalls && len(p.wave(false)) == 0)) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
 	}
 	if p.state != Silent {
@@ -273,9 +275,17 @@ func (p *policy) choose(s *server, why Reason) {
 	from := p.selected
 	if why == ReasonFailover {
 		p.failoverAt = from.failedAt
+	} else if why == ReasonStalls {
+		p.failoverAt = p.ep.at
+		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
 	}
 	p.selected = s
 	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why})
+	if why == ReasonStalls {
+		// Persistent HTTP/2 and app sockets (e.g. YouTube) stay pinned to the
+		// stalling server for minutes unless closed when traffic is evicted.
+		p.m.emit(CloseConns{Policy: p.tag, Server: from.tag, TCPOnly: true})
+	}
 	if p.tierOf[s] != p.tierOf[from] {
 		p.m.emit(Notify{Policy: p.tag, Kind: TierChanged, Tier: p.tierOf[s]})
 	}
@@ -311,7 +321,12 @@ func (p *policy) forUDP() *server {
 	if s := p.best(p.members, func(s *server) bool {
 		return s.udp != UDPBroken && (s.state == Working || s.state == Recovering)
 	}, func(a, b *server) int {
-		return cmp.Or(cmp.Compare(udpRank[a.udp], udpRank[b.udp]), p.choiceOrder(a, b))
+		return cmp.Or(
+			cmp.Compare(p.avoidRank(a), p.avoidRank(b)),
+			cmp.Compare(a.tcpStalls.evictions, b.tcpStalls.evictions),
+			cmp.Compare(udpRank[a.udp], udpRank[b.udp]),
+			p.choiceOrder(a, b),
+		)
 	}); s != nil {
 		return s
 	}
@@ -384,15 +399,24 @@ func (p *policy) freshBackup() *server {
 	}, p.choiceOrder)
 }
 
-// better is a server to move the selection to while the selected one works or recovers, without closing anything.
+// better is a server to move the selection to while the selected one works or recovers.
 func (p *policy) better() (*server, Reason) {
 	m, sel := p.m, p.selected
+	// Only switch on fresh evidence from a backup.
+	if ep := p.ep; ep != nil && ep.stalls {
+		if s := p.best(p.members, func(s *server) bool {
+			return ep.tried[s] != nil && !p.avoiding(s) && s.state == Working && s.lastGood.After(ep.at)
+		}, p.choiceOrder); s != nil {
+			return s, ReasonStalls
+		}
+		return nil, ""
+	}
 	if sel.state == Recovering {
 		// To a server that did not fail since the selected one did, and not to a lower tier: when every server comes back
 		// at once, the one that finishes recovering first would take the selection for a moment.
 		rank := p.rank(sel)
 		if s := p.best(p.members, func(s *server) bool {
-			return s.state == Working && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt) && s.lastGood.After(p.failoverAt)
+			return s.state == Working && !p.avoiding(s) && p.rank(s) <= rank && s.lastBad.Before(sel.failedAt) && s.lastGood.After(p.failoverAt)
 		}, p.choiceOrder); s != nil {
 			return s, ReasonBetter
 		}
@@ -404,7 +428,7 @@ func (p *policy) better() (*server, Reason) {
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] != nil && s.state == Working && p.rank(s) < rank &&
+			return ep.tried[s] != nil && s.state == Working && !p.avoiding(s) && p.rank(s) < rank &&
 				s.lastGood.After(p.failoverAt) && !s.lastGood.Before(ep.at) && s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
@@ -414,10 +438,11 @@ func (p *policy) better() (*server, Reason) {
 		return s, ReasonFailback
 	}
 	// Only latencies measured in this network count: the ones from before only order the servers.
+	// Never voluntarily switch for probe latency back onto a server that already stalled real traffic in this network.
 	if sel.measured {
 		if s := p.best(p.members, func(s *server) bool {
 			return s != sel && p.rank(s) == rank && p.steady(s) && s.measured &&
-				s.latency+m.p.Tolerance < sel.latency
+				s.tcpStalls.evictions == 0 && s.latency+m.p.Tolerance < sel.latency
 		}, p.order); s != nil {
 			return s, ReasonFaster
 		}
@@ -429,7 +454,7 @@ func (p *policy) better() (*server, Reason) {
 // the preferred tier and the failure that triggered the last failover.
 func (p *policy) steady(s *server) bool {
 	m := p.m
-	return s.steady(&m.p, m.now) && s.lastGood.After(p.failoverAt) && !s.lastGood.Before(p.preferredAt) &&
+	return !p.avoiding(s) && s.steady(&m.p, m.now) && s.lastGood.After(p.failoverAt) && !s.lastGood.Before(p.preferredAt) &&
 		!m.now.After(s.lastGood.Add(2*m.p.WatchInterval))
 }
 
@@ -463,6 +488,9 @@ func (p *policy) wave(anyPause bool) []*server {
 		for _, s := range tier {
 			if taken == p.m.p.WaveSize {
 				break
+			}
+			if ep != nil && ep.stalls && (p.avoiding(s) || s.state == Doubtful || s.state == Down) {
+				continue
 			}
 			if s == sel || (ep != nil && ep.tried[s] != nil) || (!anyPause && !s.retryDue(p.m.now)) {
 				continue
@@ -534,8 +562,8 @@ func (p *policy) plan(wants []want) []want {
 				for _, s := range wave {
 					add(s, urgent, ep)
 				}
-			} else if ep.upgrade && ep.waves == 0 {
-				// No server above the selection to check: the change of the preferred tier waits for the steady return.
+			} else if (ep.upgrade || ep.stalls) && p.outstanding() == 0 {
+				// No eligible backup. Leave the working selection in place.
 				p.ep = nil
 			}
 		}
@@ -609,11 +637,12 @@ func (p *policy) ordered() [][]*server {
 	return tiers
 }
 
-// health orders servers within a tier: working, recovering, untested, doubtful, failed; then the lower latency (an
-// unknown one last); then the order of the config.
+// health orders servers within a tier: working, recovering, untested, doubtful, failed; then fewer real-traffic stall
+// evictions in this network; then the lower latency (an unknown one last); then the order of the config.
 func health(a, b *server) int {
 	return cmp.Or(
 		cmp.Compare(stateRank[a.state], stateRank[b.state]),
+		cmp.Compare(a.tcpStalls.evictions, b.tcpStalls.evictions),
 		cmp.Compare(latencyKey(a), latencyKey(b)),
 		cmp.Compare(a.index, b.index),
 	)
@@ -634,9 +663,13 @@ func (p *policy) order(a, b *server) int {
 }
 
 // choiceOrder is the order to take a server in when the selection must move: a working server before a recovering one
-// whatever their tiers, then the order of the policy.
+// whatever their tiers, clean servers before ones currently avoided for stalls, then the order of the policy.
 func (p *policy) choiceOrder(a, b *server) int {
-	return cmp.Or(cmp.Compare(stateRank[a.state], stateRank[b.state]), p.order(a, b))
+	return cmp.Or(
+		cmp.Compare(stateRank[a.state], stateRank[b.state]),
+		cmp.Compare(p.avoidRank(a), p.avoidRank(b)),
+		p.order(a, b),
+	)
 }
 
 // best is the first server of list by less that passes ok; nil when none does.

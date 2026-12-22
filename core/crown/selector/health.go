@@ -105,6 +105,8 @@ type server struct {
 	// silentSince is when its traffic went silent (ConnStalled), with no good result since: a server whose traffic put
 	// off its watch fails only after the silence was reported, and the silence still counts then (Machine.record).
 	silentSince time.Time
+	// A small check can keep succeeding while real requests repeatedly time out.
+	tcpStalls, udpStalls stallHistory
 	// The UDP check: udpCheck is when the one in flight started (zero for none), udpAt when the last one started,
 	// udpGood when the last one that found the UDP working started. udpWanted: a UDP flow went silent, so the UDP is to
 	// be checked now.

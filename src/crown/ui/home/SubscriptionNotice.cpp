@@ -26,6 +26,7 @@
 #include "src/crown/ui/home/BannerAction.h"
 #include "src/crown/ui/servers/ProviderPages.h"
 #include "src/crown/ui/theme/SimpleTheme.h"
+#include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/Overlays.h"
 
@@ -258,10 +259,9 @@ namespace Crown::Ui {
         texts->addWidget(m_clampedBody);
         texts->addSpacing(4);
         texts->addWidget(m_quote);
-        m_actions = new QHBoxLayout;
+        m_actions = new FlowLayout(nullptr);
         m_actions->setContentsMargins(0, 4, 0, 0);
         m_actions->setSpacing(4);
-        m_actions->addStretch(1);
         texts->addLayout(m_actions);
         row->addLayout(texts, 1);
 
@@ -280,8 +280,7 @@ namespace Crown::Ui {
     BannerAction *SubscriptionNotice::addAction(const QString &text, const std::function<void()> &action) {
         auto *button = new BannerAction(text, this, this);
         connect(button, &BannerAction::clicked, this, action);
-        // Before the stretch: the buttons start at the text's edge, as the mockup's .bacts.
-        m_actions->insertWidget(m_actions->count() - 1, button);
+        m_actions->addWidget(button);
         m_buttons << button;
         return button;
     }

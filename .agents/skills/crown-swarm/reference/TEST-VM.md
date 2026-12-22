@@ -1,5 +1,8 @@
 # Test VMs
 
+The steps of a VM session and what to do when one goes wrong: the `vm-testing` skill (`.agents/skills/vm-testing/`).
+This file is the reference behind it.
+
 Two identical isolated Hyper-V VMs with Windows 11 Enterprise Evaluation, `CrownTestVM` and `CrownTestVM2`, run in
 parallel. Every live check of the app runs here, UI included, never on the host (owner's order): the owner's VPN
 runs on the host, and the app does not start there in any build.
@@ -48,6 +51,7 @@ locked by someone else. A lock older than 30 minutes whose owner is clearly gone
 
 | Script | Does |
 |---|---|
+| `vm-status` | read-only: READY, which VMs `vm-lock` hands out, who holds each lock and how long, VM state in Hyper-V (`-NoHyperV`: files only). Needs no lock |
 | `vm-lock <task>` / `vm-unlock` | take a free VM (prints which) / release yours. Every `vm-*` refuses to work without the lock |
 | `vm-reset` | back to `clean`, start, wait for PowerShell Direct. `-Stop` turns the VM off |
 | `vm-copy <src> <dst>` | host → VM; `-FromGuest` VM → host. The destination is replaced as a whole |

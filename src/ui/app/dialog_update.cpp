@@ -10,6 +10,14 @@
 
 #include "NkrVersion.h"
 
+void DialogUpdate::setUpdateText(const QString &text) {
+    auto *box = findChild<QDialogButtonBox *>();
+    if (!box) return;
+    for (auto *button : box->buttons()) {
+        if (box->buttonRole(button) == QDialogButtonBox::AcceptRole) button->setText(text);
+    }
+}
+
 DialogUpdate::DialogUpdate(const QString &version, bool preRelease, const QString &notes, const QUrl &releaseUrl,
                            bool canUpdate, const QString &notice, QWidget *parent) : QDialog(parent) {
     setWindowTitle(preRelease ? tr("Update (Pre-release)") : tr("Update"));

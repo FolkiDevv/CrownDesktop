@@ -381,6 +381,7 @@ func stopListening(s *session) {
 // (SwitchReasons), whose values the backend knows.
 var switchReasons = map[string]string{
 	"failover": "failover succeeded",
+	"stalls":   "failover succeeded",
 	"up":       "back to a higher priority",
 	"failback": "back to a higher priority",
 	"faster":   "faster member",

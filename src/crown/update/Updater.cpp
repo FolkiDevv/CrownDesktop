@@ -1,14 +1,23 @@
 #include "src/crown/update/Updater.h"
 
 #include <QCoreApplication>
-#include <QCryptographicHash>
+#include "src/crown/update/Cache.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStorageInfo>
+#include "src/crown/update/Wifi.h"
 #include <QTimer>
+#include <QUuid>
+#include "include/engine/app/ExitController.h"
+#include <QNetworkProxy>
+#include "include/engine/Lifecycle.h"
+#include "include/sys/KillSwitch.hpp"
+#include "src/crown/api/CrownCall.h"
+#include "src/crown/modes/AutoMode.h"
 
 #include <algorithm>
 #include <utility>
@@ -39,8 +48,6 @@ namespace Crown::Update {
         // Where a release's files come from on GitHub: core/crown/update GitHub.DownloadURL, a v<version> tag.
         constexpr auto kCrownUpdateDownloadPrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/download/v";
         constexpr auto kCrownUpdatePagePrefix = "https://github.com/FolkiDevv/CrownDesktop/releases/tag/v";
-        // The download stops past the size the release states, or past this when it states none.
-        constexpr qint64 kCrownUpdateMaxBytes = qint64(1) << 30;
         constexpr auto kCrownUpdateDir = "update";
 
         // A build configured with -DCROWN_UPDATE_TEST_SOURCE=ON reads releases from CROWN_UPDATE_SOURCE, a local server
@@ -51,6 +58,83 @@ namespace Crown::Update {
 #else
             return {};
 #endif
+        }
+
+        // A direct connection exposes the public IP. Custom routing is
+        // opaque to us, so only allow a bypass for managed, unrestricted modes.
+        bool crownDirectAllowed() {
+            const auto &settings = Configs::dataManager->settingsRepo;
+            if (settings->kill_switch || settings->net_use_proxy || Sys::KillSwitch::BlocksAppTraffic()) return false;
+            if (Engine::Lifecycle::RunningProfileId() < 0) return true;
+            const auto inputs = AutoMode::CurrentInputs();
+            return !inputs.whitelistServerSelected && (inputs.mode == "smart" || inputs.mode == "auto");
+        }
+
+        QString crownNextRoute(int profile, const QString &previous, const QString &failure, int status, QString *error,
+                               const std::atomic_bool &cancelled, const std::string &checkId = {}) {
+            if (cancelled) return {};
+            crown::UpdateRouteRequest request;
+            request.check_id = checkId;
+            request.previous = previous.toStdString();
+            request.failure = failure.toStdString();
+            request.status = status;
+            request.tunnel_available = profile >= 0;
+            request.direct_allowed = crownDirectAllowed();
+            crown::UpdateRouteResponse reply;
+            if (!API::detail::Call(::API::defaultClient, "CrownNextUpdateRoute", request, reply, error)) return {};
+            if (cancelled) return {};
+            const auto route = QString::fromStdString(reply.route.value_or(""));
+            if (route == "tunnel" && previous.isEmpty() && profile == Engine::Lifecycle::RunningProfileId()) return route;
+            if (route == "direct" && profile == Engine::Lifecycle::RunningProfileId() && crownDirectAllowed()) {
+                if (previous.isEmpty() && profile < 0) return QStringLiteral("system");
+                if (previous == "tunnel" && profile >= 0) return route;
+            }
+            if (error->isEmpty()) *error = QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates");
+            return {};
+        }
+
+        bool crownWifiEligible() {
+#ifdef CROWN_UPDATE_TEST_SOURCE
+            // Only a test build using a validated loopback release source can
+            // simulate a network change on the Ethernet-only Windows stand.
+            if (!crownUpdateSource().isEmpty() && qEnvironmentVariableIsSet("CROWN_UPDATE_TEST_WIFI_FILE")) {
+                QFile state(qEnvironmentVariable("CROWN_UPDATE_TEST_WIFI_FILE"));
+                return state.open(QIODevice::ReadOnly) && state.read(64).trimmed() == "wifi";
+            }
+#endif
+            crown::UpdateNetworkResponse network;
+            if (!API::detail::Call(::API::defaultClient, "CrownUpdateNetwork", crown::UpdateNetworkRequest{}, network, nullptr, 2000)) return false;
+            const auto index = network.interface_index.value_or(0);
+            return index && UnmeteredWifi(index, QString::fromStdString(network.interface_name.value_or("")));
+        }
+
+        QString crownDownload(const QString &url, const QString &relative, qint64 limit, const std::function<bool()> &allowed,
+                              const std::atomic_bool &quitting, const std::function<void(qint64, qint64)> &progress) {
+            QString error;
+            const bool local = !crownUpdateSource().isEmpty();
+            const int profile = Engine::Lifecycle::RunningProfileId();
+            auto route = local ? QStringLiteral("direct") : crownNextRoute(profile, {}, {}, 0, &error, quitting);
+            while (!route.isEmpty() && !quitting) {
+                QNetworkProxy proxy(QNetworkProxy::NoProxy);
+                if (route == "tunnel") {
+                    if (RequestUsesMixedInbound(true, &error)) proxy = MixedInboundProxy();
+                    else if (!error.isEmpty()) return error;
+                    // With no mixed inbound only a running Tun captures the connection.
+                } else if (!local && (route == "system" ? Engine::Lifecycle::RunningProfileId() >= 0
+                                                        : Engine::Lifecycle::RunningProfileId() < 0 || !UpdateDirectProxy(&proxy))) {
+                    return error.isEmpty() ? QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates") : error;
+                }
+                AssetAttempt attempt{&proxy, [&] { return (!allowed || allowed()) && !quitting; }, bool(allowed)};
+                attempt.progress = progress;
+                progress(0, 0);
+                error = NetworkRequestHelper::DownloadAsset(url, relative, false, true, limit, &attempt);
+                if (error.isEmpty() || route != "tunnel") break;
+                const auto failure = attempt.status >= 400 ? QStringLiteral("http")
+                    : attempt.networkFailure ? QStringLiteral("network") : QString();
+                if (failure.isEmpty()) break;
+                route = crownNextRoute(profile, route, failure, attempt.status, &error, quitting);
+            }
+            return error;
         }
 
         QString crownUpdateFileFor(const QString &platform) {
@@ -84,13 +168,14 @@ namespace Crown::Update {
             return {};
         }
 
-        // The SHA-256 of a file, lowercase hex; empty when it cannot be read.
-        QString crownUpdateSha256(const QString &path) {
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) return {};
-            QCryptographicHash hash(QCryptographicHash::Sha256);
-            if (!hash.addData(&file)) return {};
-            return QString::fromLatin1(hash.result().toHex());
+        QString crownCachePath() {
+            return Configs::GetBasePath() + QStringLiteral("/update/") + crownUpdateFileFor(Updater::Platform()) + QStringLiteral(".ready");
+        }
+
+        // Recreate readiness only from fresh release metadata. A writable
+        // cache is never a source of versions, URLs, filenames or hashes.
+        bool crownCacheMatches(const Offer &offer) {
+            return PackageHash(crownCachePath(), offer.size) == offer.sha256;
         }
 
         // Without an installer of its own (Linux, macOS: FolkiDevv/CrownDesktop#80) the verified archive goes to the
@@ -217,11 +302,20 @@ namespace Crown::Update {
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, [this](const QStringList &keys) {
             if (!keys.contains(QStringLiteral("allow_beta_update"))) return;
             // What was found belongs to the other channel: the next check finds it again if this one offers it too.
+            if (m_background) {
+                m_background->changeChannel();
+                m_channelChanged = true;
+            }
             if (m_state == State::Idle && m_offer) {
+                m_ready = m_autoOffer = false;
+                QFile::remove(crownCachePath());
                 m_offer.reset();
                 emit stateChanged();
             }
-            if (m_state == State::Checking) m_channelChanged = true;
+            if (m_state == State::Checking) {
+                m_channelChanged = true;
+                cancelCheck();
+            }
             const bool now = AllowPreview();
             if (m_appliedPreviewDefault.has_value() && *m_appliedPreviewDefault == now) {
                 m_appliedPreviewDefault.reset();
@@ -231,7 +325,16 @@ namespace Crown::Update {
             CrownSettings::instance()->setValue(QString::fromLatin1(kCrownUpdatePreviewChosenKey), true);
         });
         connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
-            if (key == QLatin1String(AutoCheckKey)) scheduleAuto();
+            if (key == QLatin1String(AutoCheckKey)) {
+                if (!AutoCheck() && !m_manualPending) cancelCheck();
+                scheduleAuto();
+            }
+            if (key == QLatin1String(AutoCheckKey) || key == QLatin1String(WifiKey)) {
+                if (m_background && (!AutoCheck() || !WifiDownload())) {
+                    m_background->cancelAutomatic();
+                }
+                pollWifi();
+            }
         });
     }
 
@@ -268,9 +371,20 @@ namespace Crown::Update {
         return CrownSettings::instance()->boolValue(QString::fromLatin1(AutoCheckKey), true);
     }
 
+    bool Updater::WifiDownload() {
+        return CrownSettings::instance()->boolValue(QString::fromLatin1(WifiKey), true);
+    }
+
     void Updater::start() {
         if (m_started) return;
         m_started = true;
+        const auto shutdown = [this] {
+            m_quitting = true;
+            if (m_autoTimer) m_autoTimer->stop();
+            cancelCheck();
+        };
+        connect(Engine::host()->exitController(), &Engine::ExitController::shutdownStarted, this, shutdown);
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, shutdown);
         // What an earlier update left: the installer that ran, or a download cut short. Only the known names, never the
         // folder: the data folder is the user's, a link there must not steer a recursive delete.
         const QString dir = Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir) + QLatin1Char('/');
@@ -295,6 +409,9 @@ namespace Crown::Update {
         }
 #endif
         applyPreviewDefault();
+        m_wifiTimer = new QTimer(this);
+        m_wifiTimer->setSingleShot(true);
+        connect(m_wifiTimer, &QTimer::timeout, this, &Updater::pollWifi);
         m_autoTimer = new QTimer(this);
         m_autoTimer->setSingleShot(true);
         connect(m_autoTimer, &QTimer::timeout, this, [this] {
@@ -323,10 +440,27 @@ namespace Crown::Update {
             return;
         }
         // Turning the check back on counts as a start: the next check comes a minute later, then the interval.
-        if (!m_autoTimer->isActive()) m_autoTimer->start(kCrownUpdateFirstCheckMs);
+        int delay = kCrownUpdateFirstCheckMs;
+#ifdef CROWN_UPDATE_TEST_SOURCE
+        if (!crownUpdateSource().isEmpty()) delay = 5000;
+#endif
+        if (!m_autoTimer->isActive()) m_autoTimer->start(delay);
+    }
+
+    void Updater::cancelCheck() {
+        if (m_checkId.isEmpty() || m_checkCancelled.exchange(true)) return;
+        // The worker is blocked in CheckUpdate. Cancel its HTTP context on
+        // another RPC, scoped to this check even if a new one starts first.
+        runOnNewThread([id = m_checkId.toStdString()] {
+            crown::CancelUpdateCheckRequest request;
+            request.check_id = id;
+            crown::CancelUpdateCheckResponse reply;
+            API::detail::Call(::API::defaultClient, "CrownCancelUpdateCheck", request, reply, nullptr, 2000);
+        });
     }
 
     void Updater::check(bool manual) {
+        if (m_quitting) return;
         if (manual) m_manualPending = true;
         if (m_state != State::Idle) {
             // A running check answers for this one too; a download or installation already acts on an offer, and the
@@ -339,16 +473,31 @@ namespace Crown::Update {
             emit checked(manual, false, tr("This build does not check for updates"));
             return;
         }
+        m_checkCancelled = false;
+        m_checkId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         setState(State::Checking);
         crown::CheckUpdateRequest request;
+        request.check_id = m_checkId.toStdString();
         request.current_version = CurrentVersion().toStdString();
         request.allow_preview = AllowPreview();
         request.platform = Platform().toStdString();
         if (const auto source = crownUpdateSource(); !source.isEmpty()) request.source = source.toStdString();
-        runOnNewThread([this, request] {
+        runOnNewThread([this, request]() mutable {
             bool rpcOK = false;
             QString error;
-            const auto reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
+            const int profile = Engine::Lifecycle::RunningProfileId();
+            const auto id = request.check_id.value();
+            auto route = request.source.value_or("").empty()
+                ? crownNextRoute(profile, {}, {}, 0, &error, m_checkCancelled, id) : QStringLiteral("direct");
+            crown::CheckUpdateResponse reply;
+            while (!route.isEmpty() && !m_checkCancelled) {
+                request.route = route.toStdString();
+                reply = Crown::API::CheckUpdate(::API::defaultClient, &rpcOK, request, &error);
+                if (!rpcOK || route != "tunnel" || reply.retryable_error.value_or("").empty()) break;
+                rpcOK = false;
+                error = crownUpdateText(reply.retryable_error);
+                route = crownNextRoute(profile, route, QStringLiteral("network"), 0, &error, m_checkCancelled, id);
+            }
             std::optional<Offer> offer;
             if (rpcOK && reply.found.value_or(false)) {
                 offer = Offer{
@@ -367,22 +516,35 @@ namespace Crown::Update {
                     offer.reset();
                 }
             }
-            QMetaObject::invokeMethod(this, [this, rpcOK, error, offer] { finishCheck(rpcOK, error, offer); }, Qt::QueuedConnection);
+            const bool ready = rpcOK && offer && crownCacheMatches(*offer);
+            if (rpcOK && !m_checkCancelled && !ready) QFile::remove(crownCachePath());
+            QMetaObject::invokeMethod(this, [this, rpcOK, error, offer, ready] { finishCheck(rpcOK, error, offer, ready); }, Qt::QueuedConnection);
         });
     }
 
-    void Updater::finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer) {
-        if (std::exchange(m_channelChanged, false)) {
-            // The answer is for the channel just left: ask again, for the same caller.
-            MW_show_log(QStringLiteral("Crown update: the channel changed during the check, checking again"));
-            m_offer.reset();
+    void Updater::finishCheck(bool ok, const QString &error, const std::optional<Offer> &offer, bool ready) {
+        m_checkId.clear();
+        if (m_quitting) return;
+        if (m_checkCancelled) {
+            const bool changed = std::exchange(m_channelChanged, false);
+            if (changed) {
+                m_offer.reset();
+                m_ready = m_autoOffer = false;
+            }
             setState(State::Idle);
-            check(false);
+            // A manual click while cancellation drained still needs an answer.
+            if (m_manualPending || (changed && AutoCheck())) check(m_manualPending);
             return;
         }
         const bool manual = std::exchange(m_manualPending, false);
         // A failed check keeps what an earlier one found: the release did not go away because GitHub did not answer.
-        if (ok) m_offer = offer;
+        if (ok) {
+            m_ready = ready;
+            const bool same = m_offer && offer && m_offer->version == offer->version && m_offer->sha256 == offer->sha256;
+            m_autoOffer = offer && (!manual || (same && m_autoOffer));
+            if (!same || !manual) m_attempts = 0;
+            m_offer = offer;
+        }
         if (ok) {
             MW_show_log(offer ? QStringLiteral("Crown update: %1 is available").arg(offer->version)
                               : QStringLiteral("Crown update: %1 is the latest version").arg(CurrentVersion()));
@@ -391,6 +553,7 @@ namespace Crown::Update {
         }
         setState(State::Idle);
         emit checked(manual, ok, error);
+        pollWifi();
     }
 
     bool Updater::InstallsItself() {
@@ -423,28 +586,89 @@ namespace Crown::Update {
 #endif
     }
 
+    void Updater::pollWifi() {
+        if (m_quitting || !m_wifiTimer || m_polling || !m_autoOffer || !m_offer || m_ready || m_attempts >= 3 ||
+            m_state != State::Idle || !AutoCheck() || !WifiDownload()) return;
+        m_wifiTimer->stop();
+        m_polling = true;
+        runOnNewThread([this] {
+            const bool eligible = crownWifiEligible();
+            QMetaObject::invokeMethod(this, [this, eligible] {
+                m_polling = false;
+                if (m_quitting || !m_autoOffer || !m_offer || m_ready || m_state != State::Idle || !AutoCheck() || !WifiDownload()) return;
+                if (eligible) transfer(true);
+                else m_wifiTimer->start(crownUpdateSource().isEmpty() ? 30000 : 2000);
+            }, Qt::QueuedConnection);
+        });
+    }
+
     void Updater::install() {
+        if (m_quitting) return;
+        if (m_background) {
+            // Join this transfer. Only an explicit install click lifts the
+            // Wi-Fi restriction and may continue to the installer.
+            m_background->requestInstall();
+            return;
+        }
         if (m_state != State::Idle || !m_offer || !Supported()) return;
+        m_autoOffer = false;
+        transfer(false);
+    }
+
+    void Updater::transfer(bool background) {
         const Offer offer = *m_offer;
+        const bool cached = std::exchange(m_ready, false);
+        if (background) m_background = std::make_shared<Prefetch>();
         setState(State::Downloading);
-        MW_show_log(QStringLiteral("Crown update: downloading %1 of %2").arg(offer.file, offer.version));
-        runOnNewThread([this, offer] {
+        MW_show_log(QStringLiteral("Crown update: %1 %2 of %3").arg(cached ? "verifying" : "downloading", offer.file, offer.version));
+        runOnNewThread([this, offer, cached, token = m_background] {
             const QString dir = Configs::GetBasePath() + QLatin1Char('/') + QLatin1String(kCrownUpdateDir);
             const QString relative = QLatin1String(kCrownUpdateDir) + QLatin1Char('/') + offer.file;
             const QString path = dir + QLatin1Char('/') + offer.file;
             QString error;
+            bool deferred = false;
+            std::function<bool()> allowed;
+            if (token) allowed = [&] {
+                if (token->allowed(crownWifiEligible)) return true;
+                deferred = true;
+                return false;
+            };
             if (!QDir().mkpath(dir)) {
                 error = tr("Could not create the folder %1").arg(QDir::toNativeSeparators(dir));
             } else {
                 QFile::remove(path);
-                // The way any request of Crown goes (the proxy while one is set, the kill switch's rules); TLS is never
-                // relaxed for it.
-                error = NetworkRequestHelper::DownloadAsset(offer.fileUrl, relative, false, true,
-                                                            offer.size > 0 ? std::min(offer.size, kCrownUpdateMaxBytes) : kCrownUpdateMaxBytes);
+                if (cached) {
+                    if (QFileInfo(crownCachePath()).isSymLink() || !QFile::rename(crownCachePath(), path)) {
+                        QFile::remove(crownCachePath());
+                        error = tr("Could not read the download");
+                    }
+                } else {
+                    const QStorageInfo storage(dir);
+                    const auto limit = offer.size > 0 ? std::min(offer.size, MaxPackageBytes) : MaxPackageBytes;
+                    if (token && (!storage.isReady() || !EnoughSpace(storage.bytesAvailable(), offer.size))) {
+                        error = QStringLiteral("insufficient free space");
+                    } else {
+                        const auto progress = [this, size = offer.size](qint64 received, qint64 total) {
+                            if (size > 0) total = size;
+                            const int percent = total > 0 ? int(100.0 * qBound<qint64>(0, received, total) / total) : -1;
+                            QMetaObject::invokeMethod(this, [this, percent] {
+                                if (m_downloadPercent == percent) return;
+                                m_downloadPercent = percent;
+                                emit downloadProgressChanged();
+                            }, Qt::QueuedConnection);
+                        };
+                        error = crownDownload(offer.fileUrl, relative, limit, allowed, m_quitting, progress);
+                        QMetaObject::invokeMethod(this, [this] {
+                            m_downloadPercent.reset();
+                            emit downloadProgressChanged();
+                        }, Qt::QueuedConnection);
+                    }
+                }
             }
+            if (m_quitting) return;
             if (error.isEmpty()) {
                 const auto size = QFileInfo(path).size();
-                const auto sum = crownUpdateSha256(path);
+                const auto sum = PackageHash(path, offer.size);
                 if (offer.size > 0 && size != offer.size) {
                     error = tr("The download has %1 bytes instead of %2").arg(size).arg(offer.size);
                 } else if (sum.isEmpty()) {
@@ -455,6 +679,17 @@ namespace Crown::Update {
                     error = tr("The downloaded file does not match the checksum of the release");
                 }
                 if (!error.isEmpty()) QFile::remove(path);
+            }
+            if (m_quitting) return;
+            if (token) {
+                if (error.isEmpty()) {
+                    if (token->cancelled() || !PublishPackage(path, crownCachePath())) {
+                        QFile::remove(path);
+                        error = QStringLiteral("could not cache update");
+                    }
+                }
+                QMetaObject::invokeMethod(this, [this, deferred, error] { finishPrefetch(deferred, error); }, Qt::QueuedConnection);
+                return;
             }
             QString result = path;
             bool installed = false;
@@ -489,7 +724,41 @@ namespace Crown::Update {
         });
     }
 
+    void Updater::finishPrefetch(bool deferred, const QString &error) {
+        if (m_quitting) return;
+        const auto completed = std::exchange(m_background, nullptr);
+        if (std::exchange(m_channelChanged, false)) {
+            QFile::remove(crownCachePath());
+            m_offer.reset();
+            m_autoOffer = false;
+            const bool manual = completed->installRequested();
+            setState(State::Idle);
+            if (manual || AutoCheck()) check(manual);
+            return;
+        }
+        m_ready = error.isEmpty();
+        setState(State::Idle);
+        if (completed->restart()) {
+            // A click after cancellation can use an already published,
+            // verified cache or start a fresh transfer once cleanup finished.
+            install();
+            return;
+        }
+        if (completed->joined()) {
+            if (m_ready || deferred) install();
+            else failInstall(error);
+            return;
+        }
+        if (m_ready) {
+            MW_show_log(QStringLiteral("Crown update: verified and ready to install"));
+        } else if (AutoCheck() && WifiDownload()) {
+            if (!deferred) ++m_attempts;
+            if (m_attempts < 3) m_wifiTimer->start(deferred ? (crownUpdateSource().isEmpty() ? 30000 : 2000) : 60000 * m_attempts);
+        }
+    }
+
     void Updater::finishDownload(const QString &path, const QString &error, bool installed) {
+        if (m_quitting) return;
         if (!error.isEmpty()) {
             failInstall(error);
             return;

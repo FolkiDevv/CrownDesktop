@@ -4,12 +4,16 @@
 #include "src/crown/modes/AutoMode.h"
 #include "src/crown/modes/TrafficModes.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/routing/RoutingPage.h"
 
 namespace Crown::Ui {
 
     ModeCard::ModeCard(QWidget *parent) : Card(parent) {
         connect(this, &Card::clicked, this, [this] {
-            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) window->showSection(SimpleWindow::Section::Routing);
+            if (auto *window = qobject_cast<SimpleWindow *>(this->window())) {
+                window->showSection(SimpleWindow::Section::Routing);
+                window->routingPage()->openTab(RoutingPage::Tab::Mode);
+            }
         });
         connect(TrafficModes::instance(), &TrafficModes::changed, this, &ModeCard::refresh);
         connect(ConnectionModel::instance(), &ConnectionModel::phaseChanged, this, &ModeCard::refresh);
@@ -40,16 +44,16 @@ namespace Crown::Ui {
                 }
                 switch (AutoMode::instance()->finding()) {
                     case AutoMode::Finding::Whitelist:
-                        title = tr("Auto · whitelists");
+                        title = tr("Intelligence · Whitelists");
                         subtitle = tr("Whitelists found: all traffic through the VPN");
                         whitelists = true;
                         break;
                     case AutoMode::Finding::Normal:
-                        title = tr("Auto · smart mode");
+                        title = tr("Intelligence · Standard");
                         subtitle = tr("Ordinary network: Russian sites go direct, the rest through the VPN");
                         break;
                     case AutoMode::Finding::NoInternet:
-                        title = tr("Auto · smart mode");
+                        title = tr("Intelligence · Standard");
                         subtitle = tr("No internet in this network yet: checking again");
                         break;
                     case AutoMode::Finding::Checking:
@@ -65,7 +69,7 @@ namespace Crown::Ui {
         }
         // The mockup's modeVals: the whitelist rules turn the card amber while they are in effect.
         if (const auto tone = whitelists ? Tone::Warning : Tone::Normal; tone != this->tone()) setTone(tone);
-        setContent(QStringLiteral("route"), tr("What goes through VPN"), title, subtitle);
+        setContent(QStringLiteral("route"), tr("Routing"), title, subtitle);
     }
 
 }

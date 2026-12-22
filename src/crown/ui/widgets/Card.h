@@ -2,6 +2,7 @@
 
 #include "src/crown/ui/widgets/Pressable.h"
 
+class QBoxLayout;
 class QHBoxLayout;
 class QLabel;
 
@@ -43,6 +44,8 @@ namespace Crown::Ui {
         void setTone(Tone tone);
         Tone tone() const { return m_tone; }
         void setRadius(qreal radius);
+        void setEmphasized(bool emphasized);
+        bool isEmphasized() const { return m_emphasized; }
 
         // The standard content; an empty argument hides its part. Calling it again updates the texts in place.
         void setContent(const QString &icon, const QString &label, const QString &title, const QString &subtitle,
@@ -52,14 +55,18 @@ namespace Crown::Ui {
 
     protected:
         void paintEvent(QPaintEvent *event) override;
+        void resizeEvent(QResizeEvent *event) override;
 
     private:
+        void arrangeContent();
         QWidget *ensureAvatar();
         void applyToneColors();
 
         QHBoxLayout *m_layout;
         Tone m_tone = Tone::Normal;
-        qreal m_radius = 18;
+        qreal m_radius = 9;
+        bool m_emphasized = false;
+        QBoxLayout *m_details = nullptr;
         QWidget *m_avatar = nullptr;
         LineIcon *m_avatarIcon = nullptr;
         QLabel *m_label = nullptr;

@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <QList>
+#include <QRect>
 #include <QString>
 
 class QWidget;
@@ -15,10 +16,17 @@ namespace Crown::Ui {
         struct Item {
             QString text;
             std::function<void()> action;
+            QString icon = {};
+            bool separate = false;
+            bool enabled = true;
         };
 
-        // Opens under anchor's bottom right corner; each action runs after the menu closed.
-        void Show(QWidget *anchor, const QList<Item> &items);
+        enum class Placement { Below, Beside };
+        // Anchor and available screen area are in global coordinates.
+        QPoint Position(const QRect &anchor, const QSize &size, const QRect &area, Placement placement);
+
+        // Each action runs after the menu closed.
+        void Show(QWidget *anchor, const QList<Item> &items, Placement placement = Placement::Below);
     }
 
 }

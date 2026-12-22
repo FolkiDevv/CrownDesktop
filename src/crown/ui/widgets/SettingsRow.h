@@ -30,6 +30,7 @@ namespace Crown::Ui {
         // A row inside an expanded group: indented, on the lowest surface (the mockup's .srow.child).
         void setNested(bool nested);
         void setValue(const QString &value);
+        void addBelow(QWidget *widget);
         void setChevron(bool chevron);
         // Takes ownership. A row has at most one trailing control.
         void setTrailing(QWidget *widget);
@@ -65,7 +66,7 @@ namespace Crown::Ui {
         QHBoxLayout *m_head;
     };
 
-    // Rows on one rounded surface with 2 px gaps (the mockup's .group). Hidden rows are skipped when rounding.
+    // Rows on one rounded surface with separators (the mockup's .group). Hidden rows are skipped when rounding.
     class SettingsGroup : public QWidget {
         Q_OBJECT
 

@@ -277,6 +277,84 @@ func TestTrafficAfterIdleWaitsForNormalCheck(t *testing.T) {
 	}
 }
 
+// A connection whose initial write was hidden by another connection's reply must start a fresh wait
+// on its next write so it is not blinded forever if the whole server then goes silent.
+func TestWriteAfterAnotherConnsReplyDoesNotHideStall(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	a, b := tr.add("s", false), tr.add("s", false)
+	a.wrote()
+	now = now.Add(500 * time.Millisecond)
+	b.wrote()
+	b.read() // lastTCPRead > a.waitSince hides a's initial write
+	now = now.Add(500 * time.Millisecond)
+	retryAt := now
+	a.wrote() // new request/ping on a while the whole server is now silent
+	now = retryAt.Add(stallAfter)
+	got := tr.stalls()
+	if len(got) != 1 || got[0].UDP || !got[0].Since.Equal(retryAt) {
+		t.Fatalf("stalled connection stayed hidden after retry write: %+v", got)
+	}
+}
+
+// An early active-stall report (< stallAfter) upgrades once to a full wait after cooldown
+// when the same connection stays silent, without repeating again afterwards.
+func TestEarlyActiveStallUpgradesToFullWait(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	c := tr.add("s", false)
+	c.read()
+	start := now.Add(time.Second)
+	now = start
+	c.wrote()
+	now = start.Add(600 * time.Millisecond)
+	c.wrote()
+	now = start.Add(time.Second)
+	got := tr.stalls()
+	if len(got) != 1 || !got[0].Since.Equal(start) || got[0].again {
+		t.Fatalf("missing early active stall: %+v", got)
+	}
+	// After cooldown expires and waited >= stallAfter, the same wait upgrades once.
+	now = now.Add(tr.after)
+	got = tr.stalls()
+	if len(got) != 1 || !got[0].Since.Equal(start) || got[0].again {
+		t.Fatalf("missing upgraded full stall: %+v", got)
+	}
+	// Once reported at >= stallAfter, TCP does not repeat the same wait again.
+	now = now.Add(tr.after)
+	if got := tr.stalls(); len(got) != 0 {
+		t.Fatalf("full TCP wait repeated again: %+v", got)
+	}
+}
+
+// Short retry connections opened while a server is already stalling (after an earlier stall report,
+// even >stallAfter since the last read) still trigger fast active detection instead of timing out unseen.
+func TestShortRetriesDuringOngoingStallTriggerFastCheck(t *testing.T) {
+	now := time.Unix(100, 0)
+	tr := newTraffic(func() time.Time { return now })
+	c1 := tr.add("s", false)
+	c1.read()
+	now = now.Add(time.Second)
+	c1.wrote()
+	now = now.Add(stallAfter)
+	if got := tr.stalls(); len(got) != 1 {
+		t.Fatalf("missing initial stall: %+v", got)
+	}
+	// 6s after the first stall report (> stallAfter since last read, cooldown expired),
+	// a retry connection writes while c1 keeps writing, and stalls for 1s.
+	now = now.Add(stallAfter + time.Second)
+	retryStart := now
+	c2 := tr.add("s", false)
+	c2.wrote()
+	now = retryStart.Add(600 * time.Millisecond)
+	c1.wrote()
+	now = retryStart.Add(time.Second)
+	got := tr.stalls()
+	if len(got) != 1 || !got[0].Since.Equal(retryStart) {
+		t.Fatalf("retry during ongoing stall missed fast check: %+v", got)
+	}
+}
+
 // Only an answer to what a connection sent is reported, once, with when it was sent and when the server last answered;
 // data that only goes on coming is not (#222).
 func TestTrafficReportsAnswers(t *testing.T) {
