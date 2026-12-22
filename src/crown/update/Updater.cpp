@@ -109,7 +109,7 @@ namespace Crown::Update {
         }
 
         QString crownDownload(const QString &url, const QString &relative, qint64 limit, const std::function<bool()> &allowed,
-                              const std::atomic_bool &quitting) {
+                              const std::atomic_bool &quitting, const std::function<void(qint64, qint64)> &progress) {
             QString error;
             const bool local = !crownUpdateSource().isEmpty();
             const int profile = Engine::Lifecycle::RunningProfileId();
@@ -125,6 +125,8 @@ namespace Crown::Update {
                     return error.isEmpty() ? QCoreApplication::translate("Crown::Update::Updater", "No permitted route for updates") : error;
                 }
                 AssetAttempt attempt{&proxy, [&] { return (!allowed || allowed()) && !quitting; }, bool(allowed)};
+                attempt.progress = progress;
+                progress(0, 0);
                 error = NetworkRequestHelper::DownloadAsset(url, relative, false, true, limit, &attempt);
                 if (error.isEmpty() || route != "tunnel") break;
                 const auto failure = attempt.status >= 400 ? QStringLiteral("http")
@@ -646,7 +648,20 @@ namespace Crown::Update {
                     if (token && (!storage.isReady() || !EnoughSpace(storage.bytesAvailable(), offer.size))) {
                         error = QStringLiteral("insufficient free space");
                     } else {
-                        error = crownDownload(offer.fileUrl, relative, limit, allowed, m_quitting);
+                        const auto progress = [this, size = offer.size](qint64 received, qint64 total) {
+                            if (size > 0) total = size;
+                            const int percent = total > 0 ? int(100.0 * qBound<qint64>(0, received, total) / total) : -1;
+                            QMetaObject::invokeMethod(this, [this, percent] {
+                                if (m_downloadPercent == percent) return;
+                                m_downloadPercent = percent;
+                                emit downloadProgressChanged();
+                            }, Qt::QueuedConnection);
+                        };
+                        error = crownDownload(offer.fileUrl, relative, limit, allowed, m_quitting, progress);
+                        QMetaObject::invokeMethod(this, [this] {
+                            m_downloadPercent.reset();
+                            emit downloadProgressChanged();
+                        }, Qt::QueuedConnection);
                     }
                 }
             }

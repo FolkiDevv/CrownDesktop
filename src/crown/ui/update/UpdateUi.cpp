@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QUrl>
@@ -17,6 +18,7 @@
 #include "src/crown/CrownSettings.h"
 #include "src/crown/ui/CrownUi.h"
 #include "src/crown/ui/SimpleWindow.h"
+#include "src/crown/ui/theme/SimpleTheme.h"
 #include "src/crown/update/Updater.h"
 #include "src/crown/ui/widgets/Overlays.h"
 #include "src/crown/ui/widgets/Pressable.h"
@@ -285,6 +287,29 @@ namespace Crown::Ui::UpdateUi {
 
     void BindRow(SettingsRow *row) {
         auto *updater = Updater::instance();
+        auto *bar = new QProgressBar(row);
+        bar->setTextVisible(false);
+        bar->setFixedHeight(5);
+        bar->setAccessibleName(row->accessibleName());
+        row->addBelow(bar);
+        const auto styleBar = [bar] {
+            bar->setStyleSheet(QStringLiteral(
+                "QProgressBar { border: none; border-radius: 2px; background: %1; }"
+                "QProgressBar::chunk { border-radius: 2px; background: %2; }")
+                .arg(Colors().outlineVariant.name(), Colors().primary.name()));
+        };
+        styleBar();
+        QObject::connect(SimpleTheme::instance(), &SimpleTheme::changed, bar, styleBar);
+        const auto showProgress = [row, bar, updater] {
+            const auto percent = updater->downloadPercent();
+            const bool known = percent && *percent >= 0;
+            row->setValue(known ? QString::number(*percent) + QLatin1Char('%') : QString());
+            bar->setRange(0, known ? 100 : 0);
+            if (known) bar->setValue(*percent);
+            bar->setVisible(percent.has_value());
+        };
+        showProgress();
+        QObject::connect(updater, &Updater::downloadProgressChanged, bar, showProgress);
         const QString version = Updater::CurrentVersion();
         const auto refresh = [row, version] {
             auto *u = Updater::instance();
