@@ -1,8 +1,9 @@
 name: Build
 # The Go checks of the core and the app for Windows x64, Linux x64 and macOS arm64, each packed into its release asset
 # (script/pack_release.sh): Crown-Setup-windows-x64.exe, Crown-linux-x64.zip and Crown-macos-arm64.zip, names without
-# the version (docs/agents/release.md). ci.yml runs it on pull requests and pushes to dev; release.yml runs it with the
-# version being released and publishes the assets. No step needs a secret, so pull requests from forks run it unchanged.
+# the version (docs/agents/release.md). ci.yml runs it on pull requests and pushes to dev; macos.yml runs its macOS job
+# alone every night; release.yml runs it with the version being released and publishes the assets. No step needs a
+# secret, so pull requests from forks run it unchanged.
 on:
   workflow_call:
     inputs:
@@ -26,6 +27,10 @@ on:
       telemetry-keys:
         type: string
         default: ""
+      macos-only:
+        description: Run the macOS app job alone (macos.yml)
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -52,6 +57,9 @@ env:
   SRSLIST_SHA256: 3e9c0b4b7e06383835aecd2f985d7c028f3d914f80ed641a97e3f4aef0a0f1a8
   # How long the app builds of a run stay downloadable.
   ARTIFACT_DAYS: 7
+  # Only dev saves the compiler caches, about 1 GB a run: pull requests restore dev's, and their own copies would push
+  # the shared ones out of the repository's 10 GB.
+  SAVE_CCACHE: ${{ github.ref == 'refs/heads/dev' }}
   # The version of the app and of the installer (inputs.version).
   INPUT_VERSION: ${{ inputs.version }}
   PACK_VERSION: ${{ inputs.version || '0.0.0-dev' }}
@@ -62,6 +70,7 @@ env:
 jobs:
   core-checks:
     name: "Core: go vet, go test"
+    if: ${{ !inputs.macos-only }}
     runs-on: ubuntu-24.04
     steps:
       - name: Checking out sources
@@ -102,6 +111,7 @@ jobs:
   # macOS app job builds its own: macOS runners are scarce, and the other builds must not wait for one.
   core-build:
     name: Core ${{ matrix.target }}
+    if: ${{ !inputs.macos-only }}
     strategy:
       fail-fast: false
       matrix:
@@ -201,6 +211,7 @@ jobs:
           key: windows-amd64-${{ env.QT_VERSION }}
           variant: sccache
           max-size: 500M
+          save: ${{ env.SAVE_CCACHE }}
       - name: Restoring Qt and OpenSSL
         id: cache-qt
         uses: actions/cache@v6.1.0
@@ -306,7 +317,12 @@ jobs:
         with:
           key: linux-amd64-${{ env.QT_VERSION }}-manylinux_2_28
           install: binary
-          max-size: 500M
+          # One build takes 0.47 GB: at 500M ccache evicted its objects to fit new ones, and half of every build missed. Room
+          # for the restored build and a full rebuild on top.
+          max-size: 1500M
+          # Save only what this build used, so the cache does not grow up to max-size.
+          evict-old-files: job
+          save: ${{ env.SAVE_CCACHE }}
       - name: Restoring Qt
         id: cache-qt
         uses: actions/cache@v6.1.0
@@ -366,12 +382,15 @@ jobs:
           retention-days: ${{ env.ARTIFACT_DAYS }}
 
   # Upstream's build-go darwin arm64 and build-cpp macos-latest arm64 in one job.
-  # Temporarily not on pull requests into dev: hosted macOS arm64 runners are often not assigned, and every dev pull
-  # request waited for reruns. Release pull requests into main, pushes to dev and manual runs still build macOS.
-  # A called workflow sees the caller's event, so release.yml (push to main, manual run) always builds it.
+  # Not on pull requests into dev, nor on pushes to dev: hosted macOS arm64 runners are often not assigned, which held
+  # up every dev pull request and turned dev red. macos.yml builds dev every night instead; release pull requests into
+  # main and manual runs still build macOS. A called workflow sees the caller's event, so release.yml (push to main,
+  # manual run) always builds it.
   app-macos:
     name: App macos-arm64
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    if: >-
+      inputs.macos-only || !((github.event_name == 'pull_request' && github.base_ref != 'main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev'))
     runs-on: macos-latest
     env:
       DEST: ${{ github.workspace }}/deployment/darwin-arm64
@@ -413,6 +432,7 @@ jobs:
         with:
           key: darwin-arm64-${{ env.QT_VERSION }}
           max-size: 500M
+          save: ${{ env.SAVE_CCACHE }}
       - name: Installing Qt
         # aqtinstall inside checks the Qt archives against the hashes the Qt mirrors publish. The action is pinned by
         # commit, aqtinstall and py7zr by exact version (their own dependencies are not).
