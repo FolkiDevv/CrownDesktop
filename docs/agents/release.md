@@ -187,7 +187,7 @@ SHA-256 из файла версии защищает от битой или п�
    - Restrict deletions;
    - Block force pushes;
    - Require a pull request (Allowed merge methods: Squash, Merge — merge нужен для синхронизации с апстримом и обратного merge hotfix);
-   - те же обязательные проверки.
+   - Require status checks to pass: только `Release plan`. Проверки `Build / …` не добавлять: PR без кода приложения пропускает сборку (`script/ci_needs_build.sh`), эти проверки не приходят, и PR завис бы. Что весь CI зелёный, проверяет Scored review перед одобрением.
 4. **Environment `release`.** Settings → Environments → New environment `release`. Deployment branches and tags: Selected branches → `main`. Секретов пока нет — пригодится для подписи.
 
    Environment variables — сборочные значения телеметрии, как в Crown (#107). Это не секреты: адрес, хэши и публичные ключи попадают в каждый бинарник, а логи Actions показывают их открытым текстом.

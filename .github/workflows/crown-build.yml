@@ -317,7 +317,8 @@ jobs:
         with:
           key: linux-amd64-${{ env.QT_VERSION }}-manylinux_2_28
           install: binary
-          # One build does not fit into 500M: ccache evicted the build's own objects and half of every build missed.
+          # One build takes 0.47 GB: at 500M ccache evicted its objects to fit new ones, and half of every build missed. Room
+          # for the restored build and a full rebuild on top.
           max-size: 1500M
           # Save only what this build used, so the cache does not grow up to max-size.
           evict-old-files: job
