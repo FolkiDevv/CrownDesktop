@@ -372,7 +372,8 @@ jobs:
   app-macos:
     name: App macos-arm64
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: macos-latest
+    # Not macos-latest: GitHub stopped assigning it a runner while macos-26 still got one (22.12.2026).
+    runs-on: macos-26
     env:
       DEST: ${{ github.workspace }}/deployment/darwin-arm64
       DEST_SUFFIX: darwin-arm64
