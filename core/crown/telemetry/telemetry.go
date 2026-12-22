@@ -446,11 +446,11 @@ func (t *Telemetry) SetQueueHook(onQueued func(pending int)) {
 	t.onQueued = onQueued
 }
 
-// Pending gives the oldest events of the oldest client version for one batch (#100).
-func (t *Telemetry) Pending(maxEvents, maxBytes int) []QueuedEvent {
+// Pending gives the oldest events of the oldest client version for one batch (#100), without the ids of skip.
+func (t *Telemetry) Pending(maxEvents, maxBytes int, skip ...string) []QueuedEvent {
 	t.access.Lock()
 	defer t.access.Unlock()
-	return t.queue.pending(maxEvents, maxBytes)
+	return t.queue.pending(maxEvents, maxBytes, skip...)
 }
 
 // Delete removes the events the backend took.

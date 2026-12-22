@@ -119,8 +119,24 @@ func (a *attemptRun) run() report {
 
 	// Step 3: packets until the queue is empty.
 	sent, refused := false, false
-	for a.r.packets < MaxPackets {
-		events := s.t.Pending(MaxPacketEvents, MaxPacketBytes)
+	limit := MaxPacketEvents
+	// The packets of one event each that were blocked, with nothing delivered since.
+	var suspects []*packet
+	reject := func(p *packet) {
+		// A refused queue_dropped gives its counts back: they go out again with the next one.
+		counts := p.droppedIn()
+		s.t.Reject(p.ids)
+		if counts.Any() {
+			s.t.AddDropped(counts)
+		}
+		refused = true
+	}
+	for a.r.packets < MaxPackets && len(suspects) < MaxSuspects {
+		var skip []string
+		for _, p := range suspects {
+			skip = append(skip, p.ids...)
+		}
+		events := s.t.Pending(limit, MaxPacketBytes, skip...)
 		if len(events) == 0 {
 			break
 		}
@@ -153,21 +169,35 @@ func (a *attemptRun) run() report {
 			s.t.Delete(pkt.ids)
 			sent = true
 			a.r.events += len(pkt.ids)
-		case rejected:
-			// A refused queue_dropped gives its counts back: they go out again with the next one.
-			counts := pkt.droppedIn()
-			s.t.Reject(pkt.ids)
-			if counts.Any() {
-				s.t.AddDropped(counts)
+			if len(suspects) > 0 {
+				// The proxy lets the others through, so it refuses these events themselves: they would never go.
+				for _, p := range suspects {
+					reject(p)
+				}
+				log.Printf("telemetry: %d events blocked on their own: dropped", len(suspects))
+				suspects, limit = nil, MaxPacketEvents
 			}
-			refused = true
+		case rejected:
+			reject(pkt)
 			log.Printf("telemetry: a packet of %d events refused: %d %s", len(pkt.ids), reaction.code, reaction.error)
 		case wait:
 			return a.waitFor(reaction.wait, sent, "events "+strconv.Itoa(reaction.code))
+		case blocked:
+			log.Printf("telemetry: a packet of %d events blocked before the backend: %d", len(pkt.ids), reaction.code)
+			if len(pkt.ids) > 1 {
+				limit = len(pkt.ids) / 2
+			} else {
+				suspects = append(suspects, pkt)
+			}
 		case keep:
 			log.Printf("telemetry: a packet kept: %d %s", reaction.code, reaction.error)
-			a.r.next, a.r.outcome, a.r.note = retry, OutcomeUnreachable, "events "+strconv.Itoa(reaction.code)
-			return a.finish(OutcomeUnreachable, sent)
+			outcome := OutcomeUnreachable
+			if reaction.code == 403 {
+				// The backend itself answered (an error of the contract): a refusal, not a server out of reach.
+				outcome = OutcomeRejected
+			}
+			a.r.next, a.r.outcome, a.r.note = retry, outcome, "events "+strconv.Itoa(reaction.code)
+			return a.finish(outcome, sent)
 		}
 	}
 
@@ -184,7 +214,7 @@ func (a *attemptRun) run() report {
 	}
 	outcome := OutcomeDelivered
 	switch {
-	case refused:
+	case refused || len(suspects) > 0:
 		outcome = OutcomeRejected
 	case a.current == nil && step.Waiting:
 		// Nothing answered this attempt (a farewell with only a waiting log bundle).

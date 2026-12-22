@@ -2,6 +2,7 @@ package sender
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,7 @@ func TestTheAnswersOfEvents(t *testing.T) {
 		{"503 no Retry-After", reply{code: 503, body: fixture(t, "events.503.json")}, 2, 0, OutcomeWaiting, retry, 0},
 		{"500", reply{code: 500, body: "oops"}, 2, 0, OutcomeUnreachable, retry, 0},
 		{"404", reply{code: 404}, 2, 0, OutcomeUnreachable, retry, 0},
+		{"403 of the backend", reply{code: 403, body: `{"error":"forbidden"}`}, 2, 0, OutcomeRejected, retry, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -151,25 +153,141 @@ func TestTheAnswersOfSync(t *testing.T) {
 	}
 }
 
-// More events than one packet takes go in packets of at most MaxPacketEvents, all of them in one attempt.
+// More events than one packet takes go in packets of at most MaxPacketValues, all of them in one attempt.
 func TestPacketsSplitAndStop(t *testing.T) {
+	const n = 300
 	e := newEnv(t)
-	for i := 0; i < MaxPacketEvents+20; i++ {
-		e.tm.Emit("connect_attempt", map[string]any{"outcome": "connected", "connect_ms": i})
-	}
+	emitConnects(e.tm, n)
 	drainKicks(e.s)
 	r := e.attempt(t)
-	if r.packets != 2 || r.events != MaxPacketEvents+20 || r.next != done {
+	if r.packets < 2 || r.packets >= MaxPackets || r.events != n || r.next != done {
 		t.Fatal(r)
 	}
-	sizes := []int{}
 	for _, req := range e.b.took() {
-		if req.path == "/v1/events" {
-			sizes = append(sizes, len(req.json(t)["events"].([]any)))
+		if values := jsonValues(req.body); values > MaxPacketValues {
+			t.Fatalf("%s: %d values", req.path, values)
 		}
 	}
-	if len(sizes) != 2 || sizes[0] != MaxPacketEvents || sizes[1] != 20 {
-		t.Fatal(sizes)
+	if got := len(events(t, e.b.took())); got != n {
+		t.Fatal(got)
+	}
+}
+
+// A queue longer than MaxPackets take goes on with the next attempt.
+func TestAnAttemptStopsAtMaxPackets(t *testing.T) {
+	e := newEnv(t)
+	emitConnects(e.tm, telemetry.MaxEvents)
+	drainKicks(e.s)
+	r := e.attempt(t)
+	left := e.tm.Status().PendingEvents
+	if r.packets != MaxPackets || r.next != retry || r.outcome != OutcomeDelivered || left != telemetry.MaxEvents-r.events {
+		t.Fatal(r, left)
+	}
+}
+
+func emitConnects(tm *telemetry.Telemetry, n int) {
+	for i := 0; i < n; i++ {
+		tm.Emit("connect_attempt", map[string]any{"outcome": "connected", "connect_ms": i})
+	}
+}
+
+// proxyBlock is the 403 of a proxy before the backend: a page, no error of the contract.
+func proxyBlock() *reply { return &reply{code: 403, body: "<html>Forbidden</html>"} }
+
+// blockOver makes the proxy refuse packets of more than n events, blockID those with the event of id.
+func blockOver(t *testing.T, n int) func(got) *reply {
+	return func(g got) *reply {
+		if g.path == "/v1/events" && len(events(t, []got{g})) > n {
+			return proxyBlock()
+		}
+		return nil
+	}
+}
+
+func blockID(t *testing.T, ids ...string) func(got) *reply {
+	return func(g got) *reply {
+		for _, e := range events(t, []got{g}) {
+			if slices.Contains(ids, e["id"].(string)) {
+				return proxyBlock()
+			}
+		}
+		return nil
+	}
+}
+
+// #270: a packet the proxy refuses goes again in smaller ones, so the events of an old version do not hold those of the
+// new one.
+func TestABlockedPacketIsSplitAndTheNewVersionGetsThrough(t *testing.T) {
+	e := newEnv(t)
+	emitConnects(e.tm, 40)
+	e.tm.SetDevice([]telemetry.Subscription{{URL: ownURL, HWID: testHWID}},
+		telemetry.Device{AppVersion: "1.0.0-pre.4", OSVersion: "10.0.26200", Model: "Example Laptop 1"})
+	emitConnects(e.tm, 5)
+	drainKicks(e.s)
+	e.b.proxy = blockOver(t, 10)
+	r := e.attempt(t)
+	if r.outcome != OutcomeDelivered || r.next != done || r.events != 45 {
+		t.Fatal(r)
+	}
+	if left, lost := e.tm.Status().PendingEvents, e.tm.Dropped(); left != 0 || lost.Any() {
+		t.Fatal(left, lost)
+	}
+	versions := map[any]bool{}
+	for _, req := range e.b.took() {
+		if req.path == "/v1/events" {
+			versions[req.json(t)["vn"]] = true
+		}
+	}
+	if len(versions) != 2 {
+		t.Fatal(versions)
+	}
+}
+
+// An event the proxy refuses alone goes away once another gets through; the others are all delivered.
+func TestAnEventBlockedOnItsOwnIsDropped(t *testing.T) {
+	for _, at := range []int{0, 17, 39} {
+		e := newEnv(t)
+		emitConnects(e.tm, 40)
+		drainKicks(e.s)
+		e.b.proxy = blockID(t, e.tm.Pending(1000, 1<<30)[at].ID)
+		r := e.attempt(t)
+		if at == 39 {
+			// The last of the queue: nothing goes after it, so it waits for the next events.
+			if r.events != 39 || r.outcome != OutcomeRejected || r.next != retry || e.tm.Status().PendingEvents != 1 {
+				t.Fatal(at, r)
+			}
+			emitConnects(e.tm, 1)
+			r = e.attempt(t)
+			if r.events != 1 {
+				t.Fatal(at, r)
+			}
+		} else if r.events != 39 {
+			t.Fatal(at, r)
+		}
+		if left := e.tm.Status().PendingEvents; r.outcome != OutcomeRejected || r.next != done || left != 0 {
+			t.Fatal(at, r, left)
+		}
+		if got := e.tm.Dropped().Rejected; got != 1 {
+			t.Fatal(at, got)
+		}
+	}
+}
+
+// A proxy that refuses everything costs no events: the attempt stops after a few and says rejected.
+func TestABlockOfEverythingKeepsTheEvents(t *testing.T) {
+	e := newEnv(t)
+	emitConnects(e.tm, 40)
+	drainKicks(e.s)
+	e.b.proxy = blockOver(t, 0)
+	r := e.attempt(t)
+	if r.outcome != OutcomeRejected || r.next != retry || r.packets >= MaxPackets {
+		t.Fatal(r)
+	}
+	if left, lost := e.tm.Status().PendingEvents, e.tm.Dropped(); left != 40 || lost.Any() {
+		t.Fatal(left, lost)
+	}
+	if status := e.tm.Status(); status.LastFailureKind != OutcomeRejected {
+		t.Fatalf("%+v", status)
 	}
 }
 

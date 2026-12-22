@@ -122,8 +122,14 @@ func TestBuildPacket(t *testing.T) {
 		t.Fatal(batch, err)
 	}
 
-	if p := buildPacket(header, queuedEvents(MaxPacketEvents+10, 10)); len(p.ids) != MaxPacketEvents {
-		t.Fatal(len(p.ids))
+	full := buildPacket(header, queuedEvents(MaxPacketEvents, 10))
+	if values := jsonValues(full.json); values > MaxPacketValues || values < MaxPacketValues-4 {
+		t.Fatal(len(full.ids), values)
+	}
+	// A single event goes whatever its values.
+	many := telemetry.QueuedEvent{ID: strings.Repeat("0", 32), Body: []byte(`{"list":[0` + strings.Repeat(",0", 2*MaxPacketValues) + `]}`)}
+	if p := buildPacket(header, []telemetry.QueuedEvent{many, many}); p == nil || len(p.ids) != 1 {
+		t.Fatal(p)
 	}
 	big := buildPacket(header, queuedEvents(40, 40<<10))
 	if big == nil || len(big.json) > MaxPacketBytes || len(big.gzip) > MaxGzipBytes || len(big.ids) == 0 || len(big.ids) >= 40 {

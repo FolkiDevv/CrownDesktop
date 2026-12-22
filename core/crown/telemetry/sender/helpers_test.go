@@ -88,6 +88,8 @@ type backend struct {
 	access   sync.Mutex
 	requests []got
 	script   map[string][]reply
+	// proxy, when set, is asked before the script: a reply of it is one the backend never saw.
+	proxy func(got) *reply
 }
 
 func newBackend(t testing.TB) *backend {
@@ -111,7 +113,13 @@ func (b *backend) serve(w http.ResponseWriter, r *http.Request) {
 	b.access.Lock()
 	b.requests = append(b.requests, got{path: r.URL.Path, header: r.Header.Clone(), body: body})
 	answer := reply{code: 200}
-	if queue := b.script[r.URL.Path]; len(queue) > 0 {
+	var blocked *reply
+	if b.proxy != nil {
+		blocked = b.proxy(b.requests[len(b.requests)-1])
+	}
+	if blocked != nil {
+		answer = *blocked
+	} else if queue := b.script[r.URL.Path]; len(queue) > 0 {
 		answer, b.script[r.URL.Path] = queue[0], queue[1:]
 	} else {
 		switch r.URL.Path {
