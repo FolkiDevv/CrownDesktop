@@ -139,15 +139,20 @@ func (q *queue) removeWhere(drop func(QueuedEvent) bool) int {
 }
 
 // pending gives the oldest events of the oldest client version, oldest first, within maxEvents and maxBytes: a batch
-// carries one version (BatchHeader.vc).
-func (q *queue) pending(maxEvents, maxBytes int) []QueuedEvent {
-	if len(q.events) == 0 || maxEvents <= 0 {
+// carries one version (BatchHeader.vc). The events with the ids of skip count as absent.
+func (q *queue) pending(maxEvents, maxBytes int, skip ...string) []QueuedEvent {
+	if maxEvents <= 0 {
 		return nil
 	}
-	vc := q.events[0].VC
 	var out []QueuedEvent
-	bytes := 0
+	bytes, vc, found := 0, int64(0), false
 	for _, e := range q.events {
+		if slices.Contains(skip, e.ID) {
+			continue
+		}
+		if !found {
+			vc, found = e.VC, true
+		}
 		if e.VC != vc {
 			continue
 		}

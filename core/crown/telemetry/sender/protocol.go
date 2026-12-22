@@ -25,8 +25,15 @@ const (
 	MaxPacketEvents = 500
 	MaxPacketBytes  = 960 << 10
 	MaxGzipBytes    = 64 << 10
-	// MaxPackets is the packets of one attempt at most (the queue holds at most 5000 events, ≤ 10 packets).
-	MaxPackets = 20
+	// MaxPacketValues bounds the JSON values of a packet, objects and arrays included: the proxy before the backend may
+	// refuse a body of more than 1000 (#270). About 50 ordinary events; a single event always goes.
+	MaxPacketValues = 900
+	// MaxPackets is the packets of one attempt at most; the rest of a long queue goes with the next attempts. With
+	// /v1/sync and a log bundle it stays within the 20 requests the backend takes from a device at once.
+	MaxPackets = 18
+	// MaxSuspects is how many events refused alone (blocked) an attempt goes past before it takes the refusal for one of
+	// everything and stops.
+	MaxSuspects = 3
 	// MaxErrorBytes is how much of an error answer is read (a tiny JSON); MaxSyncBytes of a /v1/sync 200.
 	MaxErrorBytes = 4 << 10
 	MaxSyncBytes  = 256 << 10
@@ -159,6 +166,9 @@ const (
 	rejected
 	// wait: 429, 503 — keep them and send nothing before Retry-After (0: the normal pause).
 	wait
+	// blocked: 403 without an error of the contract — not the backend but the proxy before it refused this body. Keep
+	// them and send fewer at a time: the same packet would be refused forever (#270).
+	blocked
 	// keep: any other code, or a 200 without a parsed body — keep them, try again with the normal pause.
 	keep
 )
@@ -182,6 +192,10 @@ func eventsReaction(answer Answer) reaction {
 		return reaction{kind: rejected, code: answer.Code, error: errorCode(answer.Body)}
 	case 429, 503:
 		return reaction{kind: wait, code: answer.Code, error: errorCode(answer.Body), wait: retryAfter(answer.RetryAfter)}
+	case 403:
+		if errorCode(answer.Body) == "" {
+			return reaction{kind: blocked, code: 403}
+		}
 	}
 	return reaction{kind: keep, code: answer.Code, error: errorCode(answer.Body)}
 }
@@ -244,17 +258,44 @@ func batchJSON(header telemetry.BatchHeader, events []telemetry.QueuedEvent) []b
 	return b.Bytes()
 }
 
+// jsonValues counts the values of a JSON text, objects and arrays included; 1 for a text that does not parse.
+func jsonValues(raw []byte) int {
+	var value any
+	if json.Unmarshal(raw, &value) != nil {
+		return 1
+	}
+	return countValues(value)
+}
+
+func countValues(value any) int {
+	n := 1
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			n += countValues(item)
+		}
+	case []any:
+		for _, item := range v {
+			n += countValues(item)
+		}
+	}
+	return n
+}
+
 // buildPacket is the packet of the oldest events (all of header's vc, oldest first) that fit MaxPacketEvents,
-// MaxPacketBytes of JSON and MaxGzipBytes gzipped; nil when none fits (one event over MaxPacketBytes with the header).
+// MaxPacketValues, MaxPacketBytes of JSON and MaxGzipBytes gzipped; nil when none fits (one event over MaxPacketBytes
+// with the header).
 func buildPacket(header telemetry.BatchHeader, events []telemetry.QueuedEvent) *packet {
-	total := len(batchJSON(header, nil))
+	empty := batchJSON(header, nil)
+	total, values := len(empty), jsonValues(empty)
 	count := 0
 	for _, e := range events {
 		size := len(e.Body)
 		if count > 0 {
 			size++
 		}
-		if count == MaxPacketEvents || total+size > MaxPacketBytes {
+		values += jsonValues(e.Body)
+		if count == MaxPacketEvents || total+size > MaxPacketBytes || count > 0 && values > MaxPacketValues {
 			break
 		}
 		total += size

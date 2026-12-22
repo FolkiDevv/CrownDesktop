@@ -72,7 +72,7 @@ func TestAnAttemptKeepsItsRoute(t *testing.T) {
 	e := newEnv(t)
 	core, direct := &dialTo{addr: e.b.addr(), fail: true}, &dialTo{addr: e.b.addr()}
 	foreign := false
-	for i := 0; i < MaxPacketEvents+1; i++ {
+	for i := 0; i < MaxPacketEvents; i++ {
 		e.tm.Emit("connect_attempt", map[string]any{"outcome": "connected"})
 	}
 	drainKicks(e.s)
@@ -88,7 +88,7 @@ func TestAnAttemptKeepsItsRoute(t *testing.T) {
 	if r.path != "direct" || r.packets != 1 || r.next != retry {
 		t.Fatal(r, e.b.paths())
 	}
-	if left := len(e.tm.Pending(1000, 1<<30)); left != 1 {
-		t.Fatal(left)
+	if left := len(e.tm.Pending(1000, 1<<30)); r.events == 0 || left != MaxPacketEvents-r.events {
+		t.Fatal(left, r)
 	}
 }

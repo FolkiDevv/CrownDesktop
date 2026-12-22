@@ -133,7 +133,7 @@ SHA-256 из файла версии защищает от битой или п�
 ## Выпуск preview
 
 1. Влить апстрим, если пора: `docs/agents/upstream-sync.md`.
-2. Убедиться, что CI на `dev` зелёный.
+2. Убедиться, что CI на `dev` зелёный. macOS он не собирает: смотреть последний ночной прогон «macOS» (`macos.yml`).
 3. Открыть PR `dev → main` с заголовком «Выпуск v1.0.0-pre.N: <главное>». В теле — что войдёт: пункты «Unreleased» из `CROWN_CHANGELOG.md` со ссылками на PR. Job «Release plan» в `ci.yml` покажет тег, который опубликует merge. Если тег опубликовать нельзя, job упадёт.
 4. Влить **merge-коммитом**, не squash: история `main` должна содержать коммиты `dev`, иначе следующий PR `dev → main` будет с конфликтами.
 5. Дождаться `release.yml` на `main` (~25 мин) и проверить релиз и `preview`.
@@ -187,7 +187,7 @@ SHA-256 из файла версии защищает от битой или п�
    - Restrict deletions;
    - Block force pushes;
    - Require a pull request (Allowed merge methods: Squash, Merge — merge нужен для синхронизации с апстримом и обратного merge hotfix);
-   - те же обязательные проверки.
+   - Require status checks to pass: только `Release plan`. Проверки `Build / …` не добавлять: PR без кода приложения пропускает сборку (`script/ci_needs_build.sh`), эти проверки не приходят, и PR завис бы. Что весь CI зелёный, проверяет Scored review перед одобрением.
 4. **Environment `release`.** Settings → Environments → New environment `release`. Deployment branches and tags: Selected branches → `main`. Секретов пока нет — пригодится для подписи.
 
    Environment variables — сборочные значения телеметрии, как в Crown (#107). Это не секреты: адрес, хэши и публичные ключи попадают в каждый бинарник, а логи Actions показывают их открытым текстом.
