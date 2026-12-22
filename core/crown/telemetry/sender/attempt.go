@@ -122,6 +122,8 @@ func (a *attemptRun) run() report {
 	limit := MaxPacketEvents
 	// The packets of one event each that were blocked, with nothing delivered since.
 	var suspects []*packet
+	// The suspects after a delivery: each goes once more, as its 403 may have been a passing one.
+	var again []*packet
 	reject := func(p *packet) {
 		// A refused queue_dropped gives its counts back: they go out again with the next one.
 		counts := p.droppedIn()
@@ -132,24 +134,30 @@ func (a *attemptRun) run() report {
 		refused = true
 	}
 	for a.r.packets < MaxPackets && len(suspects) < MaxSuspects {
-		var skip []string
-		for _, p := range suspects {
-			skip = append(skip, p.ids...)
-		}
-		events := s.t.Pending(limit, MaxPacketBytes, skip...)
-		if len(events) == 0 {
-			break
-		}
-		header := s.t.Header(events[0].VC)
-		header.Route = a.paths[0].Wire()
-		if a.current != nil {
-			header.Route = a.current.path.Wire()
-		}
-		pkt := buildPacket(header, events)
-		if pkt == nil {
-			// One event over a packet alone can never go.
-			s.t.Reject([]string{events[0].ID})
-			continue
+		var pkt *packet
+		repeated := len(again) > 0
+		if repeated {
+			pkt, again = again[0], again[1:]
+		} else {
+			var skip []string
+			for _, p := range suspects {
+				skip = append(skip, p.ids...)
+			}
+			events := s.t.Pending(limit, MaxPacketBytes, skip...)
+			if len(events) == 0 {
+				break
+			}
+			header := s.t.Header(events[0].VC)
+			header.Route = a.paths[0].Wire()
+			if a.current != nil {
+				header.Route = a.current.path.Wire()
+			}
+			pkt = buildPacket(header, events)
+			if pkt == nil {
+				// One event over a packet alone can never go.
+				s.t.Reject([]string{events[0].ID})
+				continue
+			}
 		}
 		if a.current != nil && a.current.path == PathDirect && !slices.Contains(plan(s.currentRoutes()), PathDirect) {
 			// Another VPN took over (or Crown's went down) during the attempt: no more packets around it.
@@ -170,12 +178,7 @@ func (a *attemptRun) run() report {
 			sent = true
 			a.r.events += len(pkt.ids)
 			if len(suspects) > 0 {
-				// The proxy lets the others through, so it refuses these events themselves: they would never go.
-				for _, p := range suspects {
-					reject(p)
-				}
-				log.Printf("telemetry: %d events blocked on their own: dropped", len(suspects))
-				suspects, limit = nil, MaxPacketEvents
+				again, suspects, limit = suspects, nil, MaxPacketEvents
 			}
 		case rejected:
 			reject(pkt)
@@ -184,9 +187,13 @@ func (a *attemptRun) run() report {
 			return a.waitFor(reaction.wait, sent, "events "+strconv.Itoa(reaction.code))
 		case blocked:
 			log.Printf("telemetry: a packet of %d events blocked before the backend: %d", len(pkt.ids), reaction.code)
-			if len(pkt.ids) > 1 {
+			switch {
+			case repeated:
+				// Refused before and after a delivery: the proxy refuses this event itself, it would never go.
+				reject(pkt)
+			case len(pkt.ids) > 1:
 				limit = len(pkt.ids) / 2
-			} else {
+			default:
 				suspects = append(suspects, pkt)
 			}
 		case keep:

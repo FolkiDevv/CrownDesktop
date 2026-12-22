@@ -273,6 +273,28 @@ func TestAnEventBlockedOnItsOwnIsDropped(t *testing.T) {
 	}
 }
 
+// A passing 403 costs no event: one refused alone goes once more after a delivery.
+func TestAPassingBlockLosesNothing(t *testing.T) {
+	e := newEnv(t)
+	emitConnects(e.tm, 5)
+	drainKicks(e.s)
+	refusals := 3 // 5 events, 2 and 1
+	e.b.proxy = func(g got) *reply {
+		if g.path != "/v1/events" || refusals == 0 {
+			return nil
+		}
+		refusals--
+		return proxyBlock()
+	}
+	r := e.attempt(t)
+	if r.outcome != OutcomeDelivered || r.next != done || r.events != 5 {
+		t.Fatal(r)
+	}
+	if left, lost := e.tm.Status().PendingEvents, e.tm.Dropped(); left != 0 || lost.Any() {
+		t.Fatal(left, lost)
+	}
+}
+
 // A proxy that refuses everything costs no events: the attempt stops after a few and says rejected.
 func TestABlockOfEverythingKeepsTheEvents(t *testing.T) {
 	e := newEnv(t)
