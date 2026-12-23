@@ -59,8 +59,15 @@ type PrepareStartRequest struct {
 	// The tags of the country auto-selectors in the config: they run on crown-auto-selector and are tuned like the
 	// managed ones.
 	CountrySelectorTags []string `protobuf:"bytes,14,rep,name=country_selector_tags,json=countrySelectorTags,proto3" json:"country_selector_tags,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// «Авто» learns (ADR 0014): the selectors of managed_selector_tags and country_selector_tags remember the server they
+	// last worked with in each network and the servers that froze the traffic there, and a search checks servers unlike the
+	// ones that failed too. Without it they know only the present (ADR 0013).
+	AutoLearning bool `protobuf:"varint,15,opt,name=auto_learning,json=autoLearning,proto3" json:"auto_learning,omitempty"`
+	// The last AutoMemory.memory the client kept, with auto_learning; empty for none. The
+	// core reads it before it learned anything: later its own is newer. A broken one is ignored: the Start does not fail.
+	AutoMemory    []byte `protobuf:"bytes,16,opt,name=auto_memory,json=autoMemory,proto3" json:"auto_memory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PrepareStartRequest) Reset() {
@@ -180,6 +187,20 @@ func (x *PrepareStartRequest) GetAutoRebuild() string {
 func (x *PrepareStartRequest) GetCountrySelectorTags() []string {
 	if x != nil {
 		return x.CountrySelectorTags
+	}
+	return nil
+}
+
+func (x *PrepareStartRequest) GetAutoLearning() bool {
+	if x != nil {
+		return x.AutoLearning
+	}
+	return false
+}
+
+func (x *PrepareStartRequest) GetAutoMemory() []byte {
+	if x != nil {
+		return x.AutoMemory
 	}
 	return nil
 }
@@ -974,6 +995,106 @@ func (x *AutoState) GetConfigVersion() int32 {
 	return 0
 }
 
+type QueryAutoMemoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The revision the client has kept, 0 for none since the last CrownPrepareStart.
+	KnownRevision int64 `protobuf:"varint,1,opt,name=known_revision,json=knownRevision,proto3" json:"known_revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryAutoMemoryRequest) Reset() {
+	*x = QueryAutoMemoryRequest{}
+	mi := &file_crown_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryAutoMemoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryAutoMemoryRequest) ProtoMessage() {}
+
+func (x *QueryAutoMemoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryAutoMemoryRequest.ProtoReflect.Descriptor instead.
+func (*QueryAutoMemoryRequest) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *QueryAutoMemoryRequest) GetKnownRevision() int64 {
+	if x != nil {
+		return x.KnownRevision
+	}
+	return 0
+}
+
+type AutoMemory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Changes when there is something new to keep. 0: nothing since the core process started.
+	Revision int64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// To keep as it is, at most 4 MiB. Empty when revision is known_revision, and when there is nothing to keep: the client
+	// then keeps what it has. It names networks, selectors and servers by hashes only.
+	Memory        []byte `protobuf:"bytes,2,opt,name=memory,proto3" json:"memory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AutoMemory) Reset() {
+	*x = AutoMemory{}
+	mi := &file_crown_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AutoMemory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AutoMemory) ProtoMessage() {}
+
+func (x *AutoMemory) ProtoReflect() protoreflect.Message {
+	mi := &file_crown_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AutoMemory.ProtoReflect.Descriptor instead.
+func (*AutoMemory) Descriptor() ([]byte, []int) {
+	return file_crown_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *AutoMemory) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *AutoMemory) GetMemory() []byte {
+	if x != nil {
+		return x.Memory
+	}
+	return nil
+}
+
 type RefreshCheckConfigRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -982,7 +1103,7 @@ type RefreshCheckConfigRequest struct {
 
 func (x *RefreshCheckConfigRequest) Reset() {
 	*x = RefreshCheckConfigRequest{}
-	mi := &file_crown_proto_msgTypes[14]
+	mi := &file_crown_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1115,7 @@ func (x *RefreshCheckConfigRequest) String() string {
 func (*RefreshCheckConfigRequest) ProtoMessage() {}
 
 func (x *RefreshCheckConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[14]
+	mi := &file_crown_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1128,7 @@ func (x *RefreshCheckConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshCheckConfigRequest.ProtoReflect.Descriptor instead.
 func (*RefreshCheckConfigRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{14}
+	return file_crown_proto_rawDescGZIP(), []int{16}
 }
 
 type RefreshCheckConfigResponse struct {
@@ -1021,7 +1142,7 @@ type RefreshCheckConfigResponse struct {
 
 func (x *RefreshCheckConfigResponse) Reset() {
 	*x = RefreshCheckConfigResponse{}
-	mi := &file_crown_proto_msgTypes[15]
+	mi := &file_crown_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1033,7 +1154,7 @@ func (x *RefreshCheckConfigResponse) String() string {
 func (*RefreshCheckConfigResponse) ProtoMessage() {}
 
 func (x *RefreshCheckConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[15]
+	mi := &file_crown_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1046,7 +1167,7 @@ func (x *RefreshCheckConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshCheckConfigResponse.ProtoReflect.Descriptor instead.
 func (*RefreshCheckConfigResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{15}
+	return file_crown_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RefreshCheckConfigResponse) GetVersion() int32 {
@@ -1064,7 +1185,7 @@ type GetRoutingServicesRequest struct {
 
 func (x *GetRoutingServicesRequest) Reset() {
 	*x = GetRoutingServicesRequest{}
-	mi := &file_crown_proto_msgTypes[16]
+	mi := &file_crown_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1076,7 +1197,7 @@ func (x *GetRoutingServicesRequest) String() string {
 func (*GetRoutingServicesRequest) ProtoMessage() {}
 
 func (x *GetRoutingServicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[16]
+	mi := &file_crown_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1089,7 +1210,7 @@ func (x *GetRoutingServicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoutingServicesRequest.ProtoReflect.Descriptor instead.
 func (*GetRoutingServicesRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{16}
+	return file_crown_proto_rawDescGZIP(), []int{18}
 }
 
 // A rule set of an allowed source, for a Throne route rule's rule_set: list_name when the client's built-in list
@@ -1107,7 +1228,7 @@ type RoutingRuleSet struct {
 
 func (x *RoutingRuleSet) Reset() {
 	*x = RoutingRuleSet{}
-	mi := &file_crown_proto_msgTypes[17]
+	mi := &file_crown_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1240,7 @@ func (x *RoutingRuleSet) String() string {
 func (*RoutingRuleSet) ProtoMessage() {}
 
 func (x *RoutingRuleSet) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[17]
+	mi := &file_crown_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1253,7 @@ func (x *RoutingRuleSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingRuleSet.ProtoReflect.Descriptor instead.
 func (*RoutingRuleSet) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{17}
+	return file_crown_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RoutingRuleSet) GetListName() string {
@@ -1166,7 +1287,7 @@ type GetRoutingServicesResponse struct {
 
 func (x *GetRoutingServicesResponse) Reset() {
 	*x = GetRoutingServicesResponse{}
-	mi := &file_crown_proto_msgTypes[18]
+	mi := &file_crown_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1178,7 +1299,7 @@ func (x *GetRoutingServicesResponse) String() string {
 func (*GetRoutingServicesResponse) ProtoMessage() {}
 
 func (x *GetRoutingServicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[18]
+	mi := &file_crown_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1191,7 +1312,7 @@ func (x *GetRoutingServicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoutingServicesResponse.ProtoReflect.Descriptor instead.
 func (*GetRoutingServicesResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{18}
+	return file_crown_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetRoutingServicesResponse) GetVersion() int32 {
@@ -1228,7 +1349,7 @@ type RoutingGroup struct {
 
 func (x *RoutingGroup) Reset() {
 	*x = RoutingGroup{}
-	mi := &file_crown_proto_msgTypes[19]
+	mi := &file_crown_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1240,7 +1361,7 @@ func (x *RoutingGroup) String() string {
 func (*RoutingGroup) ProtoMessage() {}
 
 func (x *RoutingGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[19]
+	mi := &file_crown_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1253,7 +1374,7 @@ func (x *RoutingGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingGroup.ProtoReflect.Descriptor instead.
 func (*RoutingGroup) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{19}
+	return file_crown_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RoutingGroup) GetId() string {
@@ -1297,7 +1418,7 @@ type RoutingService struct {
 
 func (x *RoutingService) Reset() {
 	*x = RoutingService{}
-	mi := &file_crown_proto_msgTypes[20]
+	mi := &file_crown_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1309,7 +1430,7 @@ func (x *RoutingService) String() string {
 func (*RoutingService) ProtoMessage() {}
 
 func (x *RoutingService) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[20]
+	mi := &file_crown_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1322,7 +1443,7 @@ func (x *RoutingService) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingService.ProtoReflect.Descriptor instead.
 func (*RoutingService) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{20}
+	return file_crown_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RoutingService) GetId() string {
@@ -1383,7 +1504,7 @@ type RoutingRule struct {
 
 func (x *RoutingRule) Reset() {
 	*x = RoutingRule{}
-	mi := &file_crown_proto_msgTypes[21]
+	mi := &file_crown_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1395,7 +1516,7 @@ func (x *RoutingRule) String() string {
 func (*RoutingRule) ProtoMessage() {}
 
 func (x *RoutingRule) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[21]
+	mi := &file_crown_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1408,7 +1529,7 @@ func (x *RoutingRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingRule.ProtoReflect.Descriptor instead.
 func (*RoutingRule) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{21}
+	return file_crown_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RoutingRule) GetRuleSets() []*RoutingRuleSet {
@@ -1440,7 +1561,7 @@ type QueryRoutingStateRequest struct {
 
 func (x *QueryRoutingStateRequest) Reset() {
 	*x = QueryRoutingStateRequest{}
-	mi := &file_crown_proto_msgTypes[22]
+	mi := &file_crown_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1452,7 +1573,7 @@ func (x *QueryRoutingStateRequest) String() string {
 func (*QueryRoutingStateRequest) ProtoMessage() {}
 
 func (x *QueryRoutingStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[22]
+	mi := &file_crown_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1465,7 +1586,7 @@ func (x *QueryRoutingStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryRoutingStateRequest.ProtoReflect.Descriptor instead.
 func (*QueryRoutingStateRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{22}
+	return file_crown_proto_rawDescGZIP(), []int{24}
 }
 
 type RoutingState struct {
@@ -1478,7 +1599,7 @@ type RoutingState struct {
 
 func (x *RoutingState) Reset() {
 	*x = RoutingState{}
-	mi := &file_crown_proto_msgTypes[23]
+	mi := &file_crown_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1490,7 +1611,7 @@ func (x *RoutingState) String() string {
 func (*RoutingState) ProtoMessage() {}
 
 func (x *RoutingState) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[23]
+	mi := &file_crown_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1503,7 +1624,7 @@ func (x *RoutingState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingState.ProtoReflect.Descriptor instead.
 func (*RoutingState) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{23}
+	return file_crown_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RoutingState) GetUnavailableServices() []string {
@@ -1534,7 +1655,7 @@ type CheckUpdateRequest struct {
 
 func (x *CheckUpdateRequest) Reset() {
 	*x = CheckUpdateRequest{}
-	mi := &file_crown_proto_msgTypes[24]
+	mi := &file_crown_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1546,7 +1667,7 @@ func (x *CheckUpdateRequest) String() string {
 func (*CheckUpdateRequest) ProtoMessage() {}
 
 func (x *CheckUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[24]
+	mi := &file_crown_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1559,7 +1680,7 @@ func (x *CheckUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckUpdateRequest.ProtoReflect.Descriptor instead.
 func (*CheckUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{24}
+	return file_crown_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CheckUpdateRequest) GetCurrentVersion() string {
@@ -1628,7 +1749,7 @@ type CheckUpdateResponse struct {
 
 func (x *CheckUpdateResponse) Reset() {
 	*x = CheckUpdateResponse{}
-	mi := &file_crown_proto_msgTypes[25]
+	mi := &file_crown_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +1761,7 @@ func (x *CheckUpdateResponse) String() string {
 func (*CheckUpdateResponse) ProtoMessage() {}
 
 func (x *CheckUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[25]
+	mi := &file_crown_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +1774,7 @@ func (x *CheckUpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckUpdateResponse.ProtoReflect.Descriptor instead.
 func (*CheckUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{25}
+	return file_crown_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CheckUpdateResponse) GetRetryableError() string {
@@ -1734,7 +1855,7 @@ type RepairPlanRequest struct {
 
 func (x *RepairPlanRequest) Reset() {
 	*x = RepairPlanRequest{}
-	mi := &file_crown_proto_msgTypes[26]
+	mi := &file_crown_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1746,7 +1867,7 @@ func (x *RepairPlanRequest) String() string {
 func (*RepairPlanRequest) ProtoMessage() {}
 
 func (x *RepairPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[26]
+	mi := &file_crown_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1759,7 +1880,7 @@ func (x *RepairPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairPlanRequest.ProtoReflect.Descriptor instead.
 func (*RepairPlanRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{26}
+	return file_crown_proto_rawDescGZIP(), []int{28}
 }
 
 type RepairPlanResponse struct {
@@ -1772,7 +1893,7 @@ type RepairPlanResponse struct {
 
 func (x *RepairPlanResponse) Reset() {
 	*x = RepairPlanResponse{}
-	mi := &file_crown_proto_msgTypes[27]
+	mi := &file_crown_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1784,7 +1905,7 @@ func (x *RepairPlanResponse) String() string {
 func (*RepairPlanResponse) ProtoMessage() {}
 
 func (x *RepairPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[27]
+	mi := &file_crown_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1797,7 +1918,7 @@ func (x *RepairPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairPlanResponse.ProtoReflect.Descriptor instead.
 func (*RepairPlanResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{27}
+	return file_crown_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RepairPlanResponse) GetSteps() []*RepairPlanStep {
@@ -1819,7 +1940,7 @@ type RepairPlanStep struct {
 
 func (x *RepairPlanStep) Reset() {
 	*x = RepairPlanStep{}
-	mi := &file_crown_proto_msgTypes[28]
+	mi := &file_crown_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1831,7 +1952,7 @@ func (x *RepairPlanStep) String() string {
 func (*RepairPlanStep) ProtoMessage() {}
 
 func (x *RepairPlanStep) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[28]
+	mi := &file_crown_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1844,7 +1965,7 @@ func (x *RepairPlanStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairPlanStep.ProtoReflect.Descriptor instead.
 func (*RepairPlanStep) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{28}
+	return file_crown_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RepairPlanStep) GetStep() string {
@@ -1874,7 +1995,7 @@ type RepairCheckRequest struct {
 
 func (x *RepairCheckRequest) Reset() {
 	*x = RepairCheckRequest{}
-	mi := &file_crown_proto_msgTypes[29]
+	mi := &file_crown_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1886,7 +2007,7 @@ func (x *RepairCheckRequest) String() string {
 func (*RepairCheckRequest) ProtoMessage() {}
 
 func (x *RepairCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[29]
+	mi := &file_crown_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1899,7 +2020,7 @@ func (x *RepairCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairCheckRequest.ProtoReflect.Descriptor instead.
 func (*RepairCheckRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{29}
+	return file_crown_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RepairCheckRequest) GetStep() string {
@@ -1939,7 +2060,7 @@ type RepairInputs struct {
 
 func (x *RepairInputs) Reset() {
 	*x = RepairInputs{}
-	mi := &file_crown_proto_msgTypes[30]
+	mi := &file_crown_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1951,7 +2072,7 @@ func (x *RepairInputs) String() string {
 func (*RepairInputs) ProtoMessage() {}
 
 func (x *RepairInputs) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[30]
+	mi := &file_crown_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1964,7 +2085,7 @@ func (x *RepairInputs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairInputs.ProtoReflect.Descriptor instead.
 func (*RepairInputs) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{30}
+	return file_crown_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RepairInputs) GetDirectDns() string {
@@ -2029,7 +2150,7 @@ type RepairStepResult struct {
 
 func (x *RepairStepResult) Reset() {
 	*x = RepairStepResult{}
-	mi := &file_crown_proto_msgTypes[31]
+	mi := &file_crown_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2041,7 +2162,7 @@ func (x *RepairStepResult) String() string {
 func (*RepairStepResult) ProtoMessage() {}
 
 func (x *RepairStepResult) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[31]
+	mi := &file_crown_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2054,7 +2175,7 @@ func (x *RepairStepResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairStepResult.ProtoReflect.Descriptor instead.
 func (*RepairStepResult) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{31}
+	return file_crown_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RepairStepResult) GetStep() string {
@@ -2159,7 +2280,7 @@ type RepairFixChange struct {
 
 func (x *RepairFixChange) Reset() {
 	*x = RepairFixChange{}
-	mi := &file_crown_proto_msgTypes[32]
+	mi := &file_crown_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2171,7 +2292,7 @@ func (x *RepairFixChange) String() string {
 func (*RepairFixChange) ProtoMessage() {}
 
 func (x *RepairFixChange) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[32]
+	mi := &file_crown_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2184,7 +2305,7 @@ func (x *RepairFixChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairFixChange.ProtoReflect.Descriptor instead.
 func (*RepairFixChange) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{32}
+	return file_crown_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RepairFixChange) GetSetting() string {
@@ -2228,7 +2349,7 @@ type RepairServers struct {
 
 func (x *RepairServers) Reset() {
 	*x = RepairServers{}
-	mi := &file_crown_proto_msgTypes[33]
+	mi := &file_crown_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2240,7 +2361,7 @@ func (x *RepairServers) String() string {
 func (*RepairServers) ProtoMessage() {}
 
 func (x *RepairServers) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[33]
+	mi := &file_crown_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2253,7 +2374,7 @@ func (x *RepairServers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairServers.ProtoReflect.Descriptor instead.
 func (*RepairServers) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{33}
+	return file_crown_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RepairServers) GetTotal() int32 {
@@ -2314,7 +2435,7 @@ type RepairVerdictRequest struct {
 
 func (x *RepairVerdictRequest) Reset() {
 	*x = RepairVerdictRequest{}
-	mi := &file_crown_proto_msgTypes[34]
+	mi := &file_crown_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2326,7 +2447,7 @@ func (x *RepairVerdictRequest) String() string {
 func (*RepairVerdictRequest) ProtoMessage() {}
 
 func (x *RepairVerdictRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[34]
+	mi := &file_crown_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2339,7 +2460,7 @@ func (x *RepairVerdictRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairVerdictRequest.ProtoReflect.Descriptor instead.
 func (*RepairVerdictRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{34}
+	return file_crown_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RepairVerdictRequest) GetResults() []*RepairStepResult {
@@ -2368,7 +2489,7 @@ type RepairVerdict struct {
 
 func (x *RepairVerdict) Reset() {
 	*x = RepairVerdict{}
-	mi := &file_crown_proto_msgTypes[35]
+	mi := &file_crown_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2380,7 +2501,7 @@ func (x *RepairVerdict) String() string {
 func (*RepairVerdict) ProtoMessage() {}
 
 func (x *RepairVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[35]
+	mi := &file_crown_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2393,7 +2514,7 @@ func (x *RepairVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairVerdict.ProtoReflect.Descriptor instead.
 func (*RepairVerdict) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{35}
+	return file_crown_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RepairVerdict) GetKind() string {
@@ -2441,7 +2562,7 @@ type RepairVerdictFix struct {
 
 func (x *RepairVerdictFix) Reset() {
 	*x = RepairVerdictFix{}
-	mi := &file_crown_proto_msgTypes[36]
+	mi := &file_crown_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2453,7 +2574,7 @@ func (x *RepairVerdictFix) String() string {
 func (*RepairVerdictFix) ProtoMessage() {}
 
 func (x *RepairVerdictFix) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[36]
+	mi := &file_crown_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2466,7 +2587,7 @@ func (x *RepairVerdictFix) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairVerdictFix.ProtoReflect.Descriptor instead.
 func (*RepairVerdictFix) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{36}
+	return file_crown_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RepairVerdictFix) GetStep() string {
@@ -2510,7 +2631,7 @@ type RepairExportRequest struct {
 
 func (x *RepairExportRequest) Reset() {
 	*x = RepairExportRequest{}
-	mi := &file_crown_proto_msgTypes[37]
+	mi := &file_crown_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2522,7 +2643,7 @@ func (x *RepairExportRequest) String() string {
 func (*RepairExportRequest) ProtoMessage() {}
 
 func (x *RepairExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[37]
+	mi := &file_crown_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2535,7 +2656,7 @@ func (x *RepairExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairExportRequest.ProtoReflect.Descriptor instead.
 func (*RepairExportRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{37}
+	return file_crown_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *RepairExportRequest) GetResults() []*RepairStepResult {
@@ -2627,7 +2748,7 @@ type RepairProfile struct {
 
 func (x *RepairProfile) Reset() {
 	*x = RepairProfile{}
-	mi := &file_crown_proto_msgTypes[38]
+	mi := &file_crown_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2639,7 +2760,7 @@ func (x *RepairProfile) String() string {
 func (*RepairProfile) ProtoMessage() {}
 
 func (x *RepairProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[38]
+	mi := &file_crown_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2652,7 +2773,7 @@ func (x *RepairProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairProfile.ProtoReflect.Descriptor instead.
 func (*RepairProfile) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{38}
+	return file_crown_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RepairProfile) GetServer() string {
@@ -2685,7 +2806,7 @@ type RepairDevice struct {
 
 func (x *RepairDevice) Reset() {
 	*x = RepairDevice{}
-	mi := &file_crown_proto_msgTypes[39]
+	mi := &file_crown_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2697,7 +2818,7 @@ func (x *RepairDevice) String() string {
 func (*RepairDevice) ProtoMessage() {}
 
 func (x *RepairDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[39]
+	mi := &file_crown_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2710,7 +2831,7 @@ func (x *RepairDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairDevice.ProtoReflect.Descriptor instead.
 func (*RepairDevice) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{39}
+	return file_crown_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *RepairDevice) GetOs() string {
@@ -2782,7 +2903,7 @@ type RepairRecordRunRequest struct {
 
 func (x *RepairRecordRunRequest) Reset() {
 	*x = RepairRecordRunRequest{}
-	mi := &file_crown_proto_msgTypes[40]
+	mi := &file_crown_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2794,7 +2915,7 @@ func (x *RepairRecordRunRequest) String() string {
 func (*RepairRecordRunRequest) ProtoMessage() {}
 
 func (x *RepairRecordRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[40]
+	mi := &file_crown_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2807,7 +2928,7 @@ func (x *RepairRecordRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairRecordRunRequest.ProtoReflect.Descriptor instead.
 func (*RepairRecordRunRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{40}
+	return file_crown_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *RepairRecordRunRequest) GetTrigger() string {
@@ -2858,7 +2979,7 @@ type RepairRunServer struct {
 
 func (x *RepairRunServer) Reset() {
 	*x = RepairRunServer{}
-	mi := &file_crown_proto_msgTypes[41]
+	mi := &file_crown_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2870,7 +2991,7 @@ func (x *RepairRunServer) String() string {
 func (*RepairRunServer) ProtoMessage() {}
 
 func (x *RepairRunServer) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[41]
+	mi := &file_crown_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2883,7 +3004,7 @@ func (x *RepairRunServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairRunServer.ProtoReflect.Descriptor instead.
 func (*RepairRunServer) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{41}
+	return file_crown_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RepairRunServer) GetId() int64 {
@@ -2917,7 +3038,7 @@ type RepairRecordRunResponse struct {
 
 func (x *RepairRecordRunResponse) Reset() {
 	*x = RepairRecordRunResponse{}
-	mi := &file_crown_proto_msgTypes[42]
+	mi := &file_crown_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2929,7 +3050,7 @@ func (x *RepairRecordRunResponse) String() string {
 func (*RepairRecordRunResponse) ProtoMessage() {}
 
 func (x *RepairRecordRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[42]
+	mi := &file_crown_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2942,7 +3063,7 @@ func (x *RepairRecordRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairRecordRunResponse.ProtoReflect.Descriptor instead.
 func (*RepairRecordRunResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{42}
+	return file_crown_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RepairRecordRunResponse) GetQueued() bool {
@@ -2964,7 +3085,7 @@ type RepairExportResponse struct {
 
 func (x *RepairExportResponse) Reset() {
 	*x = RepairExportResponse{}
-	mi := &file_crown_proto_msgTypes[43]
+	mi := &file_crown_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2976,7 +3097,7 @@ func (x *RepairExportResponse) String() string {
 func (*RepairExportResponse) ProtoMessage() {}
 
 func (x *RepairExportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[43]
+	mi := &file_crown_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2989,7 +3110,7 @@ func (x *RepairExportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepairExportResponse.ProtoReflect.Descriptor instead.
 func (*RepairExportResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{43}
+	return file_crown_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RepairExportResponse) GetArchive() []byte {
@@ -3020,7 +3141,7 @@ type UpdateRouteRequest struct {
 
 func (x *UpdateRouteRequest) Reset() {
 	*x = UpdateRouteRequest{}
-	mi := &file_crown_proto_msgTypes[44]
+	mi := &file_crown_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3032,7 +3153,7 @@ func (x *UpdateRouteRequest) String() string {
 func (*UpdateRouteRequest) ProtoMessage() {}
 
 func (x *UpdateRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[44]
+	mi := &file_crown_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3045,7 +3166,7 @@ func (x *UpdateRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRouteRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRouteRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{44}
+	return file_crown_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *UpdateRouteRequest) GetPrevious() string {
@@ -3099,7 +3220,7 @@ type UpdateRouteResponse struct {
 
 func (x *UpdateRouteResponse) Reset() {
 	*x = UpdateRouteResponse{}
-	mi := &file_crown_proto_msgTypes[45]
+	mi := &file_crown_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3111,7 +3232,7 @@ func (x *UpdateRouteResponse) String() string {
 func (*UpdateRouteResponse) ProtoMessage() {}
 
 func (x *UpdateRouteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[45]
+	mi := &file_crown_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3124,7 +3245,7 @@ func (x *UpdateRouteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRouteResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRouteResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{45}
+	return file_crown_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *UpdateRouteResponse) GetRoute() string {
@@ -3143,7 +3264,7 @@ type CancelUpdateCheckRequest struct {
 
 func (x *CancelUpdateCheckRequest) Reset() {
 	*x = CancelUpdateCheckRequest{}
-	mi := &file_crown_proto_msgTypes[46]
+	mi := &file_crown_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3155,7 +3276,7 @@ func (x *CancelUpdateCheckRequest) String() string {
 func (*CancelUpdateCheckRequest) ProtoMessage() {}
 
 func (x *CancelUpdateCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[46]
+	mi := &file_crown_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3168,7 +3289,7 @@ func (x *CancelUpdateCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelUpdateCheckRequest.ProtoReflect.Descriptor instead.
 func (*CancelUpdateCheckRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{46}
+	return file_crown_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CancelUpdateCheckRequest) GetCheckId() string {
@@ -3186,7 +3307,7 @@ type CancelUpdateCheckResponse struct {
 
 func (x *CancelUpdateCheckResponse) Reset() {
 	*x = CancelUpdateCheckResponse{}
-	mi := &file_crown_proto_msgTypes[47]
+	mi := &file_crown_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3198,7 +3319,7 @@ func (x *CancelUpdateCheckResponse) String() string {
 func (*CancelUpdateCheckResponse) ProtoMessage() {}
 
 func (x *CancelUpdateCheckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[47]
+	mi := &file_crown_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3211,7 +3332,7 @@ func (x *CancelUpdateCheckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelUpdateCheckResponse.ProtoReflect.Descriptor instead.
 func (*CancelUpdateCheckResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{47}
+	return file_crown_proto_rawDescGZIP(), []int{49}
 }
 
 type UpdateNetworkRequest struct {
@@ -3222,7 +3343,7 @@ type UpdateNetworkRequest struct {
 
 func (x *UpdateNetworkRequest) Reset() {
 	*x = UpdateNetworkRequest{}
-	mi := &file_crown_proto_msgTypes[48]
+	mi := &file_crown_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3234,7 +3355,7 @@ func (x *UpdateNetworkRequest) String() string {
 func (*UpdateNetworkRequest) ProtoMessage() {}
 
 func (x *UpdateNetworkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[48]
+	mi := &file_crown_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3247,7 +3368,7 @@ func (x *UpdateNetworkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNetworkRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNetworkRequest) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{48}
+	return file_crown_proto_rawDescGZIP(), []int{50}
 }
 
 type UpdateNetworkResponse struct {
@@ -3261,7 +3382,7 @@ type UpdateNetworkResponse struct {
 
 func (x *UpdateNetworkResponse) Reset() {
 	*x = UpdateNetworkResponse{}
-	mi := &file_crown_proto_msgTypes[49]
+	mi := &file_crown_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3273,7 +3394,7 @@ func (x *UpdateNetworkResponse) String() string {
 func (*UpdateNetworkResponse) ProtoMessage() {}
 
 func (x *UpdateNetworkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_crown_proto_msgTypes[49]
+	mi := &file_crown_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3286,7 +3407,7 @@ func (x *UpdateNetworkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNetworkResponse.ProtoReflect.Descriptor instead.
 func (*UpdateNetworkResponse) Descriptor() ([]byte, []int) {
-	return file_crown_proto_rawDescGZIP(), []int{49}
+	return file_crown_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *UpdateNetworkResponse) GetInterfaceIndex() uint32 {
@@ -3307,7 +3428,7 @@ var File_crown_proto protoreflect.FileDescriptor
 
 const file_crown_proto_rawDesc = "" +
 	"\n" +
-	"\vcrown.proto\x12\x05crown\"\x85\x05\n" +
+	"\vcrown.proto\x12\x05crown\"\xcb\x05\n" +
 	"\x13PrepareStartRequest\x12\x18\n" +
 	"\aoverlay\x18\x01 \x01(\bR\aoverlay\x12.\n" +
 	"\x13overlay_route_index\x18\x02 \x01(\x05R\x11overlayRouteIndex\x12*\n" +
@@ -3324,7 +3445,10 @@ const file_crown_proto_rawDesc = "" +
 	" \x01(\tR\tserverTag\x12\x18\n" +
 	"\arestart\x18\v \x01(\bR\arestart\x12!\n" +
 	"\fauto_rebuild\x18\f \x01(\tR\vautoRebuild\x122\n" +
-	"\x15country_selector_tags\x18\x0e \x03(\tR\x13countrySelectorTagsJ\x04\b\r\x10\x0eR\x13crown_auto_selector\"1\n" +
+	"\x15country_selector_tags\x18\x0e \x03(\tR\x13countrySelectorTags\x12#\n" +
+	"\rauto_learning\x18\x0f \x01(\bR\fautoLearning\x12\x1f\n" +
+	"\vauto_memory\x18\x10 \x01(\fR\n" +
+	"autoMemoryJ\x04\b\r\x10\x0eR\x13crown_auto_selector\"1\n" +
 	"\tOwnServer\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x96\x01\n" +
@@ -3378,7 +3502,13 @@ const file_crown_proto_rawDesc = "" +
 	"\bzone_use\x18\x0e \x01(\tR\azoneUse\x12\x12\n" +
 	"\x04warn\x18\x0f \x01(\bR\x04warn\x12)\n" +
 	"\x10network_unusable\x18\x10 \x01(\bR\x0fnetworkUnusable\x12%\n" +
-	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersionJ\x04\b\x12\x10\x13R\x12whitelist_selector\"\x1b\n" +
+	"\x0econfig_version\x18\x11 \x01(\x05R\rconfigVersionJ\x04\b\x12\x10\x13R\x12whitelist_selector\"?\n" +
+	"\x16QueryAutoMemoryRequest\x12%\n" +
+	"\x0eknown_revision\x18\x01 \x01(\x03R\rknownRevision\"@\n" +
+	"\n" +
+	"AutoMemory\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x16\n" +
+	"\x06memory\x18\x02 \x01(\fR\x06memory\"\x1b\n" +
 	"\x19RefreshCheckConfigRequest\"6\n" +
 	"\x1aRefreshCheckConfigResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\"\x1b\n" +
@@ -3552,14 +3682,15 @@ const file_crown_proto_rawDesc = "" +
 	"\x14UpdateNetworkRequest\"g\n" +
 	"\x15UpdateNetworkResponse\x12'\n" +
 	"\x0finterface_index\x18\x01 \x01(\rR\x0einterfaceIndex\x12%\n" +
-	"\x0einterface_name\x18\x02 \x01(\tR\rinterfaceName2\xb7\v\n" +
+	"\x0einterface_name\x18\x02 \x01(\tR\rinterfaceName2\x81\f\n" +
 	"\fCrownService\x12L\n" +
 	"\x11CrownPrepareStart\x12\x1a.crown.PrepareStartRequest\x1a\x1b.crown.PrepareStartResponse\x12R\n" +
 	"\x13CrownGetCheckConfig\x12\x1c.crown.GetCheckConfigRequest\x1a\x1d.crown.GetCheckConfigResponse\x12F\n" +
 	"\x0fCrownSetSession\x12\x18.crown.SetSessionRequest\x1a\x19.crown.SetSessionResponse\x12R\n" +
 	"\x13CrownSetTrafficMode\x12\x1c.crown.SetTrafficModeRequest\x1a\x1d.crown.SetTrafficModeResponse\x12L\n" +
 	"\x11CrownCheckNetwork\x12\x1a.crown.CheckNetworkRequest\x1a\x1b.crown.CheckNetworkResponse\x12E\n" +
-	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12^\n" +
+	"\x13CrownQueryAutoState\x12\x1c.crown.QueryAutoStateRequest\x1a\x10.crown.AutoState\x12H\n" +
+	"\x14CrownQueryAutoMemory\x12\x1d.crown.QueryAutoMemoryRequest\x1a\x11.crown.AutoMemory\x12^\n" +
 	"\x17CrownRefreshCheckConfig\x12 .crown.RefreshCheckConfigRequest\x1a!.crown.RefreshCheckConfigResponse\x12^\n" +
 	"\x17CrownGetRoutingServices\x12 .crown.GetRoutingServicesRequest\x1a!.crown.GetRoutingServicesResponse\x12N\n" +
 	"\x16CrownQueryRoutingState\x12\x1f.crown.QueryRoutingStateRequest\x1a\x13.crown.RoutingState\x12O\n" +
@@ -3585,7 +3716,7 @@ func file_crown_proto_rawDescGZIP() []byte {
 	return file_crown_proto_rawDescData
 }
 
-var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_crown_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_crown_proto_goTypes = []any{
 	(*PrepareStartRequest)(nil),        // 0: crown.PrepareStartRequest
 	(*OwnServer)(nil),                  // 1: crown.OwnServer
@@ -3601,107 +3732,111 @@ var file_crown_proto_goTypes = []any{
 	(*CheckNetworkResponse)(nil),       // 11: crown.CheckNetworkResponse
 	(*QueryAutoStateRequest)(nil),      // 12: crown.QueryAutoStateRequest
 	(*AutoState)(nil),                  // 13: crown.AutoState
-	(*RefreshCheckConfigRequest)(nil),  // 14: crown.RefreshCheckConfigRequest
-	(*RefreshCheckConfigResponse)(nil), // 15: crown.RefreshCheckConfigResponse
-	(*GetRoutingServicesRequest)(nil),  // 16: crown.GetRoutingServicesRequest
-	(*RoutingRuleSet)(nil),             // 17: crown.RoutingRuleSet
-	(*GetRoutingServicesResponse)(nil), // 18: crown.GetRoutingServicesResponse
-	(*RoutingGroup)(nil),               // 19: crown.RoutingGroup
-	(*RoutingService)(nil),             // 20: crown.RoutingService
-	(*RoutingRule)(nil),                // 21: crown.RoutingRule
-	(*QueryRoutingStateRequest)(nil),   // 22: crown.QueryRoutingStateRequest
-	(*RoutingState)(nil),               // 23: crown.RoutingState
-	(*CheckUpdateRequest)(nil),         // 24: crown.CheckUpdateRequest
-	(*CheckUpdateResponse)(nil),        // 25: crown.CheckUpdateResponse
-	(*RepairPlanRequest)(nil),          // 26: crown.RepairPlanRequest
-	(*RepairPlanResponse)(nil),         // 27: crown.RepairPlanResponse
-	(*RepairPlanStep)(nil),             // 28: crown.RepairPlanStep
-	(*RepairCheckRequest)(nil),         // 29: crown.RepairCheckRequest
-	(*RepairInputs)(nil),               // 30: crown.RepairInputs
-	(*RepairStepResult)(nil),           // 31: crown.RepairStepResult
-	(*RepairFixChange)(nil),            // 32: crown.RepairFixChange
-	(*RepairServers)(nil),              // 33: crown.RepairServers
-	(*RepairVerdictRequest)(nil),       // 34: crown.RepairVerdictRequest
-	(*RepairVerdict)(nil),              // 35: crown.RepairVerdict
-	(*RepairVerdictFix)(nil),           // 36: crown.RepairVerdictFix
-	(*RepairExportRequest)(nil),        // 37: crown.RepairExportRequest
-	(*RepairProfile)(nil),              // 38: crown.RepairProfile
-	(*RepairDevice)(nil),               // 39: crown.RepairDevice
-	(*RepairRecordRunRequest)(nil),     // 40: crown.RepairRecordRunRequest
-	(*RepairRunServer)(nil),            // 41: crown.RepairRunServer
-	(*RepairRecordRunResponse)(nil),    // 42: crown.RepairRecordRunResponse
-	(*RepairExportResponse)(nil),       // 43: crown.RepairExportResponse
-	(*UpdateRouteRequest)(nil),         // 44: crown.UpdateRouteRequest
-	(*UpdateRouteResponse)(nil),        // 45: crown.UpdateRouteResponse
-	(*CancelUpdateCheckRequest)(nil),   // 46: crown.CancelUpdateCheckRequest
-	(*CancelUpdateCheckResponse)(nil),  // 47: crown.CancelUpdateCheckResponse
-	(*UpdateNetworkRequest)(nil),       // 48: crown.UpdateNetworkRequest
-	(*UpdateNetworkResponse)(nil),      // 49: crown.UpdateNetworkResponse
-	nil,                                // 50: crown.RepairStepResult.ValuesEntry
-	nil,                                // 51: crown.RepairServers.DelaysEntry
-	nil,                                // 52: crown.RepairDevice.StateEntry
+	(*QueryAutoMemoryRequest)(nil),     // 14: crown.QueryAutoMemoryRequest
+	(*AutoMemory)(nil),                 // 15: crown.AutoMemory
+	(*RefreshCheckConfigRequest)(nil),  // 16: crown.RefreshCheckConfigRequest
+	(*RefreshCheckConfigResponse)(nil), // 17: crown.RefreshCheckConfigResponse
+	(*GetRoutingServicesRequest)(nil),  // 18: crown.GetRoutingServicesRequest
+	(*RoutingRuleSet)(nil),             // 19: crown.RoutingRuleSet
+	(*GetRoutingServicesResponse)(nil), // 20: crown.GetRoutingServicesResponse
+	(*RoutingGroup)(nil),               // 21: crown.RoutingGroup
+	(*RoutingService)(nil),             // 22: crown.RoutingService
+	(*RoutingRule)(nil),                // 23: crown.RoutingRule
+	(*QueryRoutingStateRequest)(nil),   // 24: crown.QueryRoutingStateRequest
+	(*RoutingState)(nil),               // 25: crown.RoutingState
+	(*CheckUpdateRequest)(nil),         // 26: crown.CheckUpdateRequest
+	(*CheckUpdateResponse)(nil),        // 27: crown.CheckUpdateResponse
+	(*RepairPlanRequest)(nil),          // 28: crown.RepairPlanRequest
+	(*RepairPlanResponse)(nil),         // 29: crown.RepairPlanResponse
+	(*RepairPlanStep)(nil),             // 30: crown.RepairPlanStep
+	(*RepairCheckRequest)(nil),         // 31: crown.RepairCheckRequest
+	(*RepairInputs)(nil),               // 32: crown.RepairInputs
+	(*RepairStepResult)(nil),           // 33: crown.RepairStepResult
+	(*RepairFixChange)(nil),            // 34: crown.RepairFixChange
+	(*RepairServers)(nil),              // 35: crown.RepairServers
+	(*RepairVerdictRequest)(nil),       // 36: crown.RepairVerdictRequest
+	(*RepairVerdict)(nil),              // 37: crown.RepairVerdict
+	(*RepairVerdictFix)(nil),           // 38: crown.RepairVerdictFix
+	(*RepairExportRequest)(nil),        // 39: crown.RepairExportRequest
+	(*RepairProfile)(nil),              // 40: crown.RepairProfile
+	(*RepairDevice)(nil),               // 41: crown.RepairDevice
+	(*RepairRecordRunRequest)(nil),     // 42: crown.RepairRecordRunRequest
+	(*RepairRunServer)(nil),            // 43: crown.RepairRunServer
+	(*RepairRecordRunResponse)(nil),    // 44: crown.RepairRecordRunResponse
+	(*RepairExportResponse)(nil),       // 45: crown.RepairExportResponse
+	(*UpdateRouteRequest)(nil),         // 46: crown.UpdateRouteRequest
+	(*UpdateRouteResponse)(nil),        // 47: crown.UpdateRouteResponse
+	(*CancelUpdateCheckRequest)(nil),   // 48: crown.CancelUpdateCheckRequest
+	(*CancelUpdateCheckResponse)(nil),  // 49: crown.CancelUpdateCheckResponse
+	(*UpdateNetworkRequest)(nil),       // 50: crown.UpdateNetworkRequest
+	(*UpdateNetworkResponse)(nil),      // 51: crown.UpdateNetworkResponse
+	nil,                                // 52: crown.RepairStepResult.ValuesEntry
+	nil,                                // 53: crown.RepairServers.DelaysEntry
+	nil,                                // 54: crown.RepairDevice.StateEntry
 }
 var file_crown_proto_depIdxs = []int32{
 	2,  // 0: crown.PrepareStartRequest.overlay_tags:type_name -> crown.OverlayTags
 	1,  // 1: crown.PrepareStartRequest.own_servers:type_name -> crown.OwnServer
-	19, // 2: crown.GetRoutingServicesResponse.groups:type_name -> crown.RoutingGroup
-	20, // 3: crown.GetRoutingServicesResponse.services:type_name -> crown.RoutingService
-	21, // 4: crown.RoutingService.rules:type_name -> crown.RoutingRule
-	17, // 5: crown.RoutingRule.rule_sets:type_name -> crown.RoutingRuleSet
-	28, // 6: crown.RepairPlanResponse.steps:type_name -> crown.RepairPlanStep
-	31, // 7: crown.RepairCheckRequest.done:type_name -> crown.RepairStepResult
-	30, // 8: crown.RepairCheckRequest.inputs:type_name -> crown.RepairInputs
-	32, // 9: crown.RepairStepResult.fix_change:type_name -> crown.RepairFixChange
-	50, // 10: crown.RepairStepResult.values:type_name -> crown.RepairStepResult.ValuesEntry
-	33, // 11: crown.RepairStepResult.servers:type_name -> crown.RepairServers
-	51, // 12: crown.RepairServers.delays:type_name -> crown.RepairServers.DelaysEntry
-	31, // 13: crown.RepairVerdictRequest.results:type_name -> crown.RepairStepResult
-	36, // 14: crown.RepairVerdict.fixes:type_name -> crown.RepairVerdictFix
-	31, // 15: crown.RepairExportRequest.results:type_name -> crown.RepairStepResult
-	35, // 16: crown.RepairExportRequest.verdict:type_name -> crown.RepairVerdict
-	39, // 17: crown.RepairExportRequest.device:type_name -> crown.RepairDevice
-	38, // 18: crown.RepairExportRequest.profiles:type_name -> crown.RepairProfile
-	52, // 19: crown.RepairDevice.state:type_name -> crown.RepairDevice.StateEntry
-	31, // 20: crown.RepairRecordRunRequest.results:type_name -> crown.RepairStepResult
-	41, // 21: crown.RepairRecordRunRequest.servers:type_name -> crown.RepairRunServer
+	21, // 2: crown.GetRoutingServicesResponse.groups:type_name -> crown.RoutingGroup
+	22, // 3: crown.GetRoutingServicesResponse.services:type_name -> crown.RoutingService
+	23, // 4: crown.RoutingService.rules:type_name -> crown.RoutingRule
+	19, // 5: crown.RoutingRule.rule_sets:type_name -> crown.RoutingRuleSet
+	30, // 6: crown.RepairPlanResponse.steps:type_name -> crown.RepairPlanStep
+	33, // 7: crown.RepairCheckRequest.done:type_name -> crown.RepairStepResult
+	32, // 8: crown.RepairCheckRequest.inputs:type_name -> crown.RepairInputs
+	34, // 9: crown.RepairStepResult.fix_change:type_name -> crown.RepairFixChange
+	52, // 10: crown.RepairStepResult.values:type_name -> crown.RepairStepResult.ValuesEntry
+	35, // 11: crown.RepairStepResult.servers:type_name -> crown.RepairServers
+	53, // 12: crown.RepairServers.delays:type_name -> crown.RepairServers.DelaysEntry
+	33, // 13: crown.RepairVerdictRequest.results:type_name -> crown.RepairStepResult
+	38, // 14: crown.RepairVerdict.fixes:type_name -> crown.RepairVerdictFix
+	33, // 15: crown.RepairExportRequest.results:type_name -> crown.RepairStepResult
+	37, // 16: crown.RepairExportRequest.verdict:type_name -> crown.RepairVerdict
+	41, // 17: crown.RepairExportRequest.device:type_name -> crown.RepairDevice
+	40, // 18: crown.RepairExportRequest.profiles:type_name -> crown.RepairProfile
+	54, // 19: crown.RepairDevice.state:type_name -> crown.RepairDevice.StateEntry
+	33, // 20: crown.RepairRecordRunRequest.results:type_name -> crown.RepairStepResult
+	43, // 21: crown.RepairRecordRunRequest.servers:type_name -> crown.RepairRunServer
 	0,  // 22: crown.CrownService.CrownPrepareStart:input_type -> crown.PrepareStartRequest
 	4,  // 23: crown.CrownService.CrownGetCheckConfig:input_type -> crown.GetCheckConfigRequest
 	6,  // 24: crown.CrownService.CrownSetSession:input_type -> crown.SetSessionRequest
 	8,  // 25: crown.CrownService.CrownSetTrafficMode:input_type -> crown.SetTrafficModeRequest
 	10, // 26: crown.CrownService.CrownCheckNetwork:input_type -> crown.CheckNetworkRequest
 	12, // 27: crown.CrownService.CrownQueryAutoState:input_type -> crown.QueryAutoStateRequest
-	14, // 28: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
-	16, // 29: crown.CrownService.CrownGetRoutingServices:input_type -> crown.GetRoutingServicesRequest
-	22, // 30: crown.CrownService.CrownQueryRoutingState:input_type -> crown.QueryRoutingStateRequest
-	48, // 31: crown.CrownService.CrownUpdateNetwork:input_type -> crown.UpdateNetworkRequest
-	44, // 32: crown.CrownService.CrownNextUpdateRoute:input_type -> crown.UpdateRouteRequest
-	46, // 33: crown.CrownService.CrownCancelUpdateCheck:input_type -> crown.CancelUpdateCheckRequest
-	24, // 34: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
-	26, // 35: crown.CrownService.CrownRepairPlan:input_type -> crown.RepairPlanRequest
-	29, // 36: crown.CrownService.CrownRepairCheck:input_type -> crown.RepairCheckRequest
-	34, // 37: crown.CrownService.CrownRepairVerdict:input_type -> crown.RepairVerdictRequest
-	37, // 38: crown.CrownService.CrownRepairExport:input_type -> crown.RepairExportRequest
-	40, // 39: crown.CrownService.CrownRepairRecordRun:input_type -> crown.RepairRecordRunRequest
-	3,  // 40: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
-	5,  // 41: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
-	7,  // 42: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
-	9,  // 43: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
-	11, // 44: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
-	13, // 45: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
-	15, // 46: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
-	18, // 47: crown.CrownService.CrownGetRoutingServices:output_type -> crown.GetRoutingServicesResponse
-	23, // 48: crown.CrownService.CrownQueryRoutingState:output_type -> crown.RoutingState
-	49, // 49: crown.CrownService.CrownUpdateNetwork:output_type -> crown.UpdateNetworkResponse
-	45, // 50: crown.CrownService.CrownNextUpdateRoute:output_type -> crown.UpdateRouteResponse
-	47, // 51: crown.CrownService.CrownCancelUpdateCheck:output_type -> crown.CancelUpdateCheckResponse
-	25, // 52: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
-	27, // 53: crown.CrownService.CrownRepairPlan:output_type -> crown.RepairPlanResponse
-	31, // 54: crown.CrownService.CrownRepairCheck:output_type -> crown.RepairStepResult
-	35, // 55: crown.CrownService.CrownRepairVerdict:output_type -> crown.RepairVerdict
-	43, // 56: crown.CrownService.CrownRepairExport:output_type -> crown.RepairExportResponse
-	42, // 57: crown.CrownService.CrownRepairRecordRun:output_type -> crown.RepairRecordRunResponse
-	40, // [40:58] is the sub-list for method output_type
-	22, // [22:40] is the sub-list for method input_type
+	14, // 28: crown.CrownService.CrownQueryAutoMemory:input_type -> crown.QueryAutoMemoryRequest
+	16, // 29: crown.CrownService.CrownRefreshCheckConfig:input_type -> crown.RefreshCheckConfigRequest
+	18, // 30: crown.CrownService.CrownGetRoutingServices:input_type -> crown.GetRoutingServicesRequest
+	24, // 31: crown.CrownService.CrownQueryRoutingState:input_type -> crown.QueryRoutingStateRequest
+	50, // 32: crown.CrownService.CrownUpdateNetwork:input_type -> crown.UpdateNetworkRequest
+	46, // 33: crown.CrownService.CrownNextUpdateRoute:input_type -> crown.UpdateRouteRequest
+	48, // 34: crown.CrownService.CrownCancelUpdateCheck:input_type -> crown.CancelUpdateCheckRequest
+	26, // 35: crown.CrownService.CrownCheckUpdate:input_type -> crown.CheckUpdateRequest
+	28, // 36: crown.CrownService.CrownRepairPlan:input_type -> crown.RepairPlanRequest
+	31, // 37: crown.CrownService.CrownRepairCheck:input_type -> crown.RepairCheckRequest
+	36, // 38: crown.CrownService.CrownRepairVerdict:input_type -> crown.RepairVerdictRequest
+	39, // 39: crown.CrownService.CrownRepairExport:input_type -> crown.RepairExportRequest
+	42, // 40: crown.CrownService.CrownRepairRecordRun:input_type -> crown.RepairRecordRunRequest
+	3,  // 41: crown.CrownService.CrownPrepareStart:output_type -> crown.PrepareStartResponse
+	5,  // 42: crown.CrownService.CrownGetCheckConfig:output_type -> crown.GetCheckConfigResponse
+	7,  // 43: crown.CrownService.CrownSetSession:output_type -> crown.SetSessionResponse
+	9,  // 44: crown.CrownService.CrownSetTrafficMode:output_type -> crown.SetTrafficModeResponse
+	11, // 45: crown.CrownService.CrownCheckNetwork:output_type -> crown.CheckNetworkResponse
+	13, // 46: crown.CrownService.CrownQueryAutoState:output_type -> crown.AutoState
+	15, // 47: crown.CrownService.CrownQueryAutoMemory:output_type -> crown.AutoMemory
+	17, // 48: crown.CrownService.CrownRefreshCheckConfig:output_type -> crown.RefreshCheckConfigResponse
+	20, // 49: crown.CrownService.CrownGetRoutingServices:output_type -> crown.GetRoutingServicesResponse
+	25, // 50: crown.CrownService.CrownQueryRoutingState:output_type -> crown.RoutingState
+	51, // 51: crown.CrownService.CrownUpdateNetwork:output_type -> crown.UpdateNetworkResponse
+	47, // 52: crown.CrownService.CrownNextUpdateRoute:output_type -> crown.UpdateRouteResponse
+	49, // 53: crown.CrownService.CrownCancelUpdateCheck:output_type -> crown.CancelUpdateCheckResponse
+	27, // 54: crown.CrownService.CrownCheckUpdate:output_type -> crown.CheckUpdateResponse
+	29, // 55: crown.CrownService.CrownRepairPlan:output_type -> crown.RepairPlanResponse
+	33, // 56: crown.CrownService.CrownRepairCheck:output_type -> crown.RepairStepResult
+	37, // 57: crown.CrownService.CrownRepairVerdict:output_type -> crown.RepairVerdict
+	45, // 58: crown.CrownService.CrownRepairExport:output_type -> crown.RepairExportResponse
+	44, // 59: crown.CrownService.CrownRepairRecordRun:output_type -> crown.RepairRecordRunResponse
+	41, // [41:60] is the sub-list for method output_type
+	22, // [22:41] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
 	22, // [22:22] is the sub-list for extension extendee
 	0,  // [0:22] is the sub-list for field type_name
@@ -3718,7 +3853,7 @@ func file_crown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_crown_proto_rawDesc), len(file_crown_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   53,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

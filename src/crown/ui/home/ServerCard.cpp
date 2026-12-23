@@ -1,6 +1,7 @@
 #include "src/crown/ui/home/ServerCard.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QTimer>
 
 #include "include/database/DatabaseManager.h"
@@ -8,6 +9,8 @@
 #include "include/database/entities/Group.h"
 #include "include/database/entities/Profile.h"
 #include "include/engine/EngineEvents.h"
+#include "include/stats/autoselector/AutoSelectorMonitor.hpp"
+#include "src/crown/autoselector/AutoMemory.h"
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/servers/Countries.h"
 #include "src/crown/servers/CountryFromName.h"
@@ -18,6 +21,9 @@
 
 namespace {
 
+    // How long the card says why «Авто» moved to its server.
+    constexpr qint64 kCrownCardWhyMs = 15 * 60 * 1000;
+
     // The fresh ping of a profile: > 0 ms, or a sentinel (see LatencyFreshness::Shown).
     int crownCardLatency(const Configs::Profile &profile) {
         return Crown::Servers::LatencyFreshness::Shown(profile.latency, profile.latency_at, QDateTime::currentSecsSinceEpoch());
@@ -27,7 +33,7 @@ namespace {
 
 namespace Crown::Ui {
 
-    ServerCard::ServerCard(QWidget *parent) : Card(parent), m_refreshTimer(new QTimer(this)) {
+    ServerCard::ServerCard(QWidget *parent) : Card(parent), m_refreshTimer(new QTimer(this)), m_whyTimer(new QTimer(this)) {
         connect(this, &Card::clicked, this, [this] {
             auto *window = qobject_cast<SimpleWindow *>(this->window());
             if (window == nullptr) return;
@@ -38,17 +44,54 @@ namespace Crown::Ui {
         m_refreshTimer->setInterval(50);
         connect(m_refreshTimer, &QTimer::timeout, this, &ServerCard::refresh);
         const auto later = [this] { m_refreshTimer->start(); };
+        m_whyTimer->setSingleShot(true);
+        connect(m_whyTimer, &QTimer::timeout, this, &ServerCard::refresh);
         auto *model = ConnectionModel::instance();
         connect(model, &ConnectionModel::targetChanged, this, later);
         connect(model, &ConnectionModel::phaseChanged, this, later);
         auto *choice = Servers::ServerChoice::instance();
         connect(choice, &Servers::ServerChoice::changed, this, later);
         connect(choice, &Servers::ServerChoice::runningPickChanged, this, later);
+        // Another reason for the same server is no other pick.
+        if (Stats::autoSelectorMonitor != nullptr) {
+            connect(Stats::autoSelectorMonitor, &Stats::AutoSelectorMonitor::updated, this, [this, later] {
+                if (!AutoSelector::AutoMemory::Running()) return;
+                const auto view = Stats::autoSelectorMonitor->Snapshot();
+                const auto seen = QStringLiteral("%1 %2 %3").arg(view.lastSwitchMs).arg(view.lastSwitchReason, view.pinnedTag);
+                if (seen == m_whySeen) return;
+                m_whySeen = seen;
+                later();
+            }, Qt::QueuedConnection);
+        }
         auto *events = Engine::EngineEvents::instance();
         connect(events, &Engine::EngineEvents::profilesChanged, this, later);
         connect(events, &Engine::EngineEvents::profilesRemoved, this, later);
         connect(events, &Engine::EngineEvents::groupsChanged, this, later);
         refresh();
+    }
+
+    QString ServerCard::why() {
+        m_whyTimer->stop();
+        auto *monitor = Stats::autoSelectorMonitor;
+        if (!AutoSelector::AutoMemory::Running() || monitor == nullptr || !monitor->Active()) return {};
+        const auto view = monitor->Snapshot();
+        const qint64 left = view.lastSwitchMs + kCrownCardWhyMs - QDateTime::currentMSecsSinceEpoch();
+        // With a server chosen by hand the reason is of the one «Авто» would run.
+        if (!view.valid || !view.pinnedTag.isEmpty() || view.lastSwitchMs <= 0 || left <= 0 || left > kCrownCardWhyMs) return {};
+        // selector.Reason (core/crown/selector/io.go).
+        static const QHash<QString, QString> texts = {
+            {QStringLiteral("failover"), tr("the previous server stopped answering")},
+            {QStringLiteral("stalls"), tr("the previous server froze")},
+            {QStringLiteral("better"), tr("the previous server was unstable")},
+            {QStringLiteral("faster"), tr("faster than the previous server")},
+            {QStringLiteral("steadier"), tr("the previous server froze here before")},
+            {QStringLiteral("known"), tr("worked in this network last time")},
+            {QStringLiteral("up"), tr("suits this network better")},
+            {QStringLiteral("failback"), tr("suits this network better")},
+        };
+        const auto text = texts.value(view.lastSwitchReason);
+        if (!text.isEmpty()) m_whyTimer->start(static_cast<int>(left));
+        return text;
     }
 
     void ServerCard::refresh() {
@@ -98,8 +141,9 @@ namespace Crown::Ui {
                     const auto name = choice->displayName(pick);
                     // A stored ping says nothing once none of the servers answers (#192).
                     const int latency = model->autoExhausted() ? 0 : crownCardLatency(*pick);
-                    setContent(icon, label, tr("Auto · %1").arg(name),
-                               latency > 0 ? tr("%1 ms").arg(latency) : tr("The best working server"));
+                    QStringList details{latency > 0 ? tr("%1 ms").arg(latency) : tr("The best working server")};
+                    if (const auto reason = why(); !reason.isEmpty() && !model->autoExhausted()) details << reason;
+                    setContent(icon, label, tr("Auto · %1").arg(name), details.join(QStringLiteral(" · ")));
                     return;
                 }
                 setContent(icon, label, tr("Auto"), tr("The best working server"));
@@ -117,8 +161,10 @@ namespace Crown::Ui {
                     const auto pickedName = Servers::CountryFromName::WithoutLeadingFlag(choice->displayName(pick));
                     // A stored ping says nothing once none of the servers answers (#192).
                     const int latency = model->autoExhausted() ? 0 : crownCardLatency(*pick);
-                    setContent(icon, label, name,
-                               latency > 0 ? QStringLiteral("%1 · %2").arg(pickedName, tr("%1 ms").arg(latency)) : pickedName);
+                    QStringList details{pickedName};
+                    if (latency > 0) details << tr("%1 ms").arg(latency);
+                    if (const auto reason = why(); !reason.isEmpty() && !model->autoExhausted()) details << reason;
+                    setContent(icon, label, name, details.join(QStringLiteral(" · ")));
                     return;
                 }
             }

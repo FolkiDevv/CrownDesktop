@@ -31,6 +31,9 @@ service CrownService {
   // the client can poll it as AutoSelectorMonitor polls QueryAutoSelectors, or follow every change from a thread of its
   // own without a fast poll.
   rpc CrownQueryAutoState(QueryAutoStateRequest) returns (AutoState);
+  // What «Авто» learned (core/crown/selector/experience, ADR 0014), for the client to keep: the core may run as a system
+  // service and writes no file of the user's. The client gives it back with every CrownPrepareStart (auto_memory).
+  rpc CrownQueryAutoMemory(QueryAutoMemoryRequest) returns (AutoMemory);
   // Downloads the check configuration now (core/crown/checkconfig Store.Refresh); the core also does it at its start
   // and every 12 hours. A failed download is the call's error; the configuration in effect stays.
   rpc CrownRefreshCheckConfig(RefreshCheckConfigRequest) returns (RefreshCheckConfigResponse);
@@ -163,6 +166,13 @@ message PrepareStartRequest {
   // The tags of the country auto-selectors in the config: they run on crown-auto-selector and are tuned like the
   // managed ones.
   repeated string country_selector_tags = 14;
+  // «Авто» learns (ADR 0014): the selectors of managed_selector_tags and country_selector_tags remember the server they
+  // last worked with in each network and the servers that froze the traffic there, and a search checks servers unlike the
+  // ones that failed too. Without it they know only the present (ADR 0013).
+  bool auto_learning = 15;
+  // The last AutoMemory.memory the client kept, with auto_learning; empty for none. The
+  // core reads it before it learned anything: later its own is newer. A broken one is ignored: the Start does not fail.
+  bytes auto_memory = 16;
 }
 
 // An own server of the config.
@@ -271,6 +281,19 @@ message AutoState {
   // (#208).
   reserved 18;
   reserved "whitelist_selector";
+}
+
+message QueryAutoMemoryRequest {
+  // The revision the client has kept, 0 for none since the last CrownPrepareStart.
+  int64 known_revision = 1;
+}
+
+message AutoMemory {
+  // Changes when there is something new to keep. 0: nothing since the core process started.
+  int64 revision = 1;
+  // To keep as it is, at most 4 MiB. Empty when revision is known_revision, and when there is nothing to keep: the client
+  // then keeps what it has. It names networks, selectors and servers by hashes only.
+  bytes memory = 2;
 }
 
 message RefreshCheckConfigRequest {}

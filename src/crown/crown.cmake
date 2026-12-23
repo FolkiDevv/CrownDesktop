@@ -209,7 +209,7 @@ set(CROWN_SOURCES_SUBSCRIPTIONS
         src/crown/ui/servers/SubscriptionDialogs.cpp
 )
 
-# ---- #34 Auto selector: no idle restarts of an exhausted pool, no ranking by another network ----
+# ---- #34 Auto selector: no idle restarts of an exhausted pool, no ranking by another network; what «Авто» learned (ADR 0014) ----
 set(CROWN_SOURCES_AUTOSELECTOR
         src/crown/autoselector/ExhaustedPool.h
         src/crown/autoselector/ExhaustedPool.cpp
@@ -217,6 +217,10 @@ set(CROWN_SOURCES_AUTOSELECTOR
         src/crown/autoselector/Country.cpp
         src/crown/autoselector/WarmCutoff.h
         src/crown/autoselector/WarmCutoff.cpp
+        src/crown/autoselector/AutoMemory.h
+        src/crown/autoselector/AutoMemory.cpp
+        src/crown/autoselector/MemoryFile.h
+        src/crown/autoselector/MemoryFile.cpp
         # #32: the managed «Авто» get the core's tuning at each Start
         src/crown/connection/StartPrepare.h
         src/crown/connection/StartPrepare.cpp
@@ -614,6 +618,18 @@ if (CROWN_TESTS)
     set_property(TARGET crown_server_health_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_server_health_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_server_health_test COMMAND crown_server_health_test)
+
+    # The file with what «Авто» learned (ADR 0014): `cmake --build build --target crown_auto_memory_test`.
+    qt_add_executable(crown_auto_memory_test
+            src/crown/autoselector/tests/MemoryFileTest.cpp
+            src/crown/autoselector/MemoryFile.h
+            src/crown/autoselector/MemoryFile.cpp
+    )
+    target_include_directories(crown_auto_memory_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(crown_auto_memory_test PRIVATE Qt6::Core Qt6::Test)
+    set_property(TARGET crown_auto_memory_test PROPERTY AUTOMOC ON)
+    set_target_properties(crown_auto_memory_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+    add_test(NAME crown_auto_memory_test COMMAND crown_auto_memory_test)
 
     qt_add_executable(crown_runner_test src/crown/ui/game/tests/CourseTest.cpp ${CROWN_RUNNER_MODEL})
     target_link_libraries(crown_runner_test PRIVATE Qt6::Core Qt6::Test)

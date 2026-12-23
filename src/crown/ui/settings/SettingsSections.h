@@ -20,6 +20,14 @@ namespace Crown::Ui {
         static void AddRows(SettingsPage *page);
     };
 
+    // ADR 0014: «Авто» учится на опыте (Slot::Auto), AutoSelector::AutoMemory's switch.
+    class AutoSettings : public QObject {
+        Q_OBJECT
+
+    public:
+        static void AddRows(SettingsPage *page);
+    };
+
     // #38: «Перенос на другой компьютер» in «Общие» (Slot::Transfer). The backup is Throne's (.thrbackup, every part)
     // with crown.json in its settings part.
     class TransferSettings : public QObject {
