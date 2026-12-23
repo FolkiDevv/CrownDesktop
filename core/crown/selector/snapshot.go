@@ -17,6 +17,8 @@ type ServerStatus struct {
 	// Latency is the smoothed latency of its good checks, zero when unknown; until its first check in this network,
 	// the one from before.
 	Latency time.Duration
+	// Penalty is what its stalls in this network add to the latency in the order (Experience).
+	Penalty time.Duration
 	UDP     UDP
 	// LastGood and LastBad are the times of its last results in this network, zero for none.
 	LastGood, LastBad time.Time
@@ -40,12 +42,20 @@ type PolicyStatus struct {
 	Answering []int
 }
 
+// State is the state of one server; Untested for an unknown one.
+func (m *Machine) State(server string) ServerState {
+	if s := m.byTag[server]; s != nil {
+		return s.state
+	}
+	return Untested
+}
+
 // Snapshot returns the state of the machine.
 func (m *Machine) Snapshot() Snapshot {
 	snap := Snapshot{Offline: m.down}
 	for _, s := range m.servers {
 		snap.Servers = append(snap.Servers, ServerStatus{
-			Tag: s.tag, State: s.state, Latency: s.latency, UDP: s.udp,
+			Tag: s.tag, State: s.state, Latency: s.latency, Penalty: s.penalty, UDP: s.udp,
 			LastGood: s.lastGood, LastBad: s.lastBad, RetryAt: s.retryAt, Checking: s.probe != nil,
 		})
 	}

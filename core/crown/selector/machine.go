@@ -39,6 +39,14 @@ type Config struct {
 	Policies []PolicyConfig
 	// Latencies are the latencies from before (the last run), to order untested servers.
 	Latencies map[string]time.Duration
+	// Failed are the servers whose last check before the start failed, or gave no latency: the memory does not start with
+	// them.
+	Failed []string
+	// Experience is what is remembered of the servers in this network, and Traits what each of them shares with others,
+	// any words: its protocol, transport, host, address block (policy.unlike). Without an Experience the machine learns
+	// nothing, and the traits do not count: it is «Авто» without the learning.
+	Experience Experience
+	Traits     map[string][]string
 }
 
 // class is how a check competes for the slots in flight.
@@ -57,6 +65,7 @@ type probe struct {
 	class   class
 	timeout time.Duration // the deadline of the check (Machine.deadline)
 	prev    time.Time     // lastProbe of the server before this check, restored when it is cancelled
+	extra   bool          // policy.unlike asked for it: it gives its slot to the checks of the waves
 }
 
 // want is a check a part of the model asks for.
@@ -64,6 +73,7 @@ type want struct {
 	server  *server
 	class   class
 	episode *episode // the wave the check belongs to, if any
+	extra   bool     // policy.unlike
 }
 
 // Machine is the auto-select model of ADR 0013: the health of a set of servers and the policies over it. It has no
@@ -86,20 +96,41 @@ type Machine struct {
 	// the cap held a check back in the last plan.
 	starts []time.Time
 	capped bool
+	// unanswered: nothing answered since the device came to this network.
+	unanswered bool
 	// slowedAt is the last time a server confirmed that the network grew slower (server.slowedAt).
 	slowedAt time.Time
 	out      []Action
+
+	experience Experience
+	// learnedAt and weighedAt are the last learn and weigh; both are zero before the first event. first: the machine is
+	// in the network it started in, and has not lost it since.
+	learnedAt, weighedAt time.Time
+	// arrivedAt is when the device came to this network, or this network came back.
+	arrivedAt time.Time
+	first     bool
+	// departures wait for blame. frozeAt is when the network itself last froze the traffic (stallsToo).
+	departures []departure
+	frozeAt    time.Time
+	// traits is how many different traits the servers have (server.traits).
+	traits int
+	// failedLast are the servers of Config.Failed.
+	failedLast []*server
 }
 
 // New builds a machine in «Старт». Send it an event (Tick) at once: the first actions check the selected servers and
 // their backups. It fails on a config without policies or servers, with an empty tag, or with a policy tag twice.
 func New(cfg Config) (*Machine, error) {
 	m := &Machine{
-		p:        cfg.Params.withDefaults(),
-		byTag:    map[string]*server{},
-		byPolicy: map[string]*policy{},
-		probes:   map[ProbeID]*probe{},
+		unanswered: true,
+		p:          cfg.Params.withDefaults(),
+		byTag:      map[string]*server{},
+		byPolicy:   map[string]*policy{},
+		probes:     map[ProbeID]*probe{},
+
+		experience: cfg.Experience,
 	}
+	traits := map[string]int{}
 	for _, pc := range cfg.Policies {
 		if pc.Tag == "" {
 			return nil, fmt.Errorf("selector: a policy without a tag")
@@ -116,7 +147,19 @@ func New(cfg Config) (*Machine, error) {
 				}
 				s := m.byTag[tag]
 				if s == nil {
-					s = &server{tag: tag, index: len(m.servers), latency: cfg.Latencies[tag]}
+					s = &server{tag: tag, index: len(m.servers), latency: cfg.Latencies[tag], given: cfg.Latencies[tag] > 0}
+					if m.experience != nil {
+						for _, trait := range cfg.Traits[tag] {
+							id, seen := traits[trait]
+							if !seen {
+								id = len(traits)
+								traits[trait] = id
+							}
+							if !slices.Contains(s.traits, id) {
+								s.traits = append(s.traits, id)
+							}
+						}
+					}
 					m.servers = append(m.servers, s)
 					m.byTag[tag] = s
 				}
@@ -146,6 +189,12 @@ func New(cfg Config) (*Machine, error) {
 	if len(m.policies) == 0 {
 		return nil, fmt.Errorf("selector: no policies")
 	}
+	m.traits = len(traits)
+	for _, tag := range cfg.Failed {
+		if s := m.byTag[tag]; s != nil && s.latency == 0 {
+			m.failedLast = append(m.failedLast, s)
+		}
+	}
 	return m, nil
 }
 
@@ -156,6 +205,20 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		m.now = now
 	}
 	m.out = nil
+	switch ev.(type) {
+	case NetworkChanged, Woke, Returned:
+		// The experience is of the new network already, and the time since the last step was in the old one. As the first
+		// event it is the arrival (below).
+	case Placed:
+		if m.learnedAt.IsZero() {
+			m.first = true // nothing answered yet, so it is the arrival too
+		}
+	default:
+		if m.learnedAt.IsZero() {
+			m.arrive(true)
+		}
+		m.learn()
+	}
 	switch e := ev.(type) {
 	case ProbeDone:
 		if pr := m.probes[e.ID]; pr != nil {
@@ -186,6 +249,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			if at.After(s.lastTraffic) {
 				s.lastTraffic = at
 			}
+			m.helps(s, sent, at)
 			lastGood := s.lastGood
 			m.record(s, result{good: true, started: sent})
 			// The result is from when the answer came, not from when the driver reported it (up to a scan later): the
@@ -228,6 +292,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		}
 	case NetworkLost:
 		m.cancelAll()
+		m.forgive()
 		m.down = true
 		for _, p := range m.policies {
 			p.ep = nil
@@ -240,6 +305,8 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 			}
 		}
 	case NetworkBack:
+		m.learnedAt, m.arrivedAt, m.first = m.now, m.now, false // also when a Recheck has ended the loss before
+		m.arrived()
 		if m.down {
 			m.down = false
 			m.upAt = m.now
@@ -247,8 +314,31 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 				p.start()
 			}
 		}
-	case NetworkChanged, Woke:
+	case NetworkChanged, Woke, Returned:
 		m.startOver()
+		m.arrived()
+		m.forgive()
+		m.arrive(false)
+	case Placed:
+		for _, p := range m.policies {
+			p.forget() // the one before
+		}
+		switch {
+		case m.down:
+		case m.unanswered:
+			// Nothing answered here yet: it is as good as an arrival, and what failed may have failed for want of the
+			// address that came.
+			m.startOver()
+			m.arrived()
+			m.arrive(m.first)
+		case m.now.Sub(m.arrivedAt) <= placedWithin:
+			// The servers answer sooner than the driver looks at the name again. The selection is the one the device came
+			// with: it works here, which is not yet a reason to prefer it. Later the checks know better than the memory.
+			// A better name may follow this one (the driver looks for it for as long).
+			m.recall()
+			m.arrivedAt = m.now
+		}
+		m.weighedAt = time.Time{}
 	case Recheck:
 		if m.down || !m.quiet() {
 			m.startOver()
@@ -265,6 +355,18 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 	m.expire()
 	m.settle()
 	return m.out
+}
+
+// arrived: the device came to a network, or its network came back: nothing answered or failed here yet, and what froze
+// did so before.
+func (m *Machine) arrived() {
+	m.unanswered = true
+	for _, p := range m.policies {
+		p.frozen = nil
+	}
+	for _, s := range m.servers {
+		s.failedHere, s.frozeHere = false, false
+	}
 }
 
 // startOver: a new network, every server untested.
@@ -365,10 +467,22 @@ func (m *Machine) record(s *server, r result) {
 		return
 	}
 	if !r.good && !r.started.Before(s.changedAt) {
+		s.failedHere = true
 		s.remember(m.now, m.p.LossWindow)
 	}
-	if from := s.record(&m.p, m.now, r); s.state != from {
+	if r.good {
+		m.unanswered = false
+	}
+	from := s.record(&m.p, m.now, r)
+	if s.state != from {
 		m.changed(s)
+	}
+	// A Recheck forgets the failure of a server, and one answer is then enough for it to work, but not to have recovered.
+	if s.state == Working && (from == Doubtful || from == Recovering || !m.now.Before(s.changedAt.Add(m.p.Settle))) {
+		s.failedHere = false
+	}
+	if !r.good && s.lastBad.Equal(m.now) { // it counted
+		m.acquit(s)
 	}
 	// A server whose traffic went silent before it failed is checked now, as a ConnStalled after the failure would have
 	// it: traffic that answered until the hang put its watch off, so the silence was reported first (#222).
@@ -578,7 +692,7 @@ func (m *Machine) settle() {
 				changed = true
 			}
 		}
-		if !changed {
+		if !changed && !m.remind() {
 			break
 		}
 	}
@@ -596,6 +710,8 @@ func (m *Machine) settle() {
 		}
 		p.watchTiers()
 	}
+	m.blame()
+	m.weigh()
 	m.plan()
 }
 
@@ -645,15 +761,19 @@ func (m *Machine) plan() {
 				m.capped = true
 				continue
 			}
-			if !m.slot(w.class) && !(w.class == urgent && m.yield()) {
+			if !m.slot(w.class) && !(w.class == urgent && !w.extra && m.yield()) {
 				continue
 			}
-			m.start(w.server, w.class)
+			m.start(w.server, w.class, w.extra)
+		} else if w.class == urgent && !w.extra {
+			w.server.probe.extra = false // a wave wants it now
 		}
 		// A check from before the episode says nothing about it: the server stays to be tried.
 		if ep := w.episode; ep != nil && !w.server.probe.started.Before(ep.at) {
 			ep.tried[w.server] = w.server.probe
-			if !slices.Contains(waved, ep) {
+			if w.extra {
+				ep.extras = append(ep.extras, w.server)
+			} else if !slices.Contains(waved, ep) {
 				waved = append(waved, ep)
 			}
 		}
@@ -662,6 +782,7 @@ func (m *Machine) plan() {
 	for _, ep := range waved {
 		ep.waves++
 		ep.waveAt = m.now
+		ep.extras = nil
 	}
 	m.planUDP()
 }
@@ -683,15 +804,30 @@ func (m *Machine) slot(c class) bool {
 	return n < m.p.BackgroundInFlight
 }
 
-// yield cancels the oldest background check to free a slot for an urgent one. It reports false when there is none.
+// yield cancels the oldest background check, or else the last extra one, the furthest from its answer, to free a slot for
+// an urgent one. It reports false when there is none.
 func (m *Machine) yield() bool {
+	var extra *probe
 	for _, pr := range m.sortedProbes() {
 		if pr.class == background {
 			m.cancel(pr)
 			return true
 		}
+		if pr.extra {
+			extra = pr
+		}
 	}
-	return false
+	if extra == nil {
+		return false
+	}
+	m.cancel(extra)
+	// Not tried after all: the wave of its rank checks it.
+	for _, p := range m.policies {
+		if p.ep != nil && p.ep.tried[extra.server] == extra {
+			delete(p.ep.tried, extra.server)
+		}
+	}
+	return true
 }
 
 // backgroundDue is when s is due for a background check: a failed server at the end of its pause, a recovering one
@@ -724,11 +860,13 @@ func (m *Machine) selectedByAny(s *server) bool {
 	return false
 }
 
-func (m *Machine) start(s *server, c class) {
+func (m *Machine) start(s *server, c class, extra bool) {
 	m.lastID++
-	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, timeout: m.deadline(s, c), prev: s.lastProbe}
+	pr := &probe{id: m.lastID, server: s, started: m.now, class: c, timeout: m.deadline(s, c), prev: s.lastProbe, extra: extra}
 	m.trimStarts()
-	m.starts = append(m.starts, m.now)
+	if !extra { // the cap is for the rounds, which have none
+		m.starts = append(m.starts, m.now)
+	}
 	m.probes[pr.id] = pr
 	s.probe = pr
 	s.lastProbe = m.now

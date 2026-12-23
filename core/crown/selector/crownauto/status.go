@@ -55,7 +55,7 @@ func (r *runner) status(o *Outbound) group.AutoSelectorStatus {
 		FailbackDelay:    r.machineParams().Settle,
 		MembersTotal:     len(o.options.Outbounds),
 		LastSwitchAt:     o.lastSwitchAt,
-		LastSwitchReason: o.lastSwitchReason,
+		LastSwitchReason: r.whyLocked(o),
 		NextRoundAt:      r.nextAt,
 	}
 	if status.Strategy == "" {
@@ -95,12 +95,12 @@ func (r *runner) status(o *Outbound) group.AutoSelectorStatus {
 			members = append(members, member{tag, server})
 		}
 	}
-	// The rank is the order of the policy: the tier, then the health, then the latency.
+	// The rank is the order of the policy: the tier, then the health, then the latency with what the record is worth.
 	slices.SortStableFunc(members, func(a, b member) int {
 		return cmp.Or(
 			cmp.Compare(o.priority[a.tag], o.priority[b.tag]),
 			cmp.Compare(healthRank(a.server.State), healthRank(b.server.State)),
-			cmp.Compare(latencyKey(a.server.Latency), latencyKey(b.server.Latency)),
+			cmp.Compare(scoreKey(a.server), scoreKey(b.server)),
 		)
 	})
 	for rank, m := range members {
@@ -187,9 +187,9 @@ func healthRank(state selector.ServerState) int {
 	}
 }
 
-func latencyKey(latency time.Duration) time.Duration {
-	if latency <= 0 {
+func scoreKey(server selector.ServerStatus) time.Duration {
+	if server.Latency <= 0 {
 		return 1<<63 - 1
 	}
-	return latency
+	return server.Latency + server.Penalty
 }
