@@ -56,6 +56,11 @@ type Outbound struct {
 	pinned           string
 	lastSwitchAt     time.Time
 	lastSwitchReason string
+	left             string // the server that move left
+	unexplained      bool   // the memory does not know the selection under this name of the network (explainLocked)
+	// unproven: the selection is what the memory gave, and has not answered yet. It is not stored as the last selection
+	// until it does: that one is for the runs without the memory too.
+	unproven bool
 
 	closeOnce sync.Once
 }
@@ -148,6 +153,16 @@ func (o *Outbound) cachedSelection() string {
 		return cacheFile.LoadSelected(o.Tag())
 	}
 	return ""
+}
+
+// switched notes when the selection moved and why. A search may move it twice, off a server that froze and then up a tier
+// from the first one that answered: where the client tells the user why (learns), the cause is that of the first move.
+func (o *Outbound) switched(now time.Time, a selector.Select, learns bool) {
+	reason := a.Reason
+	if learns && a.Cause != "" {
+		reason = a.Cause
+	}
+	o.lastSwitchAt, o.lastSwitchReason, o.left, o.unexplained = now, string(reason), a.From, false
 }
 
 func (o *Outbound) storeSelected(server string) {
@@ -373,6 +388,9 @@ func (o *Outbound) SelectOutbound(tag string) bool {
 	}
 	o.runner.access.Lock()
 	o.pinned = tag
+	if o.runner.view != nil {
+		o.runner.view.Hold(o.Tag(), tag != "")
+	}
 	o.runner.access.Unlock()
 	return true
 }

@@ -28,6 +28,22 @@ type NetworkSource interface {
 	Subscribe(f func(NetworkEvent)) (unsubscribe func())
 }
 
+// PlacedSource is a NetworkSource that can tell a network again after a restart. The selectors that learn remember by
+// its Place; without it they remember nothing.
+type PlacedSource interface {
+	// Place is a name of the network the device is in now, "" for none, and the source's handle of the network
+	// (NetworkTracker): while the handle stays, a name may still change, as the addresses of a new network come up one
+	// by one.
+	Place() (name string, network uint64)
+}
+
+func placeOf(source NetworkSource) (name string, network uint64) {
+	if placed, ok := source.(PlacedSource); ok {
+		return placed.Place()
+	}
+	return "", 0
+}
+
 var (
 	networkAccess sync.Mutex
 	networkSource NetworkSource

@@ -16,6 +16,9 @@ type stallHistory struct {
 func (h *stallHistory) repeated(now, since time.Time) bool {
 	const window = 60 * time.Second
 	const fullWait = 5 * time.Second
+	// The driver keeps its reports five seconds apart by its own clock, read a moment before this one. A report dropped
+	// for a millisecond may have been the last: a connection is reported once, and an application may open no other.
+	const slack = 100 * time.Millisecond
 	if !now.After(since) || since.Before(h.avoidAt) {
 		return false // zero-length wait, or stale wait from before the last eviction
 	}
@@ -35,7 +38,7 @@ func (h *stallHistory) repeated(now, since time.Time) bool {
 			}
 			return repeated
 		}
-		if since.Before(h.last) && now.Sub(h.last) < fullWait {
+		if since.Before(h.last) && now.Sub(h.last) < fullWait-slack {
 			return false // out-of-order or overlapping requests within one stall interval
 		}
 	}
@@ -78,7 +81,9 @@ func (m *Machine) trafficStalled(s *server, since time.Time, udp bool) {
 		}
 		return
 	}
+	m.stallsToo(s)
 	if s.tcpStalls.repeated(m.now, since) {
+		s.frozeHere = true
 		freshWindow := max(2*m.p.WatchInterval, m.p.WatchInterval+m.p.ProbeTimeout)
 		for _, p := range m.policies {
 			if _, member := p.tierOf[s]; !member {
@@ -96,9 +101,32 @@ func (m *Machine) trafficStalled(s *server, since time.Time, udp bool) {
 			// Connections left on an abandoned server that stalls repeatedly while
 			// the selected server is healthy must close so apps reconnect on the
 			// working server instead of hanging for minutes.
-			if p.selected.state == Working && (!p.selected.lastGood.Before(since) || !m.now.After(p.selected.lastGood.Add(freshWindow))) {
+			switch sel := p.selected; {
+			case sel.state != Working:
+			case !sel.lastGood.Before(since) || !m.now.After(sel.lastGood.Add(freshWindow)):
 				m.emit(CloseConns{Policy: p.tag, Server: s.tag, TCPOnly: true})
+			default:
+				// It took the selection a moment ago and is checked soon: they wait for its answer (flushFrozen).
+				if p.frozen == nil {
+					p.frozen = map[*server]time.Time{}
+				}
+				p.frozen[s] = m.now
 			}
+		}
+	}
+}
+
+// flushFrozen closes the TCP connections left on the servers whose traffic froze (trafficStalled) once the selected
+// server has answered since: until then the network may be at fault. A server selected again keeps them.
+func (p *policy) flushFrozen() {
+	if len(p.frozen) == 0 {
+		return
+	}
+	delete(p.frozen, p.selected)
+	for _, s := range p.members {
+		if at, waits := p.frozen[s]; waits && p.selected.lastGood.After(at) {
+			delete(p.frozen, s)
+			p.m.emit(CloseConns{Policy: p.tag, Server: s.tag, TCPOnly: true})
 		}
 	}
 }

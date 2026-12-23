@@ -44,6 +44,10 @@ type Network struct {
 	Index int
 	// Since is when this process first saw the network: when its Handle was issued.
 	Since time.Time
+	// Place names the network the same way in every process, unlike Handle: a hash of its gateway and prefix, or of the
+	// interface for a mobile or an on-link one, whose addresses change with every connection. Two networks with the same
+	// private addresses share a Place: it is good for a guess, not for a decision.
+	Place string
 }
 
 // Event is a change of the default network; Network is zero when there is none left.

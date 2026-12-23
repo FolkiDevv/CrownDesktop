@@ -60,6 +60,8 @@ type server struct {
 	// (measured) it is the one from before, which only orders the servers.
 	latency  time.Duration
 	measured bool
+	// given: Config.Latencies has it, so it was measured just before the start.
+	given bool
 	// took is how long its good checks take in this network, smoothed; zero before the first one. It sets the
 	// deadline of its checks (Machine.deadline).
 	took time.Duration
@@ -94,6 +96,9 @@ type server struct {
 	missedAt, proofAt time.Time
 	// streak is the good results in a row.
 	streak int
+	// failedHere: it failed since the device came to this network and has not recovered. A Recheck keeps it
+	// (Machine.recall), and frozeHere: its traffic stalled again and again since then.
+	failedHere, frozeHere bool
 	// pause is the pause before the next check of a failed server; retryAt is when it is due.
 	pause   time.Duration
 	retryAt time.Time
@@ -120,6 +125,11 @@ type server struct {
 	// within Params.LossWindow of it.
 	before   *failure
 	beforeAt time.Time
+	// penalty is what its stalls in this network are worth, and stallsHere: it stalled here lately (Machine.weigh).
+	// traits are numbers for Config.Traits.
+	penalty    time.Duration
+	stallsHere bool
+	traits     []int
 }
 
 // failure is the part of the health a bad result changes.
@@ -295,8 +305,7 @@ func smooth(avg, d time.Duration) time.Duration {
 
 // reset forgets this network: a change of the physical network, or a wake from sleep.
 func (s *server) reset(now time.Time) {
-	latency, tag, index := s.latency, s.tag, s.index
-	*s = server{tag: tag, index: index, latency: latency, changedAt: now}
+	*s = server{tag: s.tag, index: s.index, failedHere: s.failedHere, frozeHere: s.frozeHere, latency: s.latency, given: s.given, penalty: s.penalty, stallsHere: s.stallsHere, traits: s.traits, changedAt: now}
 }
 
 // steady reports whether s works, with p.RecoverChecks good results in a row and no bad one for p.Settle.

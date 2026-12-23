@@ -2,6 +2,9 @@ package netwatch
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net/netip"
 	"slices"
 	"time"
@@ -125,6 +128,21 @@ func (prev *family) continues(next *family) bool {
 	return len(prev.gateways) == 0 || slices.Equal(prev.gateways, next.gateways)
 }
 
+// place is Network.Place of the network id on ifc. IPv6 counts only without IPv4: its prefix may come later than the
+// IPv4 address, and a provider may change it.
+func (id identity) place(ifc Interface) string {
+	f := id.v4
+	if f == nil || len(f.gateways) == 0 {
+		f = id.v6
+	}
+	text := "interface " + ifc.Name
+	if !ifc.Cellular && f != nil && slices.ContainsFunc(f.gateways, func(g netip.Addr) bool { return !g.IsUnspecified() }) {
+		text = fmt.Sprint("network ", f.gateways, f.prefixes)
+	}
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:10])
+}
+
 // network is one physical network the tracker has given a Handle.
 type network struct {
 	Network
@@ -160,12 +178,13 @@ func (t *tracker) apply(s Snapshot, now time.Time) (changed bool) {
 		if known != nil && known.id.continues(id) {
 			known.id = id
 			known.Name = ifc.Name
+			known.Place = id.place(ifc)
 			known.cellular = ifc.Cellular
 			continue
 		}
 		t.last++
 		t.networks[ifc.Index] = &network{
-			Network:  Network{Handle: t.last, Name: ifc.Name, Index: ifc.Index, Since: now},
+			Network:  Network{Handle: t.last, Name: ifc.Name, Index: ifc.Index, Since: now, Place: id.place(ifc)},
 			id:       id,
 			cellular: ifc.Cellular,
 		}
