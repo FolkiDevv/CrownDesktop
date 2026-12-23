@@ -203,12 +203,14 @@ func TestCausesWhileOff(t *testing.T) {
 		sc, cancel := newScheduled(t, sent)
 		defer cancel()
 		setDevice(sc.s.t, foreignURL)
-		sc.s.endFarewell() // the farewell this started is over
-		drainKicks(sc.s)
+		synctest.Wait() // the farewell this started makes its attempt
+		sc.s.endFarewell()
+		before := len(sc.moments())
 		sc.s.Trigger(context.Background(), ReasonSubscription)
+		synctest.Wait() // the queue's cause is dropped while another one waits
 		sc.s.onQueued(QueueTrigger)
 		synctest.Wait()
-		if got := len(sc.moments()); got != 0 {
+		if got := len(sc.moments()); got != before {
 			t.Fatalf("%d attempts", got)
 		}
 	})
