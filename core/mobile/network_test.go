@@ -92,24 +92,24 @@ func TestDefaultNetworkEventsInOrder(t *testing.T) {
 	n, installs := testNetwork()
 	const h1, h2 = 101, 202
 	events, unsubscribe := subscribe(n)
-	n.set(0)
+	n.set(0, "")
 	if got := installs(); len(got) != 1 || got[0] != crownauto.NetworkSource(n) {
 		t.Fatalf("installs %v", got)
 	}
 	if n.Available() {
 		t.Fatal("available without a network")
 	}
-	n.set(h1)
+	n.set(h1, "")
 	if !n.Available() {
 		t.Fatal("not available with a network")
 	}
-	n.set(0)
+	n.set(0, "")
 	if n.Available() {
 		t.Fatal("available after the loss")
 	}
-	n.set(h1)
-	n.set(h1)
-	n.set(h2)
+	n.set(h1, "")
+	n.set(h1, "")
+	n.set(h2, "")
 	expect(t, events, crownauto.NetworkChanged, crownauto.NetworkLost, crownauto.NetworkBack, crownauto.NetworkChanged)
 	expectNothing(t, n, events)
 	if got := installs(); len(got) != 1 {
@@ -117,12 +117,12 @@ func TestDefaultNetworkEventsInOrder(t *testing.T) {
 	}
 
 	unsubscribe()
-	n.set(0)
-	n.set(h2)
+	n.set(0, "")
+	n.set(h2, "")
 	drain(t, n)
 	other, unsubscribeOther := subscribe(n)
 	defer unsubscribeOther()
-	n.set(h1)
+	n.set(h1, "")
 	expect(t, other, crownauto.NetworkChanged)
 	select {
 	case got := <-events:
@@ -135,14 +135,38 @@ func TestDefaultNetworkLostThenOtherIsChanged(t *testing.T) {
 	n, _ := testNetwork()
 	events, unsubscribe := subscribe(n)
 	defer unsubscribe()
-	n.set(1)
-	n.set(0)
-	n.set(2)
-	n.set(0)
-	n.set(2)
-	n.set(1)
+	n.set(1, "")
+	n.set(0, "")
+	n.set(2, "")
+	n.set(0, "")
+	n.set(2, "")
+	n.set(1, "")
 	expect(t, events, crownauto.NetworkChanged, crownauto.NetworkLost, crownauto.NetworkChanged,
 		crownauto.NetworkLost, crownauto.NetworkBack, crownauto.NetworkChanged)
+}
+
+// The name of a network may come after the network: it reaches the selectors without a word of another network.
+func TestPlaceComesLater(t *testing.T) {
+	n, _ := testNetwork()
+	events, unsubscribe := subscribe(n)
+	defer unsubscribe()
+	expectPlace := func(want string, of uint64) {
+		t.Helper()
+		if place, network := n.Place(); place != want || network != of {
+			t.Fatalf("place %q of %d, want %q of %d", place, network, want, of)
+		}
+	}
+	expectPlace("", 0)
+	n.set(1, "")
+	expectPlace("", 1)
+	n.set(1, "home")
+	expectPlace("home", 1)
+	n.set(2, "work")
+	expectPlace("work", 2)
+	n.set(0, "work")
+	expectPlace("", 0)
+	expect(t, events, crownauto.NetworkChanged, crownauto.NetworkChanged, crownauto.NetworkLost)
+	expectNothing(t, n, events)
 }
 
 func TestDeviceWoke(t *testing.T) {
@@ -155,10 +179,10 @@ func TestDeviceWoke(t *testing.T) {
 	}
 	expectNothing(t, n, events)
 
-	n.set(0)
+	n.set(0, "")
 	n.woke()
 	expect(t, events, crownauto.NetworkWoke, crownauto.NetworkLost)
-	n.set(7)
+	n.set(7, "")
 	n.woke()
 	expect(t, events, crownauto.NetworkChanged, crownauto.NetworkWoke)
 	expectNothing(t, n, events)
@@ -170,8 +194,8 @@ func TestEveryEventToEverySubscriber(t *testing.T) {
 	defer unsubscribeA()
 	b, unsubscribeB := subscribe(n)
 	defer unsubscribeB()
-	n.set(1)
-	n.set(0)
+	n.set(1, "")
+	n.set(0, "")
 	expect(t, a, crownauto.NetworkChanged, crownauto.NetworkLost)
 	expect(t, b, crownauto.NetworkChanged, crownauto.NetworkLost)
 }
@@ -190,12 +214,12 @@ func TestSetDefaultNetworkNeverBlocks(t *testing.T) {
 	})
 	events, unsubscribeEvents := subscribe(n)
 	defer unsubscribeEvents()
-	n.set(1)
+	n.set(1, "")
 	<-entered
 	done := make(chan struct{})
 	go func() {
 		for i := range 100 {
-			n.set(int64(i % 3))
+			n.set(int64(i%3), "")
 			n.woke()
 		}
 		close(done)
@@ -227,8 +251,8 @@ func TestUnsubscribeWaitsForTheCall(t *testing.T) {
 			<-release
 		}
 	})
-	n.set(1)
-	n.set(0)
+	n.set(1, "")
+	n.set(0, "")
 	<-entered
 	unsubscribed := make(chan struct{})
 	go func() {
@@ -264,10 +288,13 @@ func TestSetDefaultNetworkInstallsTheSource(t *testing.T) {
 	if len(installs()) != 0 {
 		t.Fatal("DeviceWoke installed the source")
 	}
-	SetDefaultNetwork(5)
+	SetDefaultNetwork(5, "home")
 	DeviceWoke()
 	if len(installs()) != 1 || !n.Available() {
 		t.Fatalf("installs %d, available %t", len(installs()), n.Available())
+	}
+	if place, network := installs()[0].(crownauto.PlacedSource).Place(); place != "home" || network != 5 {
+		t.Fatalf("place %q of %d", place, network)
 	}
 	expect(t, events, crownauto.NetworkChanged, crownauto.NetworkWoke)
 }

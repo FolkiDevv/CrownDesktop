@@ -47,8 +47,12 @@ type StartOptions struct {
 	XrayLazyStart           bool
 	XrayIdleSeconds         int32
 	XrayFullIdleSeconds     int32
+	// AutoMemory is what QueryAutoMemory gave the app to keep, empty for nothing. Read only with LearnAutoSelector.
+	AutoMemory []byte
 	// Unexported so gomobile skips the slice; filled through AddXrayFullConfig.
 	xrayFullConfigs []string
+	// The crown-auto-selectors that learn: tag -> name in the memory; filled through LearnAutoSelector.
+	learning map[string]string
 }
 
 func (o *StartOptions) AddXrayFullConfig(config string) {
@@ -152,6 +156,7 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 		return nil, err
 	}
 	probe.CollectXrayProbeRoutes(&boxOptions, options.XrayConfig, options.xrayFullConfigs).Register(ctx)
+	learnAuto(&boxOptions, options)
 	ctx, cancel := context.WithCancel(ctx)
 	urlTestHistory := urltest.NewHistoryStorage()
 	ctx = service.ContextWithPtr(ctx, urlTestHistory)
