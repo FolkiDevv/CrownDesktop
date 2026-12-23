@@ -17,6 +17,7 @@ namespace Crown::Ui {
         enum class Slot {
             Repair,            // #88, at the top of Support: «Что-то не работает?»
             ConnectionMethod,  // #38, «Подключение»: the method and the switches (the traffic mode is in «Маршрутизация», #164)
+            Auto,              // ADR 0014, after the method: «Авто» учится на опыте
             Startup,
             Subscriptions,
             Transfer,          // #38, «Общие» after the theme: «Перенос на другой компьютер»
@@ -42,6 +43,7 @@ namespace Crown::Ui {
 
         QWidget *m_repairSlot;
         SettingsSection *m_connection;
+        SettingsSection *m_auto;
         SettingsSection *m_startup;
         SettingsSection *m_subscriptions;
         SettingsSection *m_general;

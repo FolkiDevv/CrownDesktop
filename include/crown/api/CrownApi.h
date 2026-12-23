@@ -42,6 +42,10 @@ namespace Crown::API {
     crown::AutoState QueryAutoState(::API::Client *client, bool *rpcOK, qint64 knownRevision = 0, int waitMs = 0,
                                     QString *coreError = nullptr);
 
+    // What «Авто» learned (ADR 0014), for the client to keep; memory is empty while the core knows nothing or nothing
+    // changed since knownRevision. Only for a core whose last Start had auto_learning.
+    crown::AutoMemory QueryAutoMemory(::API::Client *client, bool *rpcOK, qint64 knownRevision, QString *coreError = nullptr);
+
     // Downloads the check configuration now and returns the version in effect after it; a failed download is an
     // error, and the configuration in effect stays.
     int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError = nullptr);

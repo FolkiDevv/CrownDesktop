@@ -23,6 +23,7 @@
 #include "include/ui/widget/TrayIcon.hpp"
 #include "src/crown/CheckConfig.h"
 #include "src/crown/routing/RoutingSettings.h"
+#include "src/crown/autoselector/AutoMemory.h"
 #include "src/crown/autoselector/Country.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/repair/ClientRepairFixes.h"
@@ -119,6 +120,8 @@ namespace Crown::Ui {
         Crown::Telemetry::TelemetryClient::instance()->install(s.simple);
         // #33: «Авто» through the core: the mode and the session go to the core, its state is polled.
         Crown::AutoMode::instance();
+        // ADR 0014: what «Авто» learned is kept on disk while a connection runs.
+        Crown::AutoSelector::AutoMemory::instance();
     }
 
     void ApplyTrays() {
