@@ -51,8 +51,8 @@ func TestIdentify(t *testing.T) {
 		{Type: "socks", Tag: "xray", Options: socks},
 		hidden, loop,
 	}}
-	a, b, hy := identify(options, "a"), identify(options, "b"), identify(options, "hy")
-	if a.name == "" || a.name != identify(options, "renamed").name {
+	a, b, hy := identify(options, "a", nil), identify(options, "b", nil), identify(options, "hy", nil)
+	if a.name == "" || a.name != identify(options, "renamed", nil).name {
 		t.Error("the key changes with the name or the user of the server")
 	}
 	if a.name == b.name || a.name == hy.name {
@@ -67,15 +67,15 @@ func TestIdentify(t *testing.T) {
 		t.Errorf("hysteria2: %v", hy.traits)
 	}
 	// The provider sees the first hop only.
-	if s := identify(options, "behind"); s.name == "" || s.name == hy.name || !slices.Equal(s.traits, hy.traits) {
+	if s := identify(options, "behind", nil); s.name == "" || s.name == hy.name || !slices.Equal(s.traits, hy.traits) {
 		t.Errorf("a server behind another: %+v", s)
 	}
 	for _, tag := range []string{"xray", "loop", "none"} {
-		if s := identify(options, tag); s.name != "" {
+		if s := identify(options, tag, nil); s.name != "" {
 			t.Errorf("%s can be told again: %+v", tag, s)
 		}
 	}
-	for _, s := range []identity{a, b, hy, identify(options, "behind")} {
+	for _, s := range []identity{a, b, hy, identify(options, "behind", nil)} {
 		if text := s.name + strings.Join(s.traits, " "); strings.Contains(text, secret) {
 			t.Errorf("a secret in %q", text)
 		}
@@ -100,20 +100,20 @@ func TestIdentifyBehindOneAddress(t *testing.T) {
 	}}
 	names := map[string]string{}
 	for _, tag := range []string{"de", "jp", "grpc de", "grpc jp"} {
-		name := identify(options, tag).name
+		name := identify(options, tag, nil).name
 		if other, taken := names[name]; taken || name == "" {
 			t.Errorf("%q and %q have one name %q", tag, other, name)
 		}
 		names[name] = tag
 	}
-	if identify(options, "again").name != identify(options, "de").name {
+	if identify(options, "again", nil).name != identify(options, "de", nil).name {
 		t.Error("one server has two names")
 	}
 	var transport option.V2RayTransportOptions
 	if err := json.Unmarshal([]byte(`{"type":"ws","path":"/de","headers":{"Authorization":"Bearer secret","Host":"de.example"}}`), &transport); err != nil {
 		t.Fatal(err)
 	}
-	name := identify(&option.Options{Outbounds: []option.Outbound{behind("de", transport)}}, "de").name
+	name := identify(&option.Options{Outbounds: []option.Outbound{behind("de", transport)}}, "de", nil).name
 	if strings.Contains(name, "secret") || !strings.Contains(name, "de.example") {
 		t.Errorf("the headers in %q", name)
 	}

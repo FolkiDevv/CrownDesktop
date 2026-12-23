@@ -25,9 +25,11 @@ type identity struct {
 // Learn makes the crown-auto-selectors of options with the tags of names learn (ADR 0014): they come back to a network
 // with what memory has of it and add to it, and a search checks servers unlike the ones that failed too. Without it they
 // know only the present. The values of names tell the selectors apart in the memory: a tag does not, the client gives
-// the same one to whatever selector it runs.
-func Learn(options *option.Options, names map[string]string, memory *experience.Memory) {
+// the same one to whatever selector it runs. xrayConfigs are the configs of the Xray instances that run beside the box:
+// with them a server Xray connects to is told again too, without them it is only a loopback port that changes.
+func Learn(options *option.Options, names map[string]string, memory *experience.Memory, xrayConfigs ...string) {
 	servers := map[string]identity{}
+	bridges := readXrayBridges(xrayConfigs)
 	var own []*Options
 	for i := range options.Outbounds {
 		o, ok := options.Outbounds[i].Options.(*Options)
@@ -39,7 +41,7 @@ func Learn(options *option.Options, names map[string]string, memory *experience.
 		own = append(own, o)
 		for _, tag := range o.Outbounds {
 			if _, known := servers[tag]; !known {
-				servers[tag] = identify(options, tag)
+				servers[tag] = identify(options, tag, bridges)
 			}
 		}
 	}
@@ -62,9 +64,8 @@ func Learn(options *option.Options, names map[string]string, memory *experience.
 // maxHops is the longest chain of detours identify follows.
 const maxHops = 8
 
-// identify is the identity of the server tag. One behind a local helper (Xray on a loopback port that changes) has no
-// name.
-func identify(options *option.Options, tag string) identity {
+// identify is the identity of the server tag. One behind a local helper that is not in bridges has no name.
+func identify(options *option.Options, tag string, bridges xrayBridges) identity {
 	var hops []string
 	var traits []string
 	for range maxHops {
@@ -74,12 +75,20 @@ func identify(options *option.Options, tag string) identity {
 		}
 		h := hopOf(kind, opts)
 		if h.local() {
-			return identity{traits: []string{"local"}}
+			behind := bridges[h.endpoint()]
+			if len(behind) == 0 {
+				return identity{traits: []string{"local"}}
+			}
+			// Xray connects to the server by itself, so nothing of sing-box comes after it.
+			for _, b := range behind {
+				hops = append(hops, b.name())
+			}
+			return identity{name: strings.Join(hops, " "), traits: behind[len(behind)-1].traits()}
 		}
 		if h.host == "" {
 			return identity{traits: h.traits()}
 		}
-		hops = append(hops, fmt.Sprintf("%q", []string{h.kind, h.host, fmt.Sprint(h.port), h.security, h.transport, h.sni, h.route}))
+		hops = append(hops, h.name())
 		traits = h.traits()
 		tag = ""
 		if dialer, ok := opts.(option.DialerOptionsWrapper); ok {
@@ -165,9 +174,19 @@ func hopOf(kind string, opts any) hop {
 	return h
 }
 
+func (h hop) name() string {
+	return fmt.Sprintf("%q", []string{h.kind, h.host, fmt.Sprint(h.port), h.security, h.transport, h.sni, h.route})
+}
+
 func (h hop) local() bool {
 	addr, err := netip.ParseAddr(h.host)
 	return h.host == "localhost" || (err == nil && addr.Unmap().IsLoopback())
+}
+
+// endpoint is where h is, the zero one when it has a domain.
+func (h hop) endpoint() netip.AddrPort {
+	addr, _ := netip.ParseAddr(h.host)
+	return netip.AddrPortFrom(addr.Unmap(), h.port)
 }
 
 func (h hop) traits() []string {

@@ -13,8 +13,12 @@ import (
 // none. The first call installs the source (crownauto.SetNetworkSource) for the crown-auto-selectors that start from
 // then on; before it they fall back to InterfaceUpdated. It returns at once: events reach the subscribers in order on a
 // goroutine of the source, never on the caller's thread. Not tied to an instance, so it holds across restarts.
-func SetDefaultNetwork(handle int64) {
-	defaultNetwork.set(handle)
+//
+// place is what the network is told by after a restart, for what «Авто» remembers (crownauto.PlacedSource, ADR 0014):
+// the same text whenever the device is back in it, "" when nothing tells it. The memory keeps only a hash of it. The
+// same handle with another place is no event: a network often gets the address it is told by a moment after it came.
+func SetDefaultNetwork(handle int64, place string) {
+	defaultNetwork.set(handle, place)
 }
 
 // DeviceWoke tells the crown-auto-selectors that the device woke from sleep: crownauto.NetworkWoke, then NetworkLost
@@ -33,6 +37,7 @@ type androidNetwork struct {
 	access      sync.Mutex
 	installed   bool
 	handle      int64
+	place       string
 	tracker     crownauto.NetworkTracker
 	subscribers []*networkSubscriber
 	queue       []crownauto.NetworkEvent
@@ -43,7 +48,7 @@ func newAndroidNetwork(install func(crownauto.NetworkSource)) *androidNetwork {
 	return &androidNetwork{install: install}
 }
 
-func (n *androidNetwork) set(handle int64) {
+func (n *androidNetwork) set(handle int64, place string) {
 	n.access.Lock()
 	defer n.access.Unlock()
 	if !n.installed {
@@ -51,7 +56,10 @@ func (n *androidNetwork) set(handle int64) {
 		n.install(n)
 	}
 	previous := n.handle
-	n.handle = handle
+	n.handle, n.place = handle, place
+	if handle == 0 {
+		n.place = ""
+	}
 	if event, ok := n.tracker.Next(uint64(previous), uint64(handle)); ok {
 		n.enqueueLocked(event)
 	}
@@ -73,6 +81,13 @@ func (n *androidNetwork) Available() bool {
 	n.access.Lock()
 	defer n.access.Unlock()
 	return n.handle != 0
+}
+
+// Place names the network for what «Авто» remembers (crownauto.PlacedSource).
+func (n *androidNetwork) Place() (string, uint64) {
+	n.access.Lock()
+	defer n.access.Unlock()
+	return n.place, uint64(n.handle)
 }
 
 // Subscribe calls f with every event dequeued from now on until unsubscribe, which waits for a call of f in progress:
