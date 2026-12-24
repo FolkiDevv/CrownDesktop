@@ -731,6 +731,15 @@ func (m *Machine) plan() {
 		switch {
 		case s.stalled:
 			wants = append(wants, want{server: s, class: urgent})
+			// Nobody seeks a server when the memory has moved the selection (ReasonKnown), so no wave brings the proof. A check
+			// later than the one of s would be none.
+			if s.state == Down && s.proofAt.IsZero() && s.probe == nil {
+				for _, p := range m.policies {
+					if x := p.witness(s); x != nil {
+						wants = append(wants, want{server: x, class: urgent})
+					}
+				}
+			}
 		case (s.state == Untested || s.state == Doubtful) && m.selectedByAny(s):
 			wants = append(wants, want{server: s, class: urgent})
 		}
