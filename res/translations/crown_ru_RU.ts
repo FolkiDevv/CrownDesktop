@@ -925,8 +925,24 @@
         <translation>Использовать системный прокси</translation>
     </message>
     <message>
-        <source>The permission was given, but the VPN core still did not get administrator rights. The log shows why.</source>
-        <translation>Разрешение выдано, но ядро VPN всё равно не получило права администратора. Причина — в журнале.</translation>
+        <source>Crown has the permission, but the VPN core started without administrator rights. Set the TUN service up again: Windows will ask to confirm.</source>
+        <translation>Разрешение у Crown есть, но ядро VPN запустилось без прав администратора. Настройте службу TUN заново: Windows попросит подтвердить.</translation>
+    </message>
+    <message>
+        <source>The TUN service did not start</source>
+        <translation>Служба TUN не запустилась</translation>
+    </message>
+    <message>
+        <source>Set up again</source>
+        <translation>Настроить заново</translation>
+    </message>
+    <message>
+        <source>Starting the TUN service…</source>
+        <translation>Запускаем службу TUN…</translation>
+    </message>
+    <message>
+        <source>The TUN service works</source>
+        <translation>Служба TUN работает</translation>
     </message>
     <message>
         <source>TUN needs administrator rights, and this Windows account cannot give them. Sign in as an administrator, or connect through the system proxy.</source>
@@ -2162,8 +2178,8 @@
         <translation>Системный прокси указывает на программу, которая уже не работает: сайты не открываются</translation>
     </message>
     <message>
-        <source>The Crown TUN service is not installed</source>
-        <translation>Служба Crown для TUN не установлена</translation>
+        <source>The Crown TUN service is not installed or does not work</source>
+        <translation>Служба Crown для TUN не установлена или не работает</translation>
     </message>
     <message>
         <source>The Crown TUN service is stopped</source>
