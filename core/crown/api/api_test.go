@@ -126,7 +126,7 @@ func setProviders(t *testing.T, mode string, config checkconfig.Config) {
 
 func TestHandlersAreCrownMethods(t *testing.T) {
 	handlers := Handlers()
-	if len(handlers) != 18+13 {
+	if len(handlers) != 19+13 {
 		t.Fatalf("handlers: %v", handlers)
 	}
 	for name := range handlers {

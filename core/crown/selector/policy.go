@@ -60,6 +60,8 @@ type policy struct {
 	// pending are the failed servers whose connections wait to be closed, with the start of their failure. They close
 	// once the selected server has answered after that: the network works, the server does not.
 	pending map[*server]time.Time
+	// frozen are the servers whose traffic froze again after the selection left them, with when: flushFrozen.
+	frozen map[*server]time.Time
 	// udpPending are the servers whose UDP broke: their UDP flows wait to move to another server. udpRetryAt is when the
 	// next round of udpRetry checks may start.
 	udpPending map[*server]bool
@@ -80,6 +82,13 @@ type policy struct {
 	// answering says, per tier, whether a server of it worked or recovered at the last look (watchTiers); nil before
 	// the first one.
 	answering []bool
+	// formers made way for what the memory gave (ReasonKnown, ReasonSteadier): a guess, against which each may prove itself.
+	formers []former
+	// named: a late name came, and picks are the servers the policy last worked with in that network (Machine.recall).
+	// due is the server it brings, while that is to answer here first (Machine.remind).
+	named bool
+	picks []string
+	due   *server
 }
 
 // episode is one run of waves.
@@ -100,10 +109,15 @@ type episode struct {
 	// failover: the selection moved to a server that answered in it. A server of a higher tier that answers in the same
 	// episode then takes the selection, without the hold.
 	failover bool
+	// cause is why it did: ReasonFailover or ReasonStalls.
+	cause Reason
 	// stalls: waves to find a fresh backup despite passing checks.
 	stalls bool
 	// round: a round of Silent; its checks skip the pauses of the failed servers.
 	round bool
+	// extras are the servers unlike the failed ones checked for the next wave so far: a wave that waits for slots, or for
+	// its checks from before the episode, asks for them once.
+	extras []*server
 }
 
 func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*server]*probe{}} }
@@ -225,6 +239,7 @@ func (p *policy) evaluate() bool {
 		p.confirmFrom = time.Time{}
 	}
 	p.flush()
+	p.flushFrozen()
 	return p.state != before || p.selected != selected
 }
 
@@ -278,9 +293,34 @@ func (p *policy) choose(s *server, why Reason) {
 	} else if why == ReasonStalls {
 		p.failoverAt = p.ep.at
 		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
+		p.m.evicted(p, from)
+	}
+	var cause Reason
+	if ep := p.ep; ep != nil {
+		switch why {
+		case ReasonFailover, ReasonStalls:
+			ep.cause = why
+		case ReasonKnown, ReasonSteadier:
+			// The memory has its own reasons. It may speak before the episode is over, and what follows is no search either.
+			ep.cause = ""
+		default:
+			cause = ep.cause
+		}
+	}
+	// The one that takes the selection has had its turn: two servers whose latency varies do not take it from each other
+	// in turn. Another former one may need longer to prove that it is the best.
+	returned := why == ReasonFaster && slices.Contains(p.rivals(), s)
+	p.formers = slices.DeleteFunc(p.formers, func(f former) bool { return f.server == s })
+	if why == ReasonKnown || why == ReasonSteadier {
+		p.formers = append(p.formers, former{from, p.m.now})
+	} else if !returned {
+		p.formers = nil
 	}
 	p.selected = s
-	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why})
+	if p.m.experience != nil && s.state == Working { // it answered here, and not only the last time
+		p.m.experience.Picked(p.tag, s.tag, p.m.now)
+	}
+	p.m.emit(Select{Policy: p.tag, Server: s.tag, From: from.tag, Reason: why, Cause: cause})
 	if why == ReasonStalls {
 		// Persistent HTTP/2 and app sockets (e.g. YouTube) stay pinned to the
 		// stalling server for minutes unless closed when traffic is evicted.
@@ -357,6 +397,20 @@ func (p *policy) udpRetry() []*server {
 	}
 	slices.SortFunc(list, func(a, b *server) int { return cmp.Or(a.udpAt.Compare(b.udpAt), p.choiceOrder(a, b)) })
 	return list[:min(len(list), p.m.p.WaveSize)]
+}
+
+// witness is the server to check together with s, a failed one that may still hold connections of p: its answer proves a
+// miss of s (server.missedAt). It is the selected server, or the best working one while a check of that is in flight
+// already. nil for the selected server itself: the waves of the search bring the proof.
+func (p *policy) witness(s *server) *server {
+	if _, member := p.tierOf[s]; !member || s == p.selected {
+		return nil
+	}
+	free := func(x *server) bool { return x != s && x.state == Working && x.probe == nil }
+	if free(p.selected) {
+		return p.selected
+	}
+	return p.best(p.members, free, p.choiceOrder)
 }
 
 // udpBroke: the UDP of s was found broken. Its UDP flows wait to move to another server (flushUDP).
@@ -442,12 +496,40 @@ func (p *policy) better() (*server, Reason) {
 	if sel.measured {
 		if s := p.best(p.members, func(s *server) bool {
 			return s != sel && p.rank(s) == rank && p.steady(s) && s.measured &&
-				s.tcpStalls.evictions == 0 && s.latency+m.p.Tolerance < sel.latency
+				s.tcpStalls.evictions == 0 && score(s)+m.p.Tolerance < score(sel) &&
+				(p.trusted(s) || s.latency+m.p.Tolerance < sel.latency)
+		}, p.order); s != nil {
+			if s.latency+m.p.Tolerance < sel.latency {
+				return s, ReasonFaster
+			}
+			return s, ReasonSteadier
+		}
+		if s := p.best(p.rivals(), func(s *server) bool {
+			return p.trusted(s) && p.rank(s) <= rank && p.steady(s) && s.measured && s.tcpStalls.evictions == 0 &&
+				s.latency+min(guessTolerance, m.p.Tolerance) <= sel.latency && score(s) < score(sel)
 		}, p.order); s != nil {
 			return s, ReasonFaster
 		}
 	}
 	return nil, ""
+}
+
+// rivals are the servers the memory took the selection from, while they may take it back (guessFor), in whatever network
+// the device is by then: what they prove, they prove there. Not one that a stall may be why it was left, nor one whose
+// traffic froze here since.
+func (p *policy) rivals() (rivals []*server) {
+	for _, f := range p.formers {
+		if s := f.server; f.age(p.m.now) <= guessFor && !s.frozeHere && !s.stallsHere {
+			rivals = append(rivals, s)
+		}
+	}
+	return rivals
+}
+
+// trusted: s may take the selection for what the memory says, and not for its latency alone: it neither froze nor failed
+// here, and has answered since the network came or came back.
+func (p *policy) trusted(s *server) bool {
+	return !s.frozeHere && !s.failedHere && s.lastGood.After(p.m.upAt)
 }
 
 // steady: s works without a bad result for Settle, answered within two watch intervals, and after the last change of
@@ -469,6 +551,17 @@ func (p *policy) outstanding() int {
 		// episode's too.
 		if s.probe != nil && (s.probe == pr || s.state == Doubtful) {
 			n++
+		}
+	}
+	return n
+}
+
+// waiting counts the checks of the episode in flight that the next wave waits for: not the extra ones (unlike).
+func (p *policy) waiting() int {
+	n := p.outstanding()
+	for s, pr := range p.ep.tried {
+		if pr.extra && s.probe != nil && (s.probe == pr || s.state == Doubtful) { // the check again too (outstanding)
+			n--
 		}
 	}
 	return n
@@ -513,7 +606,17 @@ func (p *policy) plan(wants []want) []want {
 		for _, s := range p.backups(m.p.WaveSize) {
 			add(s, urgent, nil)
 		}
+		// The servers the memory has just moved the selection from may still hold connections: they do not wait for their
+		// turn. There are several when the network got its names one after another.
+		for _, f := range p.formers {
+			if f.age(now) <= placedWithin {
+				add(f.server, urgent, nil)
+			}
+		}
 		p.watchAt = now.Add(m.p.WatchInterval)
+	}
+	if s := p.due; s != nil && s.probe == nil {
+		add(s, urgent, nil)
 	}
 	switch p.state {
 	case Running:
@@ -521,7 +624,14 @@ func (p *policy) plan(wants []want) []want {
 			p.watchAt = now.Add(m.p.WatchInterval)
 			// The best backup of each tier is watched only every SpareInterval: the first wave of «Проверка» checks it
 			// again anyway when the selected server is doubtful.
-			for i, s := range append([]*server{p.selected}, p.backups(1)...) {
+			watched := append([]*server{p.selected}, p.backups(1)...)
+			// Only checks can prove the rivals, and the background ones are too rare for it.
+			for _, s := range p.rivals() {
+				if s.state != Doubtful && s.retryDue(now) && !slices.Contains(watched, s) {
+					watched = append(watched, s)
+				}
+			}
+			for i, s := range watched {
 				interval := m.p.WatchInterval
 				if i > 0 {
 					interval = m.p.SpareInterval
@@ -556,11 +666,14 @@ func (p *policy) plan(wants []want) []want {
 		}
 	}
 	if ep := p.ep; ep != nil && !ep.round {
-		due := ep.waves == 0 || (ep.deep && (p.outstanding() == 0 || !now.Before(ep.waveAt.Add(m.p.WaveGap))))
+		due := ep.waves == 0 || (ep.deep && (p.waiting() == 0 || !now.Before(ep.waveAt.Add(m.p.WaveGap))))
 		if due {
 			if wave := p.wave(false); len(wave) > 0 {
 				for _, s := range wave {
 					add(s, urgent, ep)
+				}
+				for _, s := range p.unlike(wave) {
+					wants = append(wants, want{server: s, class: urgent, episode: ep, extra: true})
 				}
 			} else if (ep.upgrade || ep.stalls) && p.outstanding() == 0 {
 				// No eligible backup. Leave the working selection in place.
@@ -638,23 +751,26 @@ func (p *policy) ordered() [][]*server {
 }
 
 // health orders servers within a tier: working, recovering, untested, doubtful, failed; then fewer real-traffic stall
-// evictions in this network; then the lower latency (an unknown one last); then the order of the config.
+// evictions in this network; then the lower score, the latency with what the record is worth (an unknown latency last);
+// then the order of the config.
 func health(a, b *server) int {
 	return cmp.Or(
 		cmp.Compare(stateRank[a.state], stateRank[b.state]),
 		cmp.Compare(a.tcpStalls.evictions, b.tcpStalls.evictions),
-		cmp.Compare(latencyKey(a), latencyKey(b)),
+		cmp.Compare(score(a), score(b)),
 		cmp.Compare(a.index, b.index),
 	)
 }
 
 var stateRank = [...]int{Working: 0, Recovering: 1, Untested: 2, Doubtful: 3, Down: 4}
 
-func latencyKey(s *server) time.Duration {
+// score is what servers of one tier are compared by: the latency and what the record is worth (Experience). An unknown
+// latency is last.
+func score(s *server) time.Duration {
 	if s.latency <= 0 {
 		return 1<<63 - 1
 	}
-	return s.latency
+	return s.latency + s.penalty
 }
 
 // order is the order of the policy: the tier first, then the health within it.

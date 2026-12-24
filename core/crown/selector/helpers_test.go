@@ -116,6 +116,14 @@ func selectionAt(s *sim.Sim, policy, server string, from time.Duration) (time.Du
 	return 0, "", false
 }
 
+// selections are the servers the selection of policy moved to.
+func selections(s *sim.Sim, policy string) (servers []string) {
+	for _, move := range s.Selections(policy) {
+		servers = append(servers, move.Server)
+	}
+	return servers
+}
+
 // probesOf are the times the checks of server started.
 func probesOf(s *sim.Sim, server string) []time.Duration {
 	var list []time.Duration

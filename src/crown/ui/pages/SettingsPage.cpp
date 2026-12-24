@@ -48,6 +48,9 @@ namespace Crown::Ui {
         m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
         column()->addWidget(m_connection);
 
+        m_auto = new SettingsSection(tr("Choosing a server"), this);
+        column()->addWidget(m_auto);
+
         m_startup = new SettingsSection(tr("At startup"), this);
         column()->addWidget(m_startup);
 
@@ -100,6 +103,7 @@ namespace Crown::Ui {
 
         connect(this, &Page::tabChanged, this, [this](int index) {
             m_connection->setVisible(index == 0);
+            m_auto->setVisible(index == 0);
             m_startup->setVisible(index == 0);
             m_subscriptions->setVisible(index == 1);
             m_general->setVisible(index == 1);
@@ -120,6 +124,8 @@ namespace Crown::Ui {
         addRow(Slot::Repair, new RepairEntry(this));
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
         ConnectionSettings::AddRows(this);
+        // ADR 0014 «Авто» учится на опыте: Slot::Auto.
+        AutoSettings::AddRows(this);
         // #38 «Перенос на другой компьютер»: Slot::Transfer.
         TransferSettings::AddRows(this);
         // #38 «Обновления»: Slot::Updates.
@@ -139,6 +145,7 @@ namespace Crown::Ui {
                 m_repairSlot->setVisible(currentTab() == 2);
                 break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
+            case Slot::Auto: m_auto->addRow(row); break;
             case Slot::Startup: m_startup->addRow(row); break;
             case Slot::Subscriptions: m_subscriptions->addRow(row); break;
             case Slot::Transfer: m_general->insertRow(row, m_transferAnchor); break;
@@ -174,6 +181,7 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair: group = m_repairSlot; break;
             case Slot::ConnectionMethod: group = m_connection; break;
+            case Slot::Auto: group = m_auto; break;
             case Slot::Startup: group = m_startup; break;
             case Slot::Subscriptions: group = m_subscriptions; break;
             case Slot::Transfer: group = m_general; break;

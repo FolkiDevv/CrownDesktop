@@ -284,3 +284,34 @@ func TestTrackerCellular(t *testing.T) {
 		t.Fatalf("Wi-Fi's network is cellular: %+v", known)
 	}
 }
+
+// Place is the same in every process and after every reconnect, unlike a Handle.
+func TestPlace(t *testing.T) {
+	placeIn := func(ifc Interface) string {
+		var tr tracker
+		tr.apply(snap(ifc.Index, ifc), time.Now())
+		return tr.current.Place
+	}
+	home := placeIn(ethernet)
+	if home == "" || home == placeIn(wifi) {
+		t.Fatalf("places %q and %q", home, placeIn(wifi))
+	}
+	for name, same := range map[string]Interface{
+		"another address of the host": with(ethernet, func(i *Interface) { i.Addresses[0] = netip.MustParsePrefix("192.168.1.77/24") }),
+		"another adapter":             with(ethernet, func(i *Interface) { i.Name, i.Index = "Ethernet 2", 9 }),
+		"IPv6 came up": with(ethernet, func(i *Interface) {
+			i.Addresses = append(i.Addresses, netip.MustParsePrefix("2001:db8::5/64"))
+			i.Gateways = append(i.Gateways, netip.MustParseAddr("fe80::1"))
+		}),
+	} {
+		if got := placeIn(same); got != home {
+			t.Errorf("%s: another place", name)
+		}
+	}
+	mobile := func(address, gateway string) Interface {
+		return Interface{Index: 12, Name: "wwan0", Up: true, Cellular: true, Addresses: prefixes(address), Gateways: addrs(gateway)}
+	}
+	if placeIn(mobile("100.64.3.4/32", "0.0.0.0")) != placeIn(mobile("100.71.8.9/30", "100.71.8.10")) {
+		t.Error("a mobile network is another place with every connection")
+	}
+}

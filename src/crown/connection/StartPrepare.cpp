@@ -13,6 +13,7 @@
 #include "include/database/entities/Profile.h"
 #include "include/global/Configs.hpp"
 #include "include/global/Utils.hpp"
+#include "src/crown/autoselector/AutoMemory.h"
 #include "src/crown/autoselector/Country.h"
 #include "src/crown/autoselector/WarmCutoff.h"
 #include "src/crown/modes/AutoMode.h"
@@ -116,6 +117,7 @@ namespace Crown::Connection {
             tuned << build.groupTag;
         }
         crownStartTelemetry(request, result, ent, restart, autoRebuild);
+        AutoSelector::AutoMemory::PrepareStart(request);
         const bool overlay = AutoMode::PrepareStart(request, result);
         bool rpcOK = false;
         QString error;
@@ -137,6 +139,7 @@ namespace Crown::Connection {
                             .arg(error));
             return;
         }
+        AutoSelector::AutoMemory::Started(request);
         if (request.overlay.value_or(false)) {
             AutoMode::NoteOverlay(result, request.overlay_route_index.value_or(-1));
             MW_show_log(QStringLiteral("[Crown] The config carries the whitelist rules of «Auto» (route rule %1, DNS rule %2)")

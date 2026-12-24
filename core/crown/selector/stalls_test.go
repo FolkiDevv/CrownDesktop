@@ -88,6 +88,23 @@ func TestLateDNSAnswerCannotUndoTrafficMove(t *testing.T) {
 	require(t, s, s.M.ForUDP("auto") == "o2", "late DNS reply reversed the move")
 }
 
+// The reports of three connections that froze one after another, as a Mac sent them: the last one, 5 s after the one
+// before it, came 1.5 ms early by the clock of the machine. No other report follows it while no new connection opens.
+func TestStallReportsATickEarly(t *testing.T) {
+	for _, c := range []struct {
+		last time.Duration
+		want string
+	}{{29867100 * time.Microsecond, "o2"}, {27 * sec, "o1"}} { // the second overlaps the wait before it
+		s := newSim(t, auto(names("o", 2), nil), nil)
+		for _, r := range [][2]time.Duration{{11 * sec, 13868500 * time.Microsecond}, {17 * sec, 19866100 * time.Microsecond},
+			{17 * sec, 24868600 * time.Microsecond}, {21800 * ms, c.last}} {
+			s.At(r[1], S.ConnStalled{Server: "o1", Since: s.Time(r[0])})
+		}
+		s.Run(40 * sec)
+		require(t, s, s.M.Selected("auto") == c.want, "the last report at %v: not on %s", c.last, c.want)
+	}
+}
+
 func TestStallWaveHonorsTier(t *testing.T) {
 	s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{
 		"o1": sim.Answers(50 * ms), "o2": sim.Answers(250 * ms), "w1": sim.Answers(100 * ms),

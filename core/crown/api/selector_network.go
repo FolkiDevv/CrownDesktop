@@ -11,6 +11,12 @@ type netwatchSource struct{}
 
 func (netwatchSource) Available() bool { return netwatch.Current().Handle != 0 }
 
+// Place names the network for what «Авто» remembers (crownauto.PlacedSource).
+func (netwatchSource) Place() (string, uint64) {
+	network := netwatch.Current()
+	return network.Place, uint64(network.Handle)
+}
+
 func (netwatchSource) Subscribe(f func(crownauto.NetworkEvent)) (unsubscribe func()) {
 	var tracker crownauto.NetworkTracker
 	return netwatch.Subscribe(func(e netwatch.Event) {

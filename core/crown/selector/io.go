@@ -72,6 +72,15 @@ type NetworkChanged struct{}
 // NetworkChanged, so it also means the network is available. Send NetworkLost after it when it is not.
 type Woke struct{}
 
+// Placed: the driver knows better which network it is in than when it said so (Experience): an address that names the
+// network came up after the first one. The network is the same, so once a server answered in it the health stays, and soon
+// after the arrival the server known here still takes the selection. Before an answer it is handled as NetworkChanged.
+type Placed struct{}
+
+// Returned: NetworkBack with a better name of the network, as Placed brings it. It is one arrival, handled as
+// NetworkChanged, but the network is the same: a guess of the memory stays one.
+type Returned struct{}
+
 // Recheck: the client asks to check the servers again now («recheck»). It is NetworkChanged, except while every
 // policy is in «Никто не отвечает»: then the next round starts now, within the cap, and the failures stay. The client
 // asks it while nothing answers, and starting every server over would search them all again, past the cap.
@@ -95,6 +104,8 @@ func (NetworkBack) event()    {}
 func (NetworkChanged) event() {}
 func (Recheck) event()        {}
 func (Woke) event()           {}
+func (Placed) event()         {}
+func (Returned) event()       {}
 func (PreferTier) event()     {}
 
 // Action is an output of the machine, for the driver to carry out in order.
@@ -134,6 +145,9 @@ type Cancel struct{ ID ProbeID }
 type Select struct {
 	Policy, Server, From string
 	Reason               Reason
+	// Cause is set when the move ends a search that has moved the selection before, from a server that failed or froze to
+	// the first one found: the reason of that first move.
+	Cause Reason
 }
 
 // CloseConns: close the connections of Policy through Server. TCP closes at once, so the application reconnects; UDP
@@ -195,10 +209,18 @@ const (
 	ReasonUp Reason = "up"
 	// ReasonFailback: a server of a higher tier works steadily again.
 	ReasonFailback Reason = "failback"
-	// ReasonFaster: a server of the same tier is steadily faster by more than Params.Tolerance.
+	// ReasonFaster: a server of the same tier is steadily faster by more than Params.Tolerance, or the one the memory was
+	// taken instead of (ReasonKnown) is by guessTolerance.
 	ReasonFaster Reason = "faster"
-	// ReasonBetter: the selected server is recovering, and Server works.
+	// ReasonBetter: the selected server is recovering, and Server works; or it failed just before the start, and Server
+	// answered then (Experience).
 	ReasonBetter Reason = "better"
+	// ReasonSteadier: the selected server froze the traffic in this network before, and that is worth more than what it is
+	// faster by (Experience).
+	ReasonSteadier Reason = "steadier"
+	// ReasonKnown: the policy starts in this network with what is remembered of it, mostly the server it last worked with
+	// here (Experience).
+	ReasonKnown Reason = "known"
 )
 
 // NotifyKind is an event of a policy besides Select.

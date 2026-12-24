@@ -12,6 +12,8 @@ namespace Crown::API {
         constexpr int kMaxStateWaitMs = 20000;
         // A long poll's call waits this much longer than the core: the answer is on its way when the wait runs out.
         constexpr int kStateWaitMarginMs = 10000;
+        // CrownQueryAutoMemory: the core answers from memory.
+        constexpr int kAutoMemoryTimeoutMs = 3000;
         // CrownRefreshCheckConfig: the core's download takes up to 30 s, longer than the channel's default timeout.
         constexpr int kRefreshTimeoutMs = 45000;
         // CrownCheckUpdate: the core's two downloads take up to 30 s together (core/crown/update CheckTimeout).
@@ -82,6 +84,14 @@ namespace Crown::API {
         crown::AutoState reply;
         *rpcOK = Call(client, "CrownQueryAutoState", request, reply, coreError, waitMs > 0 ? waitMs + kStateWaitMarginMs : 0);
         return *rpcOK ? reply : crown::AutoState{};
+    }
+
+    crown::AutoMemory QueryAutoMemory(::API::Client *client, bool *rpcOK, qint64 knownRevision, QString *coreError) {
+        crown::QueryAutoMemoryRequest request;
+        request.known_revision = knownRevision;
+        crown::AutoMemory reply;
+        *rpcOK = Call(client, "CrownQueryAutoMemory", request, reply, coreError, kAutoMemoryTimeoutMs);
+        return *rpcOK ? reply : crown::AutoMemory{};
     }
 
     int RefreshCheckConfig(::API::Client *client, bool *rpcOK, QString *coreError) {

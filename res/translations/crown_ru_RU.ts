@@ -726,6 +726,25 @@
     </message>
 </context>
 <context>
+    <name>Crown::Ui::AutoSettings</name>
+    <message>
+        <source>«Auto» learns from experience</source>
+        <translation>«Авто» учится на опыте</translation>
+    </message>
+    <message>
+        <source>Remembers the server that worked in each network and the ones that froze. What it remembers stays on this device.</source>
+        <translation>Помнит, какой сервер работал в каждой сети, а какие зависали. Всё, что он запомнил, остаётся на этом устройстве.</translation>
+    </message>
+    <message>
+        <source>This takes effect with the next connection.</source>
+        <translation>Подействует со следующего подключения.</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>Переподключиться</translation>
+    </message>
+</context>
+<context>
     <name>Crown::Ui::ClassicScreens</name>
     <message>
         <source>Routes and rules</source>
@@ -3184,6 +3203,34 @@
         <source>Best server of the country</source>
         <translation>Лучший сервер страны</translation>
     </message>
+    <message>
+        <source>the previous server stopped answering</source>
+        <translation>прежний сервер перестал отвечать</translation>
+    </message>
+    <message>
+        <source>the previous server froze</source>
+        <translation>прежний сервер завис</translation>
+    </message>
+    <message>
+        <source>the previous server was unstable</source>
+        <translation>прежний сервер работал с перебоями</translation>
+    </message>
+    <message>
+        <source>faster than the previous server</source>
+        <translation>быстрее прежнего</translation>
+    </message>
+    <message>
+        <source>the previous server froze here before</source>
+        <translation>прежний сервер уже зависал в этой сети</translation>
+    </message>
+    <message>
+        <source>worked in this network last time</source>
+        <translation>работал в этой сети в прошлый раз</translation>
+    </message>
+    <message>
+        <source>suits this network better</source>
+        <translation>лучше подходит для этой сети</translation>
+    </message>
 </context>
 <context>
     <name>Crown::Ui::ServerRow</name>
@@ -3552,6 +3599,10 @@
     <message>
         <source>Open anyway</source>
         <translation>Всё равно открыть</translation>
+    </message>
+    <message>
+        <source>Choosing a server</source>
+        <translation>Выбор сервера</translation>
     </message>
 </context>
 <context>

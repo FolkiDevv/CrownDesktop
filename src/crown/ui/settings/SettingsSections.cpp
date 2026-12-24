@@ -25,6 +25,8 @@
 #include "include/ui/mainwindow.h"
 #include "include/ui/utils/NativeFileDialog.h"
 #include "src/crown/CrownSettings.h"
+#include "src/crown/autoselector/AutoMemory.h"
+#include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
 #include "src/crown/ui/settings/ProxyAddressRow.h"
@@ -161,6 +163,31 @@ namespace Crown::Ui {
                                                        values.sub_auto_update = -std::max(minutes, kCrownSettingsMinSubInterval);
                                                    }
                                                }));
+    }
+
+    // ---- «Выбор сервера» ----
+
+    void AutoSettings::AddRows(SettingsPage *page) {
+        using AutoSelector::AutoMemory;
+        auto *row = new SettingsRow(tr("«Auto» learns from experience"),
+                                    tr("Remembers the server that worked in each network and the ones that froze. What it remembers stays on this "
+                                       "device."),
+                                    page);
+        auto *learns = row->addSwitch(AutoMemory::Enabled());
+        connect(learns, &Switch::toggled, row, [row](bool on) {
+            CrownSettings::instance()->setValue(QString::fromLatin1(AutoMemory::Key), on);
+            auto *model = ConnectionModel::instance();
+            // The core takes the switch with a Start: a connection that runs is not dropped for it unasked.
+            if (model->phase() != ConnectionModel::Phase::Protected || AutoMemory::Running() == on) return;
+            Snackbar::Show(row, tr("This takes effect with the next connection."), tr("Reconnect"), [model] {
+                const auto running = model->targetProfile();
+                if (running != nullptr && model->phase() == ConnectionModel::Phase::Protected) model->reconnect(running->id);
+            });
+        });
+        connect(CrownSettings::instance(), &CrownSettings::changed, learns, [learns](const QString &key) {
+            if (key == QLatin1String(AutoMemory::Key)) learns->setChecked(AutoMemory::Enabled());
+        });
+        page->addRow(SettingsPage::Slot::Auto, row);
     }
 
     // ---- «Перенос на другой компьютер» ----

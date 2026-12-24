@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ThroneCore/crown/selector"
+	"ThroneCore/crown/selector/experience"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/interrupt"
@@ -145,6 +146,17 @@ type runner struct {
 	// sourced: the network comes from a NetworkSource, not from InterfaceUpdated.
 	sourced     bool
 	unsubscribe func()
+	// view is what the selectors remember of their servers (Learn), in place of network, where they are now
+	// (PlacedSource); nil without it. source gives them.
+	view    *experience.View
+	place   string
+	network uint64
+	source  NetworkSource
+	// arrivedAt is when they came to it: its name is looked at again every placeEvery for placeSettles. lookedAt is the
+	// last look.
+	arrivedAt, lookedAt time.Time
+	// ahead is the handle of the network run passed on before the source did: its event may be on the way.
+	ahead uint64
 	// pending are the events of the event in hand, for the hub once the machine is done with it.
 	pending []Event
 }
@@ -198,11 +210,148 @@ func (r *runner) start(o *Outbound, members map[string]adapter.Outbound) error {
 		for _, entry := range policy.options.Warm {
 			if entry.RTT > 0 {
 				config.Latencies[entry.Tag] = time.Duration(entry.RTT) * time.Millisecond
+			} else {
+				config.Failed = append(config.Failed, entry.Tag)
 			}
 		}
 	}
+	r.learnLocked(&config)
 	r.machine, r.buildErr = selector.New(config)
 	return r.buildErr
+}
+
+// learnLocked gives config what the selectors remember, when they learn (Learn).
+func (r *runner) learnLocked(config *selector.Config) {
+	var memory *experience.Memory
+	names, policies, traits := map[string]string{}, map[string]string{}, map[string][]string{}
+	for _, policy := range r.outbounds {
+		if policy.options.memory == nil {
+			continue
+		}
+		memory, policies[policy.Tag()] = policy.options.memory, policy.options.name
+		for _, tag := range policy.options.Outbounds {
+			names[tag], traits[tag] = policy.options.servers[tag].name, policy.options.servers[tag].traits
+		}
+	}
+	if memory == nil {
+		return
+	}
+	r.view = memory.View(names, policies)
+	for _, policy := range r.outbounds {
+		r.view.Hold(policy.Tag(), policy.pinned != "")
+	}
+	config.Experience, config.Traits = r.view, traits
+}
+
+// The addresses of a new network come up within placeSettles, mostly.
+const placeEvery, placeSettles = time.Second, 10 * time.Second
+
+// enterLocked: the device is in place of network now.
+func (r *runner) enterLocked(place string, network uint64) {
+	if r.view == nil {
+		return
+	}
+	r.lookedAt = r.clock()
+	r.place, r.network = place, network
+	r.view.Enter(place)
+	// The live checks read it. The name itself stays out of the log, which people send to support: it tells the same
+	// network again.
+	switch o := r.outbounds[0]; {
+	case place == "":
+		o.logger.Info("crown-auto-selector: this network cannot be told again, nothing is learned here")
+	case r.view.Known():
+		o.logger.Info("crown-auto-selector: learning in a network it was in before")
+	default:
+		o.logger.Info("crown-auto-selector: learning in a new network")
+	}
+}
+
+// networkEvent passes e of source on, after the place it is about.
+func (r *runner) networkEvent(source NetworkSource, e NetworkEvent) {
+	place, network := placeOf(source)
+	r.access.Lock()
+	ahead := r.ahead
+	r.ahead = 0
+	if e == NetworkChanged && ahead != 0 && network == ahead {
+		r.access.Unlock()
+		return
+	}
+	after := r.movedLocked(place, network, e)
+	r.access.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// movedLocked passes e on, after the network it is about.
+func (r *runner) movedLocked(place string, network uint64, e NetworkEvent) []func() {
+	ev := e.event()
+	if e == NetworkBack && r.view != nil {
+		switch {
+		case network == r.network && place != r.place:
+			// With the address that names it. It is one arrival: a return and then the name would check every server twice.
+			ev = selector.Returned{}
+		case network != 0 && network != r.network:
+			ev = selector.NetworkChanged{} // its loss and the change before it were not heard here
+		}
+	}
+	if e != NetworkLost {
+		r.arrivedAt = r.clock()
+	}
+	switch _, changed := ev.(selector.NetworkChanged); ev.(type) {
+	case selector.NetworkChanged, selector.Woke, selector.Returned:
+		same := !changed && network == r.network
+		r.enterLocked(place, network)
+		r.explainLocked(same)
+	}
+	return r.handleLocked(ev)
+}
+
+// explainLocked: the reason of the last switch is told only while it is true of the network the device is in now. same: it
+// is the one from before, under this name or another. Then what the servers did stays true, and what the memory said under
+// each name of which it says so too (whyLocked): a better name may follow this one.
+func (r *runner) explainLocked(same bool) {
+	if r.view == nil {
+		return
+	}
+	now := r.clock()
+	for _, o := range r.outbounds {
+		if !same {
+			o.lastSwitchReason = ""
+		}
+		o.unexplained = o.lastSwitchReason == string(selector.ReasonKnown) &&
+			!slices.Contains(r.view.Pick(o.Tag(), now), r.machine.Selected(o.Tag()))
+	}
+}
+
+// whyLocked is the reason of the last switch of o, where there is one to tell. The machine may act on the records of the
+// name before for a moment longer, so whether the server that was left stalled here is asked now.
+func (r *runner) whyLocked(o *Outbound) string {
+	if o.unexplained || o.lastSwitchReason == string(selector.ReasonSteadier) && !r.view.Stalls(o.left, r.now()) {
+		return ""
+	}
+	return o.lastSwitchReason
+}
+
+// placedLocked passes a better name of the network the selectors are in on (PlacedSource). A name of another network
+// waits for its event, and one that comes while there is none waits for its return.
+func (r *runner) placedLocked() []func() {
+	r.lookedAt = r.clock()
+	if r.view == nil || r.source == nil || !r.offlineSince.IsZero() {
+		return nil
+	}
+	return r.renamedLocked(placeOf(r.source))
+}
+
+// renamedLocked passes place on when it is a better name of the network the selectors are in on.
+func (r *runner) renamedLocked(place string, network uint64) []func() {
+	if network != r.network || place == r.place {
+		return nil
+	}
+	r.enterLocked(place, network)
+	r.arrivedAt = r.lookedAt // a better one may follow
+	r.explainLocked(true)
+	return r.handleLocked(selector.Placed{})
 }
 
 // run starts the events: the first Tick, the network input and the timer. Only the first call does anything.
@@ -217,16 +366,17 @@ func (r *runner) run() {
 	r.timer.Stop()
 	source := currentNetworkSource()
 	r.sourced = source != nil
+	if source != nil {
+		r.source, r.arrivedAt = source, r.clock()
+		r.enterLocked(placeOf(source))
+	}
 	r.access.Unlock()
 
-	r.handle(selector.Tick{})
-	r.syncPreferred()
-	go r.watchTraffic()
-	if source == nil {
-		return
+	unsubscribe := func() {}
+	if source != nil {
+		// Events come one at a time from the source; handle is short and never waits on the network.
+		unsubscribe = source.Subscribe(func(e NetworkEvent) { r.networkEvent(source, e) })
 	}
-	// Events come one at a time from the source; handle is short and never waits on the network.
-	unsubscribe := source.Subscribe(func(e NetworkEvent) { r.handle(e.event()) })
 	r.access.Lock()
 	if r.closed {
 		r.access.Unlock()
@@ -234,8 +384,26 @@ func (r *runner) run() {
 		return
 	}
 	r.unsubscribe = unsubscribe
+	var after []func()
+	if source != nil && r.view != nil {
+		// The network, or its name, may have changed before Subscribe. The first checks are of the one the device is in,
+		// and do not start twice. A loss of it since is told by its own event.
+		place, network := placeOf(source)
+		if network != 0 && network != r.network {
+			r.ahead = network
+			after = r.movedLocked(place, network, NetworkChanged)
+		} else if r.offlineSince.IsZero() {
+			after = r.renamedLocked(place, network)
+		}
+	}
+	after = append(after, r.handleLocked(selector.Tick{})...)
 	r.access.Unlock()
-	if !source.Available() {
+	for _, f := range after {
+		f()
+	}
+	r.syncPreferred()
+	go r.watchTraffic()
+	if source != nil && !source.Available() {
 		r.handle(selector.NetworkLost{})
 	}
 }
@@ -284,7 +452,11 @@ func (r *runner) release() {
 // file) runs after the lock.
 func (r *runner) handle(ev selector.Event) {
 	r.access.Lock()
-	after := r.handleLocked(ev)
+	var after []func()
+	if _, tick := ev.(selector.Tick); tick {
+		after = r.placedLocked()
+	}
+	after = append(after, r.handleLocked(ev)...)
 	r.access.Unlock()
 	for _, f := range after {
 		f()
@@ -334,7 +506,7 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 				stats.streak = 0 // the model starts every server over
 			}
 		}
-	case selector.NetworkChanged, selector.Woke:
+	case selector.NetworkChanged, selector.Woke, selector.Returned:
 		r.offlineSince = time.Time{}
 		for _, stats := range r.stats {
 			stats.streak = 0 // the model starts every server over
@@ -351,7 +523,15 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			}
 		}()
 	}
-	for _, action := range r.machine.Handle(now, ev) {
+	actions := r.machine.Handle(now, ev)
+	if _, named := ev.(selector.Placed); named { // the model starts every server over when none has answered yet
+		for tag, stats := range r.stats {
+			if r.machine.State(tag) == selector.Untested {
+				stats.streak = 0
+			}
+		}
+	}
+	for _, action := range actions {
 		switch a := action.(type) {
 		case selector.Probe:
 			r.startProbe(a, now)
@@ -365,14 +545,18 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			if o == nil {
 				continue
 			}
-			o.lastSwitchAt, o.lastSwitchReason = now, string(a.Reason)
+			o.switched(now, a, r.view != nil)
 			r.pending = append(r.pending, r.selectedEvent(o, a))
 			// Plain strings only: sing's format.ToString panics on named types (selector.Reason, NotifyKind).
 			// The line of auto-selector («auto-selector: tcp A -> B (why)»), under the policy's own tag: the
 			// measurements of the stand (#203) read both types by it.
+			o.unproven = r.view != nil && r.machine.State(a.Server) != selector.Working
+			store := !o.unproven
 			after = append(after, func() {
 				o.logger.Info("auto-selector: tcp ", a.From, " -> ", a.Server, " (", string(a.Reason), ")")
-				o.storeSelected(a.Server)
+				if store {
+					o.storeSelected(a.Server)
+				}
 			})
 		case selector.CloseConns:
 			conns, o := r.conns[connKey{a.Policy, a.Server}], r.policy(a.Policy)
@@ -419,9 +603,24 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			}
 		}
 	}
+	after = append(after, r.provenLocked()...)
 	r.flushEventsLocked()
 	after = append(after, r.udpChoicesLocked()...)
 	r.scheduleLocked(now)
+	return after
+}
+
+// provenLocked stores the selections the memory gave that have answered since.
+func (r *runner) provenLocked() (after []func()) {
+	for _, o := range r.outbounds {
+		if !o.unproven {
+			continue
+		}
+		if tag := r.machine.Selected(o.Tag()); r.machine.State(tag) == selector.Working {
+			o.unproven = false
+			after = append(after, func() { o.storeSelected(tag) })
+		}
+	}
 	return after
 }
 
@@ -560,6 +759,16 @@ func (r *runner) flowsLocked(policy, server string) []*udpFlow {
 // scheduleLocked sets the timer to the machine's next Tick.
 func (r *runner) scheduleLocked(now time.Time) {
 	at, ok := r.machine.Next()
+	// The next look at the name (placedLocked), the last one a little before the selector stops taking it.
+	if last := r.arrivedAt.Add(placeSettles - placeEvery/10); r.view != nil && r.lookedAt.Before(last) {
+		look := r.lookedAt.Add(placeEvery)
+		if look.After(last) {
+			look = last
+		}
+		if !ok || look.Before(at) {
+			at, ok = look, true
+		}
+	}
 	if !ok {
 		r.nextAt = time.Time{}
 		r.timer.Stop()

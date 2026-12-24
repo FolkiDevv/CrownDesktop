@@ -26,6 +26,8 @@ type Start struct {
 	autoTag, autoWhitelistTag string
 	// countryTags are the country selectors: with the managed ones they run on crown-auto-selector (ADR 0013).
 	countryTags []string
+	// learning: these selectors remember their servers (ADR 0014).
+	learning bool
 	// What telemetry's connection events know of this Start (#101).
 	telemetry connection.Plan
 	// The config's route is the managed «Умный» profile, the only one built with «Сервисы маршрутизации»: the client asks
@@ -55,6 +57,7 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 		telemetry:        telemetryPlan(request),
 		serviceRules:     request.GetOverlay(),
 		countryTags:      slices.Clone(request.GetCountrySelectorTags()),
+		learning:         request.GetAutoLearning(),
 	}
 	if request.GetOverlay() {
 		tags := request.GetOverlayTags()
@@ -75,6 +78,9 @@ func PrepareStart(_ context.Context, request *PrepareStartRequest) (*PrepareStar
 			DNSDirect:            tags.GetDnsDirect(),
 			RemoteDNSDisableIPv6: request.GetOverlayRemoteDnsDisableIpv6(),
 		}
+	}
+	if start.learning {
+		recallAuto(request.GetAutoMemory())
 	}
 	preparedAccess.Lock()
 	prepared = start
@@ -136,6 +142,25 @@ func (s *Start) Adjust(options *option.Options) {
 	}
 }
 
+// selectorNames are the names of the selectors tags in what «Авто» remembers: what the selector is, for the client gives
+// the one it runs the same tag, whichever it is.
+func (s *Start) selectorNames(tags []string) map[string]string {
+	names := make(map[string]string, len(tags))
+	for _, tag := range tags {
+		switch {
+		case tag == s.autoTag:
+			names[tag] = "auto"
+		case tag == s.autoWhitelistTag:
+			names[tag] = "auto for whitelists"
+		case slices.Contains(s.countryTags, tag):
+			names[tag] = "country"
+		default:
+			names[tag] = "managed " + tag
+		}
+	}
+	return names
+}
+
 func (s *Start) apply(options *option.Options) error {
 	if s.serviceRules {
 		s.optionalSets = routing.MarkOptional(options, RoutingServices())
@@ -145,7 +170,10 @@ func (s *Start) apply(options *option.Options) error {
 	own := append(slices.Clone(s.managedTags), s.countryTags...)
 	if len(own) > 0 {
 		if moved := crownauto.Convert(options, own); len(moved) > 0 {
-			log.Printf("crown auto-select: %q run on %s", moved, crownauto.Type)
+			log.Printf("crown auto-select: %q run on %s, learning %t", moved, crownauto.Type, s.learning)
+			if s.learning {
+				crownauto.Learn(options, s.selectorNames(moved), autoMemory)
+			}
 		}
 		err := autotune.Apply(options, autotune.Params{Tags: own, NetworkSince: NetworkSince(), Now: time.Now()})
 		if err != nil {

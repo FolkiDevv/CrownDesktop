@@ -386,6 +386,8 @@ var switchReasons = map[string]string{
 	"failback": "back to a higher priority",
 	"faster":   "faster member",
 	"better":   "best available",
+	"steadier": "best available",
+	"known":    "best available",
 }
 
 // hear takes an event of the running «Авто» selector (Crown onAutoSample): the member it runs, a switch, a check of
