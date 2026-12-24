@@ -73,6 +73,10 @@
         <translation>Другое подключение ещё запускается или останавливается. Попробуйте ещё раз через несколько секунд.</translation>
     </message>
     <message>
+        <source>TUN needs administrator rights, and Crown&apos;s core does not have them now. Try again: Crown will ask for them.</source>
+        <translation>Для TUN нужны права администратора, а у ядра Crown их сейчас нет. Повторите попытку: Crown предложит их вернуть.</translation>
+    </message>
+    <message>
         <source>The kill switch did not let the server&apos;s extra core through.</source>
         <translation>Kill switch не пропустил дополнительное ядро сервера.</translation>
     </message>
@@ -900,6 +904,10 @@
 </context>
 <context>
     <name>Crown::Ui::ConnectionMethod</name>
+    <message>
+        <source>The system proxy did not turn on: Crown&apos;s local proxy is off in the classic interface.</source>
+        <translation>Системный прокси не включился: локальный прокси Crown выключен в классическом интерфейсе.</translation>
+    </message>
     <message>
         <source>Crown did not get administrator rights. The log shows why.</source>
         <translation>Crown не получил права администратора. Причина — в журнале.</translation>

@@ -54,6 +54,12 @@ namespace {
         return state != Engine::ConnectionState::Idle || crownMethodConnection()->runningSnapshot() != nullptr;
     }
 
+    // TUN is on, but the core that runs now came up without the rights for it: every start would end in «Access is denied».
+    bool crownMethodRightsLost() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        return settings->spmode_vpn && !settings->disable_privilege_req && Configs::KnownAdmin() == false;
+    }
+
     QWidget *crownMethodWindow(QWidget *inWindow) {
         QWidget *window = inWindow != nullptr ? inWindow->window() : Crown::Ui::Window();
         // A question at launch in the tray, or from Throne's tray: the dialog needs the window on screen.
@@ -104,11 +110,12 @@ namespace {
             return;
         }
         if (settings->spmode_vpn) {
-            s.tunWanted = false;
+            // Without the rights a waiting connect goes on waiting: the core that reports them runs it.
+            s.tunWanted = crownMethodRightsLost();
             if (settings->spmode_system_proxy) {
                 connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
             }
-            crownMethodRunAfterTun();
+            if (!s.tunWanted) crownMethodRunAfterTun();
             return;
         }
         s.tunWanted = true;
@@ -140,7 +147,15 @@ namespace {
         });
     }
 
+    void crownMethodPermissionFailed(const QString &text);
+
     void crownMethodUseProxy(const std::function<void()> &connect) {
+        // Without the mixed inbound the system proxy stays off, and the connection would run with neither mode.
+        if (Configs::dataManager->settingsRepo->disable_mixed_inbound) {
+            crownMethodPermissionFailed(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                                    "The system proxy did not turn on: Crown's local proxy is off in the classic interface."));
+            return;
+        }
         crownMethodStopWaiting();
         Crown::CrownSettings::instance()->setValue(Crown::Ui::ConnectionMethod::Key,
                                                  Crown::Ui::ConnectionMethod::KeyOf(Crown::Ui::ConnectionMethod::Method::SystemProxy));
@@ -328,9 +343,12 @@ namespace Crown::Ui::ConnectionMethod {
         });
         // A start that bypassed BeforeConnect (Throne's tray, a hotkey, connect at launch) with TUN chosen but off. Emitted
         // before the config is built, so a mode set here is the one this start runs with.
-        QObject::connect(connection, &Engine::ConnectionManager::startDispatching, Window(), [](quint64, int profileId) {
+        QObject::connect(connection, &Engine::ConnectionManager::startDispatching, Window(), [](quint64 serial, int profileId) {
             const auto &settings = Configs::dataManager->settingsRepo;
-            if (!SimpleActive() || Current() != Method::Tun || settings->spmode_vpn) return;
+            if (!SimpleActive() || Current() != Method::Tun) return;
+            // With TUN on only lost rights are asked for, and only when somebody waits for this start: the resume after a
+            // crash carries no serial and ends in an error, not in a question over the user's other windows.
+            if (settings->spmode_vpn && (serial == 0 || !crownMethodRightsLost())) return;
             auto *manager = crownMethodConnection();
             if (manager->tunPrivileged() && manager->tunBlockedReason().isEmpty()) {
                 // TUN was blocked when chosen, or Throne turned it off: this start takes it.
