@@ -399,6 +399,20 @@ func (p *policy) udpRetry() []*server {
 	return list[:min(len(list), p.m.p.WaveSize)]
 }
 
+// witness is the server to check together with s, a failed one that may still hold connections of p: its answer proves a
+// miss of s (server.missedAt). It is the selected server, or the best working one while a check of that is in flight
+// already. nil for the selected server itself: the waves of the search bring the proof.
+func (p *policy) witness(s *server) *server {
+	if _, member := p.tierOf[s]; !member || s == p.selected {
+		return nil
+	}
+	free := func(x *server) bool { return x != s && x.state == Working && x.probe == nil }
+	if free(p.selected) {
+		return p.selected
+	}
+	return p.best(p.members, free, p.choiceOrder)
+}
+
 // udpBroke: the UDP of s was found broken. Its UDP flows wait to move to another server (flushUDP).
 func (p *policy) udpBroke(s *server) {
 	if p.udpPending == nil {
@@ -591,6 +605,13 @@ func (p *policy) plan(wants []want) []want {
 		add(p.selected, urgent, nil)
 		for _, s := range p.backups(m.p.WaveSize) {
 			add(s, urgent, nil)
+		}
+		// The servers the memory has just moved the selection from may still hold connections: they do not wait for their
+		// turn. There are several when the network got its names one after another.
+		for _, f := range p.formers {
+			if f.age(now) <= placedWithin {
+				add(f.server, urgent, nil)
+			}
 		}
 		p.watchAt = now.Add(m.p.WatchInterval)
 	}

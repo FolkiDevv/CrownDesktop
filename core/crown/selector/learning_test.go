@@ -959,6 +959,83 @@ func TestFrozenAgainRightAfterTheMove(t *testing.T) {
 	}
 }
 
+// The device comes back to a network it knows, and an application opened a connection a moment before the core heard of it:
+// on w, the server of the network before. Where w is blocked, no search follows, and nothing but the checks proves its
+// failure: the connection closes as soon as without the memory, under traffic and with w at the end of a long list too.
+// Where w works, the connection stays, also when the whole path stalls for a while.
+func TestConnectionLeftInAKnownNetwork(t *testing.T) {
+	t.Parallel()
+	const work, home = 2 * time.Minute, 5 * time.Minute
+	left := func(others int, blocked, learns bool) (*sim.Sim, *sim.Conn) {
+		w := world{tags: append(names("h", others), "w"), check: map[string]sim.Behavior{}, until: home + 2*time.Minute,
+			moves: []move{{at: work, place: "work"}, {at: home, place: "home"}}}
+		for i, tag := range w.tags {
+			w.check[tag] = func(at time.Duration) sim.Reply {
+				atHome := at < work || at >= home
+				stalled := !blocked && at >= home+20*sec && at < home+29*sec
+				switch {
+				case stalled, tag == "w" && atHome && blocked, tag != "w" && !atHome:
+					return sim.Reply{Hang: true}
+				case tag == "w":
+					return sim.Reply{OK: true, Latency: 600 * ms}
+				}
+				return sim.Reply{OK: true, Latency: time.Duration(60+5*i) * ms}
+			}
+		}
+		var conn *sim.Conn
+		w.also = func(s *sim.Sim) {
+			s.Do(home-800*ms, func() { conn = s.Open("auto") })
+			silent := home - 800*ms
+			if !blocked {
+				silent = home + 20*sec
+			}
+			s.At(silent+5*sec, selector.ConnStalled{Server: "w", Since: s.Time(silent)})
+		}
+		s := w.run(t, learns).journal
+		require(t, s, conn.Server == "w", "the connection opened on %s", conn.Server)
+		return s, conn
+	}
+	for _, others := range []int{3, 40} {
+		_, before := left(others, true, false)
+		s, conn := left(others, true, true)
+		require(t, s, s.M.Selected("auto") == "h1", "%d others: on %s", others, s.M.Selected("auto"))
+		require(t, s, before.Closed && conn.Closed && conn.ClosedAt <= before.ClosedAt,
+			"%d others: closed %v at %v, without the memory %v at %v", others, conn.Closed, conn.ClosedAt, before.Closed, before.ClosedAt)
+		s, conn = left(others, false, true)
+		require(t, s, !conn.Closed, "%d others: closed at %v on a server that works", others, conn.ClosedAt)
+	}
+}
+
+// The silence on w is reported while a check of it runs already. An answer to a check sent later proves nothing about that
+// one, so none is sent, whatever the traffic of the selected server does meanwhile.
+func TestNoProofIsSoughtForACheckInFlight(t *testing.T) {
+	t.Parallel()
+	const home = 2 * time.Minute
+	tags := append(names("h", 8), "w")
+	servers, check := map[string]string{}, map[string]sim.Behavior{}
+	for _, tag := range tags {
+		servers[tag] = tag
+		// The first retry of w starts 8.5 s after the arrival. From then on no check answers.
+		check[tag] = sim.Phases(sim.Answers(80*ms), sim.Phase{From: home + 8*sec, Then: sim.Hangs()})
+	}
+	check["w"] = sim.Phases(sim.Answers(80*ms), sim.Phase{From: home, Then: sim.Hangs()})
+	view := experience.New().View(servers, nil)
+	view.Enter("home")
+	view.Picked("auto", "h1", sim.Start)
+	view.Enter("work")
+	s := newSim(t, selector.Config{Experience: view, Policies: []selector.PolicyConfig{{Tag: "auto", Tiers: [][]string{tags}, Selected: "w"}}}, check)
+	s.Do(home, func() { view.Enter("home") })
+	s.At(home, selector.NetworkChanged{})
+	for at := home + sec; at < home+12*sec; at += 250 * ms {
+		s.At(at, selector.ConnAnswered{Server: "h1", Sent: s.Time(at - 50*ms), At: s.Time(at)})
+	}
+	s.At(home+8600*ms, selector.ConnStalled{Server: "w", Since: s.Time(home + 3400*ms)})
+	s.Run(home + 11900*ms)
+	checks := probesOf(s, "w")
+	require(t, s, s.M.Selected("auto") == "h1" && checks[len(checks)-1] == home+8500*ms, "on %s, w checked at %v", s.M.Selected("auto"), checks)
+	require(t, s, s.Probes(home+8501*ms, home+11900*ms) == 0, "%d checks while the one of w runs", s.Probes(home+8501*ms, home+11900*ms))
+}
+
 // The network changes, or gets its name, between the start and the first checks: it is one arrival. Taken for two, it
 // starts with one server and moves on to another at once.
 func TestNetworkChangesBeforeTheFirstCheck(t *testing.T) {
