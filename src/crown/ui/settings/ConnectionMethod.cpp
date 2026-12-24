@@ -18,8 +18,9 @@
 
 namespace {
 
-    // After a grant the core restarts elevated; past this the grant did not take, and the waiting connect is dropped.
-    constexpr int kCrownMethodGrantWaitMs = 20000;
+    // After a grant the core restarts elevated; past this the grant did not take, and the waiting connect is dropped. Longer
+    // than two starts in a row: the supervisor gives a slow one up and starts the core again.
+    constexpr int kCrownMethodGrantWaitMs = 90000;
     // Linux and macOS ask for the password in their own window or terminal.
     constexpr int kCrownMethodPasswordWaitMs = 120000;
 
@@ -316,6 +317,8 @@ namespace Crown::Ui::ConnectionMethod {
         s.installed = true;
         // A clean profile: TUN, as ADR 0005 says; written so the choice is visible in crown.json.
         if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, KeyOf(Method::Tun));
+
+        Engine::host()->supervisor()->setTunWanted([] { return SimpleActive() && Current() == Method::Tun; });
 
         auto *connection = crownMethodConnection();
         // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
