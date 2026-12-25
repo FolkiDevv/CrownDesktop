@@ -325,6 +325,8 @@ namespace Crown::Ui::ConnectionMethod {
         // A clean profile: TUN, as ADR 0005 says; written so the choice is visible in crown.json.
         if (!CrownSettings::instance()->value(Key).isString()) CrownSettings::instance()->setValue(Key, KeyOf(Method::Tun));
 
+        Engine::host()->supervisor()->setTunWanted([] { return SimpleActive() && Current() == Method::Tun; });
+
         auto *connection = crownMethodConnection();
         // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
         const auto onCoreReport = [] {
