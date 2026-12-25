@@ -205,6 +205,7 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"ruleset_mirror", snapSend()},
             // inbound
             {"disable_mixed_inbound", snapSend()},
+            {"tun_local_proxy", snapSend()},
             {"inbound_address", snapMask(SnapshotMask::Address, kSnapLocal)},
             {"inbound_socks_port", snapSend()},
             {"random_inbound_port", snapSend()},

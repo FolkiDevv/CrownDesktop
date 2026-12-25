@@ -239,6 +239,8 @@ void MainWindow::request_unattended_exit(ExitReason reason) {
 }
 
 void MainWindow::toggle_system_proxy() {
+    const auto state = connection()->connectionState();
+    if (state == ConnectionState::Connecting || state == ConnectionState::Stopping) return;
     auto currentState = Configs::dataManager->settingsRepo->spmode_system_proxy;
     if (currentState) {
         connection()->setSystemProxy(false);

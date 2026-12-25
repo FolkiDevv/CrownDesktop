@@ -396,6 +396,7 @@ namespace Engine {
             Configs::SetRunningRoute(result->routeId);
             Configs::SetRunningRouteRules({result->routeRuleOrigins, result->outboundNames, result->vpnEndpointProfiles});
             Configs_network::SetSubscriptionRoute(fallback);
+            Configs::dataManager->settingsRepo->runningWithoutMixed = result->mixedInboundOmitted;
             m_state->setRunning(ent, !result->tunIPv4CIDR.isEmpty());
             if (Configs::dataManager->settingsRepo->spmode_system_proxy) m_hooks.applySystemProxy(true);
 
@@ -654,6 +655,7 @@ namespace Engine {
             m_stats->setOutboundNames({});
             Configs_network::SetSubscriptionRoute({});
             m_state->setRunning(nullptr, false);
+            Configs::dataManager->settingsRepo->runningWithoutMixed = false;
 
             startCoordinatorRunOnMain([=, this] {
                 slowStop.dismiss();

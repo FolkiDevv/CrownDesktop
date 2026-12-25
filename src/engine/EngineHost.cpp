@@ -371,7 +371,9 @@ namespace Engine {
         // SettingsService picked the new random port before the save.
         const bool portPicked = settings->random_inbound_port && changedKeys.contains(QStringLiteral("random_inbound_port"));
 
-        if (portPicked && settings->spmode_system_proxy) {
+        // Cycling the system proxy would also remove and re-add a TUN profile's only mixed listener.
+        // In that case the pending profile restart below applies the new port once it is listening.
+        if (portPicked && settings->spmode_system_proxy && settings->mixedInboundFor(settings->spmode_vpn, false)) {
             const ModeChange change{.interactive = interactive};
             m_connection->setSystemProxy(false, change);
             m_connection->setSystemProxy(true, change);

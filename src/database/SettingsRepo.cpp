@@ -73,6 +73,8 @@ namespace Configs {
             }
             if (const auto *entry = SettingsSchema::Find(key)) SettingsSchema::Parse(*this, *entry, str);
         }
+        // Upgrade once. Never infer consent from credentials left behind after switching the proxy off.
+        if (!stored.contains(QStringLiteral("tun_local_proxy"))) tun_local_proxy = !disable_mixed_inbound && hasProxyCredentials();
         if (legacyExclude) {
             QStringList patterns;
             if (legacyExcludeOn) {

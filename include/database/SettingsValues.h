@@ -228,6 +228,7 @@ namespace Configs {
 
         // Socks & HTTP Inbound
         bool disable_mixed_inbound = false;
+        bool tun_local_proxy = false;
         QString inbound_address = "127.0.0.1";
         int inbound_socks_port = 2080; // Mixed, actually
         bool random_inbound_port = false;
@@ -236,6 +237,17 @@ namespace Configs {
         bool inbound_auth = false;
         QString inbound_user = "";
         QString inbound_pass = "";
+
+        [[nodiscard]] bool hasProxyCredentials() const {
+            return inbound_auth && !inbound_user.trimmed().isEmpty() && !inbound_pass.trimmed().isEmpty();
+        }
+
+        // Proxy-only and the system proxy need this listener. An optional TUN proxy without a password stays local.
+        [[nodiscard]] bool mixedInboundFor(bool tun, bool systemProxy) const {
+            if (disable_mixed_inbound) return false;
+            if (!tun || systemProxy) return true;
+            return tun_local_proxy && (inbound_auth ? hasProxyCredentials() : inbound_address == QStringLiteral("127.0.0.1"));
+        }
 
         // Routing
         QString custom_route_global = "{\"rules\": []}";

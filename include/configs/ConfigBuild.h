@@ -50,6 +50,7 @@ namespace Configs
         QString error;
         QJsonObject coreConfig;
         QString tunIPv4CIDR;
+        bool mixedInboundOmitted = false;
         bool isXrayNeeded = false;
         // Generated, or the started profile's custom Xray full config with the generated parts merged in.
         QJsonObject xrayConfig;

@@ -547,7 +547,7 @@ namespace RemoteApi {
                                        : QJsonValue()},
             {"core", settings->core_running},
             {"inbound", QJsonObject{
-                {"enabled", !settings->disable_mixed_inbound},
+                {"enabled", settings->mixedInboundEnabled()},
                 {"address", settings->inbound_address},
                 {"port", settings->inbound_socks_port},
             }},
