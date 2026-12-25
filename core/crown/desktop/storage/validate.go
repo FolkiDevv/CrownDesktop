@@ -1,13 +1,16 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
+	"ThroneCore/crown/desktop/otp"
 	"ThroneCore/crown/launchplan"
 	"ThroneCore/crown/subscription"
 )
@@ -250,10 +253,36 @@ func (r *DBReport) checkIDs(db *sql.DB) error {
 }
 
 type profileRow struct {
-	typ      string
-	gid      int64
-	list     []int64
-	outbound string
+	typ       string
+	gid       int64
+	list      []int64
+	outbound  string
+	brokenOTP bool
+}
+
+// Only inspect the saved binding. Never issue an OTP, update the counter
+// or assume an endpoint is launchable because the sign-in data is valid.
+func checkBindings(db *sql.DB, profiles map[int64]profileRow) error {
+	var tx *sql.Tx
+	for id, p := range profiles {
+		if p.typ != "openvpn" {
+			continue
+		}
+		if tx == nil {
+			var err error
+			tx, err = db.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+		}
+		err := otp.CheckOpenVPN(context.Background(), tx, id)
+		if err != nil && !errors.Is(err, otp.ErrUnbound) {
+			p.brokenOTP = true
+			profiles[id] = p
+		}
+	}
+	return nil
 }
 
 func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
@@ -295,7 +324,13 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 		}
 		rows.Close()
 	}
+	if err := checkBindings(db, profiles); err != nil {
+		return err
+	}
 	for id, p := range profiles {
+		if p.brokenOTP {
+			r.add(Warning, "profile_otp", "the saved sign-in data of profile %d cannot be used", id)
+		}
 		if !groups[p.gid] {
 			r.add(Warning, "profile_group", "profile %d names group %d, which does not exist", id, p.gid)
 		}
@@ -567,6 +602,9 @@ func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, i
 		return
 	}
 	typ, _ := launchplan.Canonical(p.typ)
+	if p.brokenOTP {
+		r.add(Blocker, "active_otp", "the saved sign-in data of active profile %d cannot be used", id)
+	}
 	switch {
 	case typ == "chain":
 		if !support.Chains {
