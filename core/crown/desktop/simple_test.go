@@ -20,7 +20,7 @@ import (
 const standURL = "http://127.0.0.1:18080/sub"
 
 func fixture() StandServer {
-	return StandServer{"127.0.0.1", "aes-128-gcm", "synthetic-pass", "🇩🇪 Germany 1", "Тест", 18400}
+	return StandServer{Host: "127.0.0.1", Method: "aes-128-gcm", Password: "synthetic-pass", Name: "🇩🇪 Germany 1", Group: "Тест", Port: 18400}
 }
 
 func testSimple(t *testing.T) *simple {
@@ -64,7 +64,7 @@ func TestConfirmedStandImport(t *testing.T) {
 			t.Fatal("untrusted request reached importer")
 		}
 	}
-	const link = "crown://import?url=http%3A%2F%2F127.0.0.1%3A18080%2Fsub"
+	const link = "crown://addsub?url=http%3A%2F%2F127.0.0.1%3A18080%2Fsub"
 	s.activate(link)
 	if s.state.Pending != "127.0.0.1" || calls.Load() != 0 || s.finished != nil {
 		t.Fatal("request before confirmation")

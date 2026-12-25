@@ -7,21 +7,19 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"ThroneCore/crown/subscription"
 )
 
 // StandServer is the selected synthetic record. No command from the renderer
 // can set its fields directly, and only the two display names go back.
-type StandServer struct {
-	Host, Method, Password, Name, Group string
-	Port                                uint16
-}
+type StandServer subscription.Server
 
 type StandServices struct {
 	Preview func(string) (string, error)
@@ -195,13 +193,9 @@ func (s *simple) activate(action string) {
 	if action == "SHOW" {
 		return
 	}
-	u, err := url.Parse(action)
-	if err != nil || u.Scheme != "crown" || u.Host != "import" || u.Path != "" || u.User != nil || u.Fragment != "" {
-		return
-	}
-	q, err := url.ParseQuery(u.RawQuery)
-	if err == nil && len(q) == 1 && len(q["url"]) == 1 {
-		s.preview(q.Get("url"))
+	plan := subscription.Classify(action, subscription.SourceLink)
+	if plan.Kind == subscription.PlanSubscription {
+		s.preview(plan.URL)
 	}
 }
 
