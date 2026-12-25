@@ -1,4 +1,5 @@
 #include "include/ui/mainwindow.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -212,7 +213,7 @@ void MainWindow::on_menu_copy_links_triggered() {
         links += link;
     }
     if (links.length() == 0) return;
-    QApplication::clipboard()->setText(links.join("\n"));
+    SensitiveClipboard::Copy(links.join("\n"));
     MW_show_log(tr("Copied %1 item(s)").arg(links.length()));
 }
 
@@ -224,7 +225,7 @@ void MainWindow::on_menu_copy_links_nkr_triggered() {
         if (!ent->outbound->invalid) links += ent->outbound->ExportJsonLink();
     }
     if (links.length() == 0) return;
-    QApplication::clipboard()->setText(links.join("\n"));
+    SensitiveClipboard::Copy(links.join("\n"));
     MW_show_log(tr("Copied %1 item(s)").arg(links.length()));
 }
 
@@ -272,7 +273,7 @@ void MainWindow::on_menu_export_config_triggered() {
 
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(copy, &QPushButton::clicked, &dialog, [=] {
-        QApplication::clipboard()->setText(static_cast<QPlainTextEdit *>(tabs->currentWidget())->toPlainText());
+        SensitiveClipboard::Copy(static_cast<QPlainTextEdit *>(tabs->currentWidget())->toPlainText());
         copy->setText(copiedText);
         QTimer::singleShot(1500, copy, [=] { copy->setText(copyText); });
     });

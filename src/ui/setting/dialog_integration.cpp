@@ -1,4 +1,5 @@
 #include "include/ui/setting/dialog_integration.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <include/ui/utils/GuiUtils.hpp>
 
@@ -9,7 +10,6 @@
 #include "include/ui/mainwindow.h"
 #include "include/ui/utils/ValidationForm.h"
 #include <QAction>
-#include <QClipboard>
 #include <QHostAddress>
 #include <QIntValidator>
 #include <QLabel>
@@ -169,7 +169,7 @@ void DialogIntegration::setupApiTab()
         ui->api_key->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
         ui->api_key_show->setText(on ? tr("Hide") : tr("Show"));
     });
-    connect(ui->api_key_copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(ui->api_key->text()); });
+    connect(ui->api_key_copy, &QPushButton::clicked, this, [this] { SensitiveClipboard::Copy(ui->api_key->text()); });
     connect(ui->api_key_regenerate, &QPushButton::clicked, this, [this] { regenerateApiKey(); });
     connect(ui->api_copy_env, &QPushButton::clicked, this, [this] { copyForScripts(); });
 }
@@ -204,7 +204,7 @@ void DialogIntegration::copyForScripts()
     if (ui->api_listen->currentIndex() == 1) {
         if (const auto lan = LocalNetwork::LanAddress(); !lan.isEmpty()) host = lan.contains(':') ? "[" + lan + "]" : lan;
     }
-    QApplication::clipboard()->setText(QStringLiteral("THRONE_ADDR=%1:%2\nTHRONE_KEY=%3").arg(host, QString::number(ui->api_port->value()), ui->api_key->text()));
+    SensitiveClipboard::Copy(QStringLiteral("THRONE_ADDR=%1:%2\nTHRONE_KEY=%3").arg(host, QString::number(ui->api_port->value()), ui->api_key->text()));
 }
 
 void DialogIntegration::setupCoreApisTab()

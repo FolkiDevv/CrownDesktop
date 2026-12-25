@@ -1,6 +1,6 @@
 #include "include/ui/group/dialog_edit_group.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
-#include <QClipboard>
 #include <QHash>
 #include <QStringListModel>
 #include <QCompleter>
@@ -216,7 +216,7 @@ DialogEditGroup::DialogEditGroup(const std::shared_ptr<Configs::Group> &ent, QWi
             if (link.isEmpty()) link = profile->outbound->ExportJsonLink();
             links += link;
         }
-        QApplication::clipboard()->setText(links.join("\n"));
+        SensitiveClipboard::Copy(links.join("\n"));
         MessageBoxInfo(software_name, tr("Copied"));
     });
     connect(ui->copy_links_nkr, &QPushButton::clicked, this, [=] {
@@ -225,7 +225,7 @@ DialogEditGroup::DialogEditGroup(const std::shared_ptr<Configs::Group> &ent, QWi
         for (const auto &profile: profiles) {
             if (!profile->outbound->invalid) links += profile->outbound->ExportJsonLink();
         }
-        QApplication::clipboard()->setText(links.join("\n"));
+        SensitiveClipboard::Copy(links.join("\n"));
         MessageBoxInfo(software_name, tr("Copied"));
     });
 

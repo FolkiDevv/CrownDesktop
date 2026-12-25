@@ -1,9 +1,9 @@
 #include "src/crown/ui/servers/ServersPage.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <algorithm>
 #include <memory>
 
-#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QGuiApplication>
@@ -715,7 +715,7 @@ namespace Crown::Ui {
             Snackbar::Show(this, tr("This server has no link to share."));
             return;
         }
-        QGuiApplication::clipboard()->setText(config->link);
+        SensitiveClipboard::Copy(config->link);
         Snackbar::Show(this, tr("The link is copied"));
     }
 

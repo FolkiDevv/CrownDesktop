@@ -1,6 +1,6 @@
 #include "include/ui/widget/TrayOtpCodes.hpp"
+#include "include/ui/utils/SensitiveClipboard.h"
 
-#include <QClipboard>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -92,7 +92,7 @@ void TrayOtpCodes::copyCurrent(const QListWidgetItem *item) {
         QToolTip::showText(QCursor::pos(), tr("Invalid secret"), m_list);
         return;
     }
-    QGuiApplication::clipboard()->setText(code);
+    SensitiveClipboard::Copy(code);
     QToolTip::showText(QCursor::pos(), tr("Copied"), m_list);
 }
 

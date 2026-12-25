@@ -1,4 +1,5 @@
 #include "include/ui/setting/dialog_otp_manager.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -77,7 +78,7 @@ namespace {
 
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
         auto *copy = buttons->addButton(QObject::tr("Copy"), QDialogButtonBox::ActionRole);
-        QObject::connect(copy, &QPushButton::clicked, &dialog, [text] { QGuiApplication::clipboard()->setText(text); });
+        QObject::connect(copy, &QPushButton::clicked, &dialog, [text] { SensitiveClipboard::Copy(text); });
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         layout->addWidget(buttons);
 
@@ -192,7 +193,7 @@ void DialogOtpManager::copyOtpCode(const std::shared_ptr<Configs::OtpProfile> &p
         MessageBoxWarning(tr("OTP"), tr("No usable code; check the secret."));
         return;
     }
-    QGuiApplication::clipboard()->setText(code);
+    SensitiveClipboard::Copy(code);
     QToolTip::showText(QCursor::pos(), tr("Copied"), ui->otp_list);
 }
 

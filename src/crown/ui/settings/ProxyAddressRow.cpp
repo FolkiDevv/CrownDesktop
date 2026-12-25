@@ -1,9 +1,9 @@
 #include "src/crown/ui/settings/ProxyAddressRow.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QLabel>
-#include <QMimeData>
 #include <QPointer>
 
 #include "include/engine/EngineEvents.h"
@@ -89,17 +89,8 @@ namespace Crown::Ui {
                 // The screen shows the link without the login and password.
                 shown = auth ? tr("Link %1 with the login and password copied").arg(plain) : tr("Link %1 copied").arg(plain);
             }
-            auto *mime = new QMimeData;
-            mime->setText(clip);
-#ifdef Q_OS_WIN
-            if (auth && what != CrownProxyCopy::Address) {
-                // The link carries the port's password: kept out of Windows' clipboard history and cloud clipboard.
-                const QByteArray no(4, '\0');
-                mime->setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\""), no);
-                mime->setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanUploadToCloudClipboard\""), no);
-            }
-#endif
-            QGuiApplication::clipboard()->setMimeData(mime);
+            if (auth && what != CrownProxyCopy::Address) SensitiveClipboard::Copy(clip);
+            else QGuiApplication::clipboard()->setText(clip);
             if (where) Snackbar::Show(where, shown);
         };
         QList<PopupMenu::Item> items;
