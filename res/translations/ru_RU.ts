@@ -35,6 +35,10 @@
         <source>Search settings</source>
         <translation>Поиск настроек</translation>
     </message>
+    <message>
+        <source>Commands and settings</source>
+        <translation>Команды и настройки</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionsFilterHeader</name>
@@ -49,6 +53,22 @@
     <message>
         <source>Filter...</source>
         <translation>Фильтр...</translation>
+    </message>
+    <message>
+        <source>Filter by process or destination</source>
+        <translation>Фильтр по процессу или назначению</translation>
+    </message>
+    <message>
+        <source>Filter by source</source>
+        <translation>Фильтр по источнику</translation>
+    </message>
+    <message>
+        <source>Filter by protocol</source>
+        <translation>Фильтр по протоколу</translation>
+    </message>
+    <message>
+        <source>Filter by outbound</source>
+        <translation>Фильтр по outbound</translation>
     </message>
 </context>
 <context>
@@ -782,12 +802,44 @@ Outbound: %4</translation>
         <translation>Отображать безопасность профилей</translation>
     </message>
     <message>
+        <source>Table style</source>
+        <translation>Стиль таблицы</translation>
+    </message>
+    <message>
+        <source>Refined marks the running row with a band and aligns numbers right.</source>
+        <translation>«Улучшенный» выделяет работающую строку полосой и выравнивает числа по правому краю.</translation>
+    </message>
+    <message>
+        <source>Classic</source>
+        <translation>Классический</translation>
+    </message>
+    <message>
+        <source>Refined</source>
+        <translation>Улучшенный</translation>
+    </message>
+    <message>
         <source>Show the connection status icon in the dock or taskbar.</source>
         <translation>Показывать иконку статуса подключения в доке или на панели задач.</translation>
     </message>
     <message>
         <source>Follow status icon in taskbar</source>
         <translation>Показывать иконку статуса на панели задач</translation>
+    </message>
+    <message>
+        <source>Use a menu bar icon that follows light and dark mode.</source>
+        <translation>Использовать иконку в строке меню, подстраивающуюся под светлый и тёмный режим.</translation>
+    </message>
+    <message>
+        <source>Monochrome tray icon</source>
+        <translation>Монохромная иконка в трее</translation>
+    </message>
+    <message>
+        <source>Animate starts, tests and sorting. Off when the system reduces motion.</source>
+        <translation>Анимировать запуск, тесты и сортировку. Отключено, если в системе включено уменьшение движения.</translation>
+    </message>
+    <message>
+        <source>Animations</source>
+        <translation>Анимации</translation>
     </message>
     <message>
         <source>List the added, updated and deleted profiles after a manual update.</source>
@@ -1533,6 +1585,18 @@ Throne will restart to complete the restore.</source>
         <source>Log lines matching this regular expression are dropped before they reach the log.</source>
         <translation>Строки, совпадающие с этим регулярным выражением, отбрасываются до попадания в журнал.</translation>
     </message>
+    <message>
+        <source>System</source>
+        <translation>Системный</translation>
+    </message>
+    <message>
+        <source>System uses the OS TLS for profiles without uTLS, REALITY, ECH or fragment.</source>
+        <translation>«Системный» использует TLS операционной системы для профилей без uTLS, REALITY, ECH и фрагментации.</translation>
+    </message>
+    <message>
+        <source>TLS engine</source>
+        <translation>Движок TLS</translation>
+    </message>
 </context>
 <context>
     <name>DialogEditGroup</name>
@@ -1932,6 +1996,10 @@ Throne will restart to complete the restore.</source>
         <translation>MASQUE</translation>
     </message>
     <message>
+        <source>MASQUE IP</source>
+        <translation>MASQUE IP</translation>
+    </message>
+    <message>
         <source>MasterDNS</source>
         <translation>MasterDNS</translation>
     </message>
@@ -1946,6 +2014,10 @@ Throne will restart to complete the restore.</source>
     <message>
         <source>OpenConnect</source>
         <translation>OpenConnect</translation>
+    </message>
+    <message>
+        <source>IKEv2</source>
+        <translation>IKEv2</translation>
     </message>
     <message>
         <source>OpenVPN</source>
@@ -2898,6 +2970,18 @@ Throne will restart to complete the restore.</source>
         <source>XHTTP extra settings as JSON: padding, upload tuning, session keys, xmux and downloadSettings.</source>
         <translation>Дополнительные настройки XHTTP в формате JSON: заполнение (padding), настройка выгрузки, ключи сессии, xmux и downloadSettings.</translation>
     </message>
+    <message>
+        <source>Handshake Timeout</source>
+        <translation>Таймаут рукопожатия</translation>
+    </message>
+    <message>
+        <source>Longest wait for the TLS handshake.</source>
+        <translation>Максимальное время ожидания TLS-рукопожатия.</translation>
+    </message>
+    <message>
+        <source>allowInsecure: skip the certificate check; a pinned certificate or name still applies.</source>
+        <translation>allowInsecure: не проверять сертификат; закрепленный сертификат или имя по-прежнему проверяются.</translation>
+    </message>
 </context>
 <context>
     <name>DialogEndpointDetails</name>
@@ -3369,6 +3453,10 @@ Throne will restart to complete the restore.</source>
     <message>
         <source>Update all subscriptions?</source>
         <translation>Обновить все подписки?</translation>
+    </message>
+    <message>
+        <source>Groups</source>
+        <translation>Группы</translation>
     </message>
 </context>
 <context>
@@ -4250,6 +4338,10 @@ A domain listed with only one address family is answered NXDOMAIN for the other,
         <translation>Экспортировано записей OTP: %1
 %2</translation>
     </message>
+    <message>
+        <source>OTP accounts</source>
+        <translation>Учётные записи OTP</translation>
+    </message>
 </context>
 <context>
     <name>DialogPresetSettings</name>
@@ -4384,6 +4476,10 @@ A domain listed with only one address family is answered NXDOMAIN for the other,
     <message>
         <source>Disable Path MTU Discovery</source>
         <translation>Отключить Path MTU Discovery</translation>
+    </message>
+    <message>
+        <source>Not applied to XHTTP, which pools connections itself.</source>
+        <translation>Не применяется к XHTTP: он сам управляет пулом соединений.</translation>
     </message>
 </context>
 <context>
@@ -4696,6 +4792,18 @@ Close without saving?</source>
     <message>
         <source>%1 exit</source>
         <translation>Выход %1</translation>
+    </message>
+    <message>
+        <source>App traffic route</source>
+        <translation>Маршрут трафика приложений</translation>
+    </message>
+    <message>
+        <source>All traffic</source>
+        <translation>Весь трафик</translation>
+    </message>
+    <message>
+        <source>Proxy</source>
+        <translation>Прокси</translation>
     </message>
 </context>
 <context>
@@ -5294,6 +5402,14 @@ Close without saving?</source>
     <message>
         <source>Advanced</source>
         <translation>Дополнительно</translation>
+    </message>
+    <message>
+        <source>Client Metadata</source>
+        <translation>Метаданные клиента</translation>
+    </message>
+    <message>
+        <source>Client name sent to the server with the session settings.</source>
+        <translation>Имя клиента, которое отправляется серверу вместе с настройками сеанса.</translation>
     </message>
 </context>
 <context>
@@ -6006,6 +6122,14 @@ Close without saving?</source>
         <source>%1 bytes</source>
         <translation>%1 байт</translation>
     </message>
+    <message>
+        <source>A tls:// or https:// line takes sni, fp, alpn and insecure options, as in ?sni=dns.example&amp;fp=chrome</source>
+        <translation>Строка tls:// или https:// принимает параметры sni, fp, alpn и insecure, например ?sni=dns.example&amp;fp=chrome</translation>
+    </message>
+    <message>
+        <source>Handshake Timeout</source>
+        <translation>Таймаут рукопожатия</translation>
+    </message>
 </context>
 <context>
     <name>EditExtraCore</name>
@@ -6059,6 +6183,30 @@ Close without saving?</source>
     <message>
         <source>Password</source>
         <translation>Пароль</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Дополнительно</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Auto uses HTTP/2 over TLS and HTTP/1.1 otherwise.</source>
+        <translation>Авто: HTTP/2 поверх TLS, иначе HTTP/1.1.</translation>
+    </message>
+    <message>
+        <source>Disable version fallback</source>
+        <translation>Отключить откат версии</translation>
+    </message>
+    <message>
+        <source>Fail instead of falling back to a lower HTTP version.</source>
+        <translation>Завершаться ошибкой вместо перехода на более старую версию HTTP.</translation>
+    </message>
+    <message>
+        <source>HTTP Version</source>
+        <translation>Версия HTTP</translation>
     </message>
 </context>
 <context>
@@ -6216,6 +6364,280 @@ Close without saving?</source>
     </message>
 </context>
 <context>
+    <name>EditIKEv2</name>
+    <message>
+        <source>Transport</source>
+        <translation>Транспорт</translation>
+    </message>
+    <message>
+        <source>How IKE and ESP packets reach the server.</source>
+        <translation>Как пакеты IKE и ESP доходят до сервера.</translation>
+    </message>
+    <message>
+        <source>Remote ID</source>
+        <translation>Удаленный ID</translation>
+    </message>
+    <message>
+        <source>Identity the server must present. Empty: its certificate must match the address.</source>
+        <translation>Идентификатор, который должен предъявить сервер. Пусто: его сертификат должен соответствовать адресу.</translation>
+    </message>
+    <message>
+        <source>Local ID</source>
+        <translation>Локальный ID</translation>
+    </message>
+    <message>
+        <source>Identity sent to the server. Empty: derived from the credentials.</source>
+        <translation>Идентификатор, отправляемый серверу. Пусто: выводится из учетных данных.</translation>
+    </message>
+    <message>
+        <source>CA Certificate</source>
+        <translation>Сертификат CA</translation>
+    </message>
+    <message>
+        <source>CA certificate in PEM that signs the server certificate. Empty: the system store.</source>
+        <translation>Сертификат CA в формате PEM, которым подписан сертификат сервера. Пусто: системное хранилище.</translation>
+    </message>
+    <message>
+        <source>Not set</source>
+        <translation>Не задано</translation>
+    </message>
+    <message>
+        <source>Block traffic outside the subnets the VPN server advertises.</source>
+        <translation>Блокировать трафик вне подсетей, объявленных VPN-сервером.</translation>
+    </message>
+    <message>
+        <source>Only route advertised network</source>
+        <translation>Только объявленные сервером сети</translation>
+    </message>
+    <message>
+        <source>How DNS uses the resolvers the VPN server pushes.</source>
+        <translation>Как DNS использует резолверы, которые передает VPN-сервер.</translation>
+    </message>
+    <message>
+        <source>Tunnel DNS</source>
+        <translation>DNS туннеля</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Дополнительно</translation>
+    </message>
+    <message>
+        <source>Authentication</source>
+        <translation>Аутентификация</translation>
+    </message>
+    <message>
+        <source>Method</source>
+        <translation>Метод</translation>
+    </message>
+    <message>
+        <source>Pre-shared Key</source>
+        <translation>Общий ключ (PSK)</translation>
+    </message>
+    <message>
+        <source>Username</source>
+        <translation>Имя пользователя</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Пароль</translation>
+    </message>
+    <message>
+        <source>EAP identity. Empty: taken from the client certificate.</source>
+        <translation>Идентификатор EAP. Пусто: берется из сертификата клиента.</translation>
+    </message>
+    <message>
+        <source>EAP Identity</source>
+        <translation>Идентификатор EAP</translation>
+    </message>
+    <message>
+        <source>Name the inner TLS certificate must match. Empty: the remote ID or address.</source>
+        <translation>Имя, которому должен соответствовать сертификат внутреннего TLS. Пусто: удаленный ID или адрес.</translation>
+    </message>
+    <message>
+        <source>Server Name</source>
+        <translation>Имя сервера</translation>
+    </message>
+    <message>
+        <source>Client certificate chain in PEM.</source>
+        <translation>Цепочка сертификатов клиента в формате PEM.</translation>
+    </message>
+    <message>
+        <source>Client Certificate</source>
+        <translation>Сертификат клиента</translation>
+    </message>
+    <message>
+        <source>Unencrypted client private key in PEM.</source>
+        <translation>Незашифрованный закрытый ключ клиента в формате PEM.</translation>
+    </message>
+    <message>
+        <source>Client Key</source>
+        <translation>Ключ клиента</translation>
+    </message>
+    <message>
+        <source>CA certificate in PEM for the inner TLS. Empty: the CA certificate above.</source>
+        <translation>Сертификат CA в формате PEM для внутреннего TLS. Пусто: сертификат CA выше.</translation>
+    </message>
+    <message>
+        <source>EAP CA Certificate</source>
+        <translation>Сертификат CA для EAP</translation>
+    </message>
+    <message>
+        <source>UDP</source>
+        <translation>UDP</translation>
+    </message>
+    <message>
+        <source>UDP encapsulation</source>
+        <translation>Инкапсуляция UDP</translation>
+    </message>
+    <message>
+        <source>TCP</source>
+        <translation>TCP</translation>
+    </message>
+    <message>
+        <source>Pre-shared key</source>
+        <translation>Общий ключ (PSK)</translation>
+    </message>
+    <message>
+        <source>Username and password (EAP-MSCHAPv2)</source>
+        <translation>Имя пользователя и пароль (EAP-MSCHAPv2)</translation>
+    </message>
+    <message>
+        <source>Certificate</source>
+        <translation>Сертификат</translation>
+    </message>
+    <message>
+        <source>EAP-TLS</source>
+        <translation>EAP-TLS</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Нет</translation>
+    </message>
+    <message>
+        <source>Prefer</source>
+        <translation>Предпочитать</translation>
+    </message>
+    <message>
+        <source>Strict</source>
+        <translation>Строго</translation>
+    </message>
+    <message>
+        <source>Already set</source>
+        <translation>Уже задано</translation>
+    </message>
+    <message>
+        <source>Advanced: %1</source>
+        <translation>Дополнительно: %1</translation>
+    </message>
+</context>
+<context>
+    <name>EditIKEv2Advanced</name>
+    <message>
+        <source>IKEv2 Advanced</source>
+        <translation>Дополнительные параметры IKEv2</translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <translation>Соединение</translation>
+    </message>
+    <message>
+        <source>UDP port used once NAT is detected. Empty: 4500.</source>
+        <translation>UDP-порт, используемый после обнаружения NAT. Пусто: 4500.</translation>
+    </message>
+    <message>
+        <source>NAT Traversal Port</source>
+        <translation>Порт обхода NAT</translation>
+    </message>
+    <message>
+        <source>Retry over TCP when the UDP handshake fails.</source>
+        <translation>Повторить по TCP, если рукопожатие по UDP не удалось.</translation>
+    </message>
+    <message>
+        <source>TCP fallback</source>
+        <translation>Резервный TCP</translation>
+    </message>
+    <message>
+        <source>TCP port for the fallback. Empty: 4500.</source>
+        <translation>TCP-порт для резервного подключения. Пусто: 4500.</translation>
+    </message>
+    <message>
+        <source>TCP Fallback Port</source>
+        <translation>Порт резервного TCP</translation>
+    </message>
+    <message>
+        <source>Tunnel MTU. Empty: the largest that fits a 1500-byte path.</source>
+        <translation>MTU туннеля. Пусто: наибольшее значение для пути с MTU 1500 байт.</translation>
+    </message>
+    <message>
+        <source>MTU</source>
+        <translation>MTU</translation>
+    </message>
+    <message>
+        <source>Idle time before the server is probed. Empty: 2m.</source>
+        <translation>Время простоя до проверки сервера. Пусто: 2m.</translation>
+    </message>
+    <message>
+        <source>DPD Interval</source>
+        <translation>Интервал DPD</translation>
+    </message>
+    <message>
+        <source>Proposals</source>
+        <translation>Предложения</translation>
+    </message>
+    <message>
+        <source>IKE proposals in strongSwan format, one per line. Empty: secure defaults.</source>
+        <translation>Предложения IKE в формате strongSwan, по одному на строку. Пусто: безопасные значения по умолчанию.</translation>
+    </message>
+    <message>
+        <source>IKE Proposals</source>
+        <translation>Предложения IKE</translation>
+    </message>
+    <message>
+        <source>ESP proposals in strongSwan format, one per line. Empty: secure defaults.</source>
+        <translation>Предложения ESP в формате strongSwan, по одному на строку. Пусто: безопасные значения по умолчанию.</translation>
+    </message>
+    <message>
+        <source>ESP Proposals</source>
+        <translation>Предложения ESP</translation>
+    </message>
+    <message>
+        <source>Adds ML-KEM to the IKE key exchange; cannot be combined with IKE proposals.</source>
+        <translation>Добавляет ML-KEM к обмену ключами IKE; нельзя сочетать с предложениями IKE.</translation>
+    </message>
+    <message>
+        <source>Post-quantum</source>
+        <translation>Постквантовый обмен</translation>
+    </message>
+    <message>
+        <source>Maximum lifetime of the IKE SA. Empty: 4h.</source>
+        <translation>Максимальное время жизни IKE SA. Пусто: 4h.</translation>
+    </message>
+    <message>
+        <source>IKE Lifetime</source>
+        <translation>Время жизни IKE SA</translation>
+    </message>
+    <message>
+        <source>Maximum lifetime of a Child SA. Empty: 2h.</source>
+        <translation>Максимальное время жизни Child SA. Пусто: 2h.</translation>
+    </message>
+    <message>
+        <source>Child Lifetime</source>
+        <translation>Время жизни Child SA</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Выкл.</translation>
+    </message>
+    <message>
+        <source>Preferred</source>
+        <translation>Предпочтительно</translation>
+    </message>
+    <message>
+        <source>Required</source>
+        <translation>Обязательно</translation>
+    </message>
+</context>
+<context>
     <name>EditMasque</name>
     <message>
         <source>Base64 DER of the enrolled ECDSA P-256 key.</source>
@@ -6288,6 +6710,101 @@ Close without saving?</source>
     <message>
         <source>Search for a WARP endpoint that works on this network.</source>
         <translation>Найти конечную точку WARP, которая работает в этой сети.</translation>
+    </message>
+</context>
+<context>
+    <name>EditMasqueClient</name>
+    <message>
+        <source>Username</source>
+        <translation>Имя пользователя</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Пароль</translation>
+    </message>
+    <message>
+        <source>Path</source>
+        <translation>Путь</translation>
+    </message>
+    <message>
+        <source>URI template of the server&apos;s IP proxying resource.</source>
+        <translation>URI-шаблон ресурса IP-проксирования на сервере.</translation>
+    </message>
+    <message>
+        <source>HTTP Version</source>
+        <translation>Версия HTTP</translation>
+    </message>
+    <message>
+        <source>Auto is HTTP/3 with fallback to HTTP/2.</source>
+        <translation>Авто: HTTP/3 с откатом на HTTP/2.</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Дополнительно</translation>
+    </message>
+    <message>
+        <source>Fail instead of falling back to a lower HTTP version.</source>
+        <translation>Завершаться ошибкой вместо перехода на более старую версию HTTP.</translation>
+    </message>
+    <message>
+        <source>Disable version fallback</source>
+        <translation>Отключить откат версии</translation>
+    </message>
+    <message>
+        <source>HTTP/2 CONNECT Mode</source>
+        <translation>Режим HTTP/2 CONNECT</translation>
+    </message>
+    <message>
+        <source>Plain sends a classic CONNECT for servers without Extended CONNECT.</source>
+        <translation>Обычный режим отправляет классический CONNECT серверам без Extended CONNECT.</translation>
+    </message>
+    <message>
+        <source>Extended</source>
+        <translation>Расширенный</translation>
+    </message>
+    <message>
+        <source>Plain</source>
+        <translation>Обычный</translation>
+    </message>
+    <message>
+        <source>Turn off for servers that send raw IP packets in capsules.</source>
+        <translation>Отключите для серверов, передающих в капсулах сырые IP-пакеты.</translation>
+    </message>
+    <message>
+        <source>Include context ID in capsules</source>
+        <translation>Включать Context ID в капсулы</translation>
+    </message>
+    <message>
+        <source>Protocol</source>
+        <translation>Протокол</translation>
+    </message>
+    <message>
+        <source>Upgrade token sent to the server.</source>
+        <translation>Токен Upgrade, отправляемый серверу.</translation>
+    </message>
+    <message>
+        <source>Local Address</source>
+        <translation>Локальный адрес</translation>
+    </message>
+    <message>
+        <source>Static tunnel addresses, comma-separated.</source>
+        <translation>Статические адреса туннеля через запятую.</translation>
+    </message>
+    <message>
+        <source>assigned by the server</source>
+        <translation>назначаются сервером</translation>
+    </message>
+    <message>
+        <source>Extra Headers</source>
+        <translation>Доп. заголовки</translation>
+    </message>
+    <message>
+        <source>Extra request headers as Name=&quot;value&quot; pairs.</source>
+        <translation>Доп. заголовки запроса в виде пар Name=&quot;value&quot;.</translation>
     </message>
 </context>
 <context>
@@ -6422,6 +6939,50 @@ Close without saving?</source>
     <message>
         <source>Server Ports</source>
         <translation>Порты сервера</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Дополнительно</translation>
+    </message>
+    <message>
+        <source>Extra ports or ranges; add /UDP or /TCP to override Transport.</source>
+        <translation>Дополнительные порты или диапазоны; добавьте /UDP или /TCP, чтобы переопределить «Транспорт».</translation>
+    </message>
+    <message>
+        <source>Fixed Nonce (Mobile DPI)</source>
+        <translation>Фиксированный nonce (мобильный DPI)</translation>
+    </message>
+    <message>
+        <source>For DPI that drops new sessions, as on Russian mobile networks.</source>
+        <translation>Для DPI, который обрывает новые сеансы, как в российских мобильных сетях.</translation>
+    </message>
+    <message>
+        <source>Fragment First Packet</source>
+        <translation>Фрагментировать первый пакет</translation>
+    </message>
+    <message>
+        <source>Splits each connection&apos;s first packet, for DPI that inspects it.</source>
+        <translation>Разбивает первый пакет каждого соединения, для DPI, который его анализирует.</translation>
+    </message>
+    <message>
+        <source>Handshake</source>
+        <translation>Рукопожатие</translation>
+    </message>
+    <message>
+        <source>MTU</source>
+        <translation>MTU</translation>
+    </message>
+    <message>
+        <source>NO_WAIT sends data with the handshake, saving a round trip.</source>
+        <translation>NO_WAIT отправляет данные вместе с рукопожатием, экономя один цикл приема-передачи.</translation>
+    </message>
+    <message>
+        <source>Preset</source>
+        <translation>Пресет</translation>
+    </message>
+    <message>
+        <source>UDP only, 1280 to 1500. Empty: mieru&apos;s default.</source>
+        <translation>Только для UDP, от 1280 до 1500. Если пусто — значение mieru по умолчанию.</translation>
     </message>
 </context>
 <context>
@@ -7377,6 +7938,10 @@ Close without saving?</source>
         <source>Plugin Args</source>
         <translation>Аргументы плагина</translation>
     </message>
+    <message>
+        <source>Carry UDP inside TCP connections; multiplex goes unused while this is on.</source>
+        <translation>Передавать UDP внутри TCP-соединений; пока это включено, мультиплексирование не используется.</translation>
+    </message>
 </context>
 <context>
     <name>EditShadowTLS</name>
@@ -7424,8 +7989,8 @@ Close without saving?</source>
         <translation>Хост обфускации</translation>
     </message>
     <message>
-        <source>Snell v6 traffic shaping; unsafe-raw is faster but easier to fingerprint.</source>
-        <translation>Формирование трафика Snell v6; unsafe-raw быстрее, но его легче распознать по отпечатку.</translation>
+        <source>Snell v6 traffic shaping, as set on the server; unsafe-raw is unencrypted.</source>
+        <translation>Формирование трафика Snell v6, как настроено на сервере; unsafe-raw — без шифрования.</translation>
     </message>
     <message>
         <source>Mode</source>
@@ -7527,6 +8092,14 @@ Close without saving?</source>
     <message>
         <source>Password</source>
         <translation>Пароль</translation>
+    </message>
+    <message>
+        <source>Restrict this outbound to one network. Empty: both TCP and UDP.</source>
+        <translation>Ограничить этот outbound одной сетью. Если пусто — и TCP, и UDP.</translation>
+    </message>
+    <message>
+        <source>Traffic</source>
+        <translation>Трафик</translation>
     </message>
 </context>
 <context>
@@ -7653,6 +8226,14 @@ Close without saving?</source>
         <source>Generate UUID</source>
         <translation>Сгенерировать UUID</translation>
     </message>
+    <message>
+        <source>Restrict this outbound to one network. Empty: both TCP and UDP.</source>
+        <translation>Ограничить этот outbound одной сетью. Если пусто — и TCP, и UDP.</translation>
+    </message>
+    <message>
+        <source>Traffic</source>
+        <translation>Трафик</translation>
+    </message>
 </context>
 <context>
     <name>EditVless</name>
@@ -7667,6 +8248,14 @@ Close without saving?</source>
     <message>
         <source>Flow</source>
         <translation>Flow</translation>
+    </message>
+    <message>
+        <source>Restrict this outbound to one network. Empty: both TCP and UDP.</source>
+        <translation>Ограничить этот outbound одной сетью. Если пусто — и TCP, и UDP.</translation>
+    </message>
+    <message>
+        <source>Traffic</source>
+        <translation>Трафик</translation>
     </message>
 </context>
 <context>
@@ -8457,6 +9046,22 @@ Close without saving?</source>
         <translation>Изменить группу</translation>
     </message>
     <message>
+        <source>Go to group</source>
+        <translation>Перейти к группе</translation>
+    </message>
+    <message>
+        <source>Go to running profile</source>
+        <translation>Перейти к запущенному профилю</translation>
+    </message>
+    <message>
+        <source>All groups</source>
+        <translation>Все группы</translation>
+    </message>
+    <message>
+        <source>Filter groups</source>
+        <translation>Фильтр групп</translation>
+    </message>
+    <message>
         <source>Delete group</source>
         <translation>Удалить группу</translation>
     </message>
@@ -8511,6 +9116,10 @@ Close without saving?</source>
     <message>
         <source>Type: Subscription</source>
         <translation>Тип: Подписка</translation>
+    </message>
+    <message>
+        <source>Profiles: %1</source>
+        <translation>Профили: %1</translation>
     </message>
     <message>
         <source>Last updated</source>
@@ -9731,6 +10340,10 @@ Restart Throne as administrator to use Tun mode and the kill switch.</source>
         <translation>Выполняется тест выходного IP</translation>
     </message>
     <message>
+        <source>Running speed test</source>
+        <translation>Выполняется тест скорости</translation>
+    </message>
+    <message>
         <source>Running speed test: %1</source>
         <translation>Выполняется тест скорости: %1</translation>
     </message>
@@ -9749,6 +10362,66 @@ Restart Throne as administrator to use Tun mode and the kill switch.</source>
     <message>
         <source>Server: %1%2, %3</source>
         <translation>Сервер: %1%2, %3</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>Загрузка %1</translation>
+    </message>
+    <message>
+        <source>Stopping</source>
+        <translation>Остановка</translation>
+    </message>
+    <message>
+        <source>%1 ok</source>
+        <translation>%1 ок</translation>
+    </message>
+    <message>
+        <source>%1 failed</source>
+        <translation>%1 с ошибкой</translation>
+    </message>
+    <message>
+        <source>%1 under 100 ms · %2 under 300 ms · %3 slower · %4 failed</source>
+        <translation>%1 до 100 мс · %2 до 300 мс · %3 медленнее · %4 с ошибкой</translation>
+    </message>
+    <message>
+        <source>URL test done</source>
+        <translation>Тест задержки завершён</translation>
+    </message>
+    <message>
+        <source>URL test stopped</source>
+        <translation>Тест задержки остановлен</translation>
+    </message>
+    <message>
+        <source>Exit IP test done</source>
+        <translation>Тест выходного IP завершён</translation>
+    </message>
+    <message>
+        <source>Exit IP test stopped</source>
+        <translation>Тест выходного IP остановлен</translation>
+    </message>
+    <message>
+        <source>Service check done</source>
+        <translation>Проверка сервисов завершена</translation>
+    </message>
+    <message>
+        <source>Service check stopped</source>
+        <translation>Проверка сервисов остановлена</translation>
+    </message>
+    <message>
+        <source>Speed test done</source>
+        <translation>Тест скорости завершён</translation>
+    </message>
+    <message>
+        <source>Speed test stopped</source>
+        <translation>Тест скорости остановлен</translation>
+    </message>
+    <message>
+        <source>%1 tested</source>
+        <translation>протестировано: %1</translation>
+    </message>
+    <message>
+        <source>fastest</source>
+        <translation>самый быстрый</translation>
     </message>
     <message>
         <source>Speed test failed: %1</source>
@@ -9966,6 +10639,38 @@ Error: %2</source>
         <source>Compound test finished!</source>
         <translation>Комплексный тест завершён!</translation>
     </message>
+    <message>
+        <source>Traffic resets on %1</source>
+        <translation>Сброс трафика: %1</translation>
+    </message>
+    <message>
+        <source>Filter connections</source>
+        <translation>Фильтр подключений</translation>
+    </message>
+    <message>
+        <source>Jump to latest logs</source>
+        <translation>Перейти к последним логам</translation>
+    </message>
+    <message>
+        <source>Filter profiles</source>
+        <translation>Фильтр профилей</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Статус</translation>
+    </message>
+    <message>
+        <source>Profile Groups</source>
+        <translation>Группы профилей</translation>
+    </message>
+    <message>
+        <source>Status and Logs</source>
+        <translation>Статус и логи</translation>
+    </message>
+    <message>
+        <source>Search logs</source>
+        <translation>Поиск по логам</translation>
+    </message>
 </context>
 <context>
     <name>OtpItem</name>
@@ -10001,8 +10706,8 @@ Error: %2</source>
         <translation>Фильтр по стране или сервису...</translation>
     </message>
     <message>
-        <source>Countries or working services, e.g. &quot;!RU gemini+US&quot; (Gemini sees US); &quot;!netflix&quot; finds refusals.</source>
-        <translation>Страны или работающие сервисы, например «!RU gemini+US» (Gemini видит US); «!netflix» находит отказы.</translation>
+        <source>Countries or working services, e.g. &quot;!RU gemini+US&quot; (Gemini sees US); &quot;=netflix&quot; skips partial; &quot;!netflix&quot; finds refusals.</source>
+        <translation>Страны или работающие сервисы, например «!RU gemini+US» (Gemini видит US); «=netflix» исключает частичный доступ; «!netflix» находит отказы.</translation>
     </message>
     <message>
         <source>Disable Filter</source>
@@ -10011,6 +10716,22 @@ Error: %2</source>
     <message>
         <source>Enable Filter</source>
         <translation>Включить фильтр</translation>
+    </message>
+    <message>
+        <source>Filter by type</source>
+        <translation>Фильтр по типу</translation>
+    </message>
+    <message>
+        <source>Filter by address</source>
+        <translation>Фильтр по адресу</translation>
+    </message>
+    <message>
+        <source>Filter by name</source>
+        <translation>Фильтр по имени</translation>
+    </message>
+    <message>
+        <source>Filter by test result</source>
+        <translation>Фильтр по результату теста</translation>
     </message>
 </context>
 <context>
@@ -10379,8 +11100,8 @@ Throne продолжает попытки в фоне; перезапуск Thr
         <translation>%1 указан как конечная точка профиля маршрутизации, но одно из его звеньев больше не существует</translation>
     </message>
     <message>
-        <source>%1 is listed as a routing profile endpoint, so its last hop must be an OpenVPN or OpenConnect profile</source>
-        <translation>%1 указан как конечная точка профиля маршрутизации, поэтому его последним звеном должен быть профиль OpenVPN или OpenConnect</translation>
+        <source>%1 is listed as a routing profile endpoint, so its last hop must be an OpenVPN, OpenConnect or IKEv2 profile</source>
+        <translation>%1 указан как конечная точка профиля маршрутизации, поэтому его последним звеном должен быть профиль OpenVPN, OpenConnect или IKEv2</translation>
     </message>
     <message>
         <source>Hops of the routing profile endpoint %1 cannot use an extra core, a full config, or be a chain</source>
@@ -10655,8 +11376,8 @@ Throne продолжает попытки в фоне; перезапуск Thr
         <translation>профиль Tailscale</translation>
     </message>
     <message>
-        <source>OpenVPN or OpenConnect profile</source>
-        <translation>профиль OpenVPN или OpenConnect</translation>
+        <source>OpenVPN, OpenConnect or IKEv2 profile</source>
+        <translation>профиль OpenVPN, OpenConnect или IKEv2</translation>
     </message>
     <message>
         <source>filtered out by name</source>
@@ -11111,8 +11832,8 @@ Throne продолжает попытки в фоне; перезапуск Thr
         <translation>`remote-cert-eku` заменяет `remote-cert-tls`; последний был удалён.</translation>
     </message>
     <message>
-        <source>Unsupported OpenConnect protocol, ignored: %1</source>
-        <translation>Неподдерживаемый протокол OpenConnect, проигнорирован: %1</translation>
+        <source>The OpenConnect protocol &quot;%1&quot; is not supported; use anyconnect, nc, gp, pulse, f5 or fortinet.</source>
+        <translation>Протокол OpenConnect «%1» не поддерживается; используйте anyconnect, nc, gp, pulse, f5 или fortinet.</translation>
     </message>
     <message>
         <source>Unknown compression mode, ignored: %1</source>
@@ -11305,6 +12026,18 @@ Throne продолжает попытки в фоне; перезапуск Thr
     <message>
         <source>+%1 more</source>
         <translation>и еще %1</translation>
+    </message>
+    <message>
+        <source>Scanning %1</source>
+        <translation>Сканирование %1</translation>
+    </message>
+    <message>
+        <source>%1 found</source>
+        <translation>найдено: %1</translation>
+    </message>
+    <message>
+        <source>%1 scans in progress</source>
+        <translation>Активных сканирований: %1</translation>
     </message>
     <message>
         <source>Settings changed, restart to apply</source>
@@ -11846,6 +12579,22 @@ Throne продолжает попытки в фоне; перезапуск Thr
         <source>Extra Core</source>
         <translation>Доп. ядро</translation>
     </message>
+    <message>
+        <source>Subscription traffic of %1 resets on %2</source>
+        <translation>Сброс трафика подписки %1: %2</translation>
+    </message>
+    <message>
+        <source>`%1` was ignored, so this profile connects to the server directly. To keep the proxy, add it as its own profile and build a chain profile with the proxy first and this profile last.</source>
+        <translation>`%1` проигнорирован, поэтому этот профиль подключается к серверу напрямую. Чтобы сохранить прокси, добавьте его отдельным профилем и создайте профиль цепочки: первым — прокси, последним — этот профиль.</translation>
+    </message>
+    <message>
+        <source>`scramble` is a patched OpenVPN obfuscation that the OpenVPN endpoint does not implement, so the server would refuse every connection.</source>
+        <translation>`scramble` — обфускация из пропатченного OpenVPN, которую конечная точка OpenVPN не реализует, поэтому сервер отклонял бы каждое подключение.</translation>
+    </message>
+    <message>
+        <source>IPsec</source>
+        <translation>IPsec</translation>
+    </message>
 </context>
 <context>
     <name>QPlatformTheme</name>
@@ -12227,8 +12976,8 @@ Throne продолжает попытки в фоне; перезапуск Thr
         <translation>Разрешить маршрутизацию на внутренние звенья</translation>
     </message>
     <message>
-        <source>Add a rule for each OpenVPN/OpenConnect hop behind this exit.</source>
-        <translation>Добавить правило для каждого звена OpenVPN/OpenConnect перед этим выходом.</translation>
+        <source>Add a rule for each OpenVPN, OpenConnect or IKEv2 hop behind this exit.</source>
+        <translation>Добавить правило для каждого звена OpenVPN, OpenConnect или IKEv2 перед этим выходом.</translation>
     </message>
     <message>
         <source>%1 route prefer</source>
@@ -12355,8 +13104,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Каждое обновление заменяет правила, полученные по URL, поэтому правки в них сохранятся только до следующего. Добавленные здесь правила сохраняются.</translation>
     </message>
     <message>
-        <source>OpenVPN and OpenConnect profiles started together with this routing profile. Each one adds an endpoint rule to the list, which you can move but not edit.</source>
-        <translation>Профили OpenVPN и OpenConnect, которые запускаются вместе с этим профилем маршрутизации. Каждый из них добавляет в список правило конечной точки: его можно перемещать, но не изменять.</translation>
+        <source>OpenVPN, OpenConnect and IKEv2 profiles started together with this routing profile. Each one adds an endpoint rule to the list, which you can move but not edit.</source>
+        <translation>Профили OpenVPN, OpenConnect и IKEv2, которые запускаются вместе с этим профилем маршрутизации. Каждый из них добавляет в список правило конечной точки: его можно перемещать, но не изменять.</translation>
     </message>
     <message>
         <source>Choose a profile</source>
@@ -12516,6 +13265,10 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Checked %1 ago</source>
         <translation>Проверено %1 назад</translation>
+    </message>
+    <message>
+        <source>Show in the profile list</source>
+        <translation>Показать в списке профилей</translation>
     </message>
 </context>
 <context>
@@ -13105,6 +13858,14 @@ Remove that endpoint from this routing profile as well?</source>
         <source>Kill switch is not active</source>
         <translation>Kill switch не активен</translation>
     </message>
+    <message>
+        <source>Connecting</source>
+        <translation>Подключение</translation>
+    </message>
+    <message>
+        <source>Stopping</source>
+        <translation>Отключение</translation>
+    </message>
 </context>
 <context>
     <name>SubscriptionInfoCard</name>
@@ -13223,6 +13984,18 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Hide this card; the group&apos;s settings can show it again</source>
         <translation>Скрыть эту карточку; вернуть её можно в настройках группы</translation>
+    </message>
+    <message>
+        <source>Traffic resets</source>
+        <translation>Сброс трафика</translation>
+    </message>
+    <message>
+        <source>Traffic resets on %1</source>
+        <translation>Сброс трафика: %1</translation>
+    </message>
+    <message>
+        <source>Subscription traffic usage</source>
+        <translation>Использование трафика подписки</translation>
     </message>
 </context>
 <context>
@@ -13396,6 +14169,14 @@ Remove that endpoint from this routing profile as well?</source>
         <source>Copied</source>
         <translation>Скопировано</translation>
     </message>
+    <message>
+        <source>OTP Codes</source>
+        <translation>Коды OTP</translation>
+    </message>
+    <message>
+        <source>OTP accounts</source>
+        <translation>Учётные записи OTP</translation>
+    </message>
 </context>
 <context>
     <name>TrayPopupFrame</name>
@@ -13406,6 +14187,10 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Close</source>
         <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Поиск</translation>
     </message>
 </context>
 <context>
@@ -13441,6 +14226,30 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Page %1/%2</source>
         <translation>Страница %1/%2</translation>
+    </message>
+    <message>
+        <source>Routing profiles</source>
+        <translation>Профили маршрутизации</translation>
+    </message>
+    <message>
+        <source>Servers and groups</source>
+        <translation>Серверы и группы</translation>
+    </message>
+    <message>
+        <source>Previous page</source>
+        <translation>Предыдущая страница</translation>
+    </message>
+    <message>
+        <source>Next page</source>
+        <translation>Следующая страница</translation>
+    </message>
+    <message>
+        <source>%1 (group)</source>
+        <translation>%1 (группа)</translation>
+    </message>
+    <message>
+        <source>Active: %1</source>
+        <translation>Активный: %1</translation>
     </message>
 </context>
 <context>
@@ -14306,8 +15115,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Для ShadowTLS v2 и v3 нужен пароль, заданный на сервере.</translation>
     </message>
     <message>
-        <source>Only Snell versions 4 and 6 are supported.</source>
-        <translation>Поддерживаются только версии Snell 4 и 6.</translation>
+        <source>Only Snell versions 4, 5 and 6 are supported.</source>
+        <translation>Поддерживаются только версии Snell 4, 5 и 6.</translation>
     </message>
     <message>
         <source>Unsupported obfuscation; Snell can use only none, http or tls.</source>
@@ -14438,8 +15247,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Неизвестное значение security, поэтому использовано auto. Укажите auto, none, zero, aes-128-gcm, chacha20-poly1305 или aes-128-cfb.</translation>
     </message>
     <message>
-        <source>Unsupported TLS mode; a VMess link can use only tls or none.</source>
-        <translation>Неподдерживаемый режим TLS; в ссылке VMess можно использовать только tls или none.</translation>
+        <source>Unsupported TLS mode; a VMess link can use only tls, reality or none.</source>
+        <translation>Неподдерживаемый режим TLS; в ссылке VMess можно использовать только tls, reality или none.</translation>
     </message>
     <message>
         <source>Use three numbers from 0 to 255, for example 12,34,56.</source>
@@ -14482,8 +15291,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Неизвестный параметр, игнорируется.</translation>
     </message>
     <message>
-        <source>Only the last of the %1 [Peer] sections is used.</source>
-        <translation>Используется только последняя из %1 секций [Peer].</translation>
+        <source>Only one of the %1 [Peer] sections is used.</source>
+        <translation>Используется только одна из %1 секций [Peer].</translation>
     </message>
     <message>
         <source>Ignored; Throne sends all traffic of this profile through the tunnel.</source>
@@ -15414,8 +16223,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>XDRIVE не поддерживает flow; очистите его.</translation>
     </message>
     <message>
-        <source>XDRIVE needs Multiplex: set it to On or Keep default.</source>
-        <translation>Для XDRIVE нужно мультиплексирование: выберите «Вкл.» или «По умолчанию».</translation>
+        <source>Xray always multiplexes XDRIVE, so Off has no effect.</source>
+        <translation>Xray всегда мультиплексирует XDRIVE, поэтому «Выкл.» ни на что не влияет.</translation>
     </message>
     <message>
         <source>Hysteria v1 needs both Up Mbps and Down Mbps; %1 up and %2 down is used for a missing one. Set your real line speed for the best results.</source>
@@ -15442,8 +16251,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Для DoH-резолвера нужен «tlsConfig», например &quot;tlsConfig&quot;: {&quot;serverName&quot;: &quot;dns.google&quot;}.</translation>
     </message>
     <message>
-        <source>Over h3 the brutal congestion control crashes Xray; use bbr, reno or force-brutal.</source>
-        <translation>При h3 управление перегрузкой brutal приводит к сбою Xray; используйте bbr, reno или force-brutal.</translation>
+        <source>Xray takes brutal only for Hysteria; use force-brutal, bbr or reno.</source>
+        <translation>Xray принимает brutal только для Hysteria; используйте force-brutal, bbr или reno.</translation>
     </message>
     <message>
         <source>Set &quot;serverName&quot; in tlsConfig: over HTTP/2 Xray does not take it from the URL, so the TLS handshake fails.</source>
@@ -15526,8 +16335,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Поддерживаются только system и резолверы udp, tcp, tls и https с указанным сервером.</translation>
     </message>
     <message>
-        <source>A TLS server name other than the resolver&apos;s own host is not kept.</source>
-        <translation>Имя TLS-сервера, отличное от хоста самого резолвера, не сохраняется.</translation>
+        <source>These TLS settings of the resolver are not kept: %1.</source>
+        <translation>Эти настройки TLS резолвера не сохраняются: %1.</translation>
     </message>
     <message>
         <source>Only the first %1 resolvers were kept.</source>
@@ -15774,12 +16583,552 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Рядом с extra Xray читает только host, path и mode, поэтому эти ключи игнорируются.</translation>
     </message>
     <message>
-        <source>sing-box cannot send the raw TCP HTTP header over TLS</source>
-        <translation>sing-box не может отправлять необработанный HTTP-заголовок TCP поверх TLS</translation>
+        <source>sing-box cannot send the raw TCP HTTP header over TLS, and Throne runs %1 only on sing-box.</source>
+        <translation>sing-box не может отправлять необработанный HTTP-заголовок TCP поверх TLS, а Throne запускает %1 только на sing-box.</translation>
     </message>
     <message>
         <source>sing-box&apos;s SOCKS outbound cannot run over TLS.</source>
         <translation>SOCKS outbound в sing-box не может работать поверх TLS.</translation>
+    </message>
+    <message>
+        <source>%1 blocked this device, so the group was left unchanged.</source>
+        <translation>Подписка %1 заблокировала это устройство, поэтому группа оставлена без изменений.</translation>
+    </message>
+    <message>
+        <source>%1 did not accept this device&apos;s ID (HWID), so the group was left unchanged.</source>
+        <translation>Подписка %1 не приняла идентификатор этого устройства (HWID), поэтому группа оставлена без изменений.</translation>
+    </message>
+    <message>
+        <source>%1 refused this device because the subscription&apos;s device limit is reached, so the group was left unchanged. Remove a device in your provider&apos;s panel or bot, then update the group.</source>
+        <translation>Подписка %1 отклонила это устройство: достигнут лимит устройств, поэтому группа оставлена без изменений. Удалите одно из устройств в панели или боте провайдера, затем обновите группу.</translation>
+    </message>
+    <message>
+        <source>%1 serves its profiles only to apps that send this device&apos;s ID (HWID), so the group was left unchanged. Throne sends it only for the subscriptions you allow.</source>
+        <translation>Подписка %1 отдает профили только приложениям, которые отправляют идентификатор устройства (HWID), поэтому группа оставлена без изменений. Throne отправляет его только для разрешенных вами подписок.</translation>
+    </message>
+    <message>
+        <source>A realm link carries the Hysteria password in its auth parameter, and it is missing.</source>
+        <translation>Ссылка realm передает пароль Hysteria в параметре auth, а он отсутствует.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Add %n linked subscription(s)</source>
+        <translation>
+            <numerusform>Добавить %n связанную подписку</numerusform>
+            <numerusform>Добавить %n связанные подписки</numerusform>
+            <numerusform>Добавить %n связанных подписок</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Add the server&apos;s base64 ECH config here: Xray cannot look it up the way mihomo does.</source>
+        <translation>Добавьте сюда конфигурацию ECH сервера в base64: Xray не умеет запрашивать ее так, как mihomo.</translation>
+    </message>
+    <message>
+        <source>AnyTLS inside ShadowTLS, Restls or JLS is not supported.</source>
+        <translation>AnyTLS внутри ShadowTLS, Restls или JLS не поддерживается.</translation>
+    </message>
+    <message>
+        <source>ECH looks its config up by domain name, and the server name is an IP address. Add query-server-name or an ECH config.</source>
+        <translation>ECH ищет свою конфигурацию по доменному имени, а имя сервера — IP-адрес. Добавьте query-server-name или конфигурацию ECH.</translation>
+    </message>
+    <message>
+        <source>Each query would carry %1 bytes, fewer than the %2 the tunnel needs: use a shorter domain.</source>
+        <translation>Каждый запрос нес бы %1 байт — меньше %2, нужных туннелю: используйте более короткий домен.</translation>
+    </message>
+    <message>
+        <source>Ignored; Throne opens a WARP tunnel with Cloudflare&apos;s own request, without custom headers, host or path.</source>
+        <translation>Проигнорировано: Throne открывает туннель WARP стандартным запросом Cloudflare, без пользовательских заголовков, хоста и пути.</translation>
+    </message>
+    <message>
+        <source>Its packetSize turns the link&apos;s salamander obfuscation into gecko, as Xray runs it.</source>
+        <translation>Из-за packetSize обфускация salamander из ссылки становится gecko, как ее запускает Xray.</translation>
+    </message>
+    <message>
+        <source>Locked SlipNet profiles cannot be imported.</source>
+        <translation>Заблокированные профили SlipNet нельзя импортировать.</translation>
+    </message>
+    <message>
+        <source>Most Xray servers refuse TCP sent through Multiplex over XHTTP, which pools connections itself.</source>
+        <translation>Большинство серверов Xray отклоняют TCP, отправленный через мультиплексирование поверх XHTTP, а XHTTP и так сам управляет пулом соединений.</translation>
+    </message>
+    <message>
+        <source>Must be 32 different letters or digits, the same as on the server; leave it out for the default.</source>
+        <translation>Должно быть 32 разных буквы или цифры, как на сервере; не указывайте, чтобы использовать значение по умолчанию.</translation>
+    </message>
+    <message>
+        <source>Not a JSON object, so the AmneziaWG settings in it cannot be read.</source>
+        <translation>Это не объект JSON, поэтому настройки AmneziaWG в нем не удается прочитать.</translation>
+    </message>
+    <message>
+        <source>Not a number of seconds such as 30, or a range such as 30-60.</source>
+        <translation>Это не число секунд вида 30 и не диапазон вида 30-60.</translation>
+    </message>
+    <message>
+        <source>Not a speed such as 100 Mbps.</source>
+        <translation>Это не скорость вида 100 Mbps.</translation>
+    </message>
+    <message>
+        <source>Not supported for the realm server, so it was ignored.</source>
+        <translation>Не поддерживается для сервера realm, поэтому проигнорировано.</translation>
+    </message>
+    <message>
+        <source>Only tls:// and https:// addresses take options.</source>
+        <translation>Параметры допускаются только в адресах tls:// и https://.</translation>
+    </message>
+    <message>
+        <source>Removed the Tailscale state folder from the imported configuration: it could reuse the Tailscale device of another profile. The default state folder is used instead.</source>
+        <translation>Папка состояния Tailscale удалена из импортированной конфигурации: из-за нее могло бы повторно использоваться устройство Tailscale другого профиля. Вместо нее используется папка состояния по умолчанию.</translation>
+    </message>
+    <message>
+        <source>Send HWID for this subscription</source>
+        <translation>Отправлять HWID для этой подписки</translation>
+    </message>
+    <message>
+        <source>The &lt;c&gt; counter tag became &lt;r 4&gt;, four random bytes: the core has no counter, and the server does not check these packets.</source>
+        <translation>Тег счетчика &lt;c&gt; заменен на &lt;r 4&gt; — четыре случайных байта: в ядре нет счетчика, а сервер эти пакеты не проверяет.</translation>
+    </message>
+    <message>
+        <source>The ECH config is not valid base64.</source>
+        <translation>Конфигурация ECH не является корректным base64.</translation>
+    </message>
+    <message>
+        <source>The SOCKS5 dialer was not imported; chain a SOCKS5 profile in front instead.</source>
+        <translation>SOCKS5-dialer не импортирован; вместо этого поставьте перед этим профилем профиль SOCKS5 в цепочке.</translation>
+    </message>
+    <message>
+        <source>The SSH key passphrase in the link could not be read; it was ignored.</source>
+        <translation>Не удалось прочитать парольную фразу ключа SSH из ссылки; она проигнорирована.</translation>
+    </message>
+    <message numerus="yes">
+        <source>The configuration has %n more profile(s); only the active one was imported.</source>
+        <translation>
+            <numerusform>В конфигурации есть еще %n профиль; импортирован только активный.</numerusform>
+            <numerusform>В конфигурации есть еще %n профиля; импортирован только активный.</numerusform>
+            <numerusform>В конфигурации есть еще %n профилей; импортирован только активный.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The configuration holds only a hashed password; Throne needs the password itself.</source>
+        <translation>В конфигурации есть только хеш пароля; Throne нужен сам пароль.</translation>
+    </message>
+    <message>
+        <source>The link has no WARP device key. Create a MASQUE profile and use Generate WARP identity instead.</source>
+        <translation>В ссылке нет ключа устройства WARP. Вместо этого создайте профиль MASQUE и воспользуйтесь кнопкой «Сгенерировать учётные данные WARP».</translation>
+    </message>
+    <message>
+        <source>The link lets the app pick a WARP endpoint; Throne uses %1:%2. If it does not connect, use Find WARP endpoint in the editor.</source>
+        <translation>Ссылка оставляет выбор конечной точки WARP приложению; Throne использует %1:%2. Если подключиться не удается, воспользуйтесь кнопкой «Найти конечную точку WARP» в редакторе.</translation>
+    </message>
+    <message>
+        <source>The mode is used only by Snell v6; set the version to 6 or remove the mode.</source>
+        <translation>Режим используется только в Snell v6; установите версию 6 или уберите режим.</translation>
+    </message>
+    <message>
+        <source>The option &quot;%1&quot; appears more than once.</source>
+        <translation>Параметр «%1» указан более одного раза.</translation>
+    </message>
+    <message>
+        <source>The private key is neither a PEM block nor base64 of one, so it was ignored.</source>
+        <translation>Закрытый ключ не является ни блоком PEM, ни его base64, поэтому проигнорирован.</translation>
+    </message>
+    <message numerus="yes">
+        <source>The profile lists %n more server(s); only the first one was imported.</source>
+        <translation>
+            <numerusform>В профиле указан еще %n сервер; импортирован только первый.</numerusform>
+            <numerusform>В профиле указано еще %n сервера; импортирован только первый.</numerusform>
+            <numerusform>В профиле указано еще %n серверов; импортирован только первый.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The proxy-provider &quot;%1&quot; was not downloaded; add it as a subscription: %2</source>
+        <translation>proxy-provider «%1» не загружен; добавьте его как подписку: %2</translation>
+    </message>
+    <message>
+        <source>The proxy-provider &quot;%1&quot; was not read.</source>
+        <translation>proxy-provider «%1» не прочитан.</translation>
+    </message>
+    <message>
+        <source>The realm name must be a single path segment.</source>
+        <translation>Имя realm должно быть одним сегментом пути.</translation>
+    </message>
+    <message>
+        <source>The realm token before &apos;@&apos; is missing.</source>
+        <translation>Отсутствует токен realm перед «@».</translation>
+    </message>
+    <message>
+        <source>The server blocked this device.</source>
+        <translation>Сервер заблокировал это устройство.</translation>
+    </message>
+    <message>
+        <source>The server did not accept this device&apos;s ID (HWID).</source>
+        <translation>Сервер не принял идентификатор этого устройства (HWID).</translation>
+    </message>
+    <message>
+        <source>The server refused this device because the subscription&apos;s device limit is reached.</source>
+        <translation>Сервер отклонил это устройство: достигнут лимит устройств подписки.</translation>
+    </message>
+    <message>
+        <source>The server serves its profiles only to apps that send this device&apos;s ID (HWID). Add the URL as a subscription, then allow Send HWID for it.</source>
+        <translation>Сервер отдает профили только приложениям, которые отправляют идентификатор устройства (HWID). Добавьте URL как подписку, затем включите для нее «Отправлять HWID».</translation>
+    </message>
+    <message>
+        <source>This %1:// link carries no http or https subscription URL.</source>
+        <translation>Эта ссылка %1:// не содержит URL подписки http или https.</translation>
+    </message>
+    <message>
+        <source>This %1:// link is encrypted for that app, so Throne cannot read it. Ask your provider for the plain subscription URL.</source>
+        <translation>Эта ссылка %1:// зашифрована для того приложения, поэтому Throne не может ее прочитать. Попросите у провайдера обычный URL подписки.</translation>
+    </message>
+    <message>
+        <source>This finalmask entry has no mask type, so it was ignored.</source>
+        <translation>Запись finalmask проигнорирована: в ней нет типа маски.</translation>
+    </message>
+    <message>
+        <source>This finalmask layer must be a list of masks, so it was ignored.</source>
+        <translation>Слой finalmask проигнорирован: он должен быть списком масок.</translation>
+    </message>
+    <message>
+        <source>This link adds a subscription in another app; it was not added here.</source>
+        <translation>Эта ссылка добавляет подписку в другом приложении; здесь она не добавлена.</translation>
+    </message>
+    <message>
+        <source>This link has no WARP key: the app it was made for registers a WARP device itself. Create a WireGuard profile and use Generate WARP config instead.</source>
+        <translation>В этой ссылке нет ключа WARP: приложение, для которого она сделана, само регистрирует устройство WARP. Вместо этого создайте профиль WireGuard и воспользуйтесь кнопкой «Сгенерировать конфиг WARP».</translation>
+    </message>
+    <message>
+        <source>This link holds only a subscription address; add that address as a subscription, or ask your provider for a full link.</source>
+        <translation>Эта ссылка содержит только адрес подписки; добавьте этот адрес как подписку или попросите у провайдера полную ссылку.</translation>
+    </message>
+    <message>
+        <source>This link is for a MASQUE server that signs in with an Authorization header. Add it as a MASQUE IP profile with the header under Extra Headers.</source>
+        <translation>Эта ссылка для сервера MASQUE со входом по заголовку Authorization. Добавьте его как профиль MASQUE IP, указав заголовок в поле «Доп. заголовки».</translation>
+    </message>
+    <message>
+        <source>This noise mode is not available, so it was ignored.</source>
+        <translation>Этот режим шума недоступен, поэтому проигнорирован.</translation>
+    </message>
+    <message>
+        <source>This profile connects to the server directly, not through &quot;%1&quot;. To keep that, build a chain profile with &quot;%1&quot; first and this profile last.</source>
+        <translation>Этот профиль подключается к серверу напрямую, а не через «%1». Чтобы это сохранить, создайте профиль цепочки: первым — «%1», последним — этот профиль.</translation>
+    </message>
+    <message>
+        <source>Throne always opens the tunnel at https://cloudflareaccess.com, so a server that needs this address refuses it.</source>
+        <translation>Throne всегда открывает туннель по адресу https://cloudflareaccess.com, поэтому сервер, которому нужен этот адрес, отклонит подключение.</translation>
+    </message>
+    <message>
+        <source>Throne cannot build this masquerade packet, so none is sent; the server does not need it.</source>
+        <translation>Throne не может собрать этот маскировочный пакет, поэтому он не отправляется; серверу он не нужен.</translation>
+    </message>
+    <message>
+        <source>Throne cannot store these settings, so they were ignored: %1.</source>
+        <translation>Throne не может сохранить эти настройки, поэтому они проигнорированы: %1.</translation>
+    </message>
+    <message>
+        <source>Throne has no OpenSSL fingerprint, so the default one is used.</source>
+        <translation>В Throne нет отпечатка OpenSSL, поэтому используется отпечаток по умолчанию.</translation>
+    </message>
+    <message>
+        <source>Throne has no TCP-only proxy mode, so this runs as a full MASQUE tunnel, UDP included.</source>
+        <translation>В Throne нет режима прокси только для TCP, поэтому это работает как полный туннель MASQUE, включая UDP.</translation>
+    </message>
+    <message>
+        <source>Throne runs Shadowsocks over ShadowTLS as a chain: add a ShadowTLS profile for this server, then a chain with that profile first and a Shadowsocks profile with this method and password second.</source>
+        <translation>Throne запускает Shadowsocks поверх ShadowTLS как цепочку: добавьте профиль ShadowTLS для этого сервера, затем цепочку, где первым идет этот профиль, а вторым — профиль Shadowsocks с этим методом и паролем.</translation>
+    </message>
+    <message>
+        <source>Throne sends at most five special packets, as I1 to I5; the rest were ignored.</source>
+        <translation>Throne отправляет не более пяти специальных пакетов, I1–I5; остальные проигнорированы.</translation>
+    </message>
+    <message>
+        <source>Throne&apos;s TrustTunnel has no cwnd or bbr-profile option, so the core&apos;s defaults are used.</source>
+        <translation>У TrustTunnel в Throne нет параметров cwnd и bbr-profile, поэтому используются значения ядра по умолчанию.</translation>
+    </message>
+    <message>
+        <source>TrustTunnel subscription</source>
+        <translation>Подписка TrustTunnel</translation>
+    </message>
+    <message>
+        <source>Unknown TLS profile.</source>
+        <translation>Неизвестный профиль TLS.</translation>
+    </message>
+    <message>
+        <source>Unknown UDP over TCP version, so version 2 was used. Use 1 or 2.</source>
+        <translation>Неизвестная версия UDP over TCP, поэтому использована версия 2. Укажите 1 или 2.</translation>
+    </message>
+    <message>
+        <source>Unknown UDP over TCP version. Use 1 or 2.</source>
+        <translation>Неизвестная версия UDP over TCP. Укажите 1 или 2.</translation>
+    </message>
+    <message>
+        <source>Unknown Xray mask, which the server may need. Import the server&apos;s Xray configuration instead.</source>
+        <translation>Неизвестная маска Xray, которая может быть нужна серверу. Вместо этого импортируйте конфигурацию Xray сервера.</translation>
+    </message>
+    <message>
+        <source>Unknown obfuscation, ignored; the server may not accept the connection without it.</source>
+        <translation>Неизвестная обфускация проигнорирована; без нее сервер может не принять подключение.</translation>
+    </message>
+    <message>
+        <source>Unknown option &quot;%1&quot;: use sni, insecure, fp or alpn.</source>
+        <translation>Неизвестный параметр «%1»: используйте sni, insecure, fp или alpn.</translation>
+    </message>
+    <message>
+        <source>With skip-cert-verify on, the certificate is not checked at all. Turn off Allow insecure to check it against this name.</source>
+        <translation>При включенном skip-cert-verify сертификат не проверяется вообще. Выключите «Не проверять сертификат», чтобы он проверялся по этому имени.</translation>
+    </message>
+    <message>
+        <source>Without a server address and port, this profile works only as the last hop of a chain, after a ShadowTLS profile.</source>
+        <translation>Без адреса и порта сервера этот профиль работает только как последнее звено цепочки, после профиля ShadowTLS.</translation>
+    </message>
+    <message>
+        <source>Write /TCP or /UDP after the port.</source>
+        <translation>Укажите /TCP или /UDP после порта.</translation>
+    </message>
+    <message>
+        <source>Xray does not know this xdns domain setting, so it ignores it.</source>
+        <translation>Xray не знает этот параметр домена xdns, поэтому игнорирует его.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot check the certificate against these names, so it checks it against the server name instead.</source>
+        <translation>sing-box не может проверить сертификат по этим именам, поэтому проверяет его по имени сервера.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot check the certificate against this name, and with skip-cert-verify on it does not check the certificate at all.</source>
+        <translation>sing-box не может проверить сертификат по этому имени, а при включенном skip-cert-verify он вообще не проверяет сертификат.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot check the certificate against this name, so it checks it against the server name instead.</source>
+        <translation>sing-box не может проверить сертификат по этому имени, поэтому проверяет его по имени сервера.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot dial a custom gRPC path (a service name starting with /), so the connection will fail.</source>
+        <translation>sing-box не умеет подключаться по пользовательскому пути gRPC (имя сервиса, начинающееся с /), поэтому подключение не удастся.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot pick the local UDP port, so the system chooses one.</source>
+        <translation>sing-box не может выбрать локальный UDP-порт, поэтому его выбирает система.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot run this Xray mask, and the server needs it. Import the server&apos;s Xray configuration instead.</source>
+        <translation>sing-box не может запустить эту маску Xray, а она нужна серверу. Вместо этого импортируйте конфигурацию Xray сервера.</translation>
+    </message>
+    <message>
+        <source>sing-box cannot verify the REALITY ML-DSA-65 key, and ignoring it would weaken the server check. Throne runs %1 only on sing-box.</source>
+        <translation>sing-box не может проверить ключ REALITY ML-DSA-65, а его игнорирование ослабило бы проверку сервера. Throne запускает %1 только на sing-box.</translation>
+    </message>
+    <message>
+        <source>sing-box does not read Xray&apos;s QUIC settings, so they were dropped.</source>
+        <translation>sing-box не читает настройки QUIC из Xray, поэтому они отброшены.</translation>
+    </message>
+    <message>
+        <source>sing-box does not run this Xray mask, so it was dropped; the server accepts the connection without it.</source>
+        <translation>sing-box не запускает эту маску Xray, поэтому она отброшена; сервер принимает подключение и без нее.</translation>
+    </message>
+    <message>
+        <source>sing-box has no Reno congestion control, so BBR is used.</source>
+        <translation>В sing-box нет управления перегрузкой Reno, поэтому используется BBR.</translation>
+    </message>
+    <message>
+        <source>sing-box has no TCP-only multiplex, so UDP goes through the multiplex too instead of the protocol&apos;s own UDP.</source>
+        <translation>В sing-box нет мультиплексирования только для TCP, поэтому UDP тоже идет через мультиплексирование, а не через собственный UDP протокола.</translation>
+    </message>
+    <message>
+        <source>sing-box has no such TLS fingerprint, so the default one is sent.</source>
+        <translation>В sing-box нет такого отпечатка TLS, поэтому отправляется отпечаток по умолчанию.</translation>
+    </message>
+    <message>
+        <source>sing-box hops between ports only, so these addresses were dropped.</source>
+        <translation>sing-box переключается только между портами, поэтому эти адреса отброшены.</translation>
+    </message>
+    <message>
+        <source>sing-box ignores multiplex while UDP over TCP is on.</source>
+        <translation>sing-box игнорирует мультиплексирование, пока включен UDP over TCP.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s Shadowsocks has no Xray transports or TLS. Import the server&apos;s Xray configuration instead.</source>
+        <translation>У Shadowsocks в sing-box нет транспортов Xray и TLS. Вместо этого импортируйте конфигурацию Xray сервера.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin always checks the certificate, so a self-signed one fails.</source>
+        <translation>v2ray-plugin в sing-box всегда проверяет сертификат, поэтому самоподписанный не пройдет проверку.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin cannot check the certificate against this name, so it checks it against the server name instead.</source>
+        <translation>v2ray-plugin в sing-box не может проверить сертификат по этому имени, поэтому проверяет его по имени сервера.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin cannot pin the certificate, so it checks it against the system&apos;s CAs instead; a self-signed one fails.</source>
+        <translation>v2ray-plugin в sing-box не умеет закреплять сертификат, поэтому проверяет его по системным CA; самоподписанный не пройдет проверку.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin cannot run HTTPUpgrade, which this server uses.</source>
+        <translation>v2ray-plugin в sing-box не поддерживает HTTPUpgrade, который использует этот сервер.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin cannot send a client certificate, which this server asks for.</source>
+        <translation>v2ray-plugin в sing-box не может отправить сертификат клиента, который запрашивает этот сервер.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin cannot use ECH, so the server name would be sent in the clear.</source>
+        <translation>v2ray-plugin в sing-box не может использовать ECH, поэтому имя сервера передавалось бы открытым текстом.</translation>
+    </message>
+    <message>
+        <source>sing-box&apos;s v2ray-plugin sends no headers but Host, so these were dropped.</source>
+        <translation>v2ray-plugin в sing-box не отправляет никаких заголовков, кроме Host, поэтому эти заголовки отброшены.</translation>
+    </message>
+    <message>
+        <source>unsafe-raw does not encrypt traffic; anyone on the path can read or change it.</source>
+        <translation>unsafe-raw не шифрует трафик; любой на пути может прочитать или изменить его.</translation>
+    </message>
+    <message>
+        <source>Throne runs %1 over ShadowTLS as a chain: add a ShadowTLS profile for this server, then a chain with that profile first and a %1 profile with TLS off second.</source>
+        <translation>Throne запускает %1 поверх ShadowTLS как цепочку: добавьте профиль ShadowTLS для этого сервера, затем цепочку, где первым идет этот профиль, а вторым — профиль %1 с выключенным TLS.</translation>
+    </message>
+    <message>
+        <source>%1 inside %2 is not supported.</source>
+        <translation>%1 внутри %2 не поддерживается.</translation>
+    </message>
+    <message>
+        <source>Unknown algorithm &quot;%1&quot;.</source>
+        <translation>Неизвестный алгоритм &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Add an encryption algorithm, such as aes256gcm16.</source>
+        <translation>Добавьте алгоритм шифрования, например aes256gcm16.</translation>
+    </message>
+    <message>
+        <source>AEAD and non-AEAD encryption algorithms cannot be combined.</source>
+        <translation>Алгоритмы шифрования AEAD и не-AEAD нельзя сочетать.</translation>
+    </message>
+    <message>
+        <source>Non-AEAD encryption needs an integrity algorithm, such as sha256.</source>
+        <translation>Шифрованию не-AEAD нужен алгоритм целостности, например sha256.</translation>
+    </message>
+    <message>
+        <source>Add a PRF, such as prfsha256.</source>
+        <translation>Добавьте PRF, например prfsha256.</translation>
+    </message>
+    <message>
+        <source>noesn applies only to ESP proposals.</source>
+        <translation>noesn применяется только к предложениям ESP.</translation>
+    </message>
+    <message>
+        <source>Add a key exchange method, such as curve25519.</source>
+        <translation>Добавьте метод обмена ключами, например curve25519.</translation>
+    </message>
+    <message>
+        <source>ML-KEM can only be an additional key exchange here, as in ke1_mlkem768.</source>
+        <translation>ML-KEM здесь может быть только дополнительным обменом ключами, например ke1_mlkem768.</translation>
+    </message>
+    <message>
+        <source>%1 is a weak algorithm; use it only for a server that needs it.</source>
+        <translation>%1 — слабый алгоритм; используйте его, только если он нужен серверу.</translation>
+    </message>
+    <message>
+        <source>Write the distinguished name as attribute=value pairs, as in dn:CN=vpn.example.com, O=Example.</source>
+        <translation>Укажите отличительное имя парами атрибут=значение, например dn:CN=vpn.example.com, O=Example.</translation>
+    </message>
+    <message>
+        <source>After @# write the key ID as an even number of hexadecimal digits.</source>
+        <translation>После @# укажите ID ключа четным числом шестнадцатеричных цифр.</translation>
+    </message>
+    <message>
+        <source>Write the identity after @@.</source>
+        <translation>Укажите идентификатор после @@.</translation>
+    </message>
+    <message>
+        <source>Use a domain name of ASCII characters without spaces.</source>
+        <translation>Используйте доменное имя из символов ASCII без пробелов.</translation>
+    </message>
+    <message>
+        <source>Post-quantum key exchange brings its own IKE proposals; clear the IKE proposals or turn it off.</source>
+        <translation>Постквантовый обмен ключами задает собственные предложения IKE; очистите предложения IKE или отключите его.</translation>
+    </message>
+    <message>
+        <source>File paths are not imported; paste the certificate or key into the profile instead.</source>
+        <translation>Пути к файлам не импортируются; вставьте сертификат или ключ в профиль.</translation>
+    </message>
+    <message>
+        <source>Set only one way to sign in: a pre-shared key, a username and password, a certificate or EAP-TLS.</source>
+        <translation>Укажите только один способ входа: общий ключ, имя пользователя и пароль, сертификат или EAP-TLS.</translation>
+    </message>
+    <message>
+        <source>Enter the pre-shared key.</source>
+        <translation>Введите общий ключ (PSK).</translation>
+    </message>
+    <message>
+        <source>Enter the username.</source>
+        <translation>Введите имя пользователя.</translation>
+    </message>
+    <message>
+        <source>Enter the password.</source>
+        <translation>Введите пароль.</translation>
+    </message>
+    <message>
+        <source>Add the client certificate.</source>
+        <translation>Добавьте сертификат клиента.</translation>
+    </message>
+    <message>
+        <source>Add the client key.</source>
+        <translation>Добавьте ключ клиента.</translation>
+    </message>
+    <message>
+        <source>Only the UDP transport uses this port, so it is ignored.</source>
+        <translation>Этот порт использует только транспорт UDP, поэтому он игнорируется.</translation>
+    </message>
+    <message>
+        <source>The TCP transport has nothing to fall back from, so this is ignored.</source>
+        <translation>У транспорта TCP нет резервного варианта, поэтому это игнорируется.</translation>
+    </message>
+    <message>
+        <source>Only TCP fallback uses this port, so it is ignored.</source>
+        <translation>Этот порт использует только резервный TCP, поэтому он игнорируется.</translation>
+    </message>
+    <message>
+        <source>A path or Host header works only with HTTP/1.1.</source>
+        <translation>Путь или заголовок Host работают только с HTTP/1.1.</translation>
+    </message>
+    <message>
+        <source>HTTP/2 without fallback needs TLS.</source>
+        <translation>HTTP/2 без отката требует TLS.</translation>
+    </message>
+    <message>
+        <source>HTTP/3 needs TLS.</source>
+        <translation>HTTP/3 требует TLS.</translation>
+    </message>
+    <message>
+        <source>MASQUE does not run over REALITY, so its settings were ignored.</source>
+        <translation>MASQUE не работает поверх REALITY, поэтому настройки REALITY проигнорированы.</translation>
+    </message>
+    <message>
+        <source>Must be from 1280 (the minimum for IPv6) to 65535.</source>
+        <translation>Должно быть от 1280 (минимум для IPv6) до 65535.</translation>
+    </message>
+    <message>
+        <source>Must start with /, as in /.well-known/masque/ip/{target}/{ipproto}/.</source>
+        <translation>Должен начинаться с /, например /.well-known/masque/ip/{target}/{ipproto}/.</translation>
+    </message>
+    <message>
+        <source>The headers value must be a JSON object, so it was ignored.</source>
+        <translation>Значение headers должно быть объектом JSON, поэтому оно проигнорировано.</translation>
+    </message>
+    <message>
+        <source>Throne connects to MASQUE servers only over TLS, so TLS was turned on.</source>
+        <translation>Throne подключается к серверам MASQUE только через TLS, поэтому TLS включён.</translation>
+    </message>
+    <message>
+        <source>Unknown ALPN, so HTTP/3 with fallback to HTTP/2 is used.</source>
+        <translation>Неизвестный ALPN, поэтому используется HTTP/3 с откатом на HTTP/2.</translation>
+    </message>
+    <message>
+        <source>Unsupported template expression %1; use simple ones such as {target}.</source>
+        <translation>Неподдерживаемое выражение шаблона %1; используйте простые, например {target}.</translation>
+    </message>
+    <message>
+        <source>Use printable ASCII characters without spaces.</source>
+        <translation>Используйте печатаемые символы ASCII без пробелов.</translation>
+    </message>
+    <message>
+        <source>uTLS is not used with HTTP/3.</source>
+        <translation>uTLS не используется с HTTP/3.</translation>
     </message>
 </context>
 <context>
@@ -15966,8 +17315,8 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Потоков на одно соединение. 0 — значение Xray по умолчанию (8); -1 — TCP в обход mux.</translation>
     </message>
     <message>
-        <source>UDP streams per XUDP connection. 0: use TCP connections; -1: skip the mux.</source>
-        <translation>Потоков UDP на одно соединение XUDP. 0 — использовать соединения TCP; -1 — в обход mux.</translation>
+        <source>UDP streams per XUDP connection. 0: share the TCP mux; -1: a connection per flow.</source>
+        <translation>Потоков UDP на одно соединение XUDP. 0 — общий mux с TCP; -1 — отдельное соединение на каждый поток.</translation>
     </message>
     <message>
         <source>How the mux handles UDP to port 443 (QUIC). Default: Reject.</source>

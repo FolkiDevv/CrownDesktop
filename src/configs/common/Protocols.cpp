@@ -23,8 +23,10 @@
 #include "include/configs/outbounds/shadowtls.h"
 #include "include/configs/outbounds/wireguard.h"
 #include "include/configs/outbounds/masque.h"
+#include "include/configs/outbounds/masqueClient.h"
 #include "include/configs/outbounds/openvpn.h"
 #include "include/configs/outbounds/openconnect.h"
+#include "include/configs/outbounds/ikev2.h"
 #include "include/configs/outbounds/tailscale.h"
 #include "include/configs/outbounds/ssh.h"
 #include "include/configs/outbounds/custom.h"
@@ -64,7 +66,9 @@ namespace Configs::Protocols {
              .filterRank = 3, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "VLESS")},
             {.id = "xrayvless", .create = protocolsCreate<xrayVless>, .filterAs = "vless"},
             {.id = "hysteria", .alias = "hysteria2", .create = protocolsCreate<hysteria>,
-             .importSchemes = {"hysteria://", "hysteria2://", "hy2://"}, .importSingBox = {"hysteria", "hysteria2"},
+             .importSchemes = {"hysteria://", "hysteria2://", "hy2://", "hysteria2+realm://", "hy2+realm://", "hysteria2+realm+http://",
+                               "hy2+realm+http://"},
+             .importSingBox = {"hysteria", "hysteria2"},
              .importClash = {"hysteria", "hysteria2"},
              .filterRank = 5, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "Hysteria / Hysteria2")},
             {.id = "tuic", .create = protocolsCreate<tuic>,
@@ -74,7 +78,7 @@ namespace Configs::Protocols {
              .importSchemes = {"naive+https://", "naive+quic://"}, .importSingBox = {"naive"},
              .filterRank = 15, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "NaiveProxy")},
             {.id = "trusttunnel", .create = protocolsCreate<trusttunnel>,
-             .importSchemes = {"tt://"}, .importSingBox = {"trusttunnel"},
+             .importSchemes = {"tt://"}, .importSingBox = {"trusttunnel"}, .importClash = {"trusttunnel"},
              .filterRank = 16, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "TrustTunnel")},
             {.id = "anytls", .create = protocolsCreate<anyTLS>,
              .importSchemes = {"anytls://"}, .importSingBox = {"anytls"}, .importClash = {"anytls"},
@@ -89,29 +93,38 @@ namespace Configs::Protocols {
              .importSchemes = {"shadowtls://"}, .importSingBox = {"shadowtls"},
              .filterRank = 8, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "ShadowTLS")},
             {.id = "wireguard", .create = protocolsCreate<wireguard>,
-             .importSchemes = {"awg://", "wg://", "wireguard://"}, .importSingBox = {"wireguard"}, .importClash = {"wireguard"},
+             .importSchemes = {"awg://", "amneziawg://", "wg://", "wireguard://", "warp://"}, .importSingBox = {"wireguard", "awg"}, .importClash = {"wireguard"},
              .filterRank = 9, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "WireGuard / AmneziaWG")},
             {.id = "masque", .create = protocolsCreate<masque>,
-             .importSingBox = {"masque"}, .importClash = {"masque"},
+             .importSchemes = {"masque://"}, .importSingBox = {"masque"}, .importClash = {"masque"},
              .filterRank = 17, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "MASQUE")},
+            {.id = "masque-client", .create = protocolsCreate<masqueClient>,
+             .importSingBox = {"masque-client"},
+             .filterRank = 18, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "MASQUE IP")},
             {.id = "openvpn", .alias = "openvpn-client", .create = protocolsCreate<openvpn>, .flags = VpnEndpoint,
-             .filterRank = 20, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "OpenVPN")},
+             .importSingBox = {"openvpn-client"}, .importClash = {"openvpn"},
+             .filterRank = 21, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "OpenVPN")},
             {.id = "openconnect", .create = protocolsCreate<openconnect>, .flags = VpnEndpoint,
-             .filterRank = 21, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "OpenConnect")},
-            {.id = "tailscale", .create = protocolsCreate<tailscale>, .flags = Serverless | NoScan},
+             .importSingBox = {"openconnect"},
+             .filterRank = 22, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "OpenConnect")},
+            {.id = "ikev2", .alias = "ikev2-client", .create = protocolsCreate<ikev2>, .flags = VpnEndpoint,
+             .importSingBox = {"ikev2-client"},
+             .filterRank = 23, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "IKEv2")},
+            {.id = "tailscale", .create = protocolsCreate<tailscale>, .flags = Serverless | NoScan,
+             .importSingBox = {"tailscale"}, .importClash = {"tailscale"}},
             {.id = "ssh", .create = protocolsCreate<ssh>,
              .importSchemes = {"ssh://"}, .importSingBox = {"ssh"}, .importClash = {"ssh"},
              .filterRank = 12, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "SSH")},
             // dnst:// links of the masterdns transport go to masterdns, see Subscription's Parser::link().
             {.id = "dnstt", .create = protocolsCreate<dnstt>, .flags = Serverless | NoScan | DnsTunnel,
              .importSchemes = {"dnst://", "slipnet://", "slipnet-enc://", "slipnet-bundle-enc://"}, .importSingBox = {"dnstt"},
-             .filterRank = 18, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "DNSTT")},
+             .filterRank = 19, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "DNSTT")},
             {.id = "masterdns", .create = protocolsCreate<masterdns>, .flags = Serverless | NoScan | DnsTunnel,
              .importSchemes = {"masterdns://", "stormdns://"}, .importSingBox = {"masterdns"},
-             .filterRank = 19, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "MasterDNS")},
+             .filterRank = 20, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "MasterDNS")},
             {.id = "direct", .create = protocolsCreate<direct>, .flags = Serverless | NoScan},
             {.id = "custom", .create = protocolsCreate<Custom>, .flags = Serverless | NoScan,
-             .filterRank = 22, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "Custom (JSON)")},
+             .filterRank = 24, .filterLabel = QT_TRANSLATE_NOOP("DialogEditGroupAdvanced", "Custom (JSON)")},
             {.id = "extracore", .create = protocolsCreate<extracore>, .flags = Serverless | NoScan | RunsProgram,
              .foreignRefusal = QT_TRANSLATE_NOOP("Validation", "Refused to import an Extra Core profile: it would run a program on this computer.")},
             {.id = "chain", .create = protocolsCreate<chain>, .flags = Serverless | Composite,

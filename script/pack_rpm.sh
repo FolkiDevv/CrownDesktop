@@ -3,7 +3,6 @@ set -e
 
 TAG="$1"
 ARCH="$2"
-VARIANT="$3"
 
 RPM_VERSION="${TAG#v}"
 RPM_VERSION="${RPM_VERSION#V}"
@@ -13,40 +12,19 @@ RPM_VERSION="${RPM_VERSION//-/_}"
 # rpm and this project name arches differently from the amd64/arm64 used elsewhere.
 RPM_ARCH=$([[ "$ARCH" == "amd64" ]] && echo "x86_64" || echo "aarch64")
 
-SUFFIX=""
-[[ "$VARIANT" == "systemqt" ]] && SUFFIX="-system-qt"
-SRC_DIR="$PWD/linux-$ARCH$SUFFIX"
+SRC_DIR="$PWD/linux-$ARCH"
 DIST="$(cd "$(dirname "$0")/../dist/linux" && pwd)"
 [ -x "$SRC_DIR/thronectl" ] || { echo "$SRC_DIR has no thronectl" >&2; exit 1; }
 
-DEPENDS=""
-if [[ "$VARIANT" == "systemqt" ]]; then
-    DEPENDS=$(cat <<'EOF'
-Requires: (qt6-qtbase-gui >= 6.5 or libQt6Gui6 >= 6.5)
-Requires: (qt6-qtwayland >= 6.5 or libQt6WaylandClient6 >= 6.5)
-Requires: (google-noto-emoji-color-fonts or google-noto-coloremoji-fonts or noto-coloremoji-fonts)
-EOF
-)
-else
-    # Fedora/RHEL name first, then openSUSE. usr/lib bundles only Qt and xcb-cursor/xcb-util, and the TLS plugin links
-    # OpenSSL statically; Throne links libxcb itself, and the bundled Qt loads the rest from the system even headless.
-    DEPENDS=$(cat <<'EOF'
-Requires: (libglvnd-egl or libEGL1)
-Requires: (libglvnd-opengl or libOpenGL0)
-Requires: (libglvnd-glx or libGL1)
-Requires: (libglvnd-glx or libGLX0)
-Requires: (fontconfig or libfontconfig1)
-Requires: (freetype or libfreetype6)
-Requires: (libxkbcommon or libxkbcommon0)
-Requires: (libX11 or libX11-6)
-Requires: (libX11-xcb or libX11-xcb1)
-Requires: (libxcb or libxcb1)
-Requires: (dbus-libs or libdbus-1-3)
-Requires: (glib2 or libglib-2_0-0)
-Requires: ca-certificates
-EOF
-)
-fi
+# Every library a packed ELF file links that the package does not carry, as the soname capability Fedora, RHEL and
+# openSUSE all provide under their own package names. glibc's libraries come with the floor below, and the GTK theme
+# plugin stays optional: Qt skips it where GTK is missing.
+DEPENDS="Requires: ca-certificates"
+for lib in $( (find "$SRC_DIR" -type f ! -name Throne.debug ! -name libqgtk3.so -exec readelf -d -W {} + 2>/dev/null || true) \
+    | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | sort -u); do
+    case "$lib" in ld-linux* | libc.so.* | libm.so.* | libdl.so.* | libpthread.so.* | librt.so.* | libresolv.so.* | libutil.so.*) continue ;; esac
+    [ -e "$SRC_DIR/usr/lib/$lib" ] || DEPENDS+=$'\n'"Requires: $lib()(64bit)"
+done
 
 # AutoReqProv is off, so the glibc floor comes from the highest GLIBC_ symbol version any packed ELF file needs (readelf
 # skips the rest).
@@ -82,7 +60,7 @@ Version: ${RPM_VERSION}
 Release: 1
 Summary: Qt based cross-platform GUI proxy configuration manager (backend: sing-box)
 License: GPL-3.0-or-later
-# deps should be declared by hand when AutoReqProv: no (couldnt be trusted on multi arch)
+# rpm's own dependency generator couldn't be trusted when packing the other arch; the script lists them instead.
 AutoReqProv: no
 %define debug_package %{nil}
 %define __os_install_post %{nil}
@@ -152,4 +130,4 @@ rpmbuild -bb \
   --target "$RPM_ARCH" \
   "$WORK/Throne.spec"
 
-mv "$WORK/RPMS/$RPM_ARCH/throne-${RPM_VERSION}-1.${RPM_ARCH}.rpm" "Throne-$TAG-fedora-$ARCH$SUFFIX.rpm"
+mv "$WORK/RPMS/$RPM_ARCH/throne-${RPM_VERSION}-1.${RPM_ARCH}.rpm" "Throne-$TAG-fedora-$ARCH.rpm"

@@ -1,7 +1,7 @@
 #include "include/ui/widget/TrayIcon.hpp"
 
 #include <QDebug>
-#include <QGuiApplication>
+#include <QImage>
 
 #import <AppKit/AppKit.h>
 
@@ -51,11 +51,19 @@ TrayIcon::~TrayIcon() {
 }
 
 void TrayIcon::setIcon(const QIcon &icon) {
-    CGImageRef cgImage = icon.pixmap(QSize(kStatusIconPoints, kStatusIconPoints), qGuiApp->devicePixelRatio()).toImage().toCGImage();
-    NSImage *image = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(kStatusIconPoints, kStatusIconPoints)];
-    CGImageRelease(cgImage);
-    // Crown (#169): a mask icon is a template image, drawn in the menu bar's own colour.
-    // A message, not dot syntax: `template` is a C++ keyword in Objective-C++.
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(kStatusIconPoints, kStatusIconPoints)];
+    for (const qreal dpr : {1.0, 2.0}) {
+        const QImage qimg = icon.pixmap(QSize(kStatusIconPoints, kStatusIconPoints), dpr).toImage();
+        if (qimg.isNull()) continue;
+        CGImageRef cgImage = qimg.toCGImage();
+        if (!cgImage) continue;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cgImage];
+        CGImageRelease(cgImage);
+        if (!rep) continue;
+        rep.size = NSMakeSize(kStatusIconPoints, kStatusIconPoints);
+        [image addRepresentation:rep];
+        [rep release];
+    }
     [image setTemplate:icon.isMask()];
     item(m_statusItem).button.image = image;
     [image release];
