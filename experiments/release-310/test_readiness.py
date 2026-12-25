@@ -458,6 +458,10 @@ class Stable(Base):
         decisions[0]["gate"], decisions[1]["gate"] = "preview-next", "preview-first"
         self.assertGate("каждый следующий должен быть новее")
 
+    def test_stable_chain_must_include_both_preview_gates(self):
+        self.world.row("update-chain.linux-x64")["chain"].pop(2)
+        self.assertRow("update-chain.linux-x64", "rejected", "первый и следующий preview")
+
     def test_report_needed(self):
         self.world.evidence["report"] = None
         self.assertGate("не опубликован")
