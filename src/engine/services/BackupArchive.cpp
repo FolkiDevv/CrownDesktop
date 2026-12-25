@@ -277,7 +277,8 @@ namespace Engine::BackupArchive {
         }
         // Crown hook: its own settings go with Throne's, read from the file: Build runs on any thread.
         if (QFile crownFile(Crown::CrownSettings::BackupEntry); held.settings && crownFile.open(QIODevice::ReadOnly)) {
-            files[Crown::CrownSettings::BackupEntry] = crownFile.readAll();
+            const auto portable = Crown::CrownSettings::forBackup(crownFile.readAll());
+            if (!portable.isEmpty()) files[Crown::CrownSettings::BackupEntry] = portable;
         }
         if (!held.any()) return QStringLiteral("There is nothing to back up");
 

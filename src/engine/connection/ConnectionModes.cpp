@@ -115,7 +115,7 @@ namespace Engine {
             QString error;
             if (!enable) {
                 error = SystemProxy_Clear();
-            } else if (Configs::dataManager->settingsRepo->spmode_system_proxy) {
+            } else if (Configs::dataManager->settingsRepo->spmode_system_proxy && !Configs::dataManager->settingsRepo->runningWithoutMixed) {
                 // Rechecked: a profile start can queue this after the box was unchecked.
                 error = SystemProxy_Apply(host, port, format);
             }
@@ -143,11 +143,14 @@ namespace Engine {
             emit statusChanged();
             return false;
         }
+        const bool hadInbound = settings->mixedInboundEnabled();
         settings->spmode_system_proxy = enable;
+        const bool listenerChanges = hadInbound != settings->mixedInboundFor(settings->spmode_vpn, enable);
         bool restarted = false;
         if (const auto running = runningSnapshot()) {
-            applySystemProxy(enable);
-            if (!enable && settings->reset_proxy_on_disable_sp && change.restart) {
+            // When enabling the listener, only a successful profile start may point the OS at that port.
+            if (!enable || !listenerChanges) applySystemProxy(enable);
+            if (change.restart && (listenerChanges || (!enable && settings->reset_proxy_on_disable_sp))) {
                 restarted = m_coordinator->restart(running->id, change.interactive, change.restartSerial);
             }
         }

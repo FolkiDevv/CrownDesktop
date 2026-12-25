@@ -85,18 +85,30 @@ namespace {
         if (then) then();
     }
 
+    void crownMethodQueueSync();
+
     // Brings Throne's modes in line with the choice. Never prompts: without the right TUN stays wanted, and a running
     // connection keeps the system proxy it had.
     void crownMethodSync() {
         auto &s = crownMethodState();
         auto *connection = crownMethodConnection();
+        // A start may already have built its listeners. Re-read the latest choice once it can restart.
+        const auto state = connection->connectionState();
+        if (state == Engine::ConnectionState::Connecting || state == Engine::ConnectionState::Stopping) {
+            QObject::connect(connection, &Engine::ConnectionManager::connectionStateChanged, Crown::Ui::Window(),
+                             &crownMethodQueueSync, Qt::SingleShotConnection);
+            return;
+        }
         const auto &settings = Configs::dataManager->settingsRepo;
         const auto method = Crown::Ui::ConnectionMethod::Current();
         if (method == Crown::Ui::ConnectionMethod::Method::SystemProxy) {
             s.tunWanted = false;
             crownMethodStopWaiting();
             // The proxy first: a running connection is never left with neither.
-            if (!settings->spmode_system_proxy) connection->setSystemProxy(true, Engine::ModeChange{.interactive = false});
+            if (!settings->spmode_system_proxy) {
+                // Turning TUN off below already restarts the profile with a mixed inbound.
+                connection->setSystemProxy(true, Engine::ModeChange{.interactive = false, .restart = !settings->spmode_vpn});
+            }
             if (settings->spmode_vpn) connection->setTun(false, Engine::ModeChange{.interactive = false});
             return;
         }
@@ -114,7 +126,7 @@ namespace {
             // Without the rights a waiting connect goes on waiting: the core that reports them runs it.
             s.tunWanted = crownMethodRightsLost();
             if (settings->spmode_system_proxy) {
-                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false, .restart = false});
+                connection->setSystemProxy(false, Engine::ModeChange{.interactive = false});
             }
             if (!s.tunWanted) crownMethodRunAfterTun();
             return;

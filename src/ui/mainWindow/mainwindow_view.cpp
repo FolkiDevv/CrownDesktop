@@ -340,7 +340,7 @@ void MainWindow::refresh_status(const QString &traffic_update) {
         stopStatusSpinner();
         ui->label_running->setText(runningLabelText);
     }
-    const auto inbound_disabled = settings->disable_mixed_inbound;
+    const auto inbound_disabled = !settings->mixedInboundEnabled();
     auto display_socks = DisplayAddress(settings->inbound_address, settings->inbound_socks_port);
     QString inbound_tip;
     if (!inbound_disabled && LocalNetwork::LanInboundIsWildcard()) {

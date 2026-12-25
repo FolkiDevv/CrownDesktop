@@ -29,7 +29,6 @@
 #include "src/crown/connection/ConnectionModel.h"
 #include "src/crown/ui/pages/SettingsPage.h"
 #include "src/crown/ui/settings/ConnectionMethod.h"
-#include "src/crown/ui/settings/ProxyAddressRow.h"
 #include "src/crown/ui/update/UpdateUi.h"
 #include "src/crown/update/Updater.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -125,8 +124,6 @@ namespace Crown::Ui {
         });
         connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
         connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, tun, refresh);
-        // The core opens the port with every method (#170).
-        page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 
         auto *autostart = new SettingsRow(tr("Start Crown when you sign in"), tr("The window will not open: Crown appears in the tray"), page);
         auto *autostartSwitch = autostart->addSwitch(AutoRun_IsEnabled());

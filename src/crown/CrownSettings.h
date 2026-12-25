@@ -30,7 +30,9 @@ namespace Crown {
         // "crown.json": the file's name in the data directory and its entry in the settings part of a backup, which
         // Engine::BackupArchive reads from disk (any thread) and hands back to restoreBackup().
         static const QString BackupEntry;
-        // Main thread. Replaces every value with the backup's and writes the file. False, changing nothing, when bytes are no JSON object.
+        // The connection method stays on this device. A backup must not switch another machine to proxy-only.
+        static QByteArray forBackup(const QByteArray &bytes);
+        // Main thread. Replaces portable values and writes the file. Invalid JSON leaves the file alone.
         bool restoreBackup(const QByteArray &bytes);
 
     signals:

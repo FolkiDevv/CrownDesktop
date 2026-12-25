@@ -122,7 +122,7 @@ namespace Crown::Ui {
         auto *shortcuts = new CrownShortcuts(m_proxy, m_rules, m_home);
         column->addWidget(shortcuts);
         connect(m_proxy, &Card::clicked, this, [this] {
-            if (ProxyAddressRow::CurrentAddress().isEmpty()) openMethodSettings();
+            if (ProxyAddressRow::CurrentAddress().isEmpty()) openProxySettings();
             else showProxyMenu(m_proxy);
         });
         connect(m_rules, &Card::clicked, this, [this] {
@@ -249,7 +249,7 @@ namespace Crown::Ui {
 
     void HomePage::refreshMethod() {
         const QString address = ProxyAddressRow::CurrentAddress();
-        const auto proxyTip = address.isEmpty() ? tr("The local proxy is turned off in the classic interface's settings")
+        const auto proxyTip = address.isEmpty() ? ProxyAddressRow::DisabledReason()
                             : ProxyAddressRow::OpenToNetwork()
                                 ? tr("Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.")
                                 : tr("Local proxy, HTTP and SOCKS5: copy a link");
@@ -274,7 +274,14 @@ namespace Crown::Ui {
     }
 
     void HomePage::showProxyMenu(QWidget *anchor) {
-        ProxyAddressRow::ShowCopyMenu(anchor, {PopupMenu::Item{tr("Connection settings"), [this] { openMethodSettings(); }}});
+        ProxyAddressRow::ShowCopyMenu(anchor, {PopupMenu::Item{tr("Local proxy"), [this] { openProxySettings(); }}});
+    }
+
+    void HomePage::openProxySettings() {
+        if (auto *shell = qobject_cast<SimpleWindow *>(window())) {
+            shell->showSection(SimpleWindow::Section::Settings);
+            shell->settingsPage()->reveal(SettingsPage::Slot::LocalProxy);
+        }
     }
 
     void HomePage::openMethodSettings() {
