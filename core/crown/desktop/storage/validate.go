@@ -83,7 +83,7 @@ type Support struct {
 	// Routes: Go applies structured routing profiles (rules, group overrides, endpoint profiles).
 	Routes bool
 	// TUN and KillSwitch: Go reproduces the TUN mode and the kill switch.
-	TUN, KillSwitch bool
+	TUN, KillSwitch, SystemProxy bool
 }
 
 // DefaultSupport is what the Go core runs today, read from the launchplan registry: the types it builds a plan
@@ -354,14 +354,14 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 			active = int(id)
 			r.checkActive(profiles, support, id, true, map[int64]bool{})
 		} else if err != nil {
-			r.add(Blocker, "active_unreadable", "the active profile setting %q is not a number", v)
+			r.add(Blocker, "active_unreadable", "the active profile setting is not a number")
 		}
 	}
 	routeID := int64(-1)
 	if v, ok := r.Settings["current_route_id"]; ok {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			r.add(Blocker, "active_route", "the active routing profile setting %q is not a number", v)
+			r.add(Blocker, "active_route", "the active routing profile setting is not a number")
 		}
 		routeID = id
 		if id >= 0 && !routes[id] {
@@ -479,13 +479,13 @@ func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, s
 func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
 	flag := func(key, code, detail string, allowed bool) {
 		v, ok := r.Settings[key]
-		if !ok || allowed {
+		if !ok {
 			return
 		}
 		on, known := parseQtBool(v)
 		if !known {
-			r.add(Blocker, code, "%s holds %q, which cannot be read", key, v)
-		} else if on {
+			r.add(Blocker, code, "%s cannot be read", key)
+		} else if on && !allowed {
 			r.add(Blocker, code, "%s", detail)
 		}
 	}
@@ -493,6 +493,7 @@ func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
 	flag("remote_api_enable", "remote_api", "the remote HTTP API is on", false)
 	flag("kill_switch", "kill_switch", "the kill switch is on and Go does not reproduce it yet", support.KillSwitch)
 	flag("tun_mode_enabled", "tun", "the TUN mode is on and Go does not reproduce it yet", support.TUN)
+	flag("system_proxy_enabled", "system_proxy", "the system proxy is enabled", support.SystemProxy)
 	positive := func(key, code, detail string) bool {
 		v, ok := r.Settings[key]
 		if !ok {
@@ -500,7 +501,7 @@ func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
 		}
 		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
 		if err != nil {
-			r.add(Blocker, code, "%s holds %q, which cannot be read", key, v)
+			r.add(Blocker, code, "%s cannot be read", key)
 			return false
 		}
 		if n > 0 && detail != "" {

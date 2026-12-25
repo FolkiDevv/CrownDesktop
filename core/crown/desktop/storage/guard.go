@@ -179,17 +179,19 @@ func (before *conserved) check(after *conserved, allow conservation) error {
 }
 
 // MergeCrownJSON lays update's top-level keys over current: keys Go does not set (unknown or newer fields) stay
-// as they were. current may be empty or missing; an unreadable current file is never overwritten.
+// as they were. current may be missing; an unreadable current file is never overwritten.
 func MergeCrownJSON(current, update []byte) ([]byte, error) {
 	merged := map[string]json.RawMessage{}
-	if len(strings.TrimSpace(string(current))) > 0 {
-		if err := json.Unmarshal(current, &merged); err != nil || merged == nil {
-			return nil, fmt.Errorf("storage: crown.json cannot be read, it is kept as it is: %v", err)
+	if current != nil {
+		var err error
+		merged, err = decodeCrownSettings(current)
+		if err != nil {
+			return nil, err
 		}
 	}
-	var up map[string]json.RawMessage
-	if err := json.Unmarshal(update, &up); err != nil || up == nil {
-		return nil, fmt.Errorf("storage: the crown.json update is not a JSON object")
+	up, err := decodeCrownSettings(update)
+	if err != nil {
+		return nil, err
 	}
 	for k, v := range up {
 		merged[k] = v

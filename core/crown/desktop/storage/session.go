@@ -51,6 +51,14 @@ func Preflight(configDir, workDir string, support Support) (*PreflightReport, er
 		return nil, err
 	}
 	rep := &PreflightReport{Inventory: inv}
+	db := filepath.Join(configDir, "crown.db")
+	info, statErr := os.Lstat(db)
+	hasDB := statErr == nil && (info.Size() > 0 || exists(db+"-wal"))
+	if data, err := readCrownSettings(configDir); err != nil {
+		rep.Findings = append(rep.Findings, Finding{Blocker, "crown_settings", "the Crown settings cannot be read"})
+	} else if finding := support.settingsBlocker(data, hasDB); finding != nil {
+		rep.Findings = append(rep.Findings, *finding)
+	}
 	if o, ok := ReadOwner(configDir); ok {
 		rep.Owner = &o
 	}
@@ -69,8 +77,11 @@ func Preflight(configDir, workDir string, support Support) (*PreflightReport, er
 		rep.Findings = append(rep.Findings, Finding{Blocker, "space", err.Error()})
 		return rep, nil
 	}
-	db := filepath.Join(configDir, "crown.db")
-	if !exists(db) {
+	if errors.Is(statErr, os.ErrNotExist) && !exists(db+"-wal") && !exists(db+"-journal") {
+		return rep, nil
+	}
+	if statErr != nil || !info.Mode().IsRegular() {
+		rep.Findings = append(rep.Findings, Finding{Blocker, "database", "the Crown database cannot be read"})
 		return rep, nil
 	}
 	tmp, err := os.MkdirTemp(workDir, "crown-preflight-")
@@ -230,13 +241,6 @@ func (s *Session) ReplaceDatabase(base *Snapshot, changed string, other map[stri
 	return s.replaceDatabase(base, changed, other, support, conservation{})
 }
 
-// deviceTarget: files a change never writes: the device's identity, its telemetry queue, the return points and
-// the journal. Only the return point's own restore puts files back.
-func deviceTarget(rel string) bool {
-	return rel == "hwid" || rel == LockFileName || strings.HasPrefix(rel, "crown/telemetry/") ||
-		strings.HasPrefix(rel, "crown/"+returnDirName+"/") || strings.HasPrefix(rel, "crown/"+journalDirName+"/")
-}
-
 func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[string][]byte, support Support, allow conservation) error {
 	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
 		return err
@@ -245,7 +249,9 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 		return errors.New("storage: a change needs a base taken by Session.Snapshot")
 	}
 	for rel := range other {
-		if rel == "crown.db" || deviceTarget(rel) {
+		// Only these companion files are portable. Deny aliases on
+		// case-insensitive filesystems, SQLite side files and device data.
+		if rel != crownSettings && !(strings.HasPrefix(rel, "icons/") && qtIcon(strings.TrimPrefix(rel, "icons/"))) {
 			return fmt.Errorf("storage: %s is not written by a change", rel)
 		}
 	}
@@ -263,6 +269,19 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 			}
 		}
 	}
+	// A caller may still have the working copy open in WAL mode. Fold
+	// its committed pages into a private image and validate the same
+	// bytes that will be installed, never just the main file.
+	tmp, err := os.MkdirTemp("", "crown-candidate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	candidate, err := SnapshotDatabase(changed, filepath.Join(tmp, "crown.db"))
+	if err != nil {
+		return err
+	}
+	changed = candidate.Path
 	rep, err := ValidateDatabase(changed, support)
 	if err != nil {
 		return err
@@ -281,21 +300,25 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 	if err != nil {
 		return err
 	}
-	if err := checkpointLive(live); err != nil {
+	files := map[string][]byte{"crown.db": data}
+	current, err := readCrownSettings(s.ConfigDir)
+	if err != nil {
 		return err
 	}
-	files := map[string][]byte{"crown.db": data}
 	for k, v := range other {
-		if k == "crown.json" {
-			current, err := os.ReadFile(filepath.Join(s.ConfigDir, "crown.json"))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+		if k == crownSettings {
 			if v, err = MergeCrownJSON(current, v); err != nil {
 				return err
 			}
+			current = v
 		}
 		files[k] = v
+	}
+	if finding := support.settingsBlocker(current, true); finding != nil {
+		return fmt.Errorf("%w: %s", ErrBlocked, finding.Code)
+	}
+	if err := checkpointLive(live); err != nil {
+		return err
 	}
 	return CommitFiles(s.Lock, s.ConfigDir, files)
 }
@@ -309,18 +332,27 @@ func checkpointLive(path string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	var busy, pages, written int
+	err = db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &pages, &written)
 	if cerr := db.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
+	if busy != 0 || pages != written {
+		return ErrConflict
+	}
 	if info, err := os.Stat(path + "-wal"); err == nil && info.Size() > 0 {
 		return errors.New("storage: the WAL could not be checkpointed")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	os.Remove(path + "-wal")
-	os.Remove(path + "-shm")
+	// SQLite owns both side files. If they persist after Close, another
+	// reader can still be using the original database.
+	if exists(path+"-wal") || exists(path+"-shm") {
+		return ErrConflict
+	}
 	return nil
 }
 
@@ -429,6 +461,9 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 
 // Export writes a user export (THRN v2): portable parts only, device settings removed.
 func (s *Session) Export(path string, parts Parts, workDir string) error {
+	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp(workDir, "crown-export-")
 	if err != nil {
 		return err
@@ -437,6 +472,17 @@ func (s *Session) Export(path string, parts Parts, workDir string) error {
 	files := map[string][]byte{}
 	held := parts
 	held.Icons = false
+	if parts.Settings {
+		data, err := readCrownSettings(s.ConfigDir)
+		if err != nil {
+			return err
+		}
+		if data != nil {
+			if files[crownSettings], err = portableSettings(data); err != nil {
+				return err
+			}
+		}
+	}
 	if parts.AnyDB() {
 		snap, _, err := s.Snapshot(tmp, DefaultSupport())
 		if err != nil {

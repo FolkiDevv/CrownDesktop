@@ -44,7 +44,7 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			mustExec(t, db, "INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (30,'vless','Из Go',1,'{\"type\":\"vless\"}')")
 			mustExec(t, db, "UPDATE entity_ids SET profile_last_id = MAX(profile_last_id, 30)")
 			db.Close()
-			ui := []byte(`{"traffic_mode":"all","future_ui":{"version":42}}`)
+			ui := []byte(`{"traffic_mode":"smart","future_ui":{"version":42}}`)
 			if err := s.ReplaceDatabase(snap, snap.Path, map[string][]byte{"crown.json": ui}, testSupport()); err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			}
 			var merged map[string]any
 			got, _ := os.ReadFile(filepath.Join(config, "crown.json"))
-			if json.Unmarshal(got, &merged) != nil || merged["traffic_mode"] != "all" || merged["connection_method"] != "proxy_only" || merged["future_ui"] == nil {
+			if json.Unmarshal(got, &merged) != nil || merged["traffic_mode"] != "smart" || merged["connection_method"] != "proxy_only" || merged["future_ui"] == nil {
 				t.Fatalf("crown.json lost fields or the change: %s", got)
 			}
 			got, _ = os.ReadFile(filepath.Join(config, "hwid"))

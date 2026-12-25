@@ -55,6 +55,11 @@ func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string, su
 		if parts.Icons {
 			files = archiveIcons(a)
 		}
+		if data, ok := a.Files[crownSettings]; ok && parts.Settings {
+			if files[crownSettings], err = portableSettings(data); err != nil {
+				return err
+			}
+		}
 		return s.replaceDatabase(base, base.Path, files, support, conservation{profiles: parts.Profiles})
 	}
 	files = archiveIcons(a)

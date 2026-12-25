@@ -16,7 +16,7 @@ import (
 const (
 	renameSuffix = " · Go"
 	newName      = "Из Go"
-	newTraffic   = `"all"`
+	newTraffic   = `"smart"`
 )
 
 // EditReport says what the change did, for compare: ids and names of the synthetic fixtures only.
