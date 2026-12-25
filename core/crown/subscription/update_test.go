@@ -79,7 +79,7 @@ func TestReconcileKeepsIDAcrossRenameKeyChangeAndUnknown(t *testing.T) {
 	if !slices.Equal(ids, want) {
 		t.Fatalf("ids %v, want %v", ids, want)
 	}
-	if r.Records[0].Reason != ReasonProtocol || r.Records[0].Raw == "" {
+	if r.Records[0].Reason == "" || r.Records[0].Raw == "" {
 		t.Fatal("the unsupported entry lost its raw text")
 	}
 	if len(r.Removed) != 0 || len(r.Updated) != 4 || len(r.Added) != 1 {
@@ -114,7 +114,7 @@ func TestDecide(t *testing.T) {
 		{"empty", working, &Answer{}, nil, false, NoticeEmpty},
 		{"placeholders", working, &Answer{Entries: ph}, nil, false, NoticePlaceholders},
 		{"placeholders, first import", nil, &Answer{Entries: ph}, nil, true, NoticePlaceholders},
-		{"only unsupported", working, &Answer{Entries: ParseBody([]byte("vless://x@10.0.0.1:1#v"))}, nil, false, NoticeUnsupported},
+		{"only unsupported", working, &Answer{Entries: ParseBody([]byte("anytls://x@10.0.0.1:443#v"))}, nil, false, NoticeUnsupported},
 		{"good", working, &Answer{Entries: ParseBody([]byte(standBody(2, "")))}, nil, true, ""},
 	}
 	for _, c := range cases {

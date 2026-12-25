@@ -24,6 +24,12 @@ var knownSchemes = map[string]bool{
 	"stormdns": true,
 }
 
+// typedSchemes are the links read into a launchplan server; the other known schemes are kept with ReasonProtocol.
+var typedSchemes = map[string]bool{
+	"socks": true, "socks4": true, "socks4a": true, "socks5": true, "http": true, "https": true, "trojan": true,
+	"vmess": true, "vless": true, "hysteria2": true, "hy2": true, "tuic": true,
+}
+
 // Entry is one line of a subscription or an import text. Raw is the line as it came: it may hold a password, so it is
 // stored but never logged. Server is set for a usable Shadowsocks line; Reason says why any other line is not usable.
 type Entry struct {
@@ -32,6 +38,12 @@ type Entry struct {
 	Name   string  `json:"name,omitempty"`
 	Server *Server `json:"server,omitempty"`
 	Reason string  `json:"reason,omitempty"`
+	// Type is the launchplan registry row of a runnable entry; empty when Reason is set.
+	Type string `json:"type,omitempty"`
+	// Address is host:port of a parsed server, for the list and for reconcile. It holds no secret.
+	Address string `json:"address,omitempty"`
+	// Detail names the option or check behind Reason ("security", "option:flow"); never a value.
+	Detail string `json:"detail,omitempty"`
 }
 
 // Usable says whether Crown can connect through the entry.
@@ -49,6 +61,9 @@ func ParseBody(body []byte) []Entry {
 		return nil
 	}
 	if !strings.Contains(trimmed, "://") && looksLikeDocument(trimmed) {
+		if entries, ok := parseDocument(trimmed); ok {
+			return entries
+		}
 		return []Entry{{Raw: trimmed, Scheme: "document", Reason: ReasonFormat}}
 	}
 	var out []Entry
@@ -109,8 +124,26 @@ func parseLink(line string) Entry {
 			entry.Name = server.Name
 		}
 		entry.Server, entry.Reason = server, reason
+		if server != nil {
+			entry.Address = server.Address()
+		}
+		if reason == "" {
+			entry.Type = "shadowsocks"
+		}
 	case scheme == "warp":
 		entry.Reason = ReasonWarp
+	case typedSchemes[scheme]:
+		p := parseTyped(scheme, line)
+		if p.name != "" {
+			entry.Name = p.name
+		}
+		if p.host != "" {
+			entry.Address = joinAddress(p.host, p.port)
+		}
+		entry.Reason, entry.Detail = p.reason, p.detail
+		if p.reason == "" {
+			entry.Type = p.typeID
+		}
 	case knownSchemes[scheme]:
 		entry.Reason = ReasonProtocol
 	default:

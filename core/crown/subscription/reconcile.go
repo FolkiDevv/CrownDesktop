@@ -29,6 +29,9 @@ func identityKey(e Entry) string {
 	if e.Server != nil {
 		return "ss|" + e.Server.Address()
 	}
+	if e.Type != "" && e.Address != "" {
+		return e.Type + "|" + e.Address
+	}
 	return contentKey(e)
 }
 
@@ -150,6 +153,9 @@ func displayName(e Entry) string {
 	if e.Server != nil {
 		return e.Server.Address()
 	}
+	if e.Address != "" {
+		return e.Address
+	}
 	return e.Scheme
 }
 
@@ -176,7 +182,7 @@ const (
 func Decide(old []Record, answer *Answer, err error) Decision {
 	hasWorking := false
 	for _, r := range old {
-		if r.Usable() {
+		if r.Launchable() {
 			hasWorking = true
 			break
 		}
@@ -195,7 +201,7 @@ func Decide(old []Record, answer *Answer, err error) Decision {
 	usable, placeholders := 0, 0
 	for _, e := range answer.Entries {
 		switch {
-		case e.Usable():
+		case e.Launchable():
 			usable++
 		case e.Placeholder():
 			placeholders++

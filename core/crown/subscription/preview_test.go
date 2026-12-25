@@ -174,7 +174,8 @@ func TestParseBrokenAndOtherFormats(t *testing.T) {
 		}
 	}
 	entries := ParseBody([]byte("vless://uuid@10.0.0.1:443#V\nfoo://bar\nwarp://x\n# comment\nnot a link"))
-	want := []string{ReasonProtocol, ReasonUnknownScheme, ReasonWarp}
+	// The UUID is no UUID: the VLESS line is kept, with the reason and the field that failed.
+	want := []string{ReasonMalformed, ReasonUnknownScheme, ReasonWarp}
 	if len(entries) != len(want) {
 		t.Fatalf("%d entries", len(entries))
 	}
@@ -183,7 +184,7 @@ func TestParseBrokenAndOtherFormats(t *testing.T) {
 			t.Errorf("entry %d: %+v", i, e)
 		}
 	}
-	if e := ParseBody([]byte("proxies:\n  - name: a\n")); len(e) != 1 || e[0].Reason != ReasonFormat {
+	if e := ParseBody([]byte("proxies:\n  - name: a\n")); len(e) != 1 || e[0].Reason != ReasonProtocol || e[0].Raw == "" {
 		t.Fatalf("clash yaml: %+v", e)
 	}
 	if e := ParseBody([]byte(`{"outbounds":[]}`)); len(e) != 1 || e[0].Reason != ReasonFormat {
