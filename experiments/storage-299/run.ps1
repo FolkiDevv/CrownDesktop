@@ -72,23 +72,25 @@ function Invoke-Lab([int]$Expect, [string[]]$Arguments) {
     foreach ($line in @($output)) { Write-Evidence "  $line" }
     if ($code -ne $Expect) { throw "lab $($Arguments[0]) exit $code, expected $Expect" }
 }
-function Get-ProcessTree([int]$RootId) {
-    $all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId
-    $ids = @($RootId)
-    do {
-        $children = @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids })
-        foreach ($child in $children) { $ids += $child.ProcessId }
-    } while ($children.Count)
-    Get-Process -Id $ids -ErrorAction SilentlyContinue
-}
 function Start-Qt([string]$AppData, [string]$Extra) {
     $p = Start-Process -FilePath "$app\Crown.exe" -WorkingDirectory $app -ArgumentList "-appdata `"$AppData`" $Extra" -PassThru
     $null = $p.Handle  # keeps ExitCode readable after the exit
     $p
 }
 function Stop-Qt($Process) {
-    # Qt has no quit command: stop the tree by PID, as qt-296 does. The lock goes with the process.
-    if (-not $Process.HasExited) { Get-ProcessTree $Process.Id | Stop-Process -Force -ErrorAction SilentlyContinue }
+    # The Qt process holds the lock. Parent PIDs can be reused on a long-lived
+    # VM, so never stop other programs just because a PID appears in their ancestry.
+    if (-not $Process.HasExited) {
+        $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($Process.Id) AND Name='ThroneCore.exe'"
+        foreach ($child in $children) {
+            $core = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+            if ($core -and $core.Path -eq "$app\ThroneCore.exe" -and $core.StartTime -ge $Process.StartTime) {
+                $null = $core.Handle
+                if (-not $core.HasExited) { $core.Kill() }
+            }
+        }
+        if (-not $Process.HasExited) { $Process.Kill() }
+    }
     if (-not $Process.WaitForExit(30000)) { throw 'Qt did not stop' }
 }
 # Qt took its lock and finished starting: Go is refused with owner mode "gui", and the tray window exists.

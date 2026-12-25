@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // the "sqlite" driver: pure Go, no cgo
@@ -45,9 +47,27 @@ func openSQLite(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// Windows can briefly list a SQLite scratch file while its last handle
+// still excludes readers. Retry the open only, before creating any copy.
+// A persistent error still aborts the backup.
+func openSource(path string) (*os.File, error) {
+	f, err := os.Open(path)
+	if err == nil || runtime.GOOS != "windows" || os.IsNotExist(err) {
+		return f, err
+	}
+	base, tmp := strings.CutSuffix(strings.ToLower(filepath.Base(path)), ".tmp")
+	if tmp && sqliteSide(base) {
+		for i := 0; i < 20 && err != nil && !os.IsNotExist(err); i++ {
+			time.Sleep(25 * time.Millisecond)
+			f, err = os.Open(path)
+		}
+	}
+	return f, err
+}
+
 // copyFile copies src to dst and fsyncs dst; it returns the SHA-256 of the bytes copied.
 func copyFile(src, dst string) (string, error) {
-	in, err := os.Open(src)
+	in, err := openSource(src)
 	if err != nil {
 		return "", err
 	}
@@ -145,7 +165,7 @@ func syncFile(path string) error {
 
 // fileSHA256 hashes a file.
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := openSource(path)
 	if err != nil {
 		return "", err
 	}
