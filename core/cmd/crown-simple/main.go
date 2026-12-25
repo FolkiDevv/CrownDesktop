@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 
@@ -12,12 +13,23 @@ import (
 )
 
 func main() {
+	if err := desktop.CheckLaunch(os.Args[1:], os.Getenv("THRONE_HEADLESS")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	action := "SHOW"
 	if len(os.Args) > 2 {
 		log.Fatal("invalid activation")
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "--help", "--help-all", "-h":
+			fmt.Println("Crown — тестовая сборка. Crown [-tray | -quit | crown://addsub?url=…]")
+			fmt.Println(desktop.MigrationHelp)
+			return
+		case "--version":
+			fmt.Println("Crown Simple 0.1.0 (стенд)")
+			return
 		case "-quit":
 			action = "QUIT"
 		case "-tray":
