@@ -40,7 +40,7 @@ jobs:
       - name: Installing Rust
         run: |
           set -euo pipefail
-          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml)
+          channel=$(tr -d '\r' < desktop/ui/rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')
           rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
       - name: Restoring the Cargo registry
         uses: actions/cache@v6.1.0
@@ -124,7 +124,7 @@ jobs:
       - name: Installing Rust
         run: |
           set -euo pipefail
-          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml | tr -d '\r')
+          channel=$(tr -d '\r' < desktop/ui/rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')
           rustup toolchain install "$channel" --profile minimal
       - name: Restoring the Cargo registry
         uses: actions/cache@v6.1.0
@@ -198,7 +198,7 @@ jobs:
       - name: Installing Rust
         run: |
           set -euo pipefail
-          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml)
+          channel=$(tr -d '\r' < desktop/ui/rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')
           rustup toolchain install "$channel" --profile minimal
       - name: Downloading the coordinator
         uses: actions/download-artifact@v8.0.2

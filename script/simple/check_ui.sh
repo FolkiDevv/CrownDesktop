@@ -8,7 +8,7 @@ set -euo pipefail
 
 [ -f desktop/ui/Cargo.toml ] || { echo "::error::run from the repository root" >&2; exit 1; }
 cd desktop/ui
-want="rustc $(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml | tr -d '\r')"
+want="rustc $(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')"
 rust="$(rustc --version)"
 case "$rust" in
     "$want "*) ;;

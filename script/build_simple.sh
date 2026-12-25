@@ -60,7 +60,7 @@ fi
 
 #### CrownUI ####
 rust="$(cd desktop/ui && rustc --version)"
-want_rust="rustc $(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml | tr -d '\r')"
+want_rust="rustc $(tr -d '\r' < desktop/ui/rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')"
 case "$rust" in
     "$want_rust "*) ;;
     *) simple_fail "desktop/ui wants $want_rust, rustup gives $rust" ;;
