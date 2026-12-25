@@ -18,6 +18,12 @@ const (
 	CodeMethod Code = "method"
 	// CodePassword: the password is missing or is not a key the method takes.
 	CodePassword Code = "password"
+	// CodeUser: the user ID (UUID) or user name is missing or malformed.
+	CodeUser Code = "user"
+	// CodeOption: a value the core does not know, or an option the type cannot honour. It is never dropped.
+	CodeOption Code = "option"
+	// CodeConflict: options that cannot go together, such as REALITY over QUIC or Vision with multiplexing.
+	CodeConflict Code = "conflict"
 	// CodeUnknownType: the type is in no row of the matrix.
 	CodeUnknownType Code = "unknown_type"
 	// CodeRefused: the matrix keeps the record but does not let it run (custom, extracore, a direct server alone).

@@ -63,8 +63,8 @@ type Type struct {
 // The rows in the order of the Qt registry.
 var registry = []Type{
 	{ID: "autoselector", Saved: SavedLocal, Subscription: true, Export: ExportArchive},
-	{ID: "socks", Schemes: []string{"socks5", "socks4", "socks4a", "socks"}, SingBox: []string{"socks"}, Clash: []string{"socks5"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "http", Schemes: []string{"http", "https"}, SingBox: []string{"http"}, Clash: []string{"http"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "socks", Schemes: []string{"socks5", "socks4", "socks4a", "socks"}, SingBox: []string{"socks"}, Clash: []string{"socks5"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
+	{ID: "http", Schemes: []string{"http", "https"}, SingBox: []string{"http"}, Clash: []string{"http"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "shadowsocks", Schemes: []string{"ss"}, SingBox: []string{"shadowsocks"}, Clash: []string{"ss"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "trojan", Schemes: []string{"trojan"}, SingBox: []string{"trojan"}, Clash: []string{"trojan"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "vmess", Schemes: []string{"vmess"}, SingBox: []string{"vmess"}, Clash: []string{"vmess"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},

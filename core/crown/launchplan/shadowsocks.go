@@ -126,17 +126,16 @@ func isLocalListener(host string, port, localPort uint16) bool {
 	return strings.EqualFold(strings.TrimSuffix(host, "."), "localhost")
 }
 
+// TypeID is the registry row of the server.
+func (ShadowsocksServer) TypeID() string { return "shadowsocks" }
+
+func (s ShadowsocksServer) build(localPort uint16) (any, error) { return s.outbound(localPort) }
+
 // outbound checks the server and returns its outbound, in the field order of shadowsocks::Build.
 func (s ShadowsocksServer) outbound(localPort uint16) (outbound, error) {
-	host := strings.TrimSpace(s.Host)
-	if err := checkHost(host); err != nil {
+	host, err := checkEndpoint(s.Host, s.Port, localPort)
+	if err != nil {
 		return outbound{}, err
-	}
-	if s.Port == 0 {
-		return outbound{}, refuse(CodePort, "server_port", "required")
-	}
-	if isLocalListener(host, s.Port, localPort) {
-		return outbound{}, refuse(CodeLoop, "server", "the server is the plan's own listener")
 	}
 	method := NormalizeShadowsocksMethod(s.Method)
 	if method == "" {
@@ -164,19 +163,4 @@ func (s ShadowsocksServer) outbound(localPort uint16) (outbound, error) {
 func Shadowsocks(host string, port uint16, method, password string, localPort uint16) ([]byte, error) {
 	server := ShadowsocksServer{Host: host, Port: port, Method: method, Password: password}
 	return ProxyOnly(server, localPort)
-}
-
-// ProxyOnly builds the «Только прокси» plan of a server the Go generator can build.
-func ProxyOnly(server ShadowsocksServer, localPort uint16) ([]byte, error) {
-	if localPort == 0 {
-		return nil, refuse(CodeLocalPort, "listen_port", "required")
-	}
-	if err := CanLaunch("shadowsocks"); err != nil {
-		return nil, err
-	}
-	proxy, err := server.outbound(localPort)
-	if err != nil {
-		return nil, err
-	}
-	return proxyOnlyConfig(proxy, localPort).marshal()
 }
