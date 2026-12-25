@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"ThroneCore/crown/launchplan"
 )
 
 // maxEntries bounds the lines of one body.
@@ -111,22 +113,28 @@ func looksLikeDocument(text string) bool {
 }
 
 func parseLink(line string) Entry {
+	entry, _ := parseLinkServer(line)
+	return entry
+}
+
+// parseLinkServer is parseLink with the launchplan server the link was parsed into (nil when it was not).
+func parseLinkServer(line string) (Entry, launchplan.Server) {
 	scheme, _, _ := strings.Cut(line, "://")
 	scheme = strings.ToLower(scheme)
 	entry := Entry{Raw: line, Scheme: scheme}
 	if hash := strings.LastIndexByte(line, '#'); hash >= 0 {
 		entry.Name = cleanName(percentDecode(line[hash+1:]))
 	}
+	var server launchplan.Server
 	switch {
 	case scheme == "ss":
-		server, reason := parseShadowsocks(line)
-		if server != nil {
-			entry.Name = server.Name
+		ss, reason := parseShadowsocks(line)
+		if ss != nil {
+			entry.Name = ss.Name
+			entry.Address = ss.Address()
+			server = launchplan.ShadowsocksServer{Host: ss.Host, Port: ss.Port, Method: ss.Method, Password: ss.Password}
 		}
-		entry.Server, entry.Reason = server, reason
-		if server != nil {
-			entry.Address = server.Address()
-		}
+		entry.Server, entry.Reason = ss, reason
 		if reason == "" {
 			entry.Type = "shadowsocks"
 		}
@@ -144,12 +152,13 @@ func parseLink(line string) Entry {
 		if p.reason == "" {
 			entry.Type = p.typeID
 		}
+		server = p.server
 	case knownSchemes[scheme]:
 		entry.Reason = ReasonProtocol
 	default:
 		entry.Reason = ReasonUnknownScheme
 	}
-	return entry
+	return entry, server
 }
 
 // parseShadowsocks reads SIP002 (ss://base64(method:password)@host:port or a percent-encoded method:password for the

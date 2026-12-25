@@ -48,6 +48,9 @@ func Due(groups []Group, now time.Time, def time.Duration) []int64 {
 	}
 	var list []due
 	for _, g := range groups {
+		if g.Own {
+			continue
+		}
 		if at := NextUpdate(g, def); !at.After(now) {
 			list = append(list, due{g.ID, at})
 		}
@@ -137,6 +140,9 @@ func (s *Scheduler) RunOnce(ctx context.Context) (time.Duration, error) {
 	}
 	wait := idleWait
 	for _, g := range state.Groups {
+		if g.Own {
+			continue
+		}
 		wait = min(wait, max(NextUpdate(g, s.Default).Sub(now), time.Minute))
 	}
 	return wait, nil

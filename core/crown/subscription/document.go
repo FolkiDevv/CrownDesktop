@@ -93,6 +93,12 @@ func singBoxEntries(doc any) ([]Entry, bool) {
 // documentEntry turns one record of a document into an entry. A Shadowsocks record also fills Server, so the first
 // path (#300) and FetchTest read it as they read an ss:// link.
 func documentEntry(scheme, raw string) Entry {
+	e, _ := documentEntryServer(scheme, raw)
+	return e
+}
+
+// documentEntryServer is documentEntry with the launchplan server the record was parsed into (nil when it was not).
+func documentEntryServer(scheme, raw string) (Entry, launchplan.Server) {
 	e := Entry{Raw: raw, Scheme: scheme}
 	p := parseTyped(scheme, raw)
 	e.Name, e.Reason, e.Detail = p.name, p.reason, p.detail
@@ -108,7 +114,7 @@ func documentEntry(scheme, raw string) Entry {
 	if e.Reason == "" {
 		e.Type = p.typeID
 	}
-	return e
+	return e, p.server
 }
 
 // plain turns YAML maps (map[interface{}]interface{}) into JSON-friendly maps.

@@ -157,8 +157,15 @@ func mapsEqual(a, b map[string]ManagedEntry) bool {
 	return true
 }
 
-// Choose stores and applies the server choice. A country with no server, or a server not in the catalog, is refused
-// and nothing is stored.
+var (
+	// ErrServerGone: the server is in no group.
+	ErrServerGone = errors.New("routing: the server is gone")
+	// ErrServerUnavailable: the server is listed but cannot run (Catalog.Unavailable says why).
+	ErrServerUnavailable = errors.New("routing: the server cannot run")
+)
+
+// Choose stores and applies the server choice. A country with no server, or a server that is gone or cannot run, is
+// refused and nothing is stored.
 func (s *Service) Choose(ctx context.Context, c Choice, busy bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,7 +175,10 @@ func (s *Service) Choose(ctx context.Context, c Choice, busy bool) error {
 	switch c.Kind {
 	case ChoiceServer:
 		if _, ok := s.catalog.Find(c.Server); !ok {
-			return errors.New("routing: the server is gone")
+			if _, listed := s.catalog.FindUnavailable(c.Server); listed {
+				return ErrServerUnavailable
+			}
+			return ErrServerGone
 		}
 	case ChoiceCountry:
 		if len(s.catalog.Country(c.Group, c.Code)) == 0 {

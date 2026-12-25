@@ -22,20 +22,14 @@ type errOption string
 func (e errOption) Error() string { return "unsupported option " + string(e) }
 
 // LaunchServer gives the typed server of a runnable entry: the profile that core/crown/launchplan builds a plan for.
-// It parses the raw text again, so it works on records read back from disk.
+// It parses the raw text again and builds the plan (Check), so it works on records read back from disk and never on
+// fields stored beside the text.
 func (e Entry) LaunchServer() (launchplan.Server, error) {
-	if !e.Launchable() {
-		return nil, errors.New("subscription: the entry cannot run")
+	server, a := resolve(e)
+	if !a.Available() {
+		return nil, a.err()
 	}
-	if e.Server != nil {
-		return launchplan.ShadowsocksServer{Host: e.Server.Host, Port: e.Server.Port, Method: e.Server.Method,
-			Password: e.Server.Password}, nil
-	}
-	p := parseTyped(e.Scheme, e.Raw)
-	if p.reason != "" || p.server == nil {
-		return nil, errors.New("subscription: the entry cannot run")
-	}
-	return p.server, nil
+	return server, nil
 }
 
 // Launchable says whether a plan can be built for the entry: a usable Shadowsocks server, or a typed profile of another
@@ -116,14 +110,15 @@ func check(p parsed) parsed {
 		return p
 	}
 	if _, err := launchplan.ProxyOnly(p.server, checkPort); err != nil {
-		p.reason, p.detail = planReason(err)
+		p.reason, p.detail = planReason(p.typeID, err)
 	}
 	return p
 }
 
 // planReason maps launchplan's refusal to a reason and a detail "code:field". The message may quote a value, so it is
-// left out.
-func planReason(err error) (string, string) {
+// left out. A type whose plan launchplan only checks (LaunchChecked) gets ReasonCheckedOnly: it is ported, its launch
+// is not approved.
+func planReason(typeID string, err error) (string, string) {
 	var pe *launchplan.Error
 	if !errors.As(err, &pe) {
 		return ReasonMalformed, ""
@@ -131,6 +126,9 @@ func planReason(err error) (string, string) {
 	detail := string(pe.Code)
 	if pe.Field != "" {
 		detail += ":" + pe.Field
+	}
+	if pe.Code == launchplan.CodeNotPorted && typeID != "" && launchplan.CanCheck(typeID) == nil {
+		return ReasonCheckedOnly, detail
 	}
 	switch pe.Code {
 	case launchplan.CodeNotPorted, launchplan.CodeUnknownType, launchplan.CodeRefused:

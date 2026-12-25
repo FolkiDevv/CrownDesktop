@@ -150,14 +150,15 @@ func (r *Registry) Ensure(store Profiles, spec SelectorSpec, runningID int64) (E
 
 // AutoSpecs are the two managed «Авто» of ServerChoice::ensureAutoPair: «Авто» runs the ordinary servers of every
 // subscription first and the servers for whitelists as its last tier; «Авто · белые списки» (#32) the other way
-// round. Without any subscription server both run the own servers. ok is false when there is nothing to run.
+// round. Without any subscription server both run the own servers. ok is false when there is nothing to run. The same
+// server listed twice (the same Key, in one subscription or in two) is a member once, under its first ID.
 func AutoSpecs(c Catalog) (auto, whitelist SelectorSpec, ok bool) {
 	pool := c.Subscriptions
 	if len(pool) == 0 {
 		pool = c.Own
 	}
 	var ordinary, wl []int64
-	for _, s := range pool {
+	for _, s := range distinct(pool) {
 		if s.Whitelist {
 			wl = append(wl, s.ID)
 		} else {
@@ -172,16 +173,33 @@ func AutoSpecs(c Catalog) (auto, whitelist SelectorSpec, ok bool) {
 	return auto, whitelist, true
 }
 
-// CountrySpec is the managed selector of a country: the servers of that subscription in that country.
+// CountrySpec is the managed selector of a country: the servers of that subscription in that country, each server once.
 func CountrySpec(c Catalog, group int64, code string) (SelectorSpec, bool) {
 	var ids []int64
-	for _, s := range c.Country(group, code) {
+	for _, s := range distinct(c.Country(group, code)) {
 		ids = append(ids, s.ID)
 	}
 	if len(ids) == 0 {
 		return SelectorSpec{}, false
 	}
 	return SelectorSpec{Key: KeyCountry, Name: "Crown · " + code, Tiers: [][]int64{ids}}, true
+}
+
+// distinct drops the later copies of a server: a selector that held one server twice would weigh it twice in its
+// checks and in the Опыт. A server without a Key (a catalog built by hand) is kept.
+func distinct(list []Server) []Server {
+	seen := map[string]bool{}
+	out := make([]Server, 0, len(list))
+	for _, s := range list {
+		if s.Key != "" {
+			if seen[s.Key] {
+				continue
+			}
+			seen[s.Key] = true
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func nonEmpty(tiers ...[]int64) [][]int64 {

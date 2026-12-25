@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,8 +95,7 @@ func TestResolveKeepsStoredChoice(t *testing.T) {
 
 func TestCatalogFromKeepsIDsAcrossReconcile(t *testing.T) {
 	srv := func(name, host string) subscription.Entry {
-		return subscription.Entry{Raw: "ss://" + host, Scheme: "ss", Name: name,
-			Server: &subscription.Server{Host: host, Port: 8388, Method: "aes-128-gcm", Password: "x", Name: name}}
+		return subscription.ParseBody([]byte("ss://aes-128-gcm:x@" + host + ":8388#" + url.PathEscape(name)))[0]
 	}
 	next := int64(0)
 	newID := func() int64 { next++; return next }

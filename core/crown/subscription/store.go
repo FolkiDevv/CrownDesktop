@@ -16,6 +16,8 @@ type Group struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
 	Host string `json:"host"`
+	// Own marks «Мои серверы»: servers the user imported one by one. It has no URL and is never fetched.
+	Own bool `json:"own,omitempty"`
 	// UserAgent is the subscription's own User-Agent; "" for the default.
 	UserAgent string   `json:"user_agent,omitempty"`
 	Records   []Record `json:"records"`
@@ -52,6 +54,16 @@ type State struct {
 func (s *State) Group(id int64) *Group {
 	for i := range s.Groups {
 		if s.Groups[i].ID == id {
+			return &s.Groups[i]
+		}
+	}
+	return nil
+}
+
+// OwnGroup finds «Мои серверы»; nil until the first server is added.
+func (s *State) OwnGroup() *Group {
+	for i := range s.Groups {
+		if s.Groups[i].Own {
 			return &s.Groups[i]
 		}
 	}
