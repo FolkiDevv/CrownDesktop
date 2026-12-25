@@ -71,8 +71,8 @@ var registry = []Type{
 	{ID: "vless", Schemes: []string{"vless"}, SingBox: []string{"vless"}, Clash: []string{"vless"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	// vless:// and Clash vless become xrayvless by the engine choice, never by a lookup: see SchemeType.
 	{ID: "xrayvless", Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "hysteria", Schemes: []string{"hysteria", "hysteria2", "hy2", "hysteria2+realm", "hy2+realm", "hysteria2+realm+http", "hy2+realm+http"}, SingBox: []string{"hysteria", "hysteria2"}, Clash: []string{"hysteria", "hysteria2"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "tuic", Schemes: []string{"tuic"}, SingBox: []string{"tuic"}, Clash: []string{"tuic"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "hysteria", Schemes: []string{"hysteria", "hysteria2", "hy2", "hysteria2+realm", "hy2+realm", "hysteria2+realm+http", "hy2+realm+http"}, SingBox: []string{"hysteria", "hysteria2"}, Clash: []string{"hysteria", "hysteria2"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
+	{ID: "tuic", Schemes: []string{"tuic"}, SingBox: []string{"tuic"}, Clash: []string{"tuic"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "naive", Schemes: []string{"naive+https", "naive+quic"}, SingBox: []string{"naive"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "trusttunnel", Schemes: []string{"tt"}, SingBox: []string{"trusttunnel"}, Clash: []string{"trusttunnel"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "anytls", Schemes: []string{"anytls"}, SingBox: []string{"anytls"}, Clash: []string{"anytls"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},

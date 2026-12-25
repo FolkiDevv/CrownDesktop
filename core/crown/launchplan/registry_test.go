@@ -17,7 +17,7 @@ import (
 var wantLaunch = map[string]Code{
 	"autoselector": CodeNotPorted, "socks": "", "http": "", "shadowsocks": "",
 	"trojan": "", "vmess": "", "vless": "", "xrayvless": CodeNotPorted,
-	"hysteria": CodeNotPorted, "tuic": CodeNotPorted, "naive": CodeNotPorted, "trusttunnel": CodeNotPorted,
+	"hysteria": "", "tuic": "", "naive": CodeNotPorted, "trusttunnel": CodeNotPorted,
 	"anytls": CodeNotPorted, "mieru": CodeNotPorted, "snell": CodeNotPorted, "shadowtls": CodeNotPorted,
 	"wireguard": CodeNotPorted, "masque": CodeNotPorted, "masque-client": CodeNotPorted, "openvpn": CodeNotPorted,
 	"openconnect": CodeNotPorted, "ikev2": CodeNotPorted, "tailscale": CodeNotPorted, "ssh": CodeNotPorted,
