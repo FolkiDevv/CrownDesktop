@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log"
@@ -20,8 +21,9 @@ func readJSON(r *bufio.Reader) (string, error) {
 	return string(b[:len(b)-1]), nil
 }
 
-// frame is the state in the shape of the negotiated version. A list that
-// would not fit one line loses its last rows, never the line itself.
+// frame is a complete snapshot, including the last row when it is selected.
+// This is a private JSON pipe, so HTML escaping would only inflate names
+// containing '&' or '<' beyond the negotiated line limit.
 func (s *simple) frame(proto int) ([]byte, error) {
 	if proto < 2 {
 		v := s.state.snapshotV1
@@ -31,13 +33,13 @@ func (s *simple) frame(proto int) ([]byte, error) {
 	st := s.state
 	st.Version = protocolVersion
 	st.Servers = s.views()
-	for {
-		b, err := json.Marshal(st)
-		if err != nil || len(b) < jsonLimit || len(st.Servers) == 0 {
-			return b, err
-		}
-		st.Servers = st.Servers[:len(st.Servers)-1]
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(st); err != nil {
+		return nil, err
 	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
 }
 
 func (s *simple) send(u *ui, proto int) bool {

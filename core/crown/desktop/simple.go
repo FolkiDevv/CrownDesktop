@@ -285,12 +285,14 @@ func (p StandServer) local() bool {
 // available; every other line stays visible with its reason. The previous
 // choice survives while its name is in the list and still available.
 func classify(list subscription.StandList, previous string) (standRecord, error) {
+	// Refuse a partial replacement. A truncated update could silently
+	// switch away from the previous selection or discard unknown records.
+	if len(list.Entries) > maxServers {
+		return standRecord{}, errors.New("stand subscription exceeds display limit")
+	}
 	r := standRecord{Version: 1, Group: displayName(list.Group)}
 	seen := map[string]int{}
 	for _, e := range list.Entries {
-		if len(r.Servers) == maxServers {
-			break
-		}
 		name := e.Name
 		if e.Server != nil && e.Server.Name != "" {
 			name = e.Server.Name
@@ -622,7 +624,7 @@ func parseCommand(line string, last uint64, proto int) (command, error) {
 		return command{}, errors.New("invalid UI command")
 	}
 	if last == 0 {
-		if cmd.Action != "hello" || cmd.URL != "" || cmd.Server != "" ||
+		if cmd.ID != 1 || cmd.Action != "hello" || cmd.URL != "" || cmd.Server != "" ||
 			(cmd.Version != protocolVersion && !slices.Contains(compatibleVersions, cmd.Version)) {
 			return command{}, errors.New("incompatible UI")
 		}

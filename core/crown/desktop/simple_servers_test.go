@@ -219,7 +219,12 @@ func TestLargeListFitsOneLine(t *testing.T) {
 	for i := range 60 {
 		names = append(names, strings.Repeat("Ж", 60)+string(rune('A'+i%26))+strings.Repeat("я", i))
 	}
-	r, err := classify(standList(names...), "")
+	if _, err := classify(standList(names...), ""); err == nil {
+		t.Fatal("accepted a partial subscription")
+	}
+	list := standList(names...)
+	list.Entries = list.Entries[:maxServers]
+	r, err := classify(list, "")
 	if err != nil || len(r.Servers) != maxServers {
 		t.Fatalf("cap: %v %d", err, len(r.Servers))
 	}
@@ -233,7 +238,15 @@ func TestLargeListFitsOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.idle()
-	frameOf(t, s, 2)
+	if len(frameOf(t, s, 2)["servers"].([]any)) != maxServers {
+		t.Fatal("snapshot silently dropped rows")
+	}
+	for i := range s.record.Servers {
+		s.record.Servers[i].Name = strings.Repeat("<&", maxNameSize/2)
+	}
+	if len(frameOf(t, s, 2)["servers"].([]any)) != maxServers {
+		t.Fatal("HTML characters truncated the snapshot")
+	}
 }
 
 // The Go types and the schema the Rust types are generated from must agree.
