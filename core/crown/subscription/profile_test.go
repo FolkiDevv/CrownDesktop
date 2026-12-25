@@ -105,6 +105,25 @@ func TestParseTypedLinks(t *testing.T) {
 	}
 }
 
+func TestTypedPortZeroAndOmitted(t *testing.T) {
+	for _, c := range []struct{ prefix, port string }{
+		{"socks5://", "1080"}, {"http://", "80"}, {"https://", "443"}, {"trojan://pw@", "443"},
+		{"vless://" + testUUID + "@", "443"}, {"vmess://" + testUUID + "@", "443"},
+		{"hy2://pw@", "443"}, {"tuic://" + testUUID + ":pw@", "443"},
+	} {
+		link := c.prefix + "proxy.test"
+		if e := parseLink(link + ":0"); !e.Placeholder() || e.Address != "proxy.test:0" || e.Check().Available() {
+			t.Errorf("%s: explicit zero got %q, %q", c.prefix, e.Address, e.Reason)
+		}
+		if e := parseLink(link + ":"); e.Reason != ReasonMalformed {
+			t.Errorf("%s: empty port got %q", c.prefix, e.Reason)
+		}
+		if e := parseLink(link); e.Address != "proxy.test:"+c.port || !e.Check().Available() {
+			t.Errorf("%s: omitted port got %q, %q", c.prefix, e.Address, e.Reason)
+		}
+	}
+}
+
 // What Crown cannot honour stays, with a reason and the option's name, and never runs; values do not reach Detail.
 func TestParseTypedRefusals(t *testing.T) {
 	cases := []struct{ link, reason, detail string }{
@@ -171,7 +190,7 @@ proxies:
   - {name: Plugin, type: ss, server: 10.2.0.5, port: 8388, cipher: aes-128-gcm, password: p, plugin: obfs}
   - {name: XHTTP, type: vless, server: 10.2.0.6, port: 443, uuid: ` + testUUID + `, network: xhttp}
 proxy-groups:
-  - {name: G, type: select, proxies: [SS]}
+  - {name: G, type: url-test, proxies: [SS], url: https://check.test/health}
 `
 	entries := ParseBody([]byte(body))
 	want := []struct{ name, typ, reason string }{
@@ -192,6 +211,73 @@ proxy-groups:
 	}
 	if s, err := entries[1].LaunchServer(); err != nil || s.(launchplan.VLESSServer).Transport.Headers["Host"] != "v.test" {
 		t.Errorf("vless: %v", err)
+	}
+}
+
+func TestDocumentOptionsCannotBeDropped(t *testing.T) {
+	const ss = `"type":"shadowsocks","method":"aes-128-gcm","password":"p"`
+	const clashSS = "type: ss, cipher: aes-128-gcm, password: p"
+	for _, c := range []struct{ fields, option string }{
+		{ss + `,"network":"tcp"`, "network"},
+		{ss + `,"network":["udp"]`, "network"},
+		{ss + `,"tls":{"enabled":true}`, "tls"},
+		{`"type":"http","network":"udp"`, "network"},
+		{`"type":"socks","network":["tcp"]`, "network"},
+		{`"type":"socks","tls":{"enabled":true,"server_name":"proxy.test"}`, "tls"},
+		{`"type":"socks","tls":true`, "tls"},
+		{`"type":"trojan","password":"p","transport":{"type":"ws","headers":{"Host":["a.test","b.test"]}}`, "transport.headers"},
+		{clashSS + ", udp: false", "udp"},
+		{clashSS + ", udp-over-tcp: true, udp-over-tcp-version: 2", "udp-over-tcp"},
+		{clashSS + ", tls: true", "tls"},
+		{clashSS + ", tfo: true", "tfo"},
+		{clashSS + ", interface-name: eth0", "interface-name"},
+		{clashSS + ", ip-version: ipv4", "ip-version"},
+		{clashSS + ", routing-mark: 123", "routing-mark"},
+		{"type: socks5, tls: true, sni: proxy.test", "tls"},
+	} {
+		body := "proxies:\n  - {server: proxy.test, port: 1080, " + c.fields + "}"
+		if strings.HasPrefix(c.fields, `"`) {
+			body = `{"server":"proxy.test","server_port":1080,` + c.fields + "}"
+		}
+		entries := ParseBody([]byte(body))
+		if len(entries) != 1 {
+			t.Fatalf("%s: %d entries", c.fields, len(entries))
+		}
+		e := entries[0]
+		if e.Reason != ReasonOption || e.Detail != c.option || e.Raw == "" || e.Usable() || e.Launchable() || e.Check().Available() {
+			t.Errorf("%s: reason %q, detail %q", c.fields, e.Reason, e.Detail)
+		}
+	}
+}
+
+func TestDocumentNetworkAndTLS(t *testing.T) {
+	ws := ParseBody([]byte(`{"type":"trojan","server":"proxy.test","server_port":443,"password":"p",
+		"network":"udp","transport":{"type":"ws","headers":{"Host":["cdn.test"]}}}`))
+	if len(ws) != 1 {
+		t.Fatal("expected one WebSocket entry")
+	}
+	s, err := ws[0].LaunchServer()
+	trojan, ok := s.(launchplan.TrojanServer)
+	if err != nil || !ok || trojan.Transport.Headers["Host"] != "cdn.test" || trojan.Network != "udp" {
+		t.Errorf("sing-box lost the WebSocket host or network, err %v", err)
+	}
+	entries := ParseBody([]byte(`proxies:
+  - {type: ss, server: proxy.test, port: 8388, cipher: aes-128-gcm, password: p, udp-over-tcp: false}
+  - {type: socks5, server: proxy.test, port: 1080, udp: false, tls: false}
+  - {type: trojan, server: proxy.test, port: 443, password: p, udp: false}
+  - {type: tuic, server: proxy.test, port: 443, uuid: ` + testUUID + `, sni: tls.test, udp: false}
+`))
+	if len(entries) != 4 || !entries[0].Usable() {
+		t.Fatal("expected four entries including plain Shadowsocks")
+	}
+	for _, e := range entries[1:] {
+		plan, err := e.Plan(launchplan.Settings{LocalPort: 2080})
+		if err != nil || !strings.Contains(string(plan), `"network":"tcp"`) {
+			t.Errorf("%s: TCP restriction missing, err %v", e.Type, err)
+		}
+		if e.Type == "tuic" && !strings.Contains(string(plan), `"server_name":"tls.test"`) {
+			t.Error("TUIC lost its TLS server name")
+		}
 	}
 }
 

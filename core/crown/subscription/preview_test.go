@@ -92,6 +92,20 @@ func TestClassifySources(t *testing.T) {
 	}
 }
 
+func TestClassifyUnicodeQueryOffsets(t *testing.T) {
+	// Lowercasing U+023A grows its UTF-8 encoding by one byte.
+	name := strings.Repeat("\u023a", 20)
+	for _, c := range []struct{ query, url string }{
+		{"name=" + name + "&url=http://x", "http://x"},
+		{"URL=https://x/" + name + "?a=%2B&b=2&NAME=" + name, "https://x/" + name + "?a=%2B&b=2"},
+	} {
+		p := Classify("crown://addsub?"+c.query, SourceLink)
+		if p.Kind != PlanSubscription || p.Name != name || p.URL != c.url {
+			t.Errorf("kind %v, name %q, URL %q", p.Kind, p.Name, p.URL)
+		}
+	}
+}
+
 func TestClassifyServersFromTextQRFileDrop(t *testing.T) {
 	text := standBody(1, "normal")
 	for _, source := range []Source{SourceText, SourceQR, SourceFile, SourceDrop} {
@@ -163,7 +177,26 @@ func TestParseShadowsocksForms(t *testing.T) {
 	}
 }
 
+func TestShadowsocksStreamOptions(t *testing.T) {
+	const prefix = "ss://YWVzLTEyOC1nY206cHc@10.0.0.1:8388/?"
+	for _, query := range []string{"security=tls&type=ws", "security=tls", "type=ws", "headerType=http",
+		"security=none&security=tls", "shadow-tls=1", "uot=1", "type=tcp&type=tcp"} {
+		e := parseLink(prefix + query)
+		if e.Reason != ReasonOption || e.Usable() || e.Launchable() || e.Check().Available() || e.Raw != prefix+query {
+			t.Errorf("%s: reason %q", query, e.Reason)
+		}
+	}
+	for _, query := range []string{"type=raw&security=none&headerType=none", "type=tcp&uot=false&outline=1"} {
+		if e := parseLink(prefix + query); !e.Usable() || !e.Check().Available() {
+			t.Errorf("%s: reason %q", query, e.Reason)
+		}
+	}
+}
+
 func TestParseBrokenAndOtherFormats(t *testing.T) {
+	if entries := ParseBody([]byte("ss://aes-128-gcm:pw@10.0.0.1:8388#outbounds")); len(entries) != 1 || !entries[0].Usable() {
+		t.Fatal("document keyword in a link hid the server")
+	}
 	for _, link := range []string{
 		"ss://", "ss://@:", "ss://bm9jb2xvbg@10.0.0.1:8388", "ss://" + base64.StdEncoding.EncodeToString([]byte("aes-256-gcm:pw")) + "@10.0.0.1:99999",
 		"ss://" + base64.StdEncoding.EncodeToString([]byte("aes-256-gcm:pw")) + "@10.0.0.1", "ss://%%%@x:1", "ss://!!!!",

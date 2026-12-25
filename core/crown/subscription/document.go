@@ -274,11 +274,22 @@ func parseSingBoxOutbound(raw string) parsed {
 	}
 	p.port = port
 	f.ignore("domain_resolver")
-	f.ignoreIf("network")
-	network := f.str("network")
-	tls, err := singBoxTLS(f.sub("tls"))
+	// str returns "" for lists, which would turn a network restriction into both networks.
+	network, ok := f.m["network"].(string)
+	if (!ok && f.m["network"] != nil) || (network != "" && (kind == "shadowsocks" || kind == "http")) {
+		return failed(p, errOption("network"))
+	}
+	f.ignore("network")
+	tlsFields := f.sub("tls")
+	if tlsFields == nil && f.m["tls"] != nil && f.m["tls"] != false {
+		return failed(p, errOption("tls"))
+	}
+	tls, err := singBoxTLS(tlsFields)
 	if err != nil {
 		return failed(p, err)
+	}
+	if tls != nil && (kind == "shadowsocks" || kind == "socks") {
+		return failed(p, errOption("tls"))
 	}
 	switch kind {
 	case "shadowsocks":
@@ -397,8 +408,19 @@ func singBoxTransport(f *fields) (launchplan.Transport, error) {
 	t.EarlyDataHeaderName = f.str("early_data_header_name")
 	if h := f.sub("headers"); h != nil {
 		t.Headers = map[string]string{}
-		for k := range h.m {
-			t.Headers[k] = h.str(k)
+		for k, value := range h.m {
+			// sing-box accepts a list per header, but the launch plan holds one value.
+			if list, ok := value.([]any); ok {
+				if len(list) != 1 {
+					return t, errOption("transport.headers")
+				}
+				value = list[0]
+			}
+			v, ok := value.(string)
+			if !ok {
+				return t, errOption("transport.headers")
+			}
+			t.Headers[k] = v
 		}
 	}
 	if err := f.rest(); err != nil {
@@ -420,9 +442,33 @@ func parseClashProxy(raw string) parsed {
 		return failed(p, err)
 	}
 	p.port = port
-	f.ignore("udp", "tfo", "ip-version", "interface-name", "routing-mark")
+	f.ignoreIf("tfo")
+	f.ignoreIf("ip-version", "dual")
+	f.ignoreIf("interface-name")
+	f.ignoreIf("routing-mark", "0")
+	// Only explicit udp: false restricts a Clash proxy to TCP.
+	network := ""
+	if f.m["udp"] != nil {
+		switch strings.ToLower(f.str("udp")) {
+		case "false", "0":
+			if kind == "ss" {
+				return failed(p, errOption("udp"))
+			}
+			network = "tcp"
+		case "true", "1":
+			if kind == "http" {
+				return failed(p, errOption("udp"))
+			}
+		default:
+			return failed(p, errOption("udp"))
+		}
+	}
 	var tls *launchplan.TLS
-	if kind != "ss" && kind != "socks5" && kind != "http" || f.boolean("tls") {
+	if kind == "ss" || kind == "socks5" {
+		if f.boolean("tls") {
+			return failed(p, errOption("tls"))
+		}
+	} else if kind != "http" || f.boolean("tls") {
 		tls, err = clashTLS(f, kind == "trojan" || kind == "hysteria2" || kind == "tuic" || f.boolean("tls"))
 		if err != nil {
 			return failed(p, err)
@@ -435,11 +481,12 @@ func parseClashProxy(raw string) parsed {
 			p.reason = ReasonPlugin
 			return p
 		}
-		f.ignore("plugin-opts", "udp-over-tcp", "udp-over-tcp-version")
+		f.ignore("plugin-opts", "udp-over-tcp-version")
+		f.ignoreIf("udp-over-tcp", "0")
 		p.server = launchplan.ShadowsocksServer{Host: p.host, Port: port,
 			Method: launchplan.NormalizeShadowsocksMethod(f.str("cipher")), Password: f.str("password")}
 	case "socks5":
-		p.server = launchplan.SOCKSServer{Host: p.host, Port: port, Username: f.str("username"), Password: f.str("password")}
+		p.server = launchplan.SOCKSServer{Host: p.host, Port: port, Username: f.str("username"), Password: f.str("password"), Network: network}
 		f.ignoreIf("skip-cert-verify")
 	case "http":
 		p.server = launchplan.HTTPServer{Host: p.host, Port: port, Username: f.str("username"), Password: f.str("password"), TLS: tls}
@@ -452,7 +499,7 @@ func parseClashProxy(raw string) parsed {
 		if terr != nil {
 			return failed(p, terr)
 		}
-		stream := launchplan.Stream{TLS: tls, Transport: transport}
+		stream := launchplan.Stream{Network: network, TLS: tls, Transport: transport}
 		switch kind {
 		case "trojan":
 			p.server = launchplan.TrojanServer{Host: p.host, Port: port, Password: f.str("password"), Stream: stream}
@@ -469,7 +516,7 @@ func parseClashProxy(raw string) parsed {
 				Flow: f.str("flow"), PacketEncoding: "xudp", Stream: stream}
 		}
 	case "hysteria2":
-		s := launchplan.Hysteria2Server{Host: p.host, Port: port, Password: f.str("password"), TLS: tls}
+		s := launchplan.Hysteria2Server{Host: p.host, Port: port, Password: f.str("password"), Network: network, TLS: tls}
 		if ports := f.str("ports"); ports != "" {
 			for _, item := range strings.Split(ports, ",") {
 				s.ServerPorts = append(s.ServerPorts, strings.ReplaceAll(strings.TrimSpace(item), "-", ":"))
@@ -485,7 +532,7 @@ func parseClashProxy(raw string) parsed {
 	case "tuic":
 		p.server = launchplan.TUICServer{Host: p.host, Port: port, UUID: strings.ToLower(f.str("uuid")), Password: f.str("password"),
 			CongestionControl: f.str("congestion-controller"), UDPRelayMode: f.str("udp-relay-mode"),
-			ZeroRTTHandshake: f.boolean("reduce-rtt"), Heartbeat: clashHeartbeat(f.str("heartbeat-interval"))}
+			ZeroRTTHandshake: f.boolean("reduce-rtt"), Heartbeat: clashHeartbeat(f.str("heartbeat-interval")), Network: network, TLS: tls}
 	default:
 		p.reason = ReasonProtocol
 		return p

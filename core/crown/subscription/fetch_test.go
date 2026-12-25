@@ -151,6 +151,9 @@ func TestFetchIdentityHeadersOnlyToOwnHost(t *testing.T) {
 		t.Fatalf("own host got x-hwid %q", got)
 	}
 	foreign := other.seen()[0]
+	if foreign.Get("Referer") != "" {
+		t.Fatal("redirect exposed the subscription URL in Referer")
+	}
 	if foreign.Get("x-hwid") != "" || foreign.Get("x-device-os") != "" {
 		t.Fatalf("a foreign host got the identity headers: %v", foreign)
 	}

@@ -182,7 +182,7 @@ const (
 func Decide(old []Record, answer *Answer, err error) Decision {
 	hasWorking := false
 	for _, r := range old {
-		if r.Launchable() {
+		if r.Check().Available() {
 			hasWorking = true
 			break
 		}
@@ -198,19 +198,17 @@ func Decide(old []Record, answer *Answer, err error) Decision {
 	case len(answer.Entries) == 0:
 		return Decision{Notice: NoticeEmpty}
 	}
-	usable, placeholders := 0, 0
+	placeholders := false
 	for _, e := range answer.Entries {
-		switch {
-		case e.Launchable():
-			usable++
-		case e.Placeholder():
-			placeholders++
+		a := e.Check()
+		if a.Available() {
+			return Decision{Apply: true}
+		}
+		if a.Reason == ReasonPlaceholder {
+			placeholders = true
 		}
 	}
-	switch {
-	case usable > 0:
-		return Decision{Apply: true}
-	case placeholders > 0:
+	if placeholders {
 		return Decision{Apply: !hasWorking, Notice: NoticePlaceholders}
 	}
 	return Decision{Apply: !hasWorking, Notice: NoticeUnsupported}

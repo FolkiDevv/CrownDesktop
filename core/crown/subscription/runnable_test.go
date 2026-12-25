@@ -197,6 +197,16 @@ func TestPlanReasonCheckedOnly(t *testing.T) {
 	}
 }
 
+func TestCheckMissingLinkDelimiter(t *testing.T) {
+	e := Entry{Scheme: "ss", Raw: "ss"}
+	if a := e.Check(); a.Available() || a.Reason != ReasonMalformed {
+		t.Fatalf("check: %+v", a)
+	}
+	if _, err := e.LaunchServer(); !errors.Is(err, ErrNoServer) {
+		t.Fatalf("launch: %v", err)
+	}
+}
+
 func serveBody(s *stand, body *string) {
 	s.setOverride(func(w http.ResponseWriter, r *http.Request) bool {
 		_, _ = w.Write([]byte(*body))

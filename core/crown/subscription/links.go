@@ -55,18 +55,20 @@ func (e Entry) Usable() bool { return e.Server != nil && e.Reason == "" }
 func (e Entry) Placeholder() bool { return e.Reason == ReasonPlaceholder }
 
 // ParseBody reads a subscription body or an import text: a list of share links, plain or as one base64 blob. Lines that
-// are no link (comments, metadata) are skipped. A whole Clash YAML or sing-box JSON is one entry with ReasonFormat.
+// are no link (comments, metadata) are skipped. Clash YAML and sing-box JSON can contain URLs in other fields.
 func ParseBody(body []byte) []Entry {
 	text := decodeBody(body)
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return nil
 	}
-	if !strings.Contains(trimmed, "://") && looksLikeDocument(trimmed) {
+	if looksLikeDocument(trimmed) {
 		if entries, ok := parseDocument(trimmed); ok {
 			return entries
 		}
-		return []Entry{{Raw: trimmed, Scheme: "document", Reason: ReasonFormat}}
+		if !strings.Contains(trimmed, "://") {
+			return []Entry{{Raw: trimmed, Scheme: "document", Reason: ReasonFormat}}
+		}
 	}
 	var out []Entry
 	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {
@@ -119,23 +121,29 @@ func parseLink(line string) Entry {
 
 // parseLinkServer is parseLink with the launchplan server the link was parsed into (nil when it was not).
 func parseLinkServer(line string) (Entry, launchplan.Server) {
-	scheme, _, _ := strings.Cut(line, "://")
+	scheme, body, ok := strings.Cut(line, "://")
 	scheme = strings.ToLower(scheme)
 	entry := Entry{Raw: line, Scheme: scheme}
+	if !ok {
+		entry.Reason = ReasonMalformed
+		return entry, nil
+	}
 	if hash := strings.LastIndexByte(line, '#'); hash >= 0 {
 		entry.Name = cleanName(percentDecode(line[hash+1:]))
 	}
 	var server launchplan.Server
 	switch {
 	case scheme == "ss":
-		ss, reason := parseShadowsocks(line)
-		if ss != nil {
+		entry.Server, entry.Reason = parseShadowsocks(body)
+		if ss := entry.Server; ss != nil {
 			entry.Name = ss.Name
 			entry.Address = ss.Address()
 			server = launchplan.ShadowsocksServer{Host: ss.Host, Port: ss.Port, Method: ss.Method, Password: ss.Password}
+			if reason, detail := shadowsocksOptions(linkQuery(line)); reason != "" {
+				entry.Reason, entry.Detail = reason, detail
+			}
 		}
-		entry.Server, entry.Reason = ss, reason
-		if reason == "" {
+		if entry.Reason == "" {
 			entry.Type = "shadowsocks"
 		}
 	case scheme == "warp":
@@ -164,17 +172,13 @@ func parseLinkServer(line string) (Entry, launchplan.Server) {
 // parseShadowsocks reads SIP002 (ss://base64(method:password)@host:port or a percent-encoded method:password for the
 // 2022 ciphers) and the old form ss://base64(method:password@host:port). A parsed server can still come with a reason:
 // a placeholder or an address that is never routed; the server is kept for the names it carries.
-func parseShadowsocks(line string) (*Server, string) {
-	body := line[len("ss://"):]
+func parseShadowsocks(body string) (*Server, string) {
 	name := ""
 	if hash := strings.LastIndexByte(body, '#'); hash >= 0 {
 		name = cleanName(percentDecode(body[hash+1:]))
 		body = body[:hash]
 	}
-	query := ""
-	if q := strings.IndexByte(body, '?'); q >= 0 {
-		query, body = body[q+1:], body[:q]
-	}
+	body, _, _ = strings.Cut(body, "?")
 	body = strings.TrimSuffix(body, "/")
 	if !strings.Contains(body, "@") {
 		data, err := decodeBase64(percentDecode(body))
@@ -209,15 +213,6 @@ func parseShadowsocks(line string) (*Server, string) {
 	}
 	method = strings.ToLower(strings.TrimSpace(method))
 	server := &Server{Host: strings.ToLower(host), Port: uint16(port), Method: method, Password: password, Name: name}
-	if query != "" {
-		values, err := url.ParseQuery(query)
-		if err != nil {
-			return server, ReasonMalformed
-		}
-		if values.Get("plugin") != "" {
-			return server, ReasonPlugin
-		}
-	}
 	switch {
 	case IsPlaceholder(server.Host, int(port)):
 		return server, ReasonPlaceholder
@@ -229,4 +224,34 @@ func parseShadowsocks(line string) (*Server, string) {
 		return server, ReasonMethod
 	}
 	return server, ""
+}
+
+// The Shadowsocks plan can only represent a plain stream, without TLS, plugins or UDP over TCP.
+func shadowsocksOptions(raw string) (reason, detail string) {
+	if raw == "" {
+		return "", ""
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return ReasonMalformed, ""
+	}
+	q := query{values: map[string]string{}, used: map[string]bool{}}
+	for key, items := range values {
+		if len(items) != 1 {
+			return ReasonOption, key
+		}
+		q.values[key] = items[0]
+	}
+	if q.get("plugin") != "" {
+		return ReasonPlugin, ""
+	}
+	q.has("outline")
+	q.ignore("type", "tcp", "raw")
+	q.ignore("security", "none")
+	q.ignore("headerType", "none")
+	q.ignore("uot", "0", "false")
+	if err := q.rest(); err != nil {
+		return ReasonOption, string(err.(errOption))
+	}
+	return "", ""
 }

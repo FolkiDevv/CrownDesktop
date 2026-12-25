@@ -99,6 +99,9 @@ func TestReconcileDuplicates(t *testing.T) {
 func TestDecide(t *testing.T) {
 	working := recordsOf(ParseBody([]byte(standBody(1, "normal"))))
 	ph := ParseBody([]byte(standBody(1, "placeholders")))
+	badKey := ParseBody([]byte("ss://2022-blake3-aes-128-gcm:short@10.0.0.1:8388"))
+	older := recordsOf(ParseBody([]byte(approvedLines["vless"])))
+	older[0].Type, older[0].Reason = "", ReasonProtocol
 	cases := []struct {
 		name   string
 		old    []Record
@@ -114,6 +117,9 @@ func TestDecide(t *testing.T) {
 		{"empty", working, &Answer{}, nil, false, NoticeEmpty},
 		{"placeholders", working, &Answer{Entries: ph}, nil, false, NoticePlaceholders},
 		{"placeholders, first import", nil, &Answer{Entries: ph}, nil, true, NoticePlaceholders},
+		{"invalid replacement key", working, &Answer{Entries: badKey}, nil, false, NoticeUnsupported},
+		{"older runnable record", older, &Answer{Entries: ph}, nil, false, NoticePlaceholders},
+		{"invalid stored key", recordsOf(badKey), &Answer{Entries: ph}, nil, true, NoticePlaceholders},
 		{"only unsupported", working, &Answer{Entries: ParseBody([]byte("anytls://x@10.0.0.1:443#v"))}, nil, false, NoticeUnsupported},
 		{"good", working, &Answer{Entries: ParseBody([]byte(standBody(2, "")))}, nil, true, ""},
 	}
@@ -171,10 +177,13 @@ func TestUpdaterLifecycle(t *testing.T) {
 		t.Fatal("the choice moved")
 	}
 
-	// 403, a timeout-like failure and a device limit keep the working servers.
-	for _, mode := range []string{"403", "devicelimit", "placeholders", "refused"} {
+	// An answer without a runnable server keeps the working servers and selection.
+	for _, mode := range []string{"403", "devicelimit", "placeholders", "refused", "bad-key"} {
 		path := ""
-		if mode != "403" {
+		if mode == "bad-key" {
+			body := "ss://2022-blake3-aes-128-gcm:short@10.0.0.1:8388"
+			serveBody(s, &body)
+		} else if mode != "403" {
 			path = mode
 			s.setOverride(nil)
 		} else {

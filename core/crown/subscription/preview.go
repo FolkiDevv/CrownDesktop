@@ -336,7 +336,14 @@ func subscribeTarget(tail string) (rawURL, name string, ok bool) {
 // queryTarget: a raw http(s) URL in url= runs up to &name= or the end and is not decoded (a panel inserts it as it
 // is); an encoded one is decoded once.
 func queryTarget(query string) (rawURL, name string) {
-	lower := strings.ToLower(query)
+	// Fold only ASCII so every byte offset still refers to the original query.
+	folded := []byte(query)
+	for i, b := range folded {
+		if 'A' <= b && b <= 'Z' {
+			folded[i] += 'a' - 'A'
+		}
+	}
+	lower := string(folded)
 	for _, prefix := range []string{"url=http://", "url=https://"} {
 		at := strings.Index(lower, prefix)
 		if at < 0 || (at > 0 && query[at-1] != '&') {

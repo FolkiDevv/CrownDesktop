@@ -169,6 +169,8 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Answer, error) {
 				redirectRefused = true
 				return errRedirect
 			}
+			// The previous URL can carry a subscription token, even on a same-host redirect.
+			next.Header.Del("Referer")
 			if !sameHost(start, next.URL) {
 				for name := range req.Identity {
 					next.Header.Del(name)

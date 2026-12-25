@@ -178,6 +178,9 @@ func splitLink(raw string) (linkParts, error) {
 		user, password, has := strings.Cut(userInfo, ":")
 		lp.user, lp.password, lp.hasPassword = percentDecode(user), percentDecode(password), has
 	}
+	if strings.HasSuffix(rest, ":") {
+		return lp, errors.New("empty port")
+	}
 	host, port := rest, ""
 	if strings.HasPrefix(rest, "[") {
 		end := strings.IndexByte(rest, ']')
@@ -447,7 +450,7 @@ func parseSOCKSLink(scheme, raw string) (parsed, error) {
 	if err := lp.query.rest(); err != nil {
 		return p, err
 	}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 1080
 	}
 	p.port, p.server = s.Port, s
@@ -493,7 +496,7 @@ func parseHTTPLink(scheme, raw string) (parsed, error) {
 	if err := lp.query.rest(); err != nil {
 		return p, err
 	}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 80
 		if s.TLS != nil {
 			s.Port = 443
@@ -537,7 +540,7 @@ func parseTrojanLink(raw string) (parsed, error) {
 	}
 	s := launchplan.TrojanServer{Host: lp.host, Port: lp.port, Password: password,
 		Stream: launchplan.Stream{TLS: tls, Transport: transport}}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 443
 	}
 	p.port, p.server = s.Port, s
@@ -570,7 +573,7 @@ func parseVLESSLink(raw string) (parsed, error) {
 	}
 	s := launchplan.VLESSServer{Host: lp.host, Port: lp.port, UUID: strings.ToLower(lp.user), Flow: flow,
 		PacketEncoding: packetEncoding, Stream: launchplan.Stream{TLS: tls, Transport: transport}}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 443
 	}
 	p.port, p.server = s.Port, s
@@ -634,7 +637,7 @@ func parseHysteria2Link(raw string) (parsed, error) {
 	if err := q.rest(); err != nil {
 		return p, err
 	}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 443
 	}
 	p.port, p.server = s.Port, s
@@ -663,7 +666,7 @@ func parseTUICLink(raw string) (parsed, error) {
 	if err := q.rest(); err != nil {
 		return p, err
 	}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 443
 	}
 	p.port, p.server = s.Port, s
@@ -699,7 +702,7 @@ func parseVMessLink(raw string) (parsed, error) {
 	}
 	s := launchplan.VMessServer{Host: lp.host, Port: lp.port, UUID: strings.ToLower(lp.user), Security: security,
 		Stream: launchplan.Stream{TLS: tls, Transport: transport}}
-	if s.Port == 0 {
+	if lp.portText == "" {
 		s.Port = 443
 	}
 	p.port, p.server = s.Port, s
