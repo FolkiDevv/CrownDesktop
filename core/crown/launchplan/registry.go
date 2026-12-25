@@ -66,9 +66,9 @@ var registry = []Type{
 	{ID: "socks", Schemes: []string{"socks5", "socks4", "socks4a", "socks"}, SingBox: []string{"socks"}, Clash: []string{"socks5"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "http", Schemes: []string{"http", "https"}, SingBox: []string{"http"}, Clash: []string{"http"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "shadowsocks", Schemes: []string{"ss"}, SingBox: []string{"shadowsocks"}, Clash: []string{"ss"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
-	{ID: "trojan", Schemes: []string{"trojan"}, SingBox: []string{"trojan"}, Clash: []string{"trojan"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "vmess", Schemes: []string{"vmess"}, SingBox: []string{"vmess"}, Clash: []string{"vmess"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "vless", Schemes: []string{"vless"}, SingBox: []string{"vless"}, Clash: []string{"vless"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "trojan", Schemes: []string{"trojan"}, SingBox: []string{"trojan"}, Clash: []string{"trojan"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
+	{ID: "vmess", Schemes: []string{"vmess"}, SingBox: []string{"vmess"}, Clash: []string{"vmess"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
+	{ID: "vless", Schemes: []string{"vless"}, SingBox: []string{"vless"}, Clash: []string{"vless"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	// vless:// and Clash vless become xrayvless by the engine choice, never by a lookup: see SchemeType.
 	{ID: "xrayvless", Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "hysteria", Schemes: []string{"hysteria", "hysteria2", "hy2", "hysteria2+realm", "hy2+realm", "hysteria2+realm+http", "hy2+realm+http"}, SingBox: []string{"hysteria", "hysteria2"}, Clash: []string{"hysteria", "hysteria2"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},

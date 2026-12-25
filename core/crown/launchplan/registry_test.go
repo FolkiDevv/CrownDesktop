@@ -16,7 +16,7 @@ import (
 // The agreed outcome of every row of the matrix (scope-protocols.md): what the Go generator does with it today.
 var wantLaunch = map[string]Code{
 	"autoselector": CodeNotPorted, "socks": "", "http": "", "shadowsocks": "",
-	"trojan": CodeNotPorted, "vmess": CodeNotPorted, "vless": CodeNotPorted, "xrayvless": CodeNotPorted,
+	"trojan": "", "vmess": "", "vless": "", "xrayvless": CodeNotPorted,
 	"hysteria": CodeNotPorted, "tuic": CodeNotPorted, "naive": CodeNotPorted, "trusttunnel": CodeNotPorted,
 	"anytls": CodeNotPorted, "mieru": CodeNotPorted, "snell": CodeNotPorted, "shadowtls": CodeNotPorted,
 	"wireguard": CodeNotPorted, "masque": CodeNotPorted, "masque-client": CodeNotPorted, "openvpn": CodeNotPorted,
