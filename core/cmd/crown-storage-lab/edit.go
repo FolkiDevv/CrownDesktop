@@ -41,6 +41,9 @@ func supportFor(name string) (storage.Support, error) {
 	case "default":
 	case "lab":
 		s.Chains, s.Routes = true, true
+		// The lab only edits its marked synthetic copy. It never runs
+		// the fixture's placeholder servers or unknown future options.
+		s.CheckOutbound = func(_, _ string) bool { return true }
 	default:
 		return s, fmt.Errorf("unknown support %q", name)
 	}

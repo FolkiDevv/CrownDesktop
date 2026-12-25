@@ -1,0 +1,70 @@
+package storage
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestUpgradeRequiresActualPlan(t *testing.T) {
+	const base = `{"type":"shadowsocks","tag":"One","server":"vpn.example.com","server_port":8338,"method":"aes-128-gcm","password":"synthetic"`
+	for _, tc := range []struct{ name, extra, sql, want string }{
+		{"supported", "", "", ""},
+		{"unknown option", `,"new_option":true`, "", "active_plan"},
+		{"resolver", `,"domain_resolver":"provider"`, "", "active_plan"},
+		{"plugin", `,"plugin":"other"`, "", "active_plan"},
+		{"type changed", "", "UPDATE profiles SET type='socks' WHERE id=11", "active_plan"},
+		{"malformed", "", "UPDATE profiles SET outbound_json='broken' WHERE id=11", "active_plan"},
+		{"missing group", "", "UPDATE profiles SET gid=91 WHERE id=11", "active_group"},
+		{"missing group route", "", "UPDATE groups SET route_id=91 WHERE id=1", "active_route"},
+		{"missing route", "", "DELETE FROM route_profiles", "active_route"},
+		{"hidden endpoint", "", "UPDATE route_profiles SET endpoint_profile_ids='[42]'", "active_route_unsupported"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := makeProfile(t, tempDir(t), "upgrade")
+			setLive(t, dir, "DELETE FROM route_rules")
+			setLive(t, dir, "UPDATE profiles SET outbound_json='"+base+tc.extra+"}' WHERE id=11")
+			if tc.sql != "" {
+				setLive(t, dir, tc.sql)
+			}
+			before := treeHash(t, dir)
+			rep, err := Preflight(dir, tempDir(t), DefaultSupport())
+			if err != nil || rep.DB == nil {
+				t.Fatalf("validation failed: %v", err)
+			}
+			if (tc.want != "") != rep.Blocked() || tc.want != "" && !hasCode(rep.DB.Findings, tc.want) {
+				t.Fatalf("want %q got %+v", tc.want, rep.DB.Findings)
+			}
+			if after := treeHash(t, dir); after != before {
+				t.Fatalf("preflight modified the source:\n%s\n%s", before, after)
+			}
+		})
+	}
+}
+
+func TestNonRunnableOptionsAreConserved(t *testing.T) {
+	dir := makeProfile(t, tempDir(t), "upgrade")
+	setLive(t, dir, "UPDATE settings SET value='-1' WHERE key='remember_id'")
+	setLive(t, dir, "DELETE FROM route_rules")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	snap, rep, err := s.Snapshot(tempDir(t), DefaultSupport())
+	if err != nil || rep.Blocked() {
+		t.Fatalf("inactive profile blocked transfer: %v %+v", err, rep)
+	}
+	db, err := openSQLite(snap.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "UPDATE profiles SET name='changed' WHERE id=11")
+	db.Close()
+	before := treeHash(t, dir)
+	if err := s.ReplaceDatabase(snap, snap.Path, nil, DefaultSupport()); !errors.Is(err, ErrNotConserved) {
+		t.Fatalf("record with future options was not protected: %v", err)
+	}
+	if treeHash(t, dir) != before {
+		t.Fatal("rejected update modified the source")
+	}
+}

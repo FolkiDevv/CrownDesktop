@@ -211,7 +211,7 @@ func (s *Session) Snapshot(dir string, support Support) (*Snapshot, *DBReport, e
 	if err != nil {
 		return nil, nil, err
 	}
-	if snap.keep, err = takeConserved(snap.Path); err != nil {
+	if snap.keep, err = takeConserved(snap.Path, support); err != nil {
 		return nil, nil, err
 	}
 	return snap, rep, nil
@@ -270,7 +270,7 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 	if rep.Blocked() {
 		return fmt.Errorf("%w: %s", ErrBlocked, firstBlocker(rep.Findings))
 	}
-	after, err := takeConserved(changed)
+	after, err := takeConserved(changed, support)
 	if err != nil {
 		return err
 	}

@@ -45,7 +45,7 @@ func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string, su
 		if rep, err := ValidateDatabase(bak, Support{}); err != nil || rep.Integrity != "ok" {
 			return fmt.Errorf("The backup's database is damaged: %v", errOr(err, rep))
 		}
-		base, _, err := s.Snapshot(tmp, Support{})
+		base, _, err := s.Snapshot(tmp, support)
 		if err != nil {
 			return err
 		}

@@ -312,7 +312,13 @@ func treeHash(t *testing.T, dir string) string {
 			b.WriteString(rel + "/\n")
 			return nil
 		}
-		sum, _ := fileSHA256(path)
+		sum, readErr := fileSHA256(path)
+		if vanishedSQLiteTemp(rel, readErr) {
+			return nil
+		}
+		if readErr != nil {
+			t.Fatalf("cannot verify %q: %v", rel, readErr)
+		}
 		b.WriteString(rel + " " + sum + "\n")
 		return nil
 	})

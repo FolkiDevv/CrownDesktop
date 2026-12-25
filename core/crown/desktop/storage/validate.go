@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ThroneCore/crown/launchplan"
+	"ThroneCore/crown/subscription"
 )
 
 // Severity of a finding.
@@ -74,6 +75,9 @@ func (r *DBReport) add(s Severity, code, format string, args ...any) {
 type Support struct {
 	// ProfileTypes are the registry IDs (launchplan) Go builds as an outbound. Aliases resolve through the registry.
 	ProfileTypes map[string]bool
+	// CheckOutbound is an optional additional provider of plan validation
+	// for fixtures. By default use the same parser as the server catalog.
+	CheckOutbound func(string, string) bool
 	// Chains: Go builds local chains and group front and landing proxies; their members are checked one by one.
 	Chains bool
 	// Routes: Go applies structured routing profiles (rules, group overrides, endpoint profiles).
@@ -98,6 +102,29 @@ func DefaultSupport() Support {
 func (s Support) runs(typ string) bool {
 	id, ok := launchplan.Canonical(typ)
 	return ok && s.ProfileTypes[id]
+}
+
+// A supported type does not imply support for a particular record. Only
+// accept the same type and options that actually reach the Go plan.
+func (s Support) canReproduce(typ, raw string) bool {
+	id, ok := launchplan.Canonical(typ)
+	if !ok || launchplan.CanLaunch(id) != nil {
+		return false
+	}
+	if s.CheckOutbound != nil {
+		return s.CheckOutbound(id, raw)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &fields) != nil || fields == nil {
+		return false
+	}
+	// The importer can choose a resolver for a new server. Dropping an
+	// explicit resolver from an installed profile changes its behaviour.
+	if _, present := fields["domain_resolver"]; present {
+		return false
+	}
+	a := (subscription.Entry{Scheme: "sing-box", Raw: raw}).Check()
+	return a.Available() && a.Type == id
 }
 
 // ValidateDatabase reads a database Go owns (a snapshot copy) and checks integrity, counts, IDs and references.
@@ -223,9 +250,10 @@ func (r *DBReport) checkIDs(db *sql.DB) error {
 }
 
 type profileRow struct {
-	typ  string
-	gid  int64
-	list []int64
+	typ      string
+	gid      int64
+	list     []int64
+	outbound string
 }
 
 func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
@@ -246,8 +274,11 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 		for rows.Next() {
 			var id, gid int64
 			var typ, outbound sql.NullString
-			rows.Scan(&id, &typ, &gid, &outbound)
-			p := profileRow{typ: typ.String, gid: gid}
+			if err := rows.Scan(&id, &typ, &gid, &outbound); err != nil {
+				rows.Close()
+				return err
+			}
+			p := profileRow{typ: typ.String, gid: gid, outbound: outbound.String}
 			var ob struct {
 				List []int64 `json:"list"`
 			}
@@ -257,6 +288,10 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 				r.add(Warning, "profile_json", "profile %d: outbound_json is not JSON", id)
 			}
 			profiles[id] = p
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
 		}
 		rows.Close()
 	}
@@ -329,14 +364,16 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 			r.add(Blocker, "active_route", "the active routing profile setting %q is not a number", v)
 		}
 		routeID = id
-		if id >= 0 && len(routes) > 0 && !routes[id] {
+		if id >= 0 && !routes[id] {
 			r.add(Blocker, "active_route", "the active routing profile %d does not exist", id)
 		}
 	}
 	if active >= 0 {
 		if p, ok := profiles[int64(active)]; ok && r.has("groups", "front_proxy_id") {
 			var front, landing, groupRoute int64 = -1, -1, -1
-			db.QueryRow("SELECT front_proxy_id, landing_proxy_id, route_id FROM groups WHERE id = ?", p.gid).Scan(&front, &landing, &groupRoute)
+			if err := db.QueryRow("SELECT front_proxy_id, landing_proxy_id, route_id FROM groups WHERE id = ?", p.gid).Scan(&front, &landing, &groupRoute); err != nil {
+				r.add(Blocker, "active_group", "the active group %d cannot be read", p.gid)
+			}
 			for _, dep := range []int64{front, landing} {
 				if dep < 0 {
 					continue
@@ -350,6 +387,9 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 			// A group's routing profile takes priority over the global one (approved in #295).
 			if groupRoute >= 0 {
 				routeID = groupRoute
+				if !routes[groupRoute] {
+					r.add(Blocker, "active_route", "the active group route %d does not exist", groupRoute)
+				}
 			}
 		}
 	}
@@ -389,8 +429,15 @@ func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, s
 		}
 		for rows.Next() {
 			var o int64
-			rows.Scan(&o)
+			if err := rows.Scan(&o); err != nil {
+				rows.Close()
+				return err
+			}
 			rules = append(rules, o)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
 		}
 		rows.Close()
 	}
@@ -402,7 +449,7 @@ func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, s
 		r.add(Blocker, "active_route_update", "the active routing profile %d updates itself from a remote source", id)
 	}
 	if !support.Routes {
-		if len(rules) > 0 || def != -1 || customDNS != 0 {
+		if len(rules) > 0 || def != -1 || customDNS != 0 || !emptyIDs(endpoints.String) || !emptyIDs(inner.String) {
 			r.add(Blocker, "active_route_unsupported", "the active routing profile %d has rules Go does not apply yet", id)
 		}
 		return nil
@@ -496,6 +543,14 @@ func parseQtBool(v string) (on, known bool) {
 	return false, false
 }
 
+func emptyIDs(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	var ids []int64
+	return json.Unmarshal([]byte(raw), &ids) == nil && ids != nil && len(ids) == 0
+}
+
 // checkActive: a profile the active connection depends on must exist and run under Go. root is the profile
 // selected itself: a direct profile may be part of a supported route or chain, never the selection.
 func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, id int64, root bool, seen map[int64]bool) {
@@ -504,6 +559,7 @@ func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, i
 		return
 	}
 	seen[id] = true
+	defer delete(seen, id)
 	p, ok := profiles[id]
 	if !ok {
 		r.add(Blocker, "active_missing", "the active dependency profile %d does not exist", id)
@@ -528,6 +584,8 @@ func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, i
 		}
 	case !support.runs(p.typ):
 		r.add(Blocker, "active_unsupported", "the active dependency profile %d has type %q, which Go does not run", id, p.typ)
+	case !support.canReproduce(p.typ, p.outbound):
+		r.add(Blocker, "active_plan", "the settings of the active dependency profile %d cannot be reproduced", id)
 	}
 }
 

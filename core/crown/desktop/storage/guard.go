@@ -61,7 +61,7 @@ type conserved struct {
 	Device      map[string]string // device setting -> value
 }
 
-func takeConserved(path string) (*conserved, error) {
+func takeConserved(path string, support Support) (*conserved, error) {
 	db, err := openSQLite(path)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func takeConserved(path string) (*conserved, error) {
 		}
 	}
 	if have["profiles"] {
-		ids, err := queryStrings(db, "SELECT id FROM profiles WHERE type NOT IN ("+launchTypesSQL()+")")
+		ids, err := conservedProfiles(db, support)
 		if err != nil {
 			return nil, err
 		}
@@ -104,20 +104,26 @@ func takeConserved(path string) (*conserved, error) {
 	return c, nil
 }
 
-// launchTypesSQL lists, as SQL literals, every type name (aliases included) Go builds; the rest is conserved.
-func launchTypesSQL() string {
-	var out []string
-	for _, t := range launchplan.Types() {
-		if launchplan.CanLaunch(t.ID) == nil {
-			out = append(out, "'"+t.ID+"'")
+// An unsupported option of a supported protocol also needs preservation.
+// Read the ids before hashing the rows on the same single-connection DB.
+func conservedProfiles(db *sql.DB, support Support) ([]string, error) {
+	rows, err := db.Query("SELECT id, type, outbound_json FROM profiles")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		var typ, raw sql.NullString
+		if err := rows.Scan(&id, &typ, &raw); err != nil {
+			return nil, err
+		}
+		if !support.canReproduce(typ.String, raw.String) {
+			ids = append(ids, id)
 		}
 	}
-	for _, alias := range []string{"hysteria2"} {
-		if id, _ := launchplan.Canonical(alias); launchplan.CanLaunch(id) == nil {
-			out = append(out, "'"+alias+"'")
-		}
-	}
-	return strings.Join(out, ",")
+	return ids, rows.Err()
 }
 
 func hashRows(db *sql.DB, q string, args ...any) (string, error) {

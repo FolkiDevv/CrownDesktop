@@ -17,6 +17,9 @@ import (
 func testSupport() Support {
 	s := DefaultSupport()
 	s.Chains, s.Routes = true, true
+	// The round-trip fixtures intentionally contain placeholders and
+	// future fields. No network connection uses them in these tests.
+	s.CheckOutbound = func(_, _ string) bool { return true }
 	return s
 }
 
