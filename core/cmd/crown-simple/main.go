@@ -6,13 +6,25 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 
 	"ThroneCore/crown/desktop"
+	"ThroneCore/crown/desktop/shortcuts"
 	"ThroneCore/crown/launchplan"
 	"ThroneCore/crown/subscription"
 )
 
+func init() {
+	if runtime.GOOS == "darwin" {
+		runtime.LockOSThread()
+	}
+}
+
 func main() {
+	shortcuts.RunMain(run)
+}
+
+func run() {
 	if err := desktop.CheckLaunch(os.Args[1:], os.Getenv("THRONE_HEADLESS")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -39,6 +51,12 @@ func main() {
 		}
 	}
 	services := desktop.StandServices{
+		// The isolated build has no access to the user's Qt preferences.
+		// Registration is opt-in and limited to the two retained bindings.
+		Shortcuts: map[string]string{
+			"hk_mw":        os.Getenv("CROWN_STAND_SHOW_KEY"),
+			"hk_startstop": os.Getenv("CROWN_STAND_TOGGLE_KEY"),
+		},
 		Preview: subscription.Preview,
 		Fetch:   subscription.FetchStandList,
 		Config: func(p desktop.StandServer, port uint16) ([]byte, error) {

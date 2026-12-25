@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"ThroneCore/crown/desktop/shortcuts"
 )
 
 func readJSON(r *bufio.Reader) (string, error) {
@@ -70,6 +72,13 @@ func (s *simple) sessionUI(u *ui, actions <-chan activation, stop <-chan os.Sign
 			return false
 		case <-greeting.C:
 			return true
+		case key, ok := <-s.keys:
+			if !ok {
+				s.keys = nil
+				s.shortcutsUnavailable()
+			} else {
+				s.shortcut(key)
+			}
 		case a, ok := <-actions:
 			if !ok {
 				return false
@@ -134,6 +143,12 @@ func RunStand(action string, services StandServices) error {
 	defer s.shutdown()
 	s.state.Visible = action != "TRAY"
 	s.activate(action)
+	keys, failures := shortcuts.Start(services.Shortcuts)
+	defer keys.Close()
+	s.keys = keys.Actions()
+	if len(failures) > 0 {
+		s.shortcutsUnavailable()
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(stop)

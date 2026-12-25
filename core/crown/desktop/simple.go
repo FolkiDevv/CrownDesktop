@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"ThroneCore/crown/desktop/shortcuts"
 	"ThroneCore/crown/subscription"
 )
 
@@ -27,9 +28,10 @@ import (
 type StandServer subscription.Server
 
 type StandServices struct {
-	Preview func(string) (string, error)
-	Fetch   func(context.Context, string) (subscription.StandList, error)
-	Config  func(StandServer, uint16) ([]byte, error)
+	Shortcuts map[string]string
+	Preview   func(string) (string, error)
+	Fetch     func(context.Context, string) (subscription.StandList, error)
+	Config    func(StandServer, uint16) ([]byte, error)
 }
 
 // snapshotV1 is exactly State of protocol version 1: a UI that says hello 1
@@ -123,6 +125,7 @@ type simple struct {
 	selected StandServer
 	services StandServices
 	tunnel   func(context.Context, string, string, []byte, chan<- sample) error
+	keys     <-chan shortcuts.Action
 
 	// One operation at a time. Never reuse channels: a delayed update from
 	// a previous generation cannot become a result of a new connection.
@@ -529,6 +532,30 @@ func (s *simple) activate(action string) {
 		s.preview(plan.URL)
 	} else if plan.Kind == subscription.PlanRoute && !s.busy() {
 		s.fail(ErrRouteRetired.Error())
+	}
+}
+
+func (s *simple) shortcut(a shortcuts.Action) {
+	switch a {
+	case shortcuts.ShowMainWindow:
+		s.handle(command{Action: "show"})
+	case shortcuts.ToggleConnection:
+		if s.pending != "" {
+			return
+		}
+		switch s.state.Phase {
+		case "ready", "failed":
+			s.handle(command{Action: "connect"})
+		case "connected", "connecting":
+			s.handle(command{Action: "disconnect"})
+		}
+	}
+}
+
+func (s *simple) shortcutsUnavailable() {
+	s.state.Visible = true
+	if s.state.Error == "" {
+		s.state.Error = "Не удалось назначить сочетание. Выберите другое или откройте Трей."
 	}
 }
 
