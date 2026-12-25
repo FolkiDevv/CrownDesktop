@@ -1,6 +1,7 @@
 name: CI
 # Pull request checks (CrownDesktop#6): the Go checks of the core, the app built for Windows x64, Linux x64 and macOS
-# arm64 and packed as release assets (crown-build.yml, which release.yml runs too), and the release plan. Features reach
+# arm64 and packed as release assets (crown-build.yml, which release.yml runs too), the simple interface's checks and
+# test builds (simple-checks.yml, never released), and the release plan. Features reach
 # dev through pull requests, dev reaches main through release pull requests (docs/agents/release.md).
 # Pushes to dev run it too, which also fills the caches pull requests start from. macOS is built only on pull requests
 # into main and manual runs here; macos.yml builds it on dev every night. A pull request into dev that changes only docs,
@@ -48,6 +49,17 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     uses: ./.github/workflows/crown-build.yml
+
+  # The simple interface's checks and test builds (simple-checks.yml, FolkiDevv/CrownDesktop#309): CrownUI's Rust checks,
+  # the build checks and a test build per platform from the core artifacts the build left in this run. Never released.
+  # macOS as the app's: on pull requests into main and manual runs.
+  simple:
+    name: Simple
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/simple-checks.yml
+    with:
+      macos: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'main' }}
 
   # What merging into main publishes (script/release_plan.sh) and the changelog entry of the pull request
   # (script/changelog_check.sh). Into main only dev and hotfix/* are merged, and the plan must be publishable; into dev

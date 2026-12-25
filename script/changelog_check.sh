@@ -5,7 +5,8 @@
 #
 #   changelog_check.sh <base> <head>   fails when <base>..<head> changes app files but adds no line under Unreleased
 #
-# App files: what goes into the app or its core (sources, resources, sing-box patches, the build and deploy scripts).
+# App files: what goes into the app or its core (sources, resources, sing-box patches, the build and deploy scripts),
+# the simple interface's CrownUI (desktop/) and its test build (script/build_simple.sh, script/simple/) included.
 # Tests, docs and CI are not.
 set -euo pipefail
 
@@ -13,8 +14,8 @@ USAGE="usage: changelog_check.sh <base> <head>"
 BASE="${1:?$USAGE}"
 HEAD="${2:?$USAGE}"
 CHANGELOG=CROWN_CHANGELOG.md
-APP_FILES='^(src|include|core|core-patches|res|3rdparty|cmake)/|^CMakeLists\.txt$|^script/(build_go\.sh|deploy_[^/]*\.sh|windows_installer\.iss)$'
-NOT_APP_FILES='_test\.go$|/testdata/|\.md$'
+APP_FILES='^(src|include|core|core-patches|res|3rdparty|cmake|desktop)/|^CMakeLists\.txt$|^script/(build_go\.sh|build_simple\.sh|deploy_[^/]*\.sh|windows_installer\.iss|simple/[^/]*)$'
+NOT_APP_FILES='_test\.go$|/testdata/|\.md$|^script/simple/test\.sh$'
 
 summary() {
     printf '%s\n' "$*"

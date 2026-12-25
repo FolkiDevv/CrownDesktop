@@ -1,0 +1,225 @@
+name: Simple test build
+# The checks and test builds of the simple interface (FolkiDevv/CrownDesktop#300, #309): the Go coordinator Crown
+# (core/cmd/crown-simple), the Rust and Slint window CrownUI (desktop/ui) and the production core ThroneCore, staged by
+# script/build_simple.sh and checked by script/simple/validate.sh. ci.yml runs it after crown-build.yml, whose core
+# artifacts of the same run it reuses on Windows and Linux; macOS builds its own core, as crown-build.yml's macOS job.
+# Nothing here is a release: no version, channel, version file or release asset, and the test builds stay a few days
+# as artifacts of the run (Crown-simple-test-<target>), for the test machines. No step needs a secret, and no
+# telemetry build value reaches the core.
+on:
+  workflow_call:
+    inputs:
+      macos:
+        description: Build and check the macOS arm64 test build too (macOS runners are scarce)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  GO_VERSION: "1.27.5"
+  PROTOC_VERSION: "36.2"
+  # How long the test builds of a run stay downloadable.
+  ARTIFACT_DAYS: 3
+  # crown-build.yml's telemetry hash of a build without telemetry values: printf '%s\n%s\n%s' '' '' '' | shasum -a 256.
+  NO_TELEMETRY_HASH: "75a11da44c802486"
+jobs:
+  # The sources: CrownUI's pinned Rust, formatting, clippy, tests and contract files (script/simple/check_ui.sh), the
+  # synthetic checks of the build checks (script/simple/test.sh) and shellcheck of the build scripts.
+  sources:
+    name: "Simple: CrownUI checks, build scripts"
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      - name: Installing the CrownUI dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libfontconfig1-dev libfreetype-dev zip unzip shellcheck
+      - name: Installing Rust
+        run: |
+          set -euo pipefail
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+      - name: Restoring the Cargo registry
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: SimpleCargo-${{ runner.os }}-${{ hashFiles('desktop/ui/Cargo.lock', 'desktop/ui/rust-toolchain.toml') }}
+      - name: CrownUI fmt, clippy, tests
+        run: bash script/simple/check_ui.sh
+      - name: Synthetic checks of the build checks
+        run: bash script/simple/test.sh
+      - name: shellcheck
+        run: shellcheck -x -S warning script/build_simple.sh script/simple/*.sh
+
+  # Crown, the coordinator, is pure Go: one Linux job builds it for every target.
+  coordinator:
+    name: "Simple: coordinator"
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      - name: Installing the core toolchain
+        uses: ./.github/actions/core-toolchain
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          protoc-version: ${{ env.PROTOC_VERSION }}
+      - name: Building Crown for each target
+        run: |
+          set -euo pipefail
+          for target in windows-x64 linux-x64 macos-arm64; do
+            exe=; [ "$target" != windows-x64 ] || exe=.exe
+            bash script/simple/build_coordinator.sh "$target" "coordinator/$target/Crown$exe"
+          done
+      - name: Uploading the coordinator
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: simple-coordinator
+          path: coordinator
+          if-no-files-found: error
+          retention-days: 1
+
+  # Windows and Linux: the core of crown-build.yml's core-build job in this run, CrownUI built natively.
+  bundle:
+    name: "Simple: test build ${{ matrix.target }}"
+    needs: coordinator
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            core: windows-amd64
+            exe: .exe
+            runner: windows-2022
+          # The glibc of the Linux core (crown-build.yml).
+          - target: linux-x64
+            core: linux-amd64
+            exe: ""
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      - name: Installing the CrownUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pkg-config libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libfontconfig1-dev libfreetype-dev zip unzip
+      # build_simple.sh lists the Go modules of the binaries with go version -m.
+      - name: Installing Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Installing Rust
+        run: |
+          set -euo pipefail
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml | tr -d '\r')
+          rustup toolchain install "$channel" --profile minimal
+      - name: Restoring the Cargo registry
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: SimpleCargo-${{ runner.os }}-${{ hashFiles('desktop/ui/Cargo.lock', 'desktop/ui/rust-toolchain.toml') }}
+      - name: Downloading the core
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: core-${{ matrix.core }}
+          path: download-artifact
+      - name: Downloading the coordinator
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: simple-coordinator
+          path: coordinator
+      # Outside the checkout, in folders of their own: build_simple.sh empties only a folder it made.
+      - name: Building and checking the test build
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          CORE: ${{ matrix.core }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../simple-core
+          # No -C: MSYS tar cannot chdir into a backslashed path (script/extract_core_artifact.sh).
+          (cd ../simple-core && tar xzf "$GITHUB_WORKSPACE/download-artifact/artifacts.tgz")
+          CROWN_SIMPLE_CORE="../simple-core/deployment/$CORE" \
+          CROWN_SIMPLE_COORDINATOR="coordinator/$TARGET/Crown$EXE" \
+            bash script/build_simple.sh ../simple-out "$TARGET"
+          # The folder for Windows; the zip too on Linux, as artifacts lose the executable bits.
+          mkdir -p simple-upload
+          cp -R ../simple-out/stage/. simple-upload/
+          cp ../simple-out/SHA256SUMS simple-upload/
+          if [ -f "../simple-out/Crown-simple-test-$TARGET.zip" ]; then cp "../simple-out/Crown-simple-test-$TARGET.zip" simple-upload/; fi
+      - name: Uploading the test build
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Crown-simple-test-${{ matrix.target }}
+          path: simple-upload
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_DAYS }}
+
+  # macOS arm64: its own core (script/build_go.sh, as crown-build.yml's macOS job), CrownUI, Crown.app signed ad hoc and
+  # zipped with ditto, the zip checked again.
+  bundle-macos:
+    name: "Simple: test build macos-arm64"
+    if: inputs.macos
+    needs: coordinator
+    # As crown-build.yml: macos-latest stopped getting runners.
+    runs-on: macos-26
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      # The core crown-build.yml's macOS job built and cached, when there is one: its key without telemetry values (the
+      # SHA-256 of three empty lines). Restored only: this job never saves the core cache.
+      - name: Restoring the built core
+        id: cache-core
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: artifacts.tgz
+          key: Core-darwin-arm64-${{ hashFiles('script/build_go.sh', 'core/**', 'core-patches/**') }}-${{ env.GO_VERSION }}-${{ env.PROTOC_VERSION }}-${{ env.NO_TELEMETRY_HASH }}
+      - name: Installing the core toolchain
+        uses: ./.github/actions/core-toolchain
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          protoc-version: ${{ env.PROTOC_VERSION }}
+      - name: Installing Rust
+        run: |
+          set -euo pipefail
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' desktop/ui/rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - name: Downloading the coordinator
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: simple-coordinator
+          path: coordinator
+      - name: Building and checking the test build
+        run: |
+          set -euo pipefail
+          if [ -f artifacts.tgz ]; then
+            mkdir -p ../simple-core
+            tar xzf artifacts.tgz -C ../simple-core
+            export CROWN_SIMPLE_CORE=../simple-core/deployment/darwin-arm64
+          fi
+          CROWN_SIMPLE_COORDINATOR=coordinator/macos-arm64/Crown bash script/build_simple.sh ../simple-out macos-arm64
+          mkdir -p simple-upload
+          cp ../simple-out/Crown-simple-test-macos-arm64.zip ../simple-out/SHA256SUMS simple-upload/
+      - name: Uploading the test build
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Crown-simple-test-macos-arm64
+          path: simple-upload
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_DAYS }}
