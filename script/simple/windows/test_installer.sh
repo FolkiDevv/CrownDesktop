@@ -1,0 +1,159 @@
+#!/bin/bash
+# Crown: static checks of the Simple test installer (FolkiDevv/CrownDesktop#309). Nothing is installed or run: the
+# rules below read crown_simple_test.iss, and on Windows with Inno Setup the script is compiled from a synthetic build
+# (files with the right first bytes, never real programs) and build_installer.sh's guards are exercised.
+#
+#   script/simple/windows/test_installer.sh      from the repository root; Git Bash, or any bash for the rules alone
+#
+# ISCC comes from $ISCC, then from PATH; without it, or off Windows, the compile cases are skipped and say so.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../.." && pwd)"
+ISS="$HERE/crown_simple_test.iss"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+passed=0
+failed=0
+skipped=0
+ok() { passed=$((passed + 1)); }
+bad() {
+    failed=$((failed + 1))
+    echo "FAIL: $*" >&2
+}
+check() {
+    local want="$1" name="$2"
+    shift 2
+    if "$@" > "$TMP/log" 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" = "$want" ]; then
+        ok
+    else
+        bad "$name: expected $want, got $got"
+        sed 's/^/    /' "$TMP/log" >&2
+    fi
+}
+
+#### Rules on the script ####
+# The [Code] comments name what the installer never does; the rules read the script without its comment lines.
+code="$(tr -d '\r' < "$ISS" | grep -v '^[[:space:]]*;' | sed 's|[[:space:]]//.*$||; /^[[:space:]]*\/\//d')"
+has() { grep -qiE -- "$1" <<< "$code"; }
+
+guid="$(sed -n 's/^#define AppGuid "\([0-9A-F-]*\)"$/\1/p' <<< "$code")"
+if [[ "$guid" =~ ^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$ ]]; then ok; else bad "AppGuid is not a GUID: '$guid'"; fi
+prod="$(tr -d '\r' < "$REPO/script/windows_installer.iss" | sed -n 's/^#define AppGuid "\([0-9A-F-]*\)"$/\1/p')"
+[ -n "$prod" ] && [ "$guid" != "$prod" ] && ok || bad "AppGuid must differ from the production installer's ($prod)"
+case "$guid" in 29950A94*) bad "AppGuid is Throne's" ;; *) ok ;; esac
+has '^AppId=\{\{\{#AppGuid\}\}$' && ok || bad "AppId must be the test GUID"
+
+for rule in '^PrivilegesRequired=lowest$' '^PrivilegesRequiredOverridesAllowed=$' '^CloseApplications=no$' \
+    '^RestartApplications=no$' '^ChangesAssociations=no$' '^ChangesEnvironment=no$' \
+    '^DefaultDirName=\{userpf\}\\' '^OutputBaseFilename=Crown-simple-test-setup-windows-x64$'; do
+    has "$rule" && ok || bad "missing: $rule"
+done
+# Release asset names are a contract for the updater (docs/agents/release.md): never one of them, nor the Qt setup's.
+has '^OutputBaseFilename=Crown-Setup' && bad "OutputBaseFilename looks like a release asset" || ok
+
+# What the lab installer never registers or touches: production links and associations, autostart, tasks, services,
+# firewall, network, elevation, machine-wide places, other users.
+for forbidden in '^\[Registry\]' '^\[Tasks\]' '^\[INI\]' '^\[UninstallRun\]' 'HKLM|HKA[^a-z]|HKCR|HKEY_LOCAL_MACHINE|HKEY_CLASSES_ROOT' \
+    'Software\\Classes' 'CurrentVersion\\Run' 'schtasks|ScheduledTask|sc\.exe|New-Service|netsh|NetFirewall|firewall' \
+    'elevated-helper|runascurrentuser|runasoriginaluser|ExecAsOriginalUser|ShellExec\(.*runas' \
+    '\{(autopf|commonpf|commonpf32|commonpf64|autoprograms|commonprograms|autodesktop|commondesktop|userdesktop|userstartup|commonstartup|autostartup|commonappdata|sys|win)\}' \
+    'crown://|ChangesAssociations=yes|AppMutex' 'TerminateProcess|\.Terminate\(|taskkill|Stop-Process' \
+    'RegWrite|RegDelete|DeleteFile\(|RemoveDir\(' '(^|[^a-z])tun([^a-z]|$)|wintun|wfp'; do
+    if has "$forbidden"; then bad "forbidden in the installer: $forbidden ($(grep -inE -- "$forbidden" <<< "$code" | head -3 | tr '\n' ' '))"; else ok; fi
+done
+# The only folder it ever deletes is its own rollback copy in %TEMP%.
+deltree="$(grep -iE 'DelTree\(' <<< "$code" | grep -vE 'DelTree\(BackupDir, True, True, True\)' || true)"
+[ -z "$deltree" ] && ok || bad "DelTree of something other than the rollback copy: $deltree"
+# The coordinator's data folder is only read (its owner record), never written or removed.
+stand="$(grep -iE 'crown-simple-stand' <<< "$code" | grep -viE "LoadStringFromLockedFile\(ExpandConstant\('\{localappdata\}\\\\crown-simple-stand\\\\owner'\)|Leaf = 'crown-simple-stand'" || true)"
+[ -z "$stand" ] && ok || bad "crown-simple-stand used beyond reading its owner record: $stand"
+# "-quit" goes to whichever coordinator owns the stand: only after the owner check.
+grep -qE "if \(Owner <> 0\) and ListContains\(Coordinators, Owner\) then" <<< "$code" && ok || bad "-quit is not guarded by the owner check"
+[ "$(grep -c "'-quit'" <<< "$code")" = 1 ] && ok || bad "-quit must be sent from StopOurApp only"
+
+# Nothing outside the new files changes: Qt's installer and the workflows stay as they are.
+for keep in script/windows_installer.iss script/build_windows_installer.sh; do
+    [ -f "$REPO/$keep" ] && ok || bad "$keep is gone"
+done
+
+#### PowerShell parses ####
+WINDOWS=0
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;; esac
+if [ "$WINDOWS" = 1 ] && command -v powershell.exe > /dev/null; then
+    for ps in "$HERE/make_test_icon.ps1" "$HERE/vm_check.ps1"; do
+        # Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI: the scripts stay ASCII.
+        if LC_ALL=C grep -q '[^ -~[:space:]]' "$ps"; then bad "$(basename "$ps") is not ASCII"; else ok; fi
+        # shellcheck disable=SC2016 # PowerShell variables
+        check pass "$(basename "$ps") parses" powershell.exe -NoProfile -NonInteractive -Command \
+            '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('"'$(cygpath -w "$ps")'"', [ref]$null, [ref]$e); if ($e) { $e | % { $_.ToString() }; exit 1 }'
+    done
+else
+    skipped=$((skipped + 2))
+fi
+
+#### Compile from a synthetic build ####
+ISCC="${ISCC:-$(command -v iscc.exe || command -v ISCC.exe || true)}"
+if [ "$WINDOWS" = 1 ] && [ -n "$ISCC" ] && [ -f "$ISCC" ]; then
+    # shellcheck source=script/simple/lib.sh
+    . "$HERE/../lib.sh"
+    simple_target windows-x64
+    fake() {
+        local dir="$1"
+        rm -rf "$dir"
+        mkdir -p "$dir/$BIN" "$dir/$RES/licenses"
+        for name in Crown CrownUI ThroneCore; do
+            printf 'MZ\220\0synthetic %s\n' "$name" > "$dir/$BIN/$name.exe"
+        done
+        printf 'MZ\220\0dll\n' > "$dir/$BIN/libcronet.dll"
+        echo "GPL-3.0" > "$dir/$RES/LICENSE"
+        echo "slint v1.19.1 GPL-3.0-only" > "$dir/$RES/licenses/rust-crates.txt"
+        echo "Crown github.com/sagernet/sing-box v1.0.0" > "$dir/$RES/licenses/go-modules.txt"
+        printf 'Crown simple test build\ntarget: windows-x64\ncommit: %s\n' "0123456789abcdef0123456789abcdef01234567" \
+            > "$dir/$RES/crown-simple-test.txt"
+    }
+    pkg="$TMP/pkg"
+    mkdir -p "$pkg"
+    fake "$pkg/stage"
+    BUILD="$HERE/build_installer.sh"
+
+    check pass "build from a build_simple.sh output" bash "$BUILD" "$pkg" "$TMP/out1"
+    [ -s "$TMP/out1/Crown-simple-test-setup-windows-x64.exe" ] && ok || bad "no setup in out1"
+    grep -q 'Crown-simple-test-setup-windows-x64.exe' "$TMP/out1/SHA256SUMS" 2> /dev/null && ok || bad "no setup sum"
+    [ "$(od -An -tx1 -N6 "$TMP/out1/crown-simple-test.ico" 2> /dev/null | tr -d ' \n')" = 000001000900 ] && ok \
+        || bad "the icon is not an .ico of 9 images"
+    check pass "build again into its own folder" bash "$BUILD" "$pkg" "$TMP/out1"
+    check pass "build from the Crown folder" bash "$BUILD" "$pkg/stage/Crown" "$TMP/out2"
+
+    mkdir -p "$TMP/foreign" && echo keep > "$TMP/foreign/keep.txt"
+    check fail "refuses a folder it did not make" bash "$BUILD" "$pkg" "$TMP/foreign"
+    [ -f "$TMP/foreign/keep.txt" ] && ok || bad "a foreign folder was emptied"
+    check fail "refuses a folder that is no package" bash "$BUILD" "$TMP/foreign" "$TMP/out3"
+    check fail "refuses an output inside the package" bash "$BUILD" "$pkg" "$pkg/stage/out"
+    [ ! -e "$pkg/stage/out/Crown-simple-test-setup-windows-x64.exe" ] && ok || bad "built into the package"
+    rm -rf "$pkg/stage/out"
+
+    fake "$pkg/stage" && echo qt > "$pkg/stage/Crown/Qt6Core.dll"
+    check fail "refuses a build with Qt" bash "$BUILD" "$pkg" "$TMP/out4"
+    fake "$pkg/stage" && rm "$pkg/stage/Crown/CrownUI.exe"
+    check fail "refuses a build without CrownUI" bash "$BUILD" "$pkg" "$TMP/out5"
+
+    # The script's own compile-time guards, without build_installer.sh's checks in front.
+    fake "$pkg/stage" && rm "$pkg/stage/Crown/ThroneCore.exe"
+    check fail "ISPP refuses a stage without ThroneCore" env MSYS_NO_PATHCONV=1 "$ISCC" /Q \
+        "/DStageDir=$(cygpath -w "$pkg/stage/Crown")" "/DIconFile=$(cygpath -w "$TMP/out1/crown-simple-test.ico")" \
+        "/O$(cygpath -w "$TMP/out6")" "$(cygpath -w "$ISS")"
+    fake "$pkg/stage" && mkdir "$pkg/stage/Crown/config"
+    check fail "ISPP refuses a stage with user data" env MSYS_NO_PATHCONV=1 "$ISCC" /Q \
+        "/DStageDir=$(cygpath -w "$pkg/stage/Crown")" "/DIconFile=$(cygpath -w "$TMP/out1/crown-simple-test.ico")" \
+        "/O$(cygpath -w "$TMP/out7")" "$(cygpath -w "$ISS")"
+    check fail "ISPP needs StageDir" env MSYS_NO_PATHCONV=1 "$ISCC" /Q "/O$(cygpath -w "$TMP/out8")" "$(cygpath -w "$ISS")"
+else
+    echo "skipped: compile cases (need Git Bash on Windows and Inno Setup's ISCC.exe)" >&2
+    skipped=$((skipped + 14))
+fi
+
+echo "test_installer.sh: $passed passed, $failed failed, $skipped skipped"
+[ "$failed" -eq 0 ]
