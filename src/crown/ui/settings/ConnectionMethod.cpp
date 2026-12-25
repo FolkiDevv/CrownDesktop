@@ -18,8 +18,9 @@
 
 namespace {
 
-    // After a grant the core restarts elevated; past this the grant did not take, and the waiting connect is dropped.
-    constexpr int kCrownMethodGrantWaitMs = 20000;
+    // After a grant the core restarts elevated; past this the grant did not take, and the waiting connect is dropped. Longer
+    // than two starts in a row: the supervisor gives a slow one up and starts the core again.
+    constexpr int kCrownMethodGrantWaitMs = 90000;
     // Linux and macOS ask for the password in their own window or terminal.
     constexpr int kCrownMethodPasswordWaitMs = 120000;
 
@@ -167,16 +168,18 @@ namespace {
         crownMethodKeepRunningMode();
     }
 
+    void crownMethodRightsDidNotCome() {
+        crownMethodPermissionFailed(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                                                "Crown did not get administrator rights. The log shows why."));
+    }
+
     void crownMethodWaitForPrivileges(int waitMs) {
         auto &s = crownMethodState();
         s.tunWanted = true;
         if (s.permissionTimeout == nullptr) {
             s.permissionTimeout = new QTimer(Crown::Ui::Window());
             s.permissionTimeout->setSingleShot(true);
-            QObject::connect(s.permissionTimeout, &QTimer::timeout, s.permissionTimeout, [] {
-                crownMethodPermissionFailed(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
-                                                                        "Crown did not get administrator rights. The log shows why."));
-            });
+            QObject::connect(s.permissionTimeout, &QTimer::timeout, s.permissionTimeout, [] { crownMethodRightsDidNotCome(); });
         }
         s.permissionTimeout->start(waitMs);
     }
@@ -195,6 +198,7 @@ namespace {
                 return;
             }
             Sys::CoreElevation::Invalidate();
+            crownMethodSnack(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Starting the TUN service…"));
             crownMethodWaitForPrivileges(kCrownMethodGrantWaitMs);
             // The core restarts through the new grant and resumes a running profile; its report applies TUN.
             Engine::host()->supervisor()->killForPrivilegeChange();
@@ -226,18 +230,23 @@ namespace {
             return;
         }
         bool canGrant = true;
+        QString title = QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Administrator permission needed once");
+        QString allow = QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Allow");
         QString why;
 #ifdef Q_OS_WIN
-        if (Sys::CoreElevation::GrantIneffective()) {
-            canGrant = false;
-            why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
-                                              "The permission was given, but the VPN core still did not get administrator rights. "
-                                              "The log shows why.");
-        } else if (!Sys::CoreElevation::CanGrant()) {
+        if (!Sys::CoreElevation::CanGrant()) {
             canGrant = false;
             why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
                                               "TUN needs administrator rights, and this Windows account cannot give them. Sign in as "
                                               "an administrator, or connect through the system proxy.");
+        } else if (Sys::CoreElevation::GrantIneffective()) {
+            // One slow or blocked start latches this until the next grant, and that grant also makes the core's copy and
+            // its task anew, so it is the way out.
+            title = QCoreApplication::translate("Crown::Ui::ConnectionMethod", "The TUN service did not start");
+            allow = QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Set up again");
+            why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
+                                              "Crown has the permission, but the VPN core started without administrator rights. "
+                                              "Set the TUN service up again: Windows will ask to confirm.");
         } else {
             why = QCoreApplication::translate("Crown::Ui::ConnectionMethod",
                                               "To send all of the computer's traffic through the VPN, Crown needs administrator rights "
@@ -248,14 +257,13 @@ namespace {
                                           "To send all of the computer's traffic through the VPN, the VPN core needs administrator "
                                           "rights. The system will ask for your password.");
 #endif
-        dialog->setTitle(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Administrator permission needed once"));
+        dialog->setTitle(title);
         dialog->addParagraph(why);
         dialog->addParagraph(QCoreApplication::translate("Crown::Ui::ConnectionMethod",
                                                          "The system proxy needs no rights, but games and some programs will bypass the VPN."));
         dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Use the system proxy"), useProxy);
         if (canGrant) {
-            dialog->addButton(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "Allow"), [connect] { crownMethodGrant(connect); },
-                              Crown::Ui::TextButton::Style::Filled);
+            dialog->addButton(allow, [connect] { crownMethodGrant(connect); }, Crown::Ui::TextButton::Style::Filled);
         }
         dialog->setDismissAction(onDismiss);
         dialog->open();
@@ -319,13 +327,21 @@ namespace Crown::Ui::ConnectionMethod {
 
         auto *connection = crownMethodConnection();
         // Each core start (a grant, a crash, an update) reports the core's rights, then emits statusChanged.
-        QObject::connect(connection, &Engine::ConnectionManager::statusChanged, Window(), [] {
+        const auto onCoreReport = [] {
             auto &state = crownMethodState();
             const bool privileged = crownMethodConnection()->tunPrivileged();
             const bool gained = privileged && !state.wasPrivileged;
             state.wasPrivileged = privileged;
             if (gained && state.tunWanted) crownMethodQueueSync();
-        });
+            // The core came back from the grant without the rights: no need to wait the timeout out. Queued as the sync is.
+            if (!privileged && state.permissionTimeout != nullptr && state.permissionTimeout->isActive() &&
+                Sys::CoreElevation::GrantIneffective()) {
+                state.permissionTimeout->start(0);
+            }
+        };
+        QObject::connect(connection, &Engine::ConnectionManager::statusChanged, Window(), onCoreReport);
+        // The report that only a repeated probe brought comes without statusChanged.
+        QObject::connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, Window(), onCoreReport);
         // A start that bypassed BeforeConnect (Throne's tray, a hotkey, connect at launch) with TUN chosen but off. Emitted
         // before the config is built, so a mode set here is the one this start runs with.
         QObject::connect(connection, &Engine::ConnectionManager::startDispatching, Window(), [](quint64, int profileId) {
@@ -381,7 +397,12 @@ namespace Crown::Ui::ConnectionMethod {
     }
 
     void InstallService(QWidget *inWindow) {
-        crownMethodAskPermission(inWindow, {}, {});
+        // The service has no window of its own, so its start is reported here; the system proxy, the other answer, is not it.
+        crownMethodAskPermission(inWindow, [] {
+            if (Current() == Method::Tun) {
+                crownMethodSnack(QCoreApplication::translate("Crown::Ui::ConnectionMethod", "The TUN service works"));
+            }
+        }, {});
     }
 
     bool AskCorePrivileges() {
