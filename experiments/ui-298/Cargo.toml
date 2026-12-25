@@ -1,0 +1,6 @@
+[workspace]
+members = ["model", "reopen", "tray", "iced", "slint", "gpui"]
+resolver = "3"
+
+[profile.release]
+strip = "symbols"

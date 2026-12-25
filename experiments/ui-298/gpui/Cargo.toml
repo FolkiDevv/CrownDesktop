@@ -1,0 +1,11 @@
+[package]
+name = "crown-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+crown-model = { path = "../model" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "runtime_shaders"] }
+crown-tray = { path = "../tray" }

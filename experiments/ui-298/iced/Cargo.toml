@@ -1,0 +1,13 @@
+[package]
+name = "crown-iced"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+crown-model = { path = "../model" }
+iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "thread-pool", "crisp", "x11", "wayland"] }
+crown-tray = { path = "../tray" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+crown-reopen = { path = "../reopen" }

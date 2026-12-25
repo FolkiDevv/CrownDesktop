@@ -1,0 +1,15 @@
+/target/
+/native/
+/menu/
+/input/
+/shots/
+/tray-test/
+/access/
+/scales/
+/results/
+/mac-window
+/offline
+/crown-*
+/comparison.txt
+/*-damage.log
+/__pycache__/

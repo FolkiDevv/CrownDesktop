@@ -1,0 +1,10 @@
+[package]
+name = "crown-tray"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+crown-model = { path = "../model" }
+tray-icon = { version = "=0.29.0", default-features = false, features = ["ksni"] }
+async-channel = "2"

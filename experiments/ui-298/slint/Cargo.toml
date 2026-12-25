@@ -1,0 +1,12 @@
+[package]
+name = "crown-slint"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+crown-model = { path = "../model" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "system-tray", "compat-1-18"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+crown-reopen = { path = "../reopen" }
