@@ -55,7 +55,7 @@ jobs:
       - name: Synthetic checks of the build checks
         run: bash script/simple/test.sh
       - name: shellcheck
-        run: shellcheck -x -S warning script/build_simple.sh script/simple/*.sh
+        run: shellcheck -x -S warning script/build_simple.sh script/simple/*.sh script/simple/windows/*.sh
 
   # Crown, the coordinator, is pure Go: one Linux job builds it for every target.
   coordinator:
@@ -163,6 +163,25 @@ jobs:
           cp -R ../simple-out/stage/. simple-upload/
           cp ../simple-out/SHA256SUMS simple-upload/
           if [ -f "../simple-out/Crown-simple-test-$TARGET.zip" ]; then cp "../simple-out/Crown-simple-test-$TARGET.zip" simple-upload/; fi
+      # Use the same pinned compiler as crown-build.yml in this separate job.
+      # This setup belongs only to the short-lived test artifact below.
+      - name: Checking and building the isolated Windows installer
+        if: matrix.target == 'windows-x64'
+        env:
+          INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          INNO_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/innosetup-6.7.4.exe"
+          curl -fLso "$compiler" "$INNO_URL"
+          echo "$INNO_SHA256 *$compiler" | sha256sum -c -
+          dir="$(cygpath -w "$RUNNER_TEMP/inno")"
+          MSYS_NO_PATHCONV=1 "$compiler" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER "/DIR=$dir"
+          export ISCC="$RUNNER_TEMP/inno/ISCC.exe"
+          bash script/simple/windows/test_installer.sh
+          bash script/simple/windows/build_installer.sh ../simple-out ../simple-setup
+          cp ../simple-setup/Crown-simple-test-setup-windows-x64.exe ../simple-setup/SHA256SUMS simple-upload/
+          (cd simple-upload && sha256sum -c SHA256SUMS)
       - name: Uploading the test build
         uses: actions/upload-artifact@v7.0.2
         with:

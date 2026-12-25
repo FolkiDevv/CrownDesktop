@@ -42,7 +42,9 @@ function Test-Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
 function Invoke-Setup([string]$Name, [string[]]$Arguments) {
     $logFile = Join-Path $Report "$Name.log"
     $all = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$logFile`"") + $Arguments
-    $p = Start-Process -FilePath $Setup -ArgumentList $all -Wait -PassThru
+    # -Wait would wait for descendants too, including the restarted tray.
+    $p = Start-Process -FilePath $Setup -ArgumentList $all -PassThru
+    if (-not $p.WaitForExit(120000)) { throw "Setup timeout: $Name" }
     Write-Line "      $Name exit $($p.ExitCode)"
     return $p.ExitCode
 }
@@ -106,13 +108,16 @@ function Test-Installed([string]$Name) {
     Test-Check "$Name`: own uninstall entry in HKCU" (Test-Path $UninstallKey)
     Test-Check "$Name`: no uninstall entry in HKLM" (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$AppGuid}_is1"))
     Test-Check "$Name`: Start menu entry of its own" ([bool](Get-Shortcut))
-    if ($Sums -and (Test-Path -LiteralPath $Sums)) {
+    if ($Sums) {
+        $seen = @{}
         foreach ($line in Get-Content -LiteralPath $Sums) {
-            if ($line -match '^([0-9a-f]{64}) \*?(?:Crown/)?(Crown|CrownUI|ThroneCore)\.exe$') {
+            if ($line -match '^([0-9a-f]{64}) [ *]?(?:stage/)?(?:Crown/)?(Crown|CrownUI|ThroneCore)\.exe$') {
+                $seen[$Matches[2]] = $true
                 $got = (Get-FileHash -LiteralPath "$App\$($Matches[2]).exe" -Algorithm SHA256).Hash.ToLower()
                 Test-Check "$Name`: $($Matches[2]).exe matches SHA256SUMS" ($got -eq $Matches[1]) $got
             }
         }
+        Test-Check "$Name`: hashes found for all three programs" ($seen.Count -eq 3)
     }
 }
 
@@ -195,8 +200,8 @@ if ($WithRunningApp) {
     Test-Check 'running: -quit stops all of it' (-not (Get-Ours))
 
     # 6. A coordinator of another folder owns the stand: the update leaves it alone.
-    $other = Join-Path $env:LOCALAPPDATA 'crown-simple-other\Crown'
-    New-Item -ItemType Directory -Force -Path $other | Out-Null
+    $other = Join-Path $Report 'other-install'
+    New-Item -ItemType Directory -Path $other | Out-Null
     Copy-Item -Path "$App\Crown.exe", "$App\CrownUI.exe", "$App\ThroneCore.exe", "$App\libcronet.dll" -Destination $other
     $p = Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-tray' -WorkingDirectory $other -PassThru
     Start-Sleep -Seconds 8
@@ -204,7 +209,7 @@ if ($WithRunningApp) {
     Test-Check 'other folder: its coordinator still runs' (-not $p.HasExited)
     Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-quit' -WorkingDirectory $other -Wait | Out-Null
     Start-Sleep -Seconds 5
-    Remove-Item -LiteralPath (Split-Path $other) -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'other folder: its own -quit works' ($p.WaitForExit(10000))
 }
 
 # 7. Uninstall: the installed files go, the user's file and the coordinator's data stay.
