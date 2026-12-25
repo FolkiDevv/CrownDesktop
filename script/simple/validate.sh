@@ -67,6 +67,17 @@ for name in Crown CrownUI ThroneCore; do
     esac
 done
 
+# Match the updater's mode check. On some shared volumes chmod appears
+# to succeed but every file is still marked executable in the ZIP.
+if [ "$GOOS" != windows ]; then
+    while IFS= read -r -d '' file; do
+        case "$file" in
+            "$DIR/$BIN/Crown" | "$DIR/$BIN/CrownUI" | "$DIR/$BIN/ThroneCore") continue ;;
+        esac
+        bad "${file#"$DIR/"} is executable: use a filesystem with Unix permissions"
+    done < <(find "$DIR/$ROOT" -type f \( -perm -100 -o -perm -010 -o -perm -001 \) -print0)
+fi
+
 # What a static CRT leaves out: a clean Windows need not have the Visual C++ redistributable (desktop/ui/.cargo).
 if [ "$GOOS" = windows ]; then
     for name in Crown CrownUI; do

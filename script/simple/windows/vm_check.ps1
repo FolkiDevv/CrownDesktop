@@ -64,7 +64,7 @@ function Get-Shortcut {
 }
 function Get-Ours {
     Get-CimInstance Win32_Process -Filter "Name='Crown.exe' OR Name='CrownUI.exe' OR Name='ThroneCore.exe'" |
-        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$App\", [StringComparison]::OrdinalIgnoreCase) }
+        Where-Object { $_.ExecutablePath -and [IO.Path]::GetDirectoryName($_.ExecutablePath) -ieq $App }
 }
 function Get-Hashes([string]$Dir) {
     $h = @{}
@@ -200,16 +200,19 @@ if ($WithRunningApp) {
     Test-Check 'running: -quit stops all of it' (-not (Get-Ours))
 
     # 6. A coordinator of another folder owns the stand: the update leaves it alone.
-    $other = Join-Path $Report 'other-install'
-    New-Item -ItemType Directory -Path $other | Out-Null
-    Copy-Item -Path "$App\Crown.exe", "$App\CrownUI.exe", "$App\ThroneCore.exe", "$App\libcronet.dll" -Destination $other
-    $p = Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-tray' -WorkingDirectory $other -PassThru
-    Start-Sleep -Seconds 8
-    Test-Check 'other folder: update exits 0' ((Invoke-Setup 'update-other-running' @()) -eq 0)
-    Test-Check 'other folder: its coordinator still runs' (-not $p.HasExited)
-    Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-quit' -WorkingDirectory $other -Wait | Out-Null
-    Start-Sleep -Seconds 5
-    Test-Check 'other folder: its own -quit works' ($p.WaitForExit(10000))
+    foreach ($where in 'sibling','nested') {
+        $parent = if ($where -eq 'nested') { $App } else { $Report }
+        $other = Join-Path $parent 'other-install'
+        New-Item -ItemType Directory -Path $other | Out-Null
+        Copy-Item -Path "$App\Crown.exe", "$App\CrownUI.exe", "$App\ThroneCore.exe", "$App\libcronet.dll" -Destination $other
+        $p = Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-tray' -WorkingDirectory $other -PassThru
+        Start-Sleep -Seconds 8
+        Test-Check "$where folder: update exits 0" ((Invoke-Setup "update-$where-running" @()) -eq 0)
+        Test-Check "$where folder: its coordinator still runs" (-not $p.HasExited)
+        Start-Process -FilePath "$other\Crown.exe" -ArgumentList '-quit' -WorkingDirectory $other -Wait | Out-Null
+        Start-Sleep -Seconds 5
+        Test-Check "$where folder: its own -quit works" ($p.WaitForExit(10000))
+    }
 }
 
 # 7. Uninstall: the installed files go, the user's file and the coordinator's data stay.

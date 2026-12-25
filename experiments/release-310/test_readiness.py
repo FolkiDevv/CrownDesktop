@@ -447,6 +447,17 @@ class Stable(Base):
         self.world.evidence["decisions"].pop()
         self.assertGate("два одобренных preview")
 
+    def test_repeated_preview_version_with_different_commit(self):
+        first, second = self.world.evidence["previews"]
+        second["tag"] = first["tag"]
+        self.world.evidence["decisions"][1]["version"] = first["tag"][1:]
+        self.assertGate("теги одобренных preview должны быть разными")
+
+    def test_next_preview_cannot_predate_first(self):
+        decisions = self.world.evidence["decisions"]
+        decisions[0]["gate"], decisions[1]["gate"] = "preview-next", "preview-first"
+        self.assertGate("каждый следующий должен быть новее")
+
     def test_report_needed(self):
         self.world.evidence["report"] = None
         self.assertGate("не опубликован")

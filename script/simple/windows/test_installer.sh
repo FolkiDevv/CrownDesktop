@@ -134,6 +134,9 @@ if [ "$WINDOWS" = 1 ] && [ -n "$ISCC" ] && [ -f "$ISCC" ]; then
     check fail "refuses an output inside the package" bash "$BUILD" "$pkg" "$pkg/stage/out"
     [ ! -e "$pkg/stage/out/Crown-simple-test-setup-windows-x64.exe" ] && ok || bad "built into the package"
     rm -rf "$pkg/stage/out"
+    touch "$pkg/$SIMPLE_OUT_MARKER"
+    check fail "refuses an output containing the package" bash "$BUILD" "$pkg/stage/Crown" "$pkg"
+    [ -s "$pkg/stage/Crown/Crown.exe" ] && ok || bad "the input package was deleted"
 
     fake "$pkg/stage" && echo qt > "$pkg/stage/Crown/Qt6Core.dll"
     check fail "refuses a build with Qt" bash "$BUILD" "$pkg" "$TMP/out4"

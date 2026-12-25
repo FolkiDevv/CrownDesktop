@@ -522,9 +522,14 @@ class Judge:
             problems.append("chain начинается не с последней совместимой Qt")
         if chain[-1] != self.candidate.get("tag"):
             problems.append("chain заканчивается не кандидатом")
-        approved = {item.get("tag") for item in self.approved_previews()}
-        if not set(chain[1:-1]) <= approved or not chain[1:-1]:
+        approvals = self.approved_previews()
+        approved = {item["tag"] for item in approvals}
+        if any(not isinstance(tag, str) or tag not in approved for tag in chain[1:-1]):
             problems.append("chain проходит через preview без одобренного решения")
+        if self.gate == "stable":
+            gates = {item["gate"] for item in approvals if item["tag"] in chain[1:-1]}
+            if gates != {"preview-first", "preview-next"}:
+                problems.append("chain для stable проходит через первый и следующий preview")
         keys = [version_key(tag_version(tag)) for tag in chain]
         if None in keys or any(a >= b for a, b in zip(keys, keys[1:])):
             problems.append("chain: версии не строго растут, понижения версии не бывает")
@@ -551,7 +556,7 @@ class Judge:
             raise FormatError("доказательства: previews не список")
         result = []
         for item in previews:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or tag_version(item.get("tag")) is None:
                 continue
             matching = [d for d in self.decisions() if d.get("gate") in ("preview-first", "preview-next")
                         and d.get("commit") == item.get("commit") and d.get("version") == tag_version(item.get("tag"))
@@ -573,6 +578,12 @@ class Judge:
             if version is None or channel_of(version) != "preview" or own is None or version_key(version) >= own:
                 self.gate_problems.append(f"preview {item!r}: не более ранний тег v<версия>-pre.N")
         gates = [item["gate"] for item in approved]
+        versions = [version_key(tag_version(item["tag"])) for item in approved]
+        if len(set(versions)) != len(versions):
+            self.gate_problems.append("теги одобренных preview должны быть разными")
+        first = [v for v, gate in zip(versions, gates) if gate == "preview-first"]
+        if len(first) > 1 or any(v <= first[0] for v, gate in zip(versions, gates) if first and gate == "preview-next"):
+            self.gate_problems.append("нужен один первый preview, каждый следующий должен быть новее")
         if self.gate == "preview-first" and previews:
             self.gate_problems.append("первый preview Go/Rust уже записан: используйте рубеж preview-next")
         if self.gate == "preview-next" and "preview-first" not in gates:

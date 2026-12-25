@@ -45,8 +45,16 @@ bash "$REPO/script/simple/validate.sh" windows-x64 "$STAGE"
 ISCC="${ISCC:-$(command -v iscc.exe || command -v ISCC.exe || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')}"
 [ -f "$ISCC" ] || simple_fail "Inno Setup's ISCC.exe not found: set ISCC"
 
-case "$(realpath -m "$OUT")/" in
-    "$STAGE"/* | "$PACKAGE"/*) simple_fail "$OUT is inside the package: choose a folder of its own" ;;
+# Both paths are on Windows. Reject containment in either direction
+# before simple_claim_out empties a previous build directory.
+output="$(realpath -m "$OUT")"
+stage="$(realpath "$STAGE")"
+package="$(realpath "$PACKAGE")"
+case "${output,,}/" in
+    "${stage,,}"/* | "${package,,}"/*) simple_fail "$OUT is inside the package: choose a folder of its own" ;;
+esac
+case "${stage,,}/" in
+    "${output,,}"/*) simple_fail "$OUT contains the package: choose a folder of its own" ;;
 esac
 OUT="$(simple_claim_out "$OUT" "$REPO")"
 

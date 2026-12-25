@@ -111,6 +111,8 @@ for target in $SIMPLE_TARGETS; do
         Linux-* | Darwin-*)
             fake "$target" "$d" && chmod 644 "$d/$BIN/CrownUI$EXE"
             check fail "$target: CrownUI not executable" bash "$VALIDATE" "$target" "$d"
+            fake "$target" "$d" && chmod 755 "$d/$RES/LICENSE"
+            check fail "$target: executable license" bash "$VALIDATE" "$target" "$d"
             ;;
     esac
 done

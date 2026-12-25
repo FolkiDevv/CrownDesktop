@@ -159,10 +159,14 @@ jobs:
           CROWN_SIMPLE_COORDINATOR="coordinator/$TARGET/Crown$EXE" \
             bash script/build_simple.sh ../simple-out "$TARGET"
           # The folder for Windows; the zip too on Linux, as artifacts lose the executable bits.
-          mkdir -p simple-upload
+          # Fail on a checkout entry of this name, including a symlink.
+          mkdir simple-upload
           cp -R ../simple-out/stage/. simple-upload/
-          cp ../simple-out/SHA256SUMS simple-upload/
-          if [ -f "../simple-out/Crown-simple-test-$TARGET.zip" ]; then cp "../simple-out/Crown-simple-test-$TARGET.zip" simple-upload/; fi
+          if [ "$TARGET" = linux-x64 ]; then
+            cp "../simple-out/Crown-simple-test-$TARGET.zip" simple-upload/
+            sed 's|  stage/|  |' ../simple-out/SHA256SUMS > simple-upload/SHA256SUMS
+            (cd simple-upload && sha256sum -c SHA256SUMS)
+          fi
       # Use the same pinned compiler as crown-build.yml in this separate job.
       # This setup belongs only to the short-lived test artifact below.
       - name: Checking and building the isolated Windows installer
@@ -233,8 +237,10 @@ jobs:
             export CROWN_SIMPLE_CORE=../simple-core/deployment/darwin-arm64
           fi
           CROWN_SIMPLE_COORDINATOR=coordinator/macos-arm64/Crown bash script/build_simple.sh ../simple-out macos-arm64
-          mkdir -p simple-upload
-          cp ../simple-out/Crown-simple-test-macos-arm64.zip ../simple-out/SHA256SUMS simple-upload/
+          mkdir simple-upload
+          cp ../simple-out/Crown-simple-test-macos-arm64.zip simple-upload/
+          grep '  Crown-simple-test-macos-arm64\.zip$' ../simple-out/SHA256SUMS > simple-upload/SHA256SUMS
+          (cd simple-upload && shasum -a 256 -c SHA256SUMS)
       - name: Uploading the test build
         uses: actions/upload-artifact@v7.0.2
         with:

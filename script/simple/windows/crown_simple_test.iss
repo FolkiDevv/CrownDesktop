@@ -285,7 +285,7 @@ end;
 
 function IsOurs(const ExePath: String): Boolean;
 begin
-  Result := Pos(AppPrefix, Lowercase(ExePath)) = 1;
+  Result := Lowercase(ExtractFilePath(ExePath)) = AppPrefix;
 end;
 
 function ListContains(const Pids: TPidList; Pid: DWORD): Boolean;
