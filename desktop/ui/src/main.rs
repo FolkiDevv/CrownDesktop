@@ -2,14 +2,18 @@
 //! CrownUI: окно и Трей Crown. Состояние приходит от Go через stdin, команды уходят в stdout.
 //! Сеть, учётные данные и хранилище здесь не используются.
 mod link;
+mod panel;
 mod protocol;
+#[cfg(test)]
+mod shots;
 mod tray_host;
 mod ui;
 mod view;
 
 use link::{End, Link, Request};
+use panel::{Paint, Panel, sync};
 use protocol::{Action, State};
-use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -29,13 +33,13 @@ enum Event {
 }
 
 struct App {
-    window: CrownWindow,
+    panel: Panel,
     tray: CrownTray,
     link: Link,
     lang: Lang,
     state: Option<State>,
-    servers: Rc<VecModel<ui::ServerRow>>,
-    facts: Rc<VecModel<ui::Fact>>,
+    tray_servers: Rc<VecModel<ui::TrayServer>>,
+    onboarding: view::Onboarding,
     tray_ok: bool,
     shown: bool,
     ended: bool,
@@ -59,6 +63,7 @@ fn with_app(f: impl FnOnce(&mut App)) {
 fn handle(event: Event) {
     with_app(|app| match event {
         Event::State(state) => {
+            app.onboarding.observe(&state);
             app.state = Some(*state);
             app.render();
         }
@@ -79,6 +84,10 @@ fn handle(event: Event) {
 }
 
 impl App {
+    fn window(&self) -> &CrownWindow {
+        &self.panel.window
+    }
+
     /// Общий вход для окна и Трея.
     fn command(&mut self, name: &str) {
         if self.ended {
@@ -89,15 +98,25 @@ impl App {
             return;
         }
         match name {
-            "cta" => match self.screen().cta {
+            "cta" => match Panel::screen(&self.paint()).cta {
                 Cta::Send(action) => self.link.send(Request::Action(action)),
                 Cta::OpenImport => {
-                    self.window.set_page(0);
-                    self.window.set_adding(true);
+                    // Без подписки поле ссылки уже на «Главной», в экране «Добро пожаловать».
+                    self.onboarding.close();
+                    self.window().set_page(0);
+                    self.window().set_adding(true);
+                    self.render();
                     self.command("show");
                 }
                 Cta::None => {}
             },
+            // «Все серверы…» из Трея.
+            "servers" => {
+                self.onboarding.close();
+                self.window().set_page(1);
+                self.render();
+                self.command("show");
+            }
             other => match Action::parse(other) {
                 Some(Action::Hello | Action::Import) | None => {}
                 // Без Трея скрытое окно нельзя вернуть: закрытие означает явный выход.
@@ -126,128 +145,67 @@ impl App {
             return;
         }
         if !protocol::import_fits(url) {
-            self.window
+            self.window()
                 .set_notice(view::labels(self.lang).too_long.into());
             return;
         }
-        self.window.set_notice(SharedString::new());
+        self.window().set_notice(SharedString::new());
         self.link.send(Request::Import(url.to_owned()));
-        self.window.set_adding(false);
-        self.window.set_draft(SharedString::new());
+        self.window().set_adding(false);
+        self.window().set_draft(SharedString::new());
     }
 
-    fn screen(&self) -> view::Screen {
-        match &self.state {
-            Some(s) if !self.ended => view::screen(s, self.lang),
-            _ => view::waiting(self.lang),
+    fn onboarding(&mut self, action: &str) {
+        match action {
+            "next" => self.onboarding.next(),
+            "back" => self.onboarding.back(),
+            _ => self.onboarding.close(),
+        }
+        if self.onboarding.step() == view::Step::None {
+            self.window().set_page(0);
+        }
+        self.render();
+    }
+
+    fn paint(&self) -> Paint<'_> {
+        Paint {
+            live: self.state.as_ref().filter(|_| !self.ended),
+            lang: self.lang,
+            tray_ok: self.tray_ok,
+            ended: self.ended,
+            onboarding: &self.onboarding,
         }
     }
 
     fn render(&mut self) {
-        let v = self.screen();
+        let p = self.paint();
+        self.panel.paint(&p);
+        let v = Panel::screen(&p);
         let l = view::labels(self.lang);
-        let enabled = v.cta != Cta::None && !self.ended;
-        self.window.set_t(ui::Labels {
-            add: l.add.into(),
-            add_title: l.add_title.into(),
-            url_label: l.url_label.into(),
-            import: l.import.into(),
-            back: l.back.into(),
-            server: l.server.into(),
-            group: l.group.into(),
-            elapsed: l.elapsed.into(),
-            down: l.down.into(),
-            up: l.up.into(),
-            proxy: l.proxy.into(),
-            confirm_title: l.confirm_title.into(),
-            confirm_body: l.confirm_body.into(),
-            confirm: l.confirm.into(),
-            cancel: l.cancel.into(),
-            language: l.language.into(),
-            quit: l.quit.into(),
-            no_tray: l.no_tray.into(),
-            nav: l.nav.into(),
-            home: l.home.into(),
-            servers: l.servers.into(),
-            settings: l.settings.into(),
-            choose: l.choose.into(),
-            language_title: l.language_title.into(),
-            connection: l.connection.into(),
-            method: l.method.into(),
-            address: l.address.into(),
-            permissions: l.permissions.into(),
-            about: l.about.into(),
-            current: l.current.into(),
-        });
-        let live = self.state.as_ref().filter(|_| !self.ended);
-        let list = view::servers(live, self.lang);
+        let menu = view::tray_servers(p.live, self.lang);
         sync(
-            &self.servers,
-            list.rows
+            &self.tray_servers,
+            menu.rows
                 .into_iter()
-                .map(|r| ui::ServerRow {
+                .map(|r| ui::TrayServer {
                     id: r.id.into(),
-                    name: r.name.into(),
-                    note: r.note.into(),
-                    selected: r.selected,
-                    selectable: r.selectable && !self.ended,
+                    title: r.title.into(),
+                    enabled: r.enabled && !self.ended,
                 })
                 .collect(),
         );
-        self.window.set_servers_hint(list.hint.into());
-        self.window.set_servers_summary(list.summary.into());
-        let settings = view::settings(live, self.lang, self.tray_ok, &v.heading);
-        self.window.set_settings(ui::Settings {
-            method: settings.method.into(),
-            address: settings.address.into(),
-            scope: settings.scope.into(),
-            permissions: settings.permissions.into(),
-        });
-        sync(
-            &self.facts,
-            settings
-                .facts
-                .into_iter()
-                .map(|(label, value)| ui::Fact {
-                    label: label.into(),
-                    value: value.into(),
-                })
-                .collect(),
-        );
-        self.window.set_language_index(match self.lang {
-            Lang::Ru => 0,
-            Lang::En => 1,
-        });
-        self.window.set_s(ui::Screen {
-            heading: v.heading.as_str().into(),
-            detail: v.detail.as_str().into(),
-            error: v.error.as_str().into(),
-            cta_label: v.cta_label.as_str().into(),
-            cta_enabled: enabled,
-            server: v.server.as_str().into(),
-            group: v.group.as_str().into(),
-            stats: v.stats,
-            elapsed: v.elapsed.as_str().into(),
-            down: v.down.as_str().into(),
-            up: v.up.as_str().into(),
-            proxy: v.proxy.as_str().into(),
-            can_add: v.can_add && !self.ended,
-            pending: if self.ended {
-                SharedString::new()
-            } else {
-                v.pending.as_str().into()
-            },
-        });
-        if !v.can_add {
-            self.window.set_adding(false);
-        }
-        self.window.set_tray_ok(self.tray_ok);
-        self.tray.set_tip(v.tooltip.as_str().into());
-        self.tray.set_window_label(v.window_label.as_str().into());
-        self.tray.set_window_action(v.window_action.as_str().into());
-        self.tray.set_cta_label(v.cta_label.as_str().into());
-        self.tray.set_cta_enabled(enabled);
-        self.tray.set_quit_label(l.quit.into());
+        let t = &self.tray;
+        t.set_server_title(menu.title.into());
+        t.set_server_enabled(menu.enabled && !self.ended);
+        t.set_server_hint(menu.hint.into());
+        t.set_all_servers(l.all_servers.into());
+        t.set_status(v.status.as_str().into());
+        t.set_tip(v.tooltip.as_str().into());
+        t.set_window_label(v.window_label.as_str().into());
+        t.set_window_action(v.window_action.as_str().into());
+        t.set_cta_label(v.cta_label.as_str().into());
+        t.set_cta_enabled(v.cta != Cta::None && !self.ended);
+        t.set_quit_label(l.quit.into());
         self.sync_window();
     }
 
@@ -258,7 +216,7 @@ impl App {
             None => !self.tray_ok,
         };
         if want && !self.shown {
-            if self.window.show().is_ok() {
+            if self.window().show().is_ok() {
                 self.shown = true;
             }
             // Go считает окно скрытым, но вернуть его без Трея нечем: сообщить о показе.
@@ -266,7 +224,7 @@ impl App {
                 self.link.send(Request::Action(Action::Show));
             }
         } else if !want && self.shown {
-            let _ = self.window.hide();
+            let _ = self.window().hide();
             self.shown = false;
         }
     }
@@ -284,27 +242,15 @@ impl App {
                 eprintln!("CrownUI: Go stopped reading commands: {e}");
                 EXIT.store(3, Ordering::Relaxed);
                 // Показать неопределённое состояние вместо последнего снимка до EOF.
-                self.window.set_notice(view::labels(self.lang).lost.into());
+                self.window()
+                    .set_notice(view::labels(self.lang).lost.into());
                 self.render();
-                if !self.shown && self.window.show().is_ok() {
+                if !self.shown && self.window().show().is_ok() {
                     self.shown = true;
                 }
                 None
             }
         };
-    }
-}
-
-/// Меняет только изменившиеся строки: список не теряет прокрутку и фокус при каждом снимке.
-fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
-    if model.row_count() != rows.len() {
-        model.set_vec(rows);
-        return;
-    }
-    for (i, row) in rows.into_iter().enumerate() {
-        if model.row_data(i).as_ref() != Some(&row) {
-            model.set_row_data(i, row);
-        }
     }
 }
 
@@ -355,16 +301,14 @@ fn run(lang: Lang) -> Result<(), slint::PlatformError> {
     tray.on_command(|name| with_app(|app| app.command(&name)));
     window.on_submit(|url| with_app(|app| app.submit(&url)));
     window.on_select_server(|id| with_app(|app| app.select(&id)));
+    tray.on_select_server(|id| with_app(|app| app.select(&id)));
+    window.on_onboarding(|action| with_app(|app| app.onboarding(&action)));
     window.on_set_language(|index| {
         with_app(|app| {
             app.lang = if index == 1 { Lang::En } else { Lang::Ru };
             app.render();
         })
     });
-    let servers = Rc::new(VecModel::<ui::ServerRow>::default());
-    let facts = Rc::new(VecModel::<ui::Fact>::default());
-    window.set_servers(servers.clone().into());
-    window.set_facts(facts.clone().into());
     window.on_toggle_language(|| {
         with_app(|app| {
             app.lang = app.lang.toggled();
@@ -375,6 +319,8 @@ fn run(lang: Lang) -> Result<(), slint::PlatformError> {
         with_app(|app| app.command("hide"));
         slint::CloseRequestResponse::KeepWindowShown
     });
+    let tray_servers = Rc::new(VecModel::<ui::TrayServer>::default());
+    tray.set_servers(tray_servers.clone().into());
 
     let host = tray_host::watch(|event| post(Event::Host(event)));
     let tray_ok = host && tray.show().is_ok();
@@ -384,13 +330,13 @@ fn run(lang: Lang) -> Result<(), slint::PlatformError> {
     );
     APP.with_borrow_mut(|app| {
         *app = Some(App {
-            window,
+            panel: Panel::new(window),
             tray,
             link,
             lang,
             state: None,
-            servers,
-            facts,
+            tray_servers,
+            onboarding: view::Onboarding::default(),
             tray_ok,
             shown: false,
             ended: false,

@@ -62,8 +62,12 @@ pub struct Screen {
     pub up: String,
     pub proxy: String,
     pub can_add: bool,
+    /// Нет выбранного сервера: вместо «Главной» экран «Добро пожаловать» с полем ссылки.
+    pub welcome: bool,
     pub pending: String,
     pub tooltip: String,
+    /// Первая строка меню Трея.
+    pub status: String,
     pub window_action: Action,
     pub window_label: String,
 }
@@ -75,6 +79,7 @@ pub fn waiting(lang: Lang) -> Screen {
         .to_owned();
     Screen {
         tooltip: format!("Crown — {heading}"),
+        status: heading.clone(),
         heading,
         detail: String::new(),
         error: String::new(),
@@ -88,6 +93,7 @@ pub fn waiting(lang: Lang) -> Screen {
         up: String::new(),
         proxy: String::new(),
         can_add: false,
+        welcome: false,
         pending: String::new(),
         window_action: Action::Show,
         window_label: lang.tr("Открыть Crown", "Show Crown").to_owned(),
@@ -144,6 +150,10 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
             "Добавьте ссылку на подписку. Запрос по ней начнётся только после подтверждения.",
             "Add a subscription link. Nothing is requested until you confirm.",
         ),
+        Phase::Importing => t(
+            "Загружаем список серверов. Остальные настройки не меняются.",
+            "Loading the server list. Other settings stay the same.",
+        ),
         _ => String::new(),
     };
     let stats = s.phase == Phase::Connected;
@@ -152,11 +162,13 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
     } else {
         (Action::Show, t("Открыть Crown", "Show Crown"))
     };
-    let tooltip = if has_server && s.phase == Phase::Connected {
-        format!("Crown — {heading}: {}", s.server)
+    let status = if has_server && s.phase == Phase::Connected {
+        format!("{heading} · {}", s.server)
     } else {
-        format!("Crown — {heading}")
+        heading.clone()
     };
+    let tooltip = format!("Crown — {status}");
+    let welcome = cta == Cta::OpenImport;
     Screen {
         heading,
         detail,
@@ -188,8 +200,10 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
         },
         can_add: matches!(s.phase, Phase::Empty | Phase::Ready | Phase::Failed)
             && s.pending.is_empty(),
+        welcome,
         pending: s.pending.clone(),
         tooltip,
+        status,
         window_action,
         window_label,
     }
@@ -261,6 +275,29 @@ pub struct Labels {
     pub permissions: &'static str,
     pub about: &'static str,
     pub current: &'static str,
+    pub confirm_trust: &'static str,
+    pub welcome_title: &'static str,
+    pub welcome_body: &'static str,
+    pub stand_note: &'static str,
+    pub where_title: &'static str,
+    pub where_body: &'static str,
+    pub change_server: &'static str,
+    pub added_title: &'static str,
+    pub updated_title: &'static str,
+    pub added_next: &'static str,
+    pub updated_body: &'static str,
+    pub next: &'static str,
+    pub done: &'static str,
+    pub step_method: &'static str,
+    pub step_traffic: &'static str,
+    pub method_title: &'static str,
+    pub method_body: &'static str,
+    pub plus: &'static str,
+    pub minus: &'static str,
+    pub traffic_title: &'static str,
+    pub traffic_body: &'static str,
+    pub all_servers: &'static str,
+    pub language_switch: &'static str,
 }
 
 pub fn labels(lang: Lang) -> Labels {
@@ -277,12 +314,12 @@ pub fn labels(lang: Lang) -> Labels {
         down: t("Загрузка", "Download"),
         up: t("Отдача", "Upload"),
         proxy: t("Локальный прокси", "Local proxy"),
-        confirm_title: t("Загрузить подписку?", "Load subscription?"),
+        confirm_title: t("Добавить подписку?", "Add subscription?"),
         confirm_body: t(
-            "Crown обратится к этому адресу только после подтверждения:",
-            "Crown contacts this address only after you confirm:",
+            "Crown загрузит список серверов с адреса:",
+            "Crown will load the server list from:",
         ),
-        confirm: t("Загрузить", "Load"),
+        confirm: t("Добавить", "Add"),
         cancel: t("Отмена", "Cancel"),
         language: "RU / EN",
         quit: t("Выйти", "Quit"),
@@ -307,6 +344,56 @@ pub fn labels(lang: Lang) -> Labels {
         permissions: t("Разрешения", "Permissions"),
         about: t("Сведения для поддержки", "Support information"),
         current: t("текущий раздел", "current section"),
+        confirm_trust: t(
+            "Добавляйте, только если доверяете источнику. До вашего ответа Crown ничего не скачивает.",
+            "Add it only if you trust the source. Crown downloads nothing until you answer.",
+        ),
+        welcome_title: t("Добро пожаловать", "Welcome"),
+        welcome_body: t(
+            "Чтобы подключиться, добавьте подписку по ссылке. Crown спросит подтверждение, прежде чем что-либо загрузить.",
+            "To connect, add a subscription link. Crown asks you to confirm before it downloads anything.",
+        ),
+        stand_note: t(
+            "Это тестовая сборка: она принимает только ссылку локального тестового стенда.",
+            "This is a test build: it accepts only the local test stand link.",
+        ),
+        where_title: t("Где взять ссылку?", "Where do I get a link?"),
+        where_body: t(
+            "Её даёт VPN-сервис: в личном кабинете на сайте, в Telegram-боте или в письме.",
+            "Your VPN service provides it: in your account on its website, in a Telegram bot or by email.",
+        ),
+        change_server: t("Сменить сервер", "Change server"),
+        added_title: t("Подписка добавлена", "Subscription added"),
+        updated_title: t("Подписка обновлена", "Subscription updated"),
+        added_next: t(
+            "Дальше два коротких шага: как Crown подключается и что через него идёт.",
+            "Next, two short steps: how Crown connects and what goes through it.",
+        ),
+        updated_body: t(
+            "Серверы подписки обновлены в разделе «Серверы». Остальные настройки не менялись.",
+            "The subscription's servers are updated in Servers. Other settings did not change.",
+        ),
+        next: t("Далее", "Next"),
+        done: t("Готово", "Done"),
+        step_method: t("Шаг 1 из 2", "Step 1 of 2"),
+        step_traffic: t("Шаг 2 из 2", "Step 2 of 2"),
+        method_title: t("Как подключаться?", "How to connect?"),
+        method_body: t(
+            "В этой сборке Crown подключается одним способом. Он показан в «Настройках».",
+            "This build connects one way. You can see it in Settings.",
+        ),
+        plus: t("Плюс", "Pro"),
+        minus: t("Минус", "Con"),
+        traffic_title: t("Что идёт через Crown", "What goes through Crown"),
+        traffic_body: t(
+            "Укажите этот адрес как прокси HTTP или SOCKS5 в браузере или другой программе:",
+            "Set this address as the HTTP or SOCKS5 proxy in your browser or another app:",
+        ),
+        all_servers: t("Все серверы…", "All servers…"),
+        language_switch: t(
+            "Язык: русский. Переключить на английский",
+            "Language: English. Switch to Russian",
+        ),
     }
 }
 
@@ -513,6 +600,194 @@ pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> S
     }
 }
 
+/// Шаг знакомства после загрузки подписки. Это временное состояние UI, Go о нём не знает.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Step {
+    #[default]
+    None,
+    /// Сводка загруженной подписки поверх окна.
+    Summary,
+    /// «Как подключаться?» на всё окно.
+    Method,
+    /// «Что идёт через Crown» на всё окно.
+    Traffic,
+}
+
+/// Знакомство открывает только успешная загрузка подписки, которую закончил Go:
+/// снимок `importing` сменился на `ready` без ошибки и со списком серверов.
+/// Если до этого серверов не было, после сводки идут два шага, иначе только сводка.
+#[derive(Debug, Default)]
+pub struct Onboarding {
+    step: Step,
+    first: bool,
+    had_servers: bool,
+    last: Option<Phase>,
+}
+
+impl Onboarding {
+    pub fn observe(&mut self, s: &State) {
+        let loaded = self.last == Some(Phase::Importing)
+            && s.phase == Phase::Ready
+            && s.error.is_empty()
+            && !s.servers.is_empty();
+        if loaded {
+            self.first = !self.had_servers;
+            self.step = Step::Summary;
+        }
+        self.had_servers |= !s.servers.is_empty();
+        self.last = Some(s.phase);
+    }
+    pub fn step(&self) -> Step {
+        self.step
+    }
+    /// Сводка первой подписки ведёт к двум шагам.
+    pub fn first(&self) -> bool {
+        self.first
+    }
+    pub fn next(&mut self) {
+        self.step = match self.step {
+            Step::Summary if self.first => Step::Method,
+            Step::Method => Step::Traffic,
+            _ => Step::None,
+        };
+    }
+    pub fn back(&mut self) {
+        if self.step == Step::Traffic {
+            self.step = Step::Method;
+        }
+    }
+    pub fn close(&mut self) {
+        self.step = Step::None;
+    }
+}
+
+/// Сводка загруженной подписки: только поля из снимка Go.
+pub fn summary(s: &State, lang: Lang) -> Vec<(String, String)> {
+    let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
+    let usable = s
+        .servers
+        .iter()
+        .filter(|v| v.availability == Availability::Available)
+        .count();
+    let mut facts = Vec::new();
+    if !s.group.is_empty() {
+        facts.push((t("Подписка", "Subscription"), s.group.clone()));
+    }
+    facts.push((
+        t("Серверы", "Servers"),
+        match lang {
+            Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
+            Lang::En => format!("{}, {usable} available", s.servers.len()),
+        },
+    ));
+    if !s.server.is_empty() {
+        facts.push((t("Выбран", "Selected"), s.server.clone()));
+    }
+    facts
+}
+
+/// Способ подключения для шага «Как подключаться?». Есть только то, что задаёт `scope` от Go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Method {
+    pub title: String,
+    pub summary: String,
+    pub pros: Vec<String>,
+    pub cons: Vec<String>,
+}
+
+pub fn method(scope: Scope, lang: Lang) -> Method {
+    let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
+    match scope {
+        Scope::Proxy => Method {
+            title: t("Только прокси", "Proxy only"),
+            summary: t(
+                "Через Crown идут программы, в которых указан его адрес как прокси.",
+                "Apps that use Crown's address as their proxy go through Crown.",
+            ),
+            pros: vec![
+                t(
+                    "Права администратора не нужны",
+                    "No administrator rights needed",
+                ),
+                t(
+                    "Системный прокси, DNS и сетевые адаптеры не меняются",
+                    "System proxy, DNS and network adapters stay unchanged",
+                ),
+            ],
+            cons: vec![
+                t(
+                    "Прокси нужно указать в каждой программе",
+                    "Each app needs the proxy set",
+                ),
+                t(
+                    "Программы без этой настройки идут напрямую",
+                    "Apps without this setting go direct",
+                ),
+            ],
+        },
+    }
+}
+
+/// Сколько серверов помещается в подменю Трея. Остальные — в разделе «Серверы».
+pub const TRAY_SERVERS: usize = 20;
+
+/// Строка подменю «Сервер» в Трее.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayServer {
+    pub id: String,
+    pub title: String,
+    pub enabled: bool,
+}
+
+/// Подменю «Сервер» в Трее: те же строки, выбор и причины блокировки, что в разделе «Серверы».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayServers {
+    pub title: String,
+    pub enabled: bool,
+    /// Почему выбор недоступен (неактивная строка над списком), пусто если доступен.
+    pub hint: String,
+    pub rows: Vec<TrayServer>,
+    /// Показаны не все строки подписки.
+    pub more: bool,
+}
+
+pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
+    let label = lang.tr("Сервер", "Server");
+    let list = servers(s, lang);
+    let selected = s.map(|s| s.server.as_str()).unwrap_or_default();
+    let title = if selected.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label}: {selected}")
+    };
+    let enabled = !list.rows.is_empty();
+    let hint = if enabled { list.hint } else { String::new() };
+    let more = list.rows.len() > TRAY_SERVERS;
+    let rows = list
+        .rows
+        .into_iter()
+        .take(TRAY_SERVERS)
+        .map(|r| TrayServer {
+            title: if r.selected {
+                format!("✓ {}", r.name)
+            } else if r.selectable || r.note.is_empty() {
+                r.name
+            } else {
+                format!("{} — {}", r.name, r.note)
+            },
+            enabled: r.selectable,
+            id: r.id,
+        })
+        .collect();
+    TrayServers {
+        title,
+        enabled,
+        hint,
+        rows,
+        more,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,5 +949,170 @@ mod tests {
             Lang::Ru
         );
         assert_eq!(Lang::En.toggled(), Lang::Ru);
+    }
+
+    fn fresh(phase: Phase) -> State {
+        let mut s = state(phase);
+        s.servers.clear();
+        s.server.clear();
+        s.group.clear();
+        s
+    }
+
+    #[test]
+    fn welcome_only_without_selected_server() {
+        assert!(screen(&fresh(Phase::Empty), Lang::Ru).welcome);
+        assert!(screen(&fresh(Phase::Failed), Lang::Ru).welcome);
+        assert!(!screen(&fresh(Phase::Importing), Lang::Ru).welcome);
+        assert!(!screen(&state(Phase::Ready), Lang::Ru).welcome);
+        assert!(!screen(&state(Phase::Failed), Lang::Ru).welcome);
+        assert!(!waiting(Lang::Ru).welcome);
+    }
+
+    #[test]
+    fn status_line_names_server_only_when_connected() {
+        assert_eq!(
+            screen(&state(Phase::Connected), Lang::Ru).status,
+            "Подключено · Тест"
+        );
+        assert_eq!(
+            screen(&state(Phase::Connected), Lang::En).tooltip,
+            "Crown — Connected · Тест"
+        );
+        assert_eq!(
+            screen(&state(Phase::Ready), Lang::En).status,
+            "Not connected"
+        );
+        assert_eq!(waiting(Lang::Ru).status, "Ожидание службы Crown…");
+    }
+
+    #[test]
+    fn first_import_opens_summary_then_two_steps() {
+        let mut o = Onboarding::default();
+        o.observe(&fresh(Phase::Empty));
+        o.observe(&fresh(Phase::Importing));
+        assert_eq!(o.step(), Step::None);
+        o.observe(&state(Phase::Ready));
+        assert_eq!(o.step(), Step::Summary);
+        assert!(o.first());
+        o.next();
+        assert_eq!(o.step(), Step::Method);
+        o.next();
+        assert_eq!(o.step(), Step::Traffic);
+        o.back();
+        assert_eq!(o.step(), Step::Method);
+        o.next();
+        o.next();
+        assert_eq!(o.step(), Step::None);
+        // Повторная загрузка той же установки: только сводка.
+        o.observe(&state(Phase::Importing));
+        o.observe(&state(Phase::Ready));
+        assert_eq!(o.step(), Step::Summary);
+        assert!(!o.first());
+        o.next();
+        assert_eq!(o.step(), Step::None);
+    }
+
+    #[test]
+    fn no_onboarding_without_successful_import() {
+        let mut o = Onboarding::default();
+        // Запуск с уже загруженной подпиской.
+        o.observe(&state(Phase::Ready));
+        assert_eq!(o.step(), Step::None);
+        // Ошибка загрузки.
+        o.observe(&state(Phase::Importing));
+        let mut failed = state(Phase::Failed);
+        failed.error = "Не удалось загрузить".into();
+        o.observe(&failed);
+        assert_eq!(o.step(), Step::None);
+        // Отмена: importing → stopping → ready.
+        o.observe(&state(Phase::Importing));
+        o.observe(&state(Phase::Stopping));
+        o.observe(&state(Phase::Ready));
+        assert_eq!(o.step(), Step::None);
+        // Пустой список после загрузки не считается подпиской.
+        o.observe(&fresh(Phase::Importing));
+        o.observe(&fresh(Phase::Ready));
+        assert_eq!(o.step(), Step::None);
+        o.observe(&state(Phase::Importing));
+        o.observe(&state(Phase::Ready));
+        o.close();
+        assert_eq!(o.step(), Step::None);
+    }
+
+    #[test]
+    fn summary_uses_go_fields_only() {
+        let v = summary(&state(Phase::Ready), Lang::Ru);
+        assert_eq!(
+            v,
+            vec![
+                ("Подписка".into(), "Стенд".into()),
+                ("Серверы".into(), "4, доступно 2".into()),
+                ("Выбран".into(), "Тест".into()),
+            ]
+        );
+        let mut bare = state(Phase::Ready);
+        bare.group.clear();
+        bare.server.clear();
+        assert_eq!(summary(&bare, Lang::En).len(), 1);
+    }
+
+    #[test]
+    fn method_matches_scope() {
+        for lang in [Lang::Ru, Lang::En] {
+            let m = method(Scope::Proxy, lang);
+            assert!(!m.title.is_empty() && m.pros.len() == 2 && m.cons.len() == 2);
+        }
+        assert_eq!(method(Scope::Proxy, Lang::Ru).title, "Только прокси");
+    }
+
+    #[test]
+    fn tray_submenu_follows_server_rows() {
+        let s = state(Phase::Ready);
+        let v = tray_servers(Some(&s), Lang::Ru);
+        assert_eq!(v.title, "Сервер: Тест");
+        assert!(v.enabled && v.hint.is_empty() && !v.more);
+        assert_eq!(v.rows[0].title, "✓ Тест");
+        assert!(!v.rows[0].enabled);
+        assert_eq!(
+            (v.rows[1].title.as_str(), v.rows[1].enabled),
+            ("Второй", true)
+        );
+        assert!(v.rows[2].title.starts_with("Japan Tokyo — Недоступен") && !v.rows[2].enabled);
+        assert_eq!(v.rows[1].id, "b");
+        // Go заблокировал выбор: строки неактивны, причина видна в меню.
+        let mut busy = state(Phase::Connected);
+        busy.servers[1].selectable = false;
+        let v = tray_servers(Some(&busy), Lang::En);
+        assert!(v.rows.iter().all(|r| !r.enabled));
+        assert_eq!(v.hint, "Disconnect to change the server.");
+        // Длинный список укорачивается, остальное — в окне.
+        let mut long = state(Phase::Ready);
+        long.servers = (0..TRAY_SERVERS + 5)
+            .map(|i| row(&i.to_string(), "x", Availability::Available, false, true))
+            .collect();
+        let v = tray_servers(Some(&long), Lang::En);
+        assert_eq!(v.rows.len(), TRAY_SERVERS);
+        assert!(v.more);
+        let none = tray_servers(None, Lang::En);
+        assert!(!none.enabled && none.rows.is_empty() && none.title == "Server");
+        let empty = tray_servers(Some(&fresh(Phase::Empty)), Lang::Ru);
+        assert!(!empty.enabled && empty.hint.is_empty());
+    }
+
+    #[test]
+    fn labels_are_translated() {
+        let (ru, en) = (labels(Lang::Ru), labels(Lang::En));
+        for (a, b) in [
+            (ru.welcome_title, en.welcome_title),
+            (ru.confirm_title, en.confirm_title),
+            (ru.added_title, en.added_title),
+            (ru.method_title, en.method_title),
+            (ru.traffic_title, en.traffic_title),
+            (ru.all_servers, en.all_servers),
+            (ru.stand_note, en.stand_note),
+        ] {
+            assert!(!a.is_empty() && !b.is_empty() && a != b);
+        }
     }
 }
