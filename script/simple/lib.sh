@@ -26,10 +26,10 @@ simple_target() {
             GOOS=windows GOARCH=amd64 EXE=.exe ROOT=Crown BIN=Crown RES=Crown RUST_TRIPLE=x86_64-pc-windows-msvc
             ;;
         linux-x64)
-            GOOS=linux GOARCH=amd64 EXE= ROOT=Crown BIN=Crown RES=Crown RUST_TRIPLE=x86_64-unknown-linux-gnu
+            GOOS=linux GOARCH=amd64 EXE='' ROOT=Crown BIN=Crown RES=Crown RUST_TRIPLE=x86_64-unknown-linux-gnu
             ;;
         macos-arm64)
-            GOOS=darwin GOARCH=arm64 EXE= ROOT=Crown.app BIN=Crown.app/Contents/MacOS RES=Crown.app/Contents/Resources
+            GOOS=darwin GOARCH=arm64 EXE='' ROOT=Crown.app BIN=Crown.app/Contents/MacOS RES=Crown.app/Contents/Resources
             RUST_TRIPLE=aarch64-apple-darwin
             ;;
         *) simple_fail "unknown target '$1': one of $SIMPLE_TARGETS" ;;
