@@ -550,6 +550,139 @@ func confirmedStage(t *testing.T, r *Rehearsal) bool {
 	return false
 }
 
+func interruptAtHealthCheck(t *testing.T, r *Rehearsal) string {
+	t.Helper()
+	archive, sum := writeArchive(t, fixtureOf(r.Platform()).simple("new")...)
+	if survives(func() {
+		r.Apply(context.Background(), archive, sum, func(context.Context, string) error { panic(killed{}) })
+	}) {
+		t.Fatal("did not reach the health check")
+	}
+	left := rootLeft(t, r)
+	if len(left) != 1 || !stageSuffix(left[0], rehearsalStagePrefix) {
+		t.Fatalf("expected one interrupted stage, got %v", left)
+	}
+	return filepath.Join(r.Root(), left[0])
+}
+
+func TestRehearsalRecoverRefusesLinkedInstallation(t *testing.T) {
+	rehearsalHost(t)
+	needSymlinks(t)
+	r := seeded(t, "linux-x64")
+	before := rehearsalState(t, r)
+	interruptAtHealthCheck(t, r)
+	target := r.Installation()
+	saved := target + ".saved"
+	if err := os.Rename(target, saved); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	want := map[string]string{"Crown": "keep original", "CrownUI": "keep added"}
+	writeTree(t, outside, want)
+	if err := os.Symlink(outside, target); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.Recover(); changed || !errors.Is(err, ErrRehearsalRoot) {
+		t.Errorf("recovery through a link: changed=%v, err=%v", changed, err)
+	}
+	sameTree(t, snapshot(t, outside), want)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, target); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.Recover(); !changed || err != nil {
+		t.Fatalf("recovery after restoring the folder: changed=%v, err=%v", changed, err)
+	}
+	sameState(t, r, before, "after restoring the folder")
+}
+
+func TestRehearsalRecoverBeforeSeedCreatesInstallation(t *testing.T) {
+	rehearsalHost(t)
+	r, err := CreateRehearsal(filepath.Join(t.TempDir(), "rehearsal"), "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, sum := writeArchive(t, fixtureOf(r.Platform()).qt()...)
+	killAt(t, 1)
+	if survives(func() { r.Seed(archive, sum) }) {
+		t.Fatal("did not interrupt Seed")
+	}
+	killAt(t, 0)
+	if changed, err := r.Recover(); changed || err != nil {
+		t.Fatalf("interrupted Seed: changed=%v, err=%v", changed, err)
+	}
+	if err := r.Seed(archive, sum); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRehearsalKilledWritingStageMarker(t *testing.T) {
+	rehearsalHost(t)
+	for _, marker := range []string{stageOrigin, stageConfirmed} {
+		t.Run(marker, func(t *testing.T) {
+			r := seeded(t, "macos-arm64")
+			before := rehearsalState(t, r)
+			archive, sum := writeArchive(t, fixtureOf(r.Platform()).simple("new")...)
+			// Leave an empty file, as if killed just after creation and before writing.
+			syncFile = func(f *os.File) error {
+				if strings.HasPrefix(filepath.Base(f.Name()), marker) {
+					if _, err := os.Lstat(filepath.Join(filepath.Dir(f.Name()), marker)); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("%s visible before sync: %v", marker, err)
+					}
+					if err := f.Truncate(0); err != nil {
+						t.Fatal(err)
+					}
+					f.Close()
+					panic(killed{})
+				}
+				return nil
+			}
+			t.Cleanup(func() { syncFile = (*os.File).Sync })
+			if survives(func() { r.Apply(context.Background(), archive, sum, nil) }) {
+				t.Fatal("did not reach the marker write")
+			}
+			if _, err := r.Recover(); err != nil {
+				t.Fatal(err)
+			}
+			sameState(t, r, before, "interrupted marker write")
+		})
+	}
+}
+
+func TestRehearsalRecoverIncompleteMarkers(t *testing.T) {
+	rehearsalHost(t)
+	rehearsalModes("macos-arm64")["swap"](t)
+	r := seeded(t, "macos-arm64")
+	before := rehearsalState(t, r)
+	stage := interruptAtHealthCheck(t, r)
+	// A partial confirmation from an older writer cannot commit the update. Without a readable
+	// origin, target and new.app alone cannot tell us whether the swap happened.
+	if err := writeNew(filepath.Join(stage, stageConfirmed), []byte("conf")); err != nil {
+		t.Fatal(err)
+	}
+	origin := filepath.Join(stage, stageOrigin)
+	id, err := os.ReadFile(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(origin, 0); err != nil {
+		t.Fatal(err)
+	}
+	var damaged *DamagedError
+	if changed, err := r.Recover(); changed || !errors.As(err, &damaged) {
+		t.Fatalf("ambiguous swap: changed=%v, err=%v", changed, err)
+	}
+	if err := os.WriteFile(origin, id, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.Recover(); !changed || err != nil {
+		t.Fatalf("recovery with the identity: changed=%v, err=%v", changed, err)
+	}
+	sameState(t, r, before, "partial confirmation")
+}
+
 // TestRehearsalKilledAtEveryStep kills Apply at each of its steps, then Recover at each of its own, again and again,
 // and lets it finish: the installation and the user's data are as before, or the update's once it was confirmed.
 func TestRehearsalKilledAtEveryStep(t *testing.T) {
@@ -650,9 +783,11 @@ func TestRehearsalCancelledAtEveryStep(t *testing.T) {
 					r := seeded(t, platform)
 					ctx, cancel := context.WithCancel(context.Background())
 					count := 0
+					confirmed := false
 					crashPoint = func() {
 						count++
 						if count == n {
+							confirmed = confirmedStage(t, r)
 							cancel()
 						}
 					}
@@ -664,6 +799,9 @@ func TestRehearsalCancelledAtEveryStep(t *testing.T) {
 					}
 					switch {
 					case err == nil:
+						if !confirmed {
+							t.Fatalf("cancel %d: kept an unconfirmed update", n)
+						}
 						sameState(t, r, after, "cancelled after the confirmation")
 					case errors.Is(err, context.Canceled):
 						cancelled++

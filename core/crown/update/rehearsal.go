@@ -54,6 +54,7 @@ const (
 
 	// stageConfirmed marks a stage whose result was confirmed healthy: Recover keeps the update and removes it.
 	stageConfirmed = "confirmed"
+	confirmation   = "confirmed\n"
 	// stageOrigin holds the identity of the bundle that was at its name before the swap.
 	stageOrigin = "origin"
 	// stageUndoneBundle receives the update's bundle when the old one comes back.
@@ -486,8 +487,8 @@ func (a *applying) unpack(dir string) error {
 	return a.pkg.verifyTree(dir, a.r.layout)
 }
 
-// confirmHealth checks the installed package, the user's data and the caller's check.
-func (a *applying) confirmHealth() error {
+// confirm checks the installed package, the user's data and the caller's check before committing the update.
+func (a *applying) confirm(stage string) error {
 	if err := a.ctx.Err(); err != nil {
 		return err
 	}
@@ -515,10 +516,13 @@ func (a *applying) confirmHealth() error {
 		}
 		return nil
 	})
+	if ctxErr := a.ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	if err != nil {
 		return &HealthError{Err: err}
 	}
-	return nil
+	return a.publishMarker(stage, stageConfirmed, confirmation)
 }
 
 // settleAttempts and settleDelay: how long a check of the files waits for them to settle. A scanner (an antivirus on
@@ -603,18 +607,20 @@ func (a *applying) sameAsBeforeOnce() error {
 	return nil
 }
 
-// confirm marks the stage confirmed: from here on the update stays, also after a kill.
-func confirm(stage string) error {
+// publishMarker leaves only a temporary file if killed during the write. The rename publishes the complete
+// identity before a swap, or commits the update after the last cancellation check.
+func (a *applying) publishMarker(stage, marker, value string) error {
+	name := filepath.Join(stage, marker)
+	tmp := name + ".tmp"
 	crashPoint()
-	return writeNew(filepath.Join(stage, stageConfirmed), []byte("confirmed\n"))
-}
-
-// unconfirm takes the mark back from a stage that is to be rolled back.
-func unconfirm(stage string) error {
-	if err := os.Remove(filepath.Join(stage, stageConfirmed)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := writeNew(tmp, []byte(value)); err != nil {
 		return err
 	}
-	return nil
+	crashPoint()
+	if err := a.ctx.Err(); err != nil {
+		return err
+	}
+	return rename(tmp, name)
 }
 
 // merge puts the package over the folder name by name, as installMerge does, and keeps what it replaced in its stage
@@ -644,9 +650,6 @@ func (a *applying) merge() error {
 		if added != nil {
 			added.Close()
 			added = nil
-		}
-		if err := unconfirm(stage); err != nil {
-			return &DamagedError{Err: cause, Rollback: err, Kept: stage}
 		}
 		_, rollback := rollbackMerge(a.target, stage, layout)
 		return a.restored(stage, cause, rollback)
@@ -685,10 +688,7 @@ func (a *applying) merge() error {
 	if err != nil {
 		return fail(err)
 	}
-	if err := a.confirmHealth(); err != nil {
-		return fail(err)
-	}
-	if err := confirm(stage); err != nil {
+	if err := a.confirm(stage); err != nil {
 		return fail(err)
 	}
 	// Confirmed: a stage that cannot go now goes with the next Recover, which keeps the update.
@@ -713,9 +713,6 @@ func (a *applying) bundle() error {
 	fresh := filepath.Join(stage, stageNewBundle)
 	old := filepath.Join(stage, stageOldBundle)
 	fail := func(cause error) error {
-		if err := unconfirm(stage); err != nil {
-			return &DamagedError{Err: cause, Rollback: err, Kept: stage}
-		}
 		_, rollback := restoreBundle(a.target, stage)
 		return a.restored(stage, cause, rollback)
 	}
@@ -730,8 +727,7 @@ func (a *applying) bundle() error {
 	if err != nil {
 		return fail(err)
 	}
-	crashPoint()
-	if err := writeNew(filepath.Join(stage, stageOrigin), []byte(origin)); err != nil {
+	if err := a.publishMarker(stage, stageOrigin, origin); err != nil {
 		return fail(err)
 	}
 	if err := a.ctx.Err(); err != nil {
@@ -748,10 +744,7 @@ func (a *applying) bundle() error {
 			return fail(err)
 		}
 	}
-	if err := a.confirmHealth(); err != nil {
-		return fail(err)
-	}
-	if err := confirm(stage); err != nil {
+	if err := a.confirm(stage); err != nil {
 		return fail(err)
 	}
 	trashStage(stage)
@@ -879,17 +872,28 @@ func (r *Rehearsal) recoverStage(stage string) (bool, error) {
 		return false, fmt.Errorf("%s is left alone: %w", stage, err)
 	}
 	defer unlock()
-	confirmed, err := exists(filepath.Join(stage, stageConfirmed))
-	if err != nil {
+	confirmed, err := readSmall(filepath.Join(stage, stageConfirmed), maxMarkerSize)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	if confirmed {
+	if string(confirmed) == confirmation {
 		return false, trashStage(stage)
 	}
 	var changed bool
 	if r.layout.bundle {
 		changed, err = restoreBundle(r.Installation(), stage)
 	} else {
+		if err := realFolder(r.Installation()); err != nil {
+			// A killed Seed can leave a stage before it creates the installation. It never saves or adds names.
+			if errors.Is(err, fs.ErrNotExist) {
+				old, oldErr := exists(filepath.Join(stage, stageOld))
+				added, addedErr := exists(filepath.Join(stage, stageAdded))
+				if !old && !added && oldErr == nil && addedErr == nil {
+					return false, trashStage(stage)
+				}
+			}
+			return false, err
+		}
 		changed, err = rollbackMerge(r.Installation(), stage, r.layout.installLayout)
 	}
 	if err != nil {
