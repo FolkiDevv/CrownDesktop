@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/FolkiDevv/CrownDesktop/desktop/ui/schema/ui-protocol.schema.json",
+  "title": "Crown UI protocol",
+  "description": "Канал Go ↔ CrownUI. UTF-8 без BOM, один объект JSON в строке, строка заканчивается LF. Не больше x-crown.maxLineBytes байт на строку вместе с LF. CrownUI первым посылает Command с action hello и полем version. Далее CrownUI посылает Command с возрастающим id, Go посылает полный State после каждого события. Подтверждений и эха нет. CrownUI завершается при EOF и при несовпадении протокола и пропускает State с revision не больше уже принятого.",
+  "x-crown": {
+    "version": 1,
+    "maxLineBytes": 16384
+  },
+  "$defs": {
+    "Action": {
+      "description": "Команда CrownUI. hello только первой строкой. import требует url. Остальные без полей.",
+      "type": "string",
+      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit"]
+    },
+    "Phase": {
+      "description": "Фаза, которую определяет Go. CrownUI не угадывает её по нажатию.",
+      "type": "string",
+      "enum": ["empty", "ready", "importing", "connecting", "connected", "stopping", "failed"]
+    },
+    "Command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "description": "Возрастает с каждой строкой, hello имеет id 1." },
+        "action": { "$ref": "#/$defs/Action" },
+        "url": { "type": "string", "description": "Только для import: ссылка в том виде, как её ввёл пользователь." },
+        "version": { "type": "integer", "minimum": 1, "description": "Только для hello: версия протокола." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "import" } } },
+          "then": { "required": ["url"] },
+          "else": { "not": { "required": ["url"] } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "hello" } } },
+          "then": { "required": ["version"] },
+          "else": { "not": { "required": ["version"] } }
+        }
+      ]
+    },
+    "State": {
+      "description": "Полный снимок от Go после каждого события.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "revision", "visible", "phase", "server", "group", "pending", "error", "seconds", "rx", "tx", "port"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "description": "Версия протокола. Иная завершает CrownUI." },
+        "revision": { "type": "integer", "minimum": 1, "description": "Растёт с каждым снимком. Меньшая или равная принятой пропускается." },
+        "visible": { "type": "boolean", "description": "Окно должно быть открыто." },
+        "phase": { "$ref": "#/$defs/Phase" },
+        "server": { "type": "string", "description": "Имя выбранного сервера или пусто." },
+        "group": { "type": "string", "description": "Имя подписки или пусто." },
+        "pending": { "type": "string", "description": "Скрытый до хоста адрес, ждущий подтверждения, или пусто." },
+        "error": { "type": "string", "description": "Безопасный текст ошибки на русском или пусто." },
+        "seconds": { "type": "integer", "minimum": 0, "description": "Время подключения в секундах по часам Go." },
+        "rx": { "type": "integer", "minimum": 0, "description": "Входящая скорость, байт в секунду." },
+        "tx": { "type": "integer", "minimum": 0, "description": "Исходящая скорость, байт в секунду." },
+        "port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Порт локального прокси, 0 если нет." }
+      }
+    }
+  }
+}

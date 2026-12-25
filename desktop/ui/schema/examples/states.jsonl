@@ -1,0 +1,8 @@
+{"version":1,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":2,"visible":true,"phase":"empty","server":"","group":"","pending":"127.0.0.1","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":3,"visible":true,"phase":"importing","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":4,"visible":true,"phase":"ready","server":"Тестовый SS","group":"Стенд","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":5,"visible":true,"phase":"connecting","server":"Тестовый SS","group":"Стенд","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":6,"visible":false,"phase":"connected","server":"Тестовый SS","group":"Стенд","pending":"","error":"","seconds":12,"rx":20480,"tx":1024,"port":2081}
+{"version":1,"revision":7,"visible":false,"phase":"stopping","server":"Тестовый SS","group":"Стенд","pending":"","error":"","seconds":13,"rx":0,"tx":0,"port":2081}
+{"version":1,"revision":8,"visible":true,"phase":"failed","server":"Тестовый SS","group":"Стенд","pending":"","error":"Сервер недоступен. Проверьте подключение к интернету.","seconds":0,"rx":0,"tx":0,"port":2081}
