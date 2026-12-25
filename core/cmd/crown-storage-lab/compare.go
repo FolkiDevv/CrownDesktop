@@ -119,7 +119,8 @@ func compareHandover(before, after *Report, e *EditReport, wantDump bool) checks
 	c.add("other_profiles_kept", len(changed) == 0, "%s", strings.Join(changed, ", "))
 	r, ok := a.Profiles[itoa(e.Renamed)]
 	old := b.Profiles[itoa(e.Renamed)]
-	c.add("edit_rename", ok && r.Name == e.RenamedTo && r.Outbound == old.Outbound && r.Type == old.Type, "")
+	c.add("edit_rename", ok && r.Name == e.RenamedTo && r.TagMatches && old.TagMatches &&
+		r.Name != old.Name && r.Parameters != "" && r.Parameters == old.Parameters && r.Type == old.Type && r.GID == old.GID, "")
 	n, ok := a.Profiles[itoa(e.Added)]
 	c.add("edit_new_profile", ok && n.Name == newName && n.Type == "socks" && n.GID == e.AddedGroup, "id=%d", e.Added)
 	c.add("edit_counter", a.Counters["profile_last_id"] >= e.Added, "%d", a.Counters["profile_last_id"])

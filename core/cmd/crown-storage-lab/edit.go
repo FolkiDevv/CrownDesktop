@@ -125,8 +125,15 @@ func changeCopy(path string, rep *EditReport) error {
 		return fmt.Errorf("selected profile %d: %w", id, err)
 	}
 	rep.Renamed, rep.RenamedTo = id, name+renameSuffix
-	if _, err := tx.Exec("UPDATE profiles SET name=? WHERE id=?", rep.RenamedTo, id); err != nil {
+	// Qt's ProfileName reads DisplayName from the outbound. Keep the
+	// display tag and the database name in sync in the same transaction.
+	result, err := tx.Exec(`UPDATE profiles SET name=?, outbound_json=json_set(outbound_json,'$.tag',?)
+		WHERE id=? AND type='shadowsocks' AND json_extract(outbound_json,'$.tag')=?`, rep.RenamedTo, rep.RenamedTo, id, name)
+	if err != nil {
 		return err
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		return errors.New("fixture is not a named Shadowsocks outbound")
 	}
 	var last, top int64
 	if err := tx.QueryRow("SELECT COALESCE(MAX(profile_last_id),0) FROM entity_ids").Scan(&last); err != nil {

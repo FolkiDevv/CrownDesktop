@@ -170,10 +170,21 @@ func TestHandoverKeepsIdentityUnknownDataAndEdits(t *testing.T) {
 		t.Fatalf("edit report %+v", e)
 	}
 	// Stand-in for Qt's -dump-configs manifest (the VM run uses the real one).
+	// The Qt display name comes from the tag, not the name column.
+	db, err := sql.Open("sqlite", filepath.Join(appdata, "config", "crown.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tag string
+	err = db.QueryRow("SELECT json_extract(outbound_json,'$.tag') FROM profiles WHERE id=11").Scan(&tag)
+	db.Close()
+	if err != nil || tag != "North · Go" {
+		t.Fatalf("Qt would show a stale outbound name: %v", err)
+	}
 	dump := p("dump")
 	os.Mkdir(dump, 0o700)
 	manifest, _ := json.Marshal(map[string]any{"format": 1, "profiles": []map[string]any{
-		{"id": 11, "name": "North · Go", "config": map[string]any{"file": "profile-11.json"}},
+		{"id": 11, "name": tag, "config": map[string]any{"file": "profile-11.json"}},
 		{"id": 12, "name": "East", "config": map[string]any{"file": "profile-12.json"}},
 		{"id": 13, "name": "Из Go", "config": map[string]any{"file": "profile-13.json"}},
 	}})

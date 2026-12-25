@@ -42,10 +42,12 @@ type DBFacts struct {
 }
 
 type Prof struct {
-	Type     string `json:"type"`
-	Name     string `json:"name"`
-	GID      int64  `json:"gid"`
-	Outbound string `json:"outbound"` // sha prefix
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	GID        int64  `json:"gid"`
+	Outbound   string `json:"outbound"`   // sha prefix
+	Parameters string `json:"parameters"` // same without the user-visible tag
+	TagMatches bool   `json:"tag_matches"`
 }
 
 type DumpFacts struct {
@@ -132,7 +134,9 @@ func inspect(config, work, dump string) (*Report, error) {
 
 func canonicalJSON(v json.RawMessage) []byte {
 	var x any
-	if json.Unmarshal(v, &x) != nil {
+	d := json.NewDecoder(strings.NewReader(string(v)))
+	d.UseNumber()
+	if !json.Valid(v) || d.Decode(&x) != nil {
 		return v
 	}
 	out, _ := json.Marshal(x) // map keys come out sorted
@@ -199,6 +203,14 @@ func dbFacts(path string) (*DBFacts, error) {
 			return nil, err
 		}
 		p.GID, p.Outbound = gid, digest(canonicalJSON(json.RawMessage(ob)))
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(ob), &fields) == nil && fields != nil {
+			var tag string
+			p.TagMatches = json.Unmarshal(fields["tag"], &tag) == nil && tag == p.Name
+			delete(fields, "tag")
+			parameters, _ := json.Marshal(fields)
+			p.Parameters = digest(canonicalJSON(parameters))
+		}
 		f.Profiles[itoa(id)] = p
 	}
 	rows.Close()
