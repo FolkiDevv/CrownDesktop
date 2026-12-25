@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -175,6 +176,10 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 				return fail(err)
 			}
 		} else if _, err := copyFile(src, dst); err != nil {
+			var pathErr *os.PathError
+			if runtime.GOOS == "windows" && errors.As(err, &pathErr) && pathErr.Path == src && vanishedSQLiteTemp(e.Path, err) {
+				continue
+			}
 			return fail(err)
 		}
 		sum, err := fileSHA256(dst)

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -87,6 +88,23 @@ var knownCrown = map[string][2]string{
 
 var sqliteSideSuffixes = []string{"-wal", "-shm", "-journal"}
 
+func sqliteSide(name string) bool {
+	for _, suffix := range sqliteSideSuffixes {
+		if base, ok := strings.CutSuffix(name, suffix); ok && known[base][1] == "database" {
+			return true
+		}
+	}
+	return false
+}
+
+// Windows may briefly expose CROWN.DB-SHM.tmp after SQLite closes.
+// Only a scratch file that has actually vanished is dispensable. Preserve
+// any file that still exists, even if its name looks temporary.
+func vanishedSQLiteTemp(name string, err error) bool {
+	base, tmp := strings.CutSuffix(strings.ToLower(name), ".tmp")
+	return tmp && sqliteSide(base) && os.IsNotExist(err)
+}
+
 // TakeInventory walks configDir read-only. Symbolic links are listed, never followed.
 func TakeInventory(configDir string) (Inventory, error) {
 	inv := Inventory{ConfigDir: configDir}
@@ -140,12 +158,12 @@ func classify(rel string, d fs.DirEntry) (Class, string) {
 		return Class(k[0]), k[1]
 	}
 	if len(parts) == 1 {
-		for _, s := range sqliteSideSuffixes {
-			if base, ok := strings.CutSuffix(parts[0], s); ok {
-				if _, isDB := known[base]; isDB {
-					return ClassControl, "sqlite-side"
-				}
-			}
+		name := parts[0]
+		if runtime.GOOS == "windows" {
+			name = strings.ToLower(name)
+		}
+		if sqliteSide(name) {
+			return ClassControl, "sqlite-side"
 		}
 		switch filepath.Ext(parts[0]) {
 		case ".srs", ".dat":

@@ -88,6 +88,23 @@ func TestResolveDataDir(t *testing.T) {
 	}
 }
 
+func TestVanishedSQLiteTemp(t *testing.T) {
+	for _, name := range []string{"CROWN.DB-SHM.tmp", "throne_stats.db-wal.tmp"} {
+		if !vanishedSQLiteTemp(name, &os.PathError{Op: "open", Path: name, Err: os.ErrNotExist}) ||
+			vanishedSQLiteTemp(name, os.ErrPermission) || vanishedSQLiteTemp(name, nil) {
+			t.Fatalf("wrong temporary file handling for %s", name)
+		}
+	}
+	for _, name := range []string{"crown.db", "crown.db-wal", "icons/crown.db-shm.tmp", "crown.json-wal.tmp", "future-file.tmp"} {
+		if vanishedSQLiteTemp(name, os.ErrNotExist) {
+			t.Fatalf("would lose %s", name)
+		}
+	}
+	if sqliteSide("hwid-journal") || !sqliteSide("crown.db-journal") {
+		t.Fatal("only SQLite databases have side files")
+	}
+}
+
 func TestInventoryClassifies(t *testing.T) {
 	config := makeProfile(t, tempDir(t), "repair")
 	inv, err := TakeInventory(config)
