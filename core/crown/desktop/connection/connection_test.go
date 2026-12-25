@@ -73,15 +73,19 @@ func itoa(p uint16) string { return fmt.Sprintf("%04d", p) }
 func writeFile(path, text string) error { return os.WriteFile(path, []byte(text), 0o600) }
 
 type fakeSession struct {
-	ev   *events
-	name string
-	done chan error
-	once sync.Once
+	ev      *events
+	name    string
+	done    chan error
+	once    sync.Once
+	stopErr error
 }
 
 func (s *fakeSession) Done() <-chan error { return s.done }
 func (s *fakeSession) Stop(context.Context) error {
 	s.ev.add("core:stop:" + s.name)
+	if s.stopErr != nil {
+		return s.stopErr
+	}
 	s.once.Do(func() { close(s.done) })
 	return nil
 }
@@ -143,13 +147,17 @@ func (g *fakeGuard) Launch(context.Context) (GuardProcess, error) {
 		g.mu.Lock()
 		g.lines = append(g.lines, strings.TrimSpace(line))
 		g.mu.Unlock()
+		// guard.Run arms before emitting READY. A pipe reader can already
+		// start the core by the time Write returns to this goroutine.
+		if g.answer == "READY" {
+			g.ev.add("guard:armed")
+		}
 		_, _ = io.WriteString(p.stdoutW, g.answer+"\n")
 		if g.answer != "READY" {
 			_ = p.stdoutW.Close()
 			close(p.exited)
 			return
 		}
-		g.ev.add("guard:armed")
 		_, _ = io.Copy(io.Discard, reader) // EOF: disarm
 		g.ev.add("guard:disarmed")
 		_ = p.stdoutW.Close()
@@ -306,6 +314,92 @@ func TestKillSwitchOrdering(t *testing.T) {
 	}
 	if r, _ := j.Load(); r != nil {
 		t.Fatal("journal must be empty after a clean stop")
+	}
+}
+
+func TestStopFailureKeepsGuardAndRecoveryRecord(t *testing.T) {
+	m, _, core, _, _, j := newTest(t)
+	r := proxyRequest()
+	r.KillSwitch = true
+	if err := m.Connect(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	session := core.sessions[0]
+	failure := errors.New("stop not confirmed")
+	session.stopErr = failure
+	if err := m.Disconnect(t.Context()); !errors.Is(err, failure) {
+		t.Fatalf("stop: %v", err)
+	}
+	if s := m.Status(); s.Phase != PhaseFailed || !s.GuardArmed {
+		t.Fatalf("wrong status: %+v", s)
+	}
+	if record, err := j.Load(); err != nil || record == nil || !record.CoreStarted || !record.GuardArmed {
+		t.Fatalf("lost journal: %v", err)
+	}
+	if err := m.Connect(t.Context(), r); !errors.Is(err, failure) || core.starts != 1 {
+		t.Fatal("second core started while first owned the port")
+	}
+	session.stopErr = nil
+	if err := m.Disconnect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := m.Status(); s.Phase != PhaseIdle || s.GuardArmed || s.GuardLost {
+		t.Fatalf("wrong final status: %+v", s)
+	}
+}
+
+func TestLostGuardCannotClaimBlockedState(t *testing.T) {
+	m, _, core, _, _, _ := newTest(t)
+	r := proxyRequest()
+	r.KillSwitch = true
+	changes := make(chan Status, 24)
+	m.cfg.OnChange = func(s Status) { changes <- s }
+	if err := m.Connect(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Disconnect(t.Context())
+	g := m.guard
+	core.sessions[0].done <- errors.New("lost core")
+	wait := func(phase Phase) Status {
+		t.Helper()
+		stop := time.After(2 * time.Second)
+		for {
+			select {
+			case s := <-changes:
+				if s.Phase == phase {
+					return s
+				}
+			case <-stop:
+				t.Fatalf("expected %s, have %s", phase, m.Status().Phase)
+			}
+		}
+	}
+	wait(PhaseBlocked)
+	if !g.disarm(time.Second) {
+		t.Fatal("simulated guard did not exit")
+	}
+	if s := wait(PhaseFailed); s.GuardArmed || !s.GuardLost || !errors.Is(s.Err, ErrKillSwitch) {
+		t.Fatalf("false protection: %+v", s)
+	}
+}
+
+func TestStatusDoesNotExposeConfigOrCredentials(t *testing.T) {
+	m, _, _, _, _, _ := newTest(t)
+	r := proxyRequest()
+	r.Mode = ModeProxyOnly
+	r.Config = []byte("secret")
+	r.Listener.Username, r.Listener.Password = "user", "pass"
+	if err := m.Connect(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Disconnect(t.Context())
+	d := m.Status().Desired
+	if d == nil || d.Listener.Username != "" || d.Listener.Password != "" || d.Config != nil {
+		t.Fatal("connection credentials in status")
+	}
+	d.ProfileID = 99
+	if m.Status().Desired.ProfileID != r.ProfileID {
+		t.Fatal("snapshot mutated manager")
 	}
 }
 

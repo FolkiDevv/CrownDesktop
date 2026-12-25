@@ -119,14 +119,24 @@ func New(cfg Config) *Manager {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.status
+	return m.status.snapshot()
+}
+
+func (s Status) snapshot() Status {
+	if s.Desired != nil {
+		r := *s.Desired
+		r.Config, r.TunCIDRs = nil, nil
+		r.Listener.Username, r.Listener.Password = "", ""
+		s.Desired = &r
+	}
+	return s
 }
 
 func (m *Manager) publish(update func(*Status)) {
 	m.mu.Lock()
 	update(&m.status)
 	m.status.Generation = m.gen
-	s := m.status
+	s := m.status.snapshot()
 	m.mu.Unlock()
 	if m.cfg.OnChange != nil {
 		m.cfg.OnChange(s)
@@ -227,7 +237,10 @@ func (m *Manager) Connect(ctx context.Context, r Request) error {
 	}
 
 	// The previous core goes first: its listener holds the port, and a late reply of it must not reach this one.
-	m.stopSession(ctx)
+	if err := m.stopSession(ctx); err != nil {
+		m.publish(func(s *Status) { s.Phase, s.Err = PhaseFailed, err })
+		return err
+	}
 	if err := m.cfg.Probe(r.Listener.Host, r.Listener.Port); err != nil {
 		return m.fail(ctx, generation, err)
 	}
@@ -262,6 +275,9 @@ func (m *Manager) Connect(ctx context.Context, r Request) error {
 	m.session = session
 	m.mu.Unlock()
 
+	if r.KillSwitch && !m.protected() {
+		return m.fail(ctx, generation, ErrKillSwitch)
+	}
 	if r.Mode == ModeSystemProxy && !m.proxyMatches(record, &r) {
 		if err := applyProxy(ctx, m.cfg.Proxy, m.cfg.Journal, record, r.Listener.proxyHost(), r.Listener.Port); err != nil {
 			return m.fail(ctx, generation, err)
@@ -307,7 +323,9 @@ func (m *Manager) prepareGuard(ctx context.Context, generation uint64, r *Reques
 	if !r.KillSwitch {
 		if old != nil {
 			// The kill switch was turned off by the user: the old core is stopped already.
-			old.disarm(timeout)
+			if !old.disarm(timeout) {
+				return fmt.Errorf("%w: the guard did not exit", ErrKillSwitch)
+			}
 			m.setGuard(nil, record)
 		}
 		return nil
@@ -355,12 +373,27 @@ func (m *Manager) watchGuard(g *guardSession) {
 	case <-g.failed:
 	case <-g.exited:
 	}
+	// Disarming an old generation also closes its pipes. Only the guard
+	// still installed after the operation can invalidate the new status.
+	m.op.Lock()
+	defer m.op.Unlock()
 	m.mu.Lock()
 	still := m.guard == g
 	m.mu.Unlock()
 	if still {
-		m.publish(func(s *Status) { s.GuardLost = true })
+		m.publish(func(s *Status) {
+			s.GuardLost, s.GuardArmed = true, false
+			if s.Phase == PhaseBlocked {
+				s.Phase, s.Err = PhaseFailed, ErrKillSwitch
+			}
+		})
 	}
+}
+
+func (m *Manager) protected() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.guard != nil && !m.guard.lost()
 }
 
 func (m *Manager) startCore(ctx context.Context, generation uint64, r *Request) (Session, error) {
@@ -375,6 +408,9 @@ func (m *Manager) startCore(ctx context.Context, generation uint64, r *Request) 
 		}
 		if !m.current(generation) {
 			return nil, ErrSuperseded
+		}
+		if r.KillSwitch && !m.protected() {
+			return nil, ErrKillSwitch
 		}
 		session, err := m.cfg.Core.Start(ctx, generation, r)
 		if err == nil {
@@ -398,15 +434,15 @@ func (m *Manager) fail(ctx context.Context, generation uint64, cause error) erro
 	}
 	rollback, cancel := context.WithTimeout(context.Background(), 3*timeout)
 	defer cancel()
-	m.teardown(rollback, false)
-	m.mu.Lock()
-	armed := m.guard != nil
-	m.mu.Unlock()
+	cleanupErr := m.teardown(rollback, false)
+	if cleanupErr != nil {
+		cause = errors.Join(cause, cleanupErr)
+	}
 	phase := PhaseFailed
 	switch {
 	case errors.Is(cause, ErrNeedsAuth):
 		phase = PhaseAuth
-	case armed:
+	case cleanupErr == nil && m.protected():
 		// The user asked for the kill switch: a failed start keeps blocking until Disconnect.
 		phase = PhaseBlocked
 	}
@@ -421,20 +457,32 @@ func (m *Manager) Disconnect(ctx context.Context) error {
 	defer m.op.Unlock()
 	m.publish(func(s *Status) { s.Desired, s.Phase = nil, PhaseStopping })
 	err := m.teardown(ctx, true)
-	m.publish(func(s *Status) { s.Phase, s.Err, s.GuardLost = PhaseIdle, err, false })
+	m.publish(func(s *Status) {
+		s.Phase, s.Err = PhaseIdle, err
+		if err != nil {
+			s.Phase = PhaseFailed
+		} else {
+			s.GuardLost = false
+		}
+	})
 	return err
 }
 
-func (m *Manager) stopSession(ctx context.Context) {
+func (m *Manager) stopSession(ctx context.Context) error {
 	m.mu.Lock()
 	session := m.session
-	m.session = nil
 	m.mu.Unlock()
 	if session != nil {
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-		_ = session.Stop(stopCtx)
-		cancel()
+		defer cancel()
+		if err := session.Stop(stopCtx); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		m.session = nil
+		m.mu.Unlock()
 	}
+	return nil
 }
 
 // teardown undoes everything. withGuard false keeps a requested kill switch blocking after a failure.
@@ -448,7 +496,10 @@ func (m *Manager) teardown(ctx context.Context, withGuard bool) error {
 			errs = append(errs, err)
 		}
 	}
-	m.stopSession(ctx)
+	if err := m.stopSession(ctx); err != nil {
+		// Still live or unconfirmed. Keep the guard and recovery record.
+		return errors.Join(append(errs, err)...)
+	}
 	if record != nil {
 		record.CoreStarted = false
 	}
@@ -458,8 +509,9 @@ func (m *Manager) teardown(ctx context.Context, withGuard bool) error {
 	if g != nil && withGuard {
 		if !g.disarm(timeout) {
 			errs = append(errs, fmt.Errorf("%w: the guard did not exit", ErrKillSwitch))
+		} else {
+			m.setGuard(nil, record)
 		}
-		m.setGuard(nil, record)
 	}
 	if record != nil {
 		if record.Proxy == nil && !record.GuardArmed && !record.CoreStarted {
@@ -487,7 +539,6 @@ func (m *Manager) watch(generation uint64, session Session) {
 		return
 	}
 	m.session = nil
-	armed := m.guard != nil
 	m.mu.Unlock()
 	if err == nil {
 		err = errors.New("core exited")
@@ -497,7 +548,7 @@ func (m *Manager) watch(generation uint64, session Session) {
 	// The proxy goes back so apps do not point at a closed port; with the kill switch the guard keeps blocking.
 	_ = m.teardown(ctx, false)
 	phase := PhaseFailed
-	if armed {
+	if m.protected() {
 		phase = PhaseBlocked
 	}
 	m.publish(func(s *Status) { s.Phase, s.Err = phase, err })
