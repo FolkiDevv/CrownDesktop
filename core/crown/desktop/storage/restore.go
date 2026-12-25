@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -42,14 +43,15 @@ func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string, su
 		if err := os.WriteFile(bak, a.Files["database"], 0o600); err != nil {
 			return err
 		}
-		if rep, err := ValidateDatabase(bak, Support{}); err != nil || rep.Integrity != "ok" {
-			return fmt.Errorf("The backup's database is damaged: %v", errOr(err, rep))
+		backup, err := ValidateDatabase(bak, Support{})
+		if err != nil || backup.Integrity != "ok" {
+			return fmt.Errorf("The backup's database is damaged: %v", errOr(err, backup))
 		}
-		base, _, err := s.Snapshot(tmp, support)
+		base, current, err := s.Snapshot(tmp, support)
 		if err != nil {
 			return err
 		}
-		if err := restoreSelective(base.Path, bak, parts); err != nil {
+		if err := restoreSelective(base.Path, bak, parts, current, backup); err != nil {
 			return err
 		}
 		if parts.Icons {
@@ -87,7 +89,7 @@ func errOr(err error, rep *DBReport) string {
 	return rep.Integrity
 }
 
-func restoreSelective(mainPath, bakPath string, parts Parts) error {
+func restoreSelective(mainPath, bakPath string, parts Parts, main, bak *DBReport) error {
 	db, err := openSQLite(mainPath)
 	if err != nil {
 		return err
@@ -101,29 +103,23 @@ func restoreSelective(mainPath, bakPath string, parts Parts) error {
 		return err
 	}
 	defer tx.Rollback()
-	tableIn := func(schema, t string) bool {
-		var n int
-		tx.QueryRow("SELECT COUNT(*) FROM "+schema+".sqlite_master WHERE type='table' AND name=?", t).Scan(&n)
-		return n > 0
-	}
-	cols := func(schema, t string) []string {
-		rows, err := tx.Query("SELECT name FROM pragma_table_info(?, ?)", t, schema)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var out []string
-		for rows.Next() {
-			var c string
-			rows.Scan(&c)
-			out = append(out, c)
-		}
-		return out
-	}
+	// Both reports describe the private copies opened above. A selected part may
+	// lack a table in an older archive or on this host.
+	canCopy := func(t string) bool { return main.Tables[t] != nil && bak.Tables[t] != nil }
 	keep := append([]string{}, DeviceSettingKeys...)
-	replaced := func(on bool, t string) bool { return on && tableIn("main", t) && tableIn("bak", t) }
-	profilesReplaced, groupsReplaced := replaced(parts.Profiles, "profiles"), replaced(parts.Profiles, "groups")
-	routesReplaced := replaced(parts.Routes, "route_profiles")
+	profilesReplaced := parts.Profiles && canCopy("profiles")
+	groupsReplaced := parts.Profiles && canCopy("groups")
+	routesReplaced := parts.Routes && canCopy("route_profiles")
+	settingsReplaced := parts.Settings && canCopy("settings")
+	otpReplaced := parts.OTP && canCopy("otp_profiles")
+	// Clearing a local resume target must not mask a missing active dependency.
+	if profilesReplaced && !settingsReplaced && main.ActiveProfile >= 0 {
+		for _, f := range main.Findings {
+			if f.Code == "active_missing" {
+				return fmt.Errorf("%w: %s", ErrBlocked, f.Detail)
+			}
+		}
+	}
 	if !profilesReplaced {
 		keep = append(keep, "remember_id")
 	}
@@ -134,21 +130,21 @@ func restoreSelective(mainPath, bakPath string, parts Parts) error {
 		keep = append(keep, "current_route_id")
 	}
 	copyTable := func(t string, keepKeys []string) error {
-		if !tableIn("main", t) || !tableIn("bak", t) {
+		if !canCopy(t) {
 			return nil
 		}
-		bakCols := map[string]bool{}
-		for _, c := range cols("bak", t) {
-			bakCols[c] = true
-		}
-		var list []string
-		for _, c := range cols("main", t) {
-			if bakCols[c] {
-				list = append(list, quoteIdent(c))
+		var list, conditions []string
+		for _, c := range bak.Tables[t] {
+			col := quoteIdent(c)
+			if main.has(t, c) {
+				list = append(list, col)
+			} else if t == "route_rules" {
+				// Dropping just the condition could turn a narrow rule into a catch-all.
+				conditions = append(conditions, "("+col+" IS NULL OR "+col+" IN ('', '[]', 0, '0'))")
 			}
 		}
 		if len(list) == 0 {
-			return nil
+			return fmt.Errorf("%w: no compatible columns", ErrBlocked)
 		}
 		where, args := "", []any{}
 		if len(keepKeys) > 0 {
@@ -161,7 +157,22 @@ func restoreSelective(mainPath, bakPath string, parts Parts) error {
 			return err
 		}
 		cl := strings.Join(list, ",")
-		_, err := tx.Exec("INSERT INTO main."+quoteIdent(t)+" ("+cl+") SELECT "+cl+" FROM bak."+quoteIdent(t)+where, args...)
+		if len(conditions) > 0 {
+			filter := strings.Join(conditions, " AND ")
+			var skipped bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM bak.route_rules WHERE NOT (" + filter + "))").Scan(&skipped); err != nil {
+				return err
+			}
+			if skipped {
+				where = " WHERE " + filter
+				for i, col := range list {
+					if col == `"rule_order"` {
+						list[i] = "ROW_NUMBER() OVER (PARTITION BY route_profile_id ORDER BY rule_order) - 1"
+					}
+				}
+			}
+		}
+		_, err := tx.Exec("INSERT INTO main."+quoteIdent(t)+" ("+cl+") SELECT "+strings.Join(list, ",")+" FROM bak."+quoteIdent(t)+where, args...)
 		return err
 	}
 	for name, tables := range partTables {
@@ -178,33 +189,96 @@ func restoreSelective(mainPath, bakPath string, parts Parts) error {
 			}
 		}
 	}
-	// Group route overrides point into the routes part: restored apart, they would name unrelated rows.
-	if groupsReplaced != routesReplaced {
-		tx.Exec("UPDATE main.groups SET route_id = -1")
-		tx.Exec("UPDATE main.route_profiles SET source_gid = -1")
-	}
-	// An active id that no longer resolves falls back as Qt's restore does.
-	fix := func(key, table, fallback string) {
-		var v sql.NullString
-		tx.QueryRow("SELECT value FROM main.settings WHERE key=?", key).Scan(&v)
-		var n int
-		tx.QueryRow("SELECT COUNT(*) FROM main."+table+" WHERE id = CAST(? AS INTEGER)", v.String).Scan(&n)
-		if n == 0 && v.Valid {
-			tx.Exec("INSERT OR REPLACE INTO main.settings (key,value) VALUES (?, COALESCE(("+fallback+"),'-1'))", key)
+	if parts.Settings && bak.Tables["markers"] == nil && main.Tables["markers"] != nil {
+		if _, err := tx.Exec("DELETE FROM main.markers"); err != nil {
+			return err
 		}
 	}
-	if tableIn("main", "settings") {
-		fix("remember_id", "profiles", "SELECT '-1'")
-		fix("current_group", "groups", "SELECT CAST(MIN(id) AS TEXT) FROM main.groups")
-		fix("current_route_id", "route_profiles", "SELECT CAST(MIN(id) AS TEXT) FROM main.route_profiles")
+	if profilesReplaced != otpReplaced && main.has("profiles", "outbound_json") {
+		if err := checkPartialOTP(tx); err != nil {
+			return err
+		}
+	}
+	// Group route overrides point into the routes part: restored apart, they would name unrelated rows.
+	if groupsReplaced != routesReplaced {
+		for _, ref := range [][2]string{{"groups", "route_id"}, {"route_profiles", "source_gid"}} {
+			if main.has(ref[0], ref[1]) {
+				if _, err := tx.Exec("UPDATE main." + ref[0] + " SET " + ref[1] + " = -1"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if main.Tables["settings"] != nil {
+		if err := restoreSelections(tx, main, profilesReplaced && !settingsReplaced,
+			groupsReplaced && !settingsReplaced, routesReplaced && !settingsReplaced); err != nil {
+			return err
+		}
 	}
 	for _, c := range entityCounters {
-		if tableIn("main", "entity_ids") && tableIn("main", c[1]) {
+		if main.has("entity_ids", c[0]) && main.has(c[1], "id") {
 			q := "UPDATE main.entity_ids SET " + c[0] + " = MAX(" + c[0] + ", (SELECT COALESCE(MAX(id),0) FROM main." + c[1] + "))"
-			if _, err := tx.Exec(q); err != nil && !strings.Contains(err.Error(), "no such column") {
+			if _, err := tx.Exec(q); err != nil {
 				return err
 			}
 		}
 	}
 	return tx.Commit()
+}
+
+// An ID kept on this device is stale when its table was replaced, even if the
+// same number exists in the backup. Qt leaves a missing resume target unset.
+func restoreSelections(tx *sql.Tx, main *DBReport, profileStale, groupStale, routeStale bool) error {
+	if main.has("profiles", "id") {
+		const noProfileID = -1919 // Configs::NoProfileId
+		if _, err := tx.Exec(`UPDATE main.settings SET value=? WHERE key='remember_id'
+			AND CAST(value AS INTEGER) >= 0 AND (? OR NOT EXISTS
+				(SELECT 1 FROM main.profiles WHERE id=settings.value))`, noProfileID, profileStale); err != nil {
+			return err
+		}
+	}
+	// Missing group and route rows also need a default, but only when one exists.
+	fix := func(key, table string, stale bool, first string) error {
+		if !main.has(table, "id") {
+			return nil
+		}
+		_, err := tx.Exec(`INSERT OR REPLACE INTO main.settings(key,value)
+			SELECT ?, id FROM (`+first+`) WHERE id IS NOT NULL AND (? OR NOT EXISTS
+				(SELECT 1 FROM main.settings s JOIN main.`+table+` t ON t.id=s.value WHERE s.key=?))`, key, stale, key)
+		return err
+	}
+	firstGroup := "SELECT MIN(id) AS id FROM main.groups"
+	if main.has("groups_order", "display_order") {
+		firstGroup = `SELECT COALESCE((SELECT g.id FROM main.groups_order o JOIN main.groups g
+			ON g.id=o.group_id ORDER BY o.display_order LIMIT 1), MIN(id)) AS id FROM main.groups`
+	}
+	if err := fix("current_group", "groups", groupStale, firstGroup); err != nil {
+		return err
+	}
+	return fix("current_route_id", "route_profiles", routeStale, "SELECT MIN(id) AS id FROM main.route_profiles")
+}
+
+// When just one side was copied, neither an imported profile nor a local
+// profile may adopt the other database's OTP entry. Refuse the whole change
+// instead of rewriting credentials or leaving a link for a future ID to fill.
+func checkPartialOTP(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT outbound_json FROM main.profiles WHERE type IN ('openvpn','openvpn-client','openconnect')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var profile struct {
+			ID int32 `json:"otp_profile_id"`
+		}
+		profile.ID = -1
+		if json.Unmarshal(raw, &profile) != nil || profile.ID >= 0 {
+			return fmt.Errorf("%w: restore linked profiles and OTP entries together", ErrBlocked)
+		}
+	}
+	return rows.Err()
 }
