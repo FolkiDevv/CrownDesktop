@@ -1,7 +1,10 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +12,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -18,16 +23,18 @@ import (
 )
 
 // StandServer is the selected synthetic record. No command from the renderer
-// can set its fields directly, and only the two display names go back.
+// can set its fields directly, and only display names and opaque ids go back.
 type StandServer subscription.Server
 
 type StandServices struct {
 	Preview func(string) (string, error)
-	Fetch   func(context.Context, string) (StandServer, error)
+	Fetch   func(context.Context, string) (subscription.StandList, error)
 	Config  func(StandServer, uint16) ([]byte, error)
 }
 
-type snapshot struct {
+// snapshotV1 is exactly State of protocol version 1: a UI that says hello 1
+// receives these fields and no others.
+type snapshotV1 struct {
 	Version  int    `json:"version"`
 	Revision uint64 `json:"revision"`
 	Visible  bool   `json:"visible"`
@@ -42,15 +49,69 @@ type snapshot struct {
 	Port     uint16 `json:"port"`
 }
 
+// snapshot is State of protocol version 2 (desktop/ui/schema).
+type snapshot struct {
+	snapshotV1
+	Listen  string       `json:"listen"`
+	Scope   string       `json:"scope"`
+	Servers []serverView `json:"servers"`
+}
+
+type serverView struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Availability string `json:"availability"`
+	Selected     bool   `json:"selected"`
+	Selectable   bool   `json:"selectable"`
+}
+
 type command struct {
 	ID      uint64 `json:"id"`
 	Action  string `json:"action"`
 	Version int    `json:"version,omitempty"`
 	URL     string `json:"url,omitempty"`
+	Server  string `json:"server,omitempty"`
+}
+
+// The protocol versions, values and actions Go speaks. A test compares them
+// with desktop/ui/schema/ui-protocol.schema.json.
+const protocolVersion = 2
+
+var (
+	compatibleVersions = []int{1}
+	protocolActions    = []string{"hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select"}
+	protocolPhases     = []string{"empty", "ready", "importing", "connecting", "connected", "stopping", "failed"}
+	availabilities     = []string{available, "unsupported", "unreachable", "restricted", "invalid"}
+	scopes             = []string{scopeProxy}
+)
+
+const (
+	available  = "available"
+	scopeProxy = "proxy"
+	listenAddr = "127.0.0.1"
+	// The list goes to the UI in one line of at most jsonLimit bytes.
+	maxServers  = 48
+	maxNameSize = 96
+)
+
+// standEntry is one line of the stored subscription. Server is kept only for
+// an available line; an unusable one keeps its name and the reason.
+type standEntry struct {
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Availability string       `json:"availability"`
+	Server       *StandServer `json:"server,omitempty"`
+}
+
+type standRecord struct {
+	Version  int          `json:"version"`
+	Group    string       `json:"group"`
+	Selected string       `json:"selected"`
+	Servers  []standEntry `json:"servers"`
 }
 
 type result struct {
-	server StandServer
+	record standRecord
 	err    error
 }
 
@@ -58,6 +119,7 @@ type simple struct {
 	state    snapshot
 	bin, dir string
 	pending  string
+	record   standRecord
 	selected StandServer
 	services StandServices
 	tunnel   func(context.Context, string, string, []byte, chan<- sample) error
@@ -69,32 +131,129 @@ type simple struct {
 	updates  <-chan sample
 }
 
-const profileFile = "selected.json"
+const (
+	listFile = "servers.json"
+	// legacyFile is the single selection of the first stand build (#300).
+	legacyFile = "selected.json"
+	fileLimit  = 1 << 18
+)
 
 func newSimple(bin, dir string, services StandServices) (*simple, error) {
 	s := &simple{
-		state: snapshot{Version: 1, Phase: "empty", Visible: true, Port: standPort},
-		bin:   bin, dir: dir, services: services, tunnel: runTunnel,
+		state: snapshot{
+			snapshotV1: snapshotV1{Version: protocolVersion, Phase: "empty", Visible: true, Port: standPort},
+			Listen:     listenAddr, Scope: scopeProxy, Servers: []serverView{},
+		},
+		bin: bin, dir: dir, services: services, tunnel: runTunnel,
 	}
-	path := filepath.Join(dir, profileFile)
-	st, err := os.Lstat(path)
+	b, err := readPrivate(filepath.Join(dir, listFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+		return s, s.loadLegacy()
 	}
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 16384 {
-		return nil, errors.New("invalid stand selection file")
+	if err != nil {
+		return nil, err
 	}
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &s.selected) != nil || !s.selected.valid() {
-		return nil, errors.New("invalid stand selection")
+	var r standRecord
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&r) != nil || !r.valid() {
+		return nil, errors.New("invalid stand server list")
 	}
+	s.apply(r)
 	s.idle()
 	return s, nil
 }
 
+func readPrivate(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > fileLimit {
+		return nil, errors.New("invalid stand file")
+	}
+	return os.ReadFile(path)
+}
+
+func (s *simple) loadLegacy() error {
+	b, err := readPrivate(filepath.Join(s.dir, legacyFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var p StandServer
+	if err != nil || json.Unmarshal(b, &p) != nil || !p.valid() {
+		return errors.New("invalid stand selection")
+	}
+	id := serverID(p.Name, 0)
+	s.apply(standRecord{Version: 1, Group: p.Group, Selected: id,
+		Servers: []standEntry{{ID: id, Name: p.Name, Availability: available, Server: &p}}})
+	s.idle()
+	return nil
+}
+
+func (s *simple) apply(r standRecord) {
+	s.record = r
+	s.selected = StandServer{}
+	for _, e := range r.Servers {
+		if e.ID == r.Selected {
+			s.selected = *e.Server
+		}
+	}
+}
+
+// serverID is stable while a subscription keeps a name: a refresh that moves
+// a server to another port keeps it chosen. It says nothing the name does not.
+func serverID(name string, occurrence int) string {
+	sum := sha256.Sum256([]byte(name + "\x00" + strconv.Itoa(occurrence)))
+	return hex.EncodeToString(sum[:8])
+}
+
+func displayText(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+// displayName drops control characters and cuts a name on a rune boundary.
+func displayName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	s = strings.TrimSpace(s)
+	for len(s) > maxNameSize {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
+}
+
+func (r standRecord) valid() bool {
+	if r.Version != 1 || len(r.Servers) == 0 || len(r.Servers) > maxServers || !displayText(r.Group) {
+		return false
+	}
+	seen := map[string]bool{}
+	selected := false
+	for _, e := range r.Servers {
+		if len(e.ID) != 16 || seen[e.ID] || len(e.Name) > maxNameSize || !displayText(e.Name) ||
+			!slices.Contains(availabilities, e.Availability) {
+			return false
+		}
+		seen[e.ID] = true
+		if (e.Availability == available) != (e.Server != nil) {
+			return false
+		}
+		if e.Server != nil && (!e.Server.valid() || e.Server.Name != e.Name || e.Server.Group != r.Group) {
+			return false
+		}
+		selected = selected || (e.ID == r.Selected && e.Server != nil)
+	}
+	return selected
+}
+
 func (p StandServer) valid() bool {
 	display := func(s string) bool {
-		return len(s) > 0 && len(s) <= 512 && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+		return len(s) > 0 && len(s) <= 512 && displayText(s)
 	}
 	ip, err := netip.ParseAddr(p.Host)
 	return err == nil && ip.Is4() && p.Method == "aes-128-gcm" && p.Port >= 18400 && p.Port < 18432 &&
@@ -121,18 +280,80 @@ func (p StandServer) local() bool {
 	return false
 }
 
-// Save one complete encrypted-transport profile with owner-only permissions.
-// The stand's randomly generated credentials are never written to Qt files.
-func (s *simple) save(p StandServer) error {
-	if !p.valid() || !p.local() {
-		return errors.New("invalid stand profile")
+// classify turns a fetched subscription into the stored list. Only a server
+// of the local stand (this machine, the stand's ports and cipher) is
+// available; every other line stays visible with its reason. The previous
+// choice survives while its name is in the list and still available.
+func classify(list subscription.StandList, previous string) (standRecord, error) {
+	r := standRecord{Version: 1, Group: displayName(list.Group)}
+	seen := map[string]int{}
+	for _, e := range list.Entries {
+		if len(r.Servers) == maxServers {
+			break
+		}
+		name := e.Name
+		if e.Server != nil && e.Server.Name != "" {
+			name = e.Server.Name
+		}
+		name = displayName(name)
+		entry := standEntry{ID: serverID(name, seen[name]), Name: name}
+		seen[name]++
+		switch {
+		case e.Usable():
+			p := StandServer(*e.Server)
+			p.Name, p.Group = name, r.Group
+			if p.valid() && p.local() {
+				entry.Availability, entry.Server = available, &p
+			} else {
+				entry.Availability = "restricted"
+			}
+		case e.Reason == subscription.ReasonPlaceholder || e.Reason == subscription.ReasonUnroutable:
+			entry.Availability = "unreachable"
+		case e.Reason == subscription.ReasonMalformed || e.Reason == subscription.ReasonBadLink:
+			entry.Availability = "invalid"
+		default:
+			entry.Availability = "unsupported"
+		}
+		r.Servers = append(r.Servers, entry)
 	}
-	f, err := os.CreateTemp(s.dir, ".selection-")
+	first := ""
+	for _, e := range r.Servers {
+		if e.Server == nil {
+			continue
+		}
+		if first == "" {
+			first = e.ID
+		}
+		if e.ID == previous {
+			r.Selected = previous
+		}
+	}
+	if r.Selected == "" {
+		r.Selected = first
+	}
+	if !r.valid() {
+		return standRecord{}, errors.New("no stand server")
+	}
+	return r, nil
+}
+
+// save writes the list with owner-only permissions. The stand's randomly
+// generated credentials are never written to Qt files.
+func (s *simple) save(r standRecord) error {
+	if !r.valid() {
+		return errors.New("invalid stand list")
+	}
+	for _, e := range r.Servers {
+		if e.ID == r.Selected && !e.Server.local() {
+			return errors.New("invalid stand profile")
+		}
+	}
+	f, err := os.CreateTemp(s.dir, ".servers-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(p)
+	err = json.NewEncoder(f).Encode(r)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -143,10 +364,94 @@ func (s *simple) save(p StandServer) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(f.Name(), filepath.Join(s.dir, profileFile)); err != nil {
+	if err = os.Rename(f.Name(), filepath.Join(s.dir, listFile)); err != nil {
 		return err
 	}
-	s.selected = p
+	s.apply(r)
+	return nil
+}
+
+// busy is any operation or confirmation in progress: the choice is locked.
+func (s *simple) busy() bool { return s.cancel != nil || s.pending != "" }
+
+func (s *simple) views() []serverView {
+	out := make([]serverView, 0, len(s.record.Servers))
+	for _, e := range s.record.Servers {
+		out = append(out, serverView{ID: e.ID, Name: e.Name, Availability: e.Availability,
+			Selected:   e.ID == s.record.Selected,
+			Selectable: e.Server != nil && !s.busy() && e.ID != s.record.Selected})
+	}
+	return out
+}
+
+func (s *simple) choose(id string) {
+	if s.busy() || id == s.record.Selected {
+		return
+	}
+	r := s.record
+	r.Servers = slices.Clone(r.Servers)
+	for _, e := range r.Servers {
+		if e.ID == id && e.Server != nil {
+			r.Selected = id
+			if err := s.save(r); err != nil {
+				s.fail("Не удалось сохранить выбор сервера. Прежний выбор сохранён.")
+				return
+			}
+			s.idle()
+			return
+		}
+	}
+}
+
+// checkStandConfig refuses any plan but the stand's: one mixed listener on
+// 127.0.0.1:standPort, the chosen server as the only outbound and the final,
+// no rules and no other section that could send traffic around it.
+func checkStandConfig(config []byte, p StandServer) error {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(config, &top) != nil {
+		return errors.New("invalid plan")
+	}
+	for k := range top {
+		switch k {
+		case "log", "dns", "inbounds", "outbounds", "route", "experimental":
+		default:
+			return errors.New("unexpected plan section")
+		}
+	}
+	var c struct {
+		Inbounds []struct {
+			Type       string `json:"type"`
+			Listen     string `json:"listen"`
+			ListenPort uint16 `json:"listen_port"`
+		} `json:"inbounds"`
+		Outbounds []struct {
+			Type       string `json:"type"`
+			Tag        string `json:"tag"`
+			Server     string `json:"server"`
+			ServerPort uint16 `json:"server_port"`
+			Detour     string `json:"detour"`
+		} `json:"outbounds"`
+		Route map[string]json.RawMessage `json:"route"`
+	}
+	if json.Unmarshal(config, &c) != nil || len(c.Inbounds) != 1 || len(c.Outbounds) != 1 {
+		return errors.New("plan is not proxy-only")
+	}
+	in, out := c.Inbounds[0], c.Outbounds[0]
+	if in.Type != "mixed" || in.Listen != listenAddr || in.ListenPort != standPort {
+		return errors.New("plan listens outside the stand port")
+	}
+	if out.Type != "shadowsocks" || out.Server != p.Host || out.ServerPort != p.Port || out.Detour != "" || out.Tag == "" {
+		return errors.New("plan leaves through another server")
+	}
+	var final string
+	if json.Unmarshal(c.Route["final"], &final) != nil || final != out.Tag {
+		return errors.New("plan has a direct fallback")
+	}
+	for k := range c.Route {
+		if k != "final" && k != "default_domain_resolver" {
+			return errors.New("plan has route rules")
+		}
+	}
 	return nil
 }
 
@@ -217,12 +522,17 @@ func (s *simple) handle(cmd command) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*timeout)
 		done := make(chan result, 1)
 		s.cancel, s.finished = cancel, done
+		previous := s.record.Selected
 		go func() {
-			p, err := s.services.Fetch(ctx, raw)
+			list, err := s.services.Fetch(ctx, raw)
+			var r standRecord
+			if err == nil {
+				r, err = classify(list, previous)
+			}
 			if err == nil {
 				err = ctx.Err()
 			}
-			done <- result{p, err}
+			done <- result{r, err}
 		}()
 	case "cancel", "disconnect":
 		if s.pending != "" {
@@ -232,8 +542,10 @@ func (s *simple) handle(cmd command) {
 			s.state.Phase = "stopping"
 			s.cancel()
 		}
+	case "select":
+		s.choose(cmd.Server)
 	case "connect":
-		if s.cancel != nil || s.pending != "" || s.selected.Port == 0 {
+		if s.busy() || s.selected.Port == 0 {
 			return
 		}
 		if !s.selected.local() {
@@ -248,6 +560,9 @@ func (s *simple) handle(cmd command) {
 		p := s.selected
 		go func() {
 			config, err := s.services.Config(p, standPort)
+			if err == nil {
+				err = checkStandConfig(config, p)
+			}
 			if err == nil {
 				err = s.tunnel(ctx, s.bin, s.dir, config, updates)
 			}
@@ -273,7 +588,7 @@ func (s *simple) finish(r result) {
 	case "stopping":
 		return
 	case "importing":
-		if r.err != nil || s.save(r.server) != nil {
+		if r.err != nil || s.save(r.record) != nil {
 			s.fail("Не удалось загрузить тестовую подписку. Предыдущий выбор сохранён.")
 			return
 		}
@@ -297,7 +612,9 @@ func (s *simple) shutdown() {
 
 const jsonLimit = 16384
 
-func parseCommand(line string, last uint64) (command, error) {
+// parseCommand checks one line of a UI that negotiated version proto; the
+// first line (last == 0) is hello and picks the version.
+func parseCommand(line string, last uint64, proto int) (command, error) {
 	var cmd command
 	d := json.NewDecoder(strings.NewReader(line))
 	d.DisallowUnknownFields()
@@ -305,17 +622,23 @@ func parseCommand(line string, last uint64) (command, error) {
 		return command{}, errors.New("invalid UI command")
 	}
 	if last == 0 {
-		if cmd.Action != "hello" || cmd.Version != 1 || cmd.URL != "" {
+		if cmd.Action != "hello" || cmd.URL != "" || cmd.Server != "" ||
+			(cmd.Version != protocolVersion && !slices.Contains(compatibleVersions, cmd.Version)) {
 			return command{}, errors.New("incompatible UI")
 		}
-	} else if cmd.Version != 0 || (cmd.Action != "import" && cmd.URL != "") {
+		return cmd, nil
+	}
+	if cmd.Version != 0 || (cmd.Action != "import" && cmd.URL != "") || (cmd.Action != "select" && cmd.Server != "") {
 		return command{}, errors.New("invalid command fields")
-	} else {
-		switch cmd.Action {
-		case "quit", "show", "hide", "import", "confirm", "cancel", "connect", "disconnect":
-		default:
-			return command{}, errors.New("unsupported UI command")
+	}
+	switch cmd.Action {
+	case "quit", "show", "hide", "import", "confirm", "cancel", "connect", "disconnect":
+	case "select":
+		if proto < 2 || len(cmd.Server) != 16 {
+			return command{}, errors.New("invalid selection")
 		}
+	default:
+		return command{}, errors.New("unsupported UI command")
 	}
 	return cmd, nil
 }

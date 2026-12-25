@@ -2,21 +2,45 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/FolkiDevv/CrownDesktop/desktop/ui/schema/ui-protocol.schema.json",
   "title": "Crown UI protocol",
-  "description": "Канал Go ↔ CrownUI. UTF-8 без BOM, один объект JSON в строке, строка заканчивается LF. Не больше x-crown.maxLineBytes байт на строку вместе с LF. CrownUI первым посылает Command с action hello и полем version. Далее CrownUI посылает Command с возрастающим id, Go посылает полный State после каждого события. Подтверждений и эха нет. CrownUI завершается при EOF и при несовпадении протокола и пропускает State с revision не больше уже принятого.",
+  "description": "Канал Go ↔ CrownUI. UTF-8 без BOM, один объект JSON в строке, строка заканчивается LF. Не больше x-crown.maxLineBytes байт на строку вместе с LF. CrownUI первым посылает Command с action hello и полем version. Далее CrownUI посылает Command с возрастающим id, Go посылает полный State после каждого события. Подтверждений и эха нет. CrownUI завершается при EOF и при несовпадении протокола и пропускает State с revision не больше уже принятого. Go принимает и версии из x-crown.compatible: для них State содержит только поля той версии (examples/v1).",
   "x-crown": {
-    "version": 1,
+    "version": 2,
+    "compatible": [1],
     "maxLineBytes": 16384
   },
   "$defs": {
     "Action": {
-      "description": "Команда CrownUI. hello только первой строкой. import требует url. Остальные без полей.",
+      "description": "Команда CrownUI. hello только первой строкой. import требует url, select требует server. Остальные без полей. select появилась в версии 2.",
       "type": "string",
-      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit"]
+      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select"]
     },
     "Phase": {
       "description": "Фаза, которую определяет Go. CrownUI не угадывает её по нажатию.",
       "type": "string",
       "enum": ["empty", "ready", "importing", "connecting", "connected", "stopping", "failed"]
+    },
+    "Availability": {
+      "description": "Можно ли подключиться через сервер. available: да. unsupported: протокол, шифр или формат Crown не поддерживает. unreachable: адрес никуда не ведёт (заглушка панели, сеть документации). restricted: сервер не из локального тестового стенда, а в этой сборке разрешён только он. invalid: строка подписки не разобрана.",
+      "type": "string",
+      "enum": ["available", "unsupported", "unreachable", "restricted", "invalid"]
+    },
+    "Scope": {
+      "description": "Что идёт через Crown. proxy: только приложения, настроенные на локальный прокси listen:port. Системный прокси и TUN не меняются, прямого выхода в обход сервера нет.",
+      "type": "string",
+      "enum": ["proxy"]
+    },
+    "Server": {
+      "description": "Строка списка серверов. Адрес, порт, шифр и пароль в UI не передаются.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "availability", "selected", "selectable"],
+      "properties": {
+        "id": { "type": "string", "description": "Непрозрачный идентификатор от Go, устойчивый при обновлении подписки, пока имя не меняется." },
+        "name": { "type": "string", "description": "Имя сервера из подписки." },
+        "availability": { "$ref": "#/$defs/Availability" },
+        "selected": { "type": "boolean", "description": "Сервер выбран." },
+        "selectable": { "type": "boolean", "description": "Go сейчас примет select с этим id." }
+      }
     },
     "Command": {
       "type": "object",
@@ -26,6 +50,7 @@
         "id": { "type": "integer", "minimum": 1, "description": "Возрастает с каждой строкой, hello имеет id 1." },
         "action": { "$ref": "#/$defs/Action" },
         "url": { "type": "string", "description": "Только для import: ссылка в том виде, как её ввёл пользователь." },
+        "server": { "type": "string", "description": "Только для select: id строки из State.servers." },
         "version": { "type": "integer", "minimum": 1, "description": "Только для hello: версия протокола." }
       },
       "allOf": [
@@ -33,6 +58,11 @@
           "if": { "properties": { "action": { "const": "import" } } },
           "then": { "required": ["url"] },
           "else": { "not": { "required": ["url"] } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "select" } } },
+          "then": { "required": ["server"] },
+          "else": { "not": { "required": ["server"] } }
         },
         {
           "if": { "properties": { "action": { "const": "hello" } } },
@@ -45,7 +75,7 @@
       "description": "Полный снимок от Go после каждого события.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "revision", "visible", "phase", "server", "group", "pending", "error", "seconds", "rx", "tx", "port"],
+      "required": ["version", "revision", "visible", "phase", "server", "group", "pending", "error", "seconds", "rx", "tx", "port", "listen", "scope", "servers"],
       "properties": {
         "version": { "type": "integer", "minimum": 1, "description": "Версия протокола. Иная завершает CrownUI." },
         "revision": { "type": "integer", "minimum": 1, "description": "Растёт с каждым снимком. Меньшая или равная принятой пропускается." },
@@ -58,7 +88,10 @@
         "seconds": { "type": "integer", "minimum": 0, "description": "Время подключения в секундах по часам Go." },
         "rx": { "type": "integer", "minimum": 0, "description": "Входящая скорость, байт в секунду." },
         "tx": { "type": "integer", "minimum": 0, "description": "Исходящая скорость, байт в секунду." },
-        "port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Порт локального прокси, 0 если нет." }
+        "port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Порт локального прокси, 0 если нет." },
+        "listen": { "type": "string", "description": "Адрес локального прокси, на котором слушает ядро. С версии 2." },
+        "scope": { "$ref": "#/$defs/Scope" },
+        "servers": { "type": "array", "items": { "$ref": "#/$defs/Server" }, "description": "Серверы подписки в порядке Go. С версии 2." }
       }
     }
   }

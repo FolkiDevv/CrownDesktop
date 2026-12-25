@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 
@@ -29,10 +28,7 @@ func main() {
 	}
 	services := desktop.StandServices{
 		Preview: subscription.Preview,
-		Fetch: func(ctx context.Context, raw string) (desktop.StandServer, error) {
-			p, err := subscription.FetchTest(ctx, raw)
-			return desktop.StandServer(p), err
-		},
+		Fetch:   subscription.FetchStandList,
 		Config: func(p desktop.StandServer, port uint16) ([]byte, error) {
 			return launchplan.Plan(launchplan.ShadowsocksServer{
 				Host: p.Host, Port: p.Port, Method: p.Method, Password: p.Password,

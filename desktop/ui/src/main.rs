@@ -9,8 +9,9 @@ mod view;
 
 use link::{End, Link, Request};
 use protocol::{Action, State};
-use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer, SharedString};
+use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use tray_host::HostEvent;
 use ui::{CrownTray, CrownWindow};
@@ -33,6 +34,8 @@ struct App {
     link: Link,
     lang: Lang,
     state: Option<State>,
+    servers: Rc<VecModel<ui::ServerRow>>,
+    facts: Rc<VecModel<ui::Fact>>,
     tray_ok: bool,
     shown: bool,
     ended: bool,
@@ -89,6 +92,7 @@ impl App {
             "cta" => match self.screen().cta {
                 Cta::Send(action) => self.link.send(Request::Action(action)),
                 Cta::OpenImport => {
+                    self.window.set_page(0);
                     self.window.set_adding(true);
                     self.command("show");
                 }
@@ -102,6 +106,17 @@ impl App {
                 }
                 Some(action) => self.link.send(Request::Action(action)),
             },
+        }
+    }
+
+    /// Выбор сервера уходит в Go. Доступность проверяет Go, здесь только id из снимка.
+    fn select(&mut self, id: &str) {
+        let known = self
+            .state
+            .as_ref()
+            .is_some_and(|s| s.servers.iter().any(|v| v.id == id && v.selectable));
+        if known && !self.ended {
+            self.link.send(Request::Select(id.to_owned()));
         }
     }
 
@@ -151,6 +166,57 @@ impl App {
             language: l.language.into(),
             quit: l.quit.into(),
             no_tray: l.no_tray.into(),
+            nav: l.nav.into(),
+            home: l.home.into(),
+            servers: l.servers.into(),
+            settings: l.settings.into(),
+            choose: l.choose.into(),
+            language_title: l.language_title.into(),
+            connection: l.connection.into(),
+            method: l.method.into(),
+            address: l.address.into(),
+            permissions: l.permissions.into(),
+            about: l.about.into(),
+            current: l.current.into(),
+        });
+        let live = self.state.as_ref().filter(|_| !self.ended);
+        let list = view::servers(live, self.lang);
+        sync(
+            &self.servers,
+            list.rows
+                .into_iter()
+                .map(|r| ui::ServerRow {
+                    id: r.id.into(),
+                    name: r.name.into(),
+                    note: r.note.into(),
+                    selected: r.selected,
+                    selectable: r.selectable && !self.ended,
+                })
+                .collect(),
+        );
+        self.window.set_servers_hint(list.hint.into());
+        self.window.set_servers_summary(list.summary.into());
+        let settings = view::settings(live, self.lang, self.tray_ok, &v.heading);
+        self.window.set_settings(ui::Settings {
+            method: settings.method.into(),
+            address: settings.address.into(),
+            scope: settings.scope.into(),
+            permissions: settings.permissions.into(),
+        });
+        sync(
+            &self.facts,
+            settings
+                .facts
+                .into_iter()
+                .map(|(label, value)| ui::Fact {
+                    label: label.into(),
+                    value: value.into(),
+                })
+                .collect(),
+        );
+        self.window.set_language_index(match self.lang {
+            Lang::Ru => 0,
+            Lang::En => 1,
         });
         self.window.set_s(ui::Screen {
             heading: v.heading.as_str().into(),
@@ -229,6 +295,19 @@ impl App {
     }
 }
 
+/// Меняет только изменившиеся строки: список не теряет прокрутку и фокус при каждом снимке.
+fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() != rows.len() {
+        model.set_vec(rows);
+        return;
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+}
+
 /// Значок Трея из маски макета. Заменить файлом из res/crown при упаковке.
 fn icon() -> slint::Image {
     let pixels: Vec<u8> = (0i32..32 * 32)
@@ -275,6 +354,17 @@ fn run(lang: Lang) -> Result<(), slint::PlatformError> {
     window.on_command(|name| with_app(|app| app.command(&name)));
     tray.on_command(|name| with_app(|app| app.command(&name)));
     window.on_submit(|url| with_app(|app| app.submit(&url)));
+    window.on_select_server(|id| with_app(|app| app.select(&id)));
+    window.on_set_language(|index| {
+        with_app(|app| {
+            app.lang = if index == 1 { Lang::En } else { Lang::Ru };
+            app.render();
+        })
+    });
+    let servers = Rc::new(VecModel::<ui::ServerRow>::default());
+    let facts = Rc::new(VecModel::<ui::Fact>::default());
+    window.set_servers(servers.clone().into());
+    window.set_facts(facts.clone().into());
     window.on_toggle_language(|| {
         with_app(|app| {
             app.lang = app.lang.toggled();
@@ -299,6 +389,8 @@ fn run(lang: Lang) -> Result<(), slint::PlatformError> {
             link,
             lang,
             state: None,
+            servers,
+            facts,
             tray_ok,
             shown: false,
             ended: false,

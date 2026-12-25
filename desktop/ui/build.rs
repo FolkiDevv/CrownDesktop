@@ -104,6 +104,7 @@ fn field_type(prop: &Value) -> String {
     match prop["type"].as_str().expect("property type") {
         "string" => "String".into(),
         "boolean" => "bool".into(),
+        "array" => format!("Vec<{}>", field_type(&prop["items"])),
         "integer" => match prop.get("maximum").and_then(Value::as_u64) {
             Some(max) if max <= u64::from(u16::MAX) => "u16".into(),
             _ => "u64".into(),

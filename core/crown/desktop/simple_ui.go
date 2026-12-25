@@ -20,9 +20,29 @@ func readJSON(r *bufio.Reader) (string, error) {
 	return string(b[:len(b)-1]), nil
 }
 
-func (s *simple) send(u *ui) bool {
+// frame is the state in the shape of the negotiated version. A list that
+// would not fit one line loses its last rows, never the line itself.
+func (s *simple) frame(proto int) ([]byte, error) {
+	if proto < 2 {
+		v := s.state.snapshotV1
+		v.Version = proto
+		return json.Marshal(v)
+	}
+	st := s.state
+	st.Version = protocolVersion
+	st.Servers = s.views()
+	for {
+		b, err := json.Marshal(st)
+		if err != nil || len(b) < jsonLimit || len(st.Servers) == 0 {
+			return b, err
+		}
+		st.Servers = st.Servers[:len(st.Servers)-1]
+	}
+}
+
+func (s *simple) send(u *ui, proto int) bool {
 	s.state.Revision++
-	b, err := json.Marshal(s.state)
+	b, err := s.frame(proto)
 	if err != nil {
 		return false
 	}
@@ -39,6 +59,7 @@ func (s *simple) sessionUI(u *ui, actions <-chan activation, stop <-chan os.Sign
 	defer u.close()
 	go u.read(jsonLimit, readJSON)
 	var last uint64
+	proto := 0
 	greeting := time.NewTimer(2 * timeout)
 	defer greeting.Stop()
 	for {
@@ -61,12 +82,13 @@ func (s *simple) sessionUI(u *ui, actions <-chan activation, stop <-chan os.Sign
 			if !ok {
 				return true
 			}
-			cmd, err := parseCommand(line, last)
+			cmd, err := parseCommand(line, last, proto)
 			if err != nil {
 				return true
 			}
 			if last == 0 {
 				greeting.Stop()
+				proto = cmd.Version
 			}
 			last = cmd.ID
 			if cmd.Action == "quit" {
@@ -78,7 +100,7 @@ func (s *simple) sessionUI(u *ui, actions <-chan activation, stop <-chan os.Sign
 		case r := <-s.finished:
 			s.finish(r)
 		}
-		if last != 0 && !s.send(u) {
+		if last != 0 && !s.send(u, proto) {
 			return true
 		}
 	}

@@ -1,6 +1,6 @@
 //! Чистое представление снимка Go: подписи, доступное основное действие, форматы.
 //! Не знает о Slint, поэтому проверяется модульными тестами.
-use crate::protocol::{Action, Phase, State};
+use crate::protocol::{Action, Availability, Phase, Scope, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -182,7 +182,7 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
             String::new()
         },
         proxy: if stats && s.port != 0 {
-            format!("127.0.0.1:{}", s.port)
+            format!("{}:{}", s.listen, s.port)
         } else {
             String::new()
         },
@@ -249,6 +249,18 @@ pub struct Labels {
     pub no_tray: &'static str,
     pub too_long: &'static str,
     pub lost: &'static str,
+    pub nav: &'static str,
+    pub home: &'static str,
+    pub servers: &'static str,
+    pub settings: &'static str,
+    pub choose: &'static str,
+    pub language_title: &'static str,
+    pub connection: &'static str,
+    pub method: &'static str,
+    pub address: &'static str,
+    pub permissions: &'static str,
+    pub about: &'static str,
+    pub current: &'static str,
 }
 
 pub fn labels(lang: Lang) -> Labels {
@@ -283,16 +295,232 @@ pub fn labels(lang: Lang) -> Labels {
             "Связь со службой Crown потеряна. Состояние VPN неизвестно.",
             "Lost connection to Crown service. VPN state is unknown.",
         ),
+        nav: t("Разделы", "Sections"),
+        home: t("Главная", "Home"),
+        servers: t("Серверы", "Servers"),
+        settings: t("Настройки", "Settings"),
+        choose: t("Выбрать", "Select"),
+        language_title: t("Язык", "Language"),
+        connection: t("Подключение", "Connection"),
+        method: t("Способ подключения", "Connection method"),
+        address: t("Адрес прокси", "Proxy address"),
+        permissions: t("Разрешения", "Permissions"),
+        about: t("Сведения для поддержки", "Support information"),
+        current: t("текущий раздел", "current section"),
+    }
+}
+
+/// Строка раздела «Серверы». Порядок, доступность и выбор задаёт Go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerRow {
+    pub id: String,
+    pub name: String,
+    pub note: String,
+    pub selected: bool,
+    pub selectable: bool,
+}
+
+/// Раздел «Серверы»: строки, подсказка над списком и сводка для озвучивания.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Servers {
+    pub rows: Vec<ServerRow>,
+    pub hint: String,
+    pub summary: String,
+}
+
+fn availability_note(a: Availability, lang: Lang) -> &'static str {
+    match a {
+        Availability::Available => "",
+        Availability::Unsupported => lang.tr(
+            "Не поддерживается: протокол или шифр",
+            "Not supported: protocol or cipher",
+        ),
+        Availability::Unreachable => lang.tr(
+            "Недоступен: адрес никуда не ведёт",
+            "Unavailable: the address leads nowhere",
+        ),
+        Availability::Restricted => lang.tr(
+            "Не из тестового стенда: в этой сборке выбрать нельзя",
+            "Not on the test stand: this build cannot use it",
+        ),
+        Availability::Invalid => lang.tr(
+            "Строка подписки не распознана",
+            "Subscription line not recognised",
+        ),
+    }
+}
+
+pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
+    let Some(s) = s else {
+        return Servers {
+            rows: Vec::new(),
+            hint: String::new(),
+            summary: String::new(),
+        };
+    };
+    let rows: Vec<ServerRow> = s
+        .servers
+        .iter()
+        .map(|v| ServerRow {
+            id: v.id.clone(),
+            name: if v.name.is_empty() {
+                lang.tr("Без имени", "Unnamed").to_owned()
+            } else {
+                v.name.clone()
+            },
+            note: if v.selected {
+                lang.tr("Выбран", "Selected").to_owned()
+            } else {
+                availability_note(v.availability, lang).to_owned()
+            },
+            selected: v.selected,
+            selectable: v.selectable,
+        })
+        .collect();
+    let usable = s
+        .servers
+        .iter()
+        .filter(|v| v.availability == Availability::Available)
+        .count();
+    // Go не дал выбрать доступный сервер: объяснить почему, по фазе Go.
+    let locked = s
+        .servers
+        .iter()
+        .any(|v| v.availability == Availability::Available && !v.selected && !v.selectable);
+    let hint = if rows.is_empty() {
+        lang.tr(
+            "Серверов нет. Добавьте подписку на Главной.",
+            "No servers yet. Add a subscription on Home.",
+        )
+    } else if locked && !s.pending.is_empty() {
+        lang.tr(
+            "Сначала ответьте на запрос о подписке.",
+            "Answer the subscription request first.",
+        )
+    } else if locked {
+        lang.tr(
+            "Сервер можно сменить после отключения.",
+            "Disconnect to change the server.",
+        )
+    } else {
+        ""
+    };
+    let summary = match lang {
+        Lang::Ru => format!("Серверов: {}, доступно: {usable}", rows.len()),
+        Lang::En => format!("{} servers, {usable} available", rows.len()),
+    };
+    Servers {
+        rows,
+        hint: hint.to_owned(),
+        summary,
+    }
+}
+
+/// Раздел «Настройки»: только то, что действительно действует в этой сборке.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub method: String,
+    pub address: String,
+    pub scope: String,
+    pub permissions: String,
+    pub facts: Vec<(String, String)>,
+}
+
+pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> Settings {
+    let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
+    let (method, address, scope, permissions) = match s {
+        Some(s) => match s.scope {
+            Scope::Proxy => (
+                t("Только прокси", "Proxy only"),
+                if s.port != 0 && !s.listen.is_empty() {
+                    if s.listen.contains(':') {
+                        format!("[{}]:{}", s.listen, s.port)
+                    } else {
+                        format!("{}:{}", s.listen, s.port)
+                    }
+                } else {
+                    String::new()
+                },
+                t(
+                    "Через Crown идут только программы, в которых этот адрес указан как прокси HTTP или SOCKS5. Остальной трафик идёт как обычно. Если сервер недоступен, трафик через прокси не уходит в обход него.",
+                    "Only apps that use this address as an HTTP or SOCKS5 proxy go through Crown. Other traffic is unchanged. If the server is down, proxy traffic does not go around it.",
+                ),
+                t(
+                    "Права администратора не нужны. Crown не меняет системный прокси, DNS и сетевые адаптеры.",
+                    "No administrator rights needed. Crown does not change the system proxy, DNS or network adapters.",
+                ),
+            ),
+        },
+        None => (String::new(), String::new(), String::new(), String::new()),
+    };
+    let none = || t("нет", "none");
+    let mut facts = vec![
+        (
+            t("Версия интерфейса", "Interface version"),
+            format!(
+                "CrownUI {} · {} {}",
+                env!("CARGO_PKG_VERSION"),
+                lang.tr("протокол", "protocol"),
+                crate::protocol::PROTOCOL_VERSION
+            ),
+        ),
+        (t("Состояние", "Status"), status.to_owned()),
+        (
+            t("Значок в трее", "Tray icon"),
+            if tray_ok {
+                t("доступен", "available")
+            } else {
+                t("недоступен", "unavailable")
+            },
+        ),
+    ];
+    if let Some(s) = s {
+        let usable = s
+            .servers
+            .iter()
+            .filter(|v| v.availability == Availability::Available)
+            .count();
+        facts.push((
+            t("Подписка", "Subscription"),
+            if s.group.is_empty() {
+                none()
+            } else {
+                s.group.clone()
+            },
+        ));
+        facts.push((
+            t("Серверы", "Servers"),
+            match lang {
+                Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
+                Lang::En => format!("{}, {usable} available", s.servers.len()),
+            },
+        ));
+        facts.push((
+            t("Последняя ошибка", "Last error"),
+            if s.error.is_empty() {
+                none()
+            } else {
+                s.error.clone()
+            },
+        ));
+    }
+    Settings {
+        method,
+        address,
+        scope,
+        permissions,
+        facts,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::Server;
 
     fn state(phase: Phase) -> State {
         State {
-            version: 1,
+            version: 2,
             revision: 1,
             visible: true,
             phase,
@@ -304,7 +532,75 @@ mod tests {
             rx: 1536,
             tx: 10,
             port: 2081,
+            listen: "127.0.0.1".into(),
+            scope: Scope::Proxy,
+            servers: vec![
+                row("a", "Тест", Availability::Available, true, false),
+                row("b", "Второй", Availability::Available, false, true),
+                row("c", "Japan Tokyo", Availability::Unreachable, false, false),
+                row("d", "", Availability::Unsupported, false, false),
+            ],
         }
+    }
+
+    fn row(id: &str, name: &str, a: Availability, selected: bool, selectable: bool) -> Server {
+        Server {
+            id: id.into(),
+            name: name.into(),
+            availability: a,
+            selected,
+            selectable,
+        }
+    }
+
+    #[test]
+    fn server_rows_follow_go() {
+        let s = state(Phase::Ready);
+        let v = servers(Some(&s), Lang::Ru);
+        assert_eq!(v.rows.len(), 4);
+        assert!(v.rows[0].selected && !v.rows[0].selectable && v.rows[0].note == "Выбран");
+        assert!(v.rows[1].selectable && v.rows[1].note.is_empty());
+        assert!(!v.rows[2].selectable && v.rows[2].note.starts_with("Недоступен"));
+        assert_eq!(v.rows[3].name, "Без имени");
+        assert!(v.hint.is_empty());
+        assert_eq!(v.summary, "Серверов: 4, доступно: 2");
+        // Go заблокировал выбор: подсказка объясняет, кнопки не включаются.
+        let mut busy = state(Phase::Connected);
+        busy.servers[1].selectable = false;
+        let v = servers(Some(&busy), Lang::En);
+        assert!(v.rows.iter().all(|r| !r.selectable));
+        assert_eq!(v.hint, "Disconnect to change the server.");
+        busy.pending = "127.0.0.1".into();
+        assert!(servers(Some(&busy), Lang::Ru).hint.contains("подписке"));
+        let mut empty = state(Phase::Empty);
+        empty.servers.clear();
+        assert!(servers(Some(&empty), Lang::Ru).hint.contains("Добавьте"));
+        assert!(servers(None, Lang::Ru).rows.is_empty());
+    }
+
+    #[test]
+    fn settings_show_real_scope() {
+        let s = state(Phase::Connected);
+        let v = settings(Some(&s), Lang::Ru, false, "Подключено");
+        assert_eq!(v.method, "Только прокси");
+        assert_eq!(v.address, "127.0.0.1:2081");
+        assert!(v.permissions.contains("администратора"));
+        let facts: Vec<&str> = v.facts.iter().map(|(_, value)| value.as_str()).collect();
+        assert!(
+            facts.contains(&"недоступен") && facts.contains(&"Стенд") && facts.contains(&"нет")
+        );
+        assert!(facts.contains(&"4, доступно 2"));
+        let mut v6 = s.clone();
+        v6.listen = "::1".into();
+        assert_eq!(
+            settings(Some(&v6), Lang::En, true, "").address,
+            "[::1]:2081"
+        );
+        let mut off = s;
+        off.port = 0;
+        assert!(settings(Some(&off), Lang::En, true, "").address.is_empty());
+        let waiting = settings(None, Lang::En, true, "");
+        assert!(waiting.method.is_empty() && waiting.facts.len() == 3);
     }
 
     #[test]

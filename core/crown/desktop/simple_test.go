@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -15,20 +16,45 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"ThroneCore/crown/launchplan"
+	"ThroneCore/crown/subscription"
 )
 
 const standURL = "http://127.0.0.1:18080/sub"
 
 func fixture() StandServer {
-	return StandServer{Host: "127.0.0.1", Method: "aes-128-gcm", Password: "synthetic-pass", Name: "🇩🇪 Germany 1", Group: "Тест", Port: 18400}
+	return StandServer{Host: "127.0.0.9", Method: "aes-128-gcm", Password: "synthetic-pass", Name: "🇩🇪 Germany 1", Group: "Тест", Port: 18400}
+}
+
+// standList is a stand answer: working servers on loopback, a dead one and
+// an unsupported line, as script/crown/test-subscription.py sends them.
+func standList(names ...string) subscription.StandList {
+	list := subscription.StandList{Group: "Тест"}
+	for i, name := range names {
+		p := subscription.Server(fixture())
+		p.Name, p.Port = name, uint16(18400+i)
+		list.Entries = append(list.Entries, subscription.Entry{Scheme: "ss", Name: name, Server: &p})
+	}
+	dead := subscription.Server(fixture())
+	dead.Host, dead.Port, dead.Name = "203.0.113.1", 8388, "Japan Tokyo"
+	list.Entries = append(list.Entries,
+		subscription.Entry{Scheme: "ss", Name: dead.Name, Server: &dead, Reason: subscription.ReasonUnroutable},
+		subscription.Entry{Scheme: "vless", Name: "VLESS Reality", Reason: subscription.ReasonProtocol})
+	return list
+}
+
+func planFor(p StandServer, port uint16) ([]byte, error) {
+	return launchplan.Plan(launchplan.ShadowsocksServer{Host: p.Host, Port: p.Port, Method: p.Method, Password: p.Password},
+		launchplan.Settings{LocalPort: port, Stats: true})
 }
 
 func testSimple(t *testing.T) *simple {
 	t.Helper()
 	s, err := newSimple("", t.TempDir(), StandServices{
 		Preview: func(string) (string, error) { return "127.0.0.1", nil },
-		Fetch:   func(context.Context, string) (StandServer, error) { return fixture(), nil },
-		Config:  func(p StandServer, port uint16) ([]byte, error) { return []byte("{}"), nil },
+		Fetch:   func(context.Context, string) (subscription.StandList, error) { return standList(fixture().Name), nil },
+		Config:  planFor,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -50,12 +76,12 @@ func complete(t *testing.T, s *simple) {
 func TestConfirmedStandImport(t *testing.T) {
 	s := testSimple(t)
 	var calls atomic.Int32
-	s.services.Fetch = func(_ context.Context, raw string) (StandServer, error) {
+	s.services.Fetch = func(_ context.Context, raw string) (subscription.StandList, error) {
 		calls.Add(1)
 		if raw != standURL {
-			return StandServer{}, errors.New("wrong URL")
+			return subscription.StandList{}, errors.New("wrong URL")
 		}
-		return fixture(), nil
+		return standList(fixture().Name), nil
 	}
 	for _, raw := range []string{"http://127.0.0.1:18080/sub?token=secret", "https://example.com/", "file:///tmp/config"} {
 		s.preview(raw)
@@ -82,13 +108,13 @@ func TestConfirmedStandImport(t *testing.T) {
 		t.Fatal("not imported once")
 	}
 	b, _ := json.Marshal(s.state)
-	for _, secret := range []string{standURL, "synthetic-pass", "127.0.0.1", "aes-128-gcm"} {
+	for _, secret := range []string{standURL, "synthetic-pass", "127.0.0.9", "aes-128-gcm", "18400"} {
 		if strings.Contains(string(b), secret) {
 			t.Fatalf("sensitive value in snapshot: %s", secret)
 		}
 	}
-	s.services.Fetch = func(context.Context, string) (StandServer, error) {
-		return StandServer{}, errors.New("sensitive secret")
+	s.services.Fetch = func(context.Context, string) (subscription.StandList, error) {
+		return subscription.StandList{}, errors.New("sensitive secret")
 	}
 	s.preview(standURL)
 	s.handle(command{Action: "confirm"})
@@ -104,34 +130,44 @@ func TestConfirmedStandImport(t *testing.T) {
 
 func TestDiscardLateSubscription(t *testing.T) {
 	s := testSimple(t)
-	s.services.Fetch = func(ctx context.Context, _ string) (StandServer, error) { <-ctx.Done(); return fixture(), nil }
+	s.services.Fetch = func(ctx context.Context, _ string) (subscription.StandList, error) {
+		<-ctx.Done()
+		return standList(fixture().Name), nil
+	}
 	s.preview(standURL)
 	s.handle(command{Action: "confirm"})
 	s.handle(command{Action: "cancel"})
 	complete(t, s)
-	if _, err := os.Stat(filepath.Join(s.dir, profileFile)); !errors.Is(err, os.ErrNotExist) || s.state.Phase != "empty" {
+	if _, err := os.Stat(filepath.Join(s.dir, listFile)); !errors.Is(err, os.ErrNotExist) || s.state.Phase != "empty" {
 		t.Fatal("canceled import wrote selection")
 	}
 }
 
 func TestStandRejectsCorruptAndUntrustedRecord(t *testing.T) {
 	s := testSimple(t)
-	p := fixture()
-	p.Host = "203.0.113.1"
-	if s.save(p) == nil {
-		t.Fatal("accepted remote server")
+	for _, change := range []func(*subscription.Server){
+		func(p *subscription.Server) { p.Host = "203.0.113.1" },
+		func(p *subscription.Server) { p.Host = "10.255.255.1" },
+		func(p *subscription.Server) { p.Port = 80 },
+		func(p *subscription.Server) { p.Method = "chacha20-ietf-poly1305" },
+	} {
+		list := standList("Only")
+		change(list.Entries[0].Server)
+		if r, err := classify(list, ""); err == nil || r.Selected != "" {
+			t.Fatal("accepted a server outside the stand")
+		}
+		list = standList("Only", "Second")
+		change(list.Entries[0].Server)
+		r, err := classify(list, "")
+		if err != nil || r.Servers[0].Availability != "restricted" || r.Servers[0].Server != nil || r.Selected != r.Servers[1].ID {
+			t.Fatalf("restricted server not shown as such: %+v", r)
+		}
 	}
-	p = fixture()
-	p.Port = 80
-	if s.save(p) == nil {
-		t.Fatal("accepted unrelated service")
+	r, _ := classify(standList("forged\nline"), "")
+	if r.Servers[0].Name != "forgedline" {
+		t.Fatal("control characters reached the list")
 	}
-	p = fixture()
-	p.Name = "forged\nline"
-	if s.save(p) == nil {
-		t.Fatal("accepted control characters")
-	}
-	path := filepath.Join(s.dir, profileFile)
+	path := filepath.Join(s.dir, listFile)
 	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +182,10 @@ func TestStandRejectsCorruptAndUntrustedRecord(t *testing.T) {
 
 func TestSingleConnectionGeneration(t *testing.T) {
 	s := testSimple(t)
-	s.selected = fixture()
+	r, err := classify(standList(fixture().Name), "")
+	if err != nil || s.save(r) != nil {
+		t.Fatal(err)
+	}
 	var calls atomic.Int32
 	s.tunnel = func(ctx context.Context, _, _ string, _ []byte, updates chan<- sample) error {
 		calls.Add(1)
@@ -198,10 +237,16 @@ func TestSingleConnectionGeneration(t *testing.T) {
 }
 
 func TestJSONHandshakeAndReplay(t *testing.T) {
-	if _, err := parseCommand(`{"id":1,"action":"hello","version":1}`, 0); err != nil {
-		t.Fatal(err)
+	for _, v := range []int{1, 2} {
+		hello := fmt.Sprintf(`{"id":1,"action":"hello","version":%d}`, v)
+		if cmd, err := parseCommand(hello, 0, 0); err != nil || cmd.Version != v {
+			t.Fatal(err)
+		}
+		if _, err := parseCommand(`{"id":2,"action":"connect"}`, 1, v); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := parseCommand(`{"id":2,"action":"connect"}`, 1); err != nil {
+	if _, err := parseCommand(`{"id":2,"action":"select","server":"0123456789abcdef"}`, 1, 2); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -209,7 +254,11 @@ func TestJSONHandshakeAndReplay(t *testing.T) {
 		last uint64
 	}{
 		{`{"id":1,"action":"quit"}`, 0},
-		{`{"id":1,"action":"hello","version":2}`, 0},
+		{`{"id":1,"action":"hello","version":3}`, 0},
+		{`{"id":1,"action":"hello","version":2,"server":"0123456789abcdef"}`, 0},
+		{`{"id":3,"action":"select"}`, 2},
+		{`{"id":3,"action":"select","server":"../../x"}`, 2},
+		{`{"id":3,"action":"connect","server":"0123456789abcdef"}`, 2},
 		{`{"id":2,"action":"disconnect"}`, 2},
 		{`{"id":3,"action":"open_file"}`, 2},
 		{`{"id":3,"action":"connect","url":"file:///x"}`, 2},
@@ -217,8 +266,8 @@ func TestJSONHandshakeAndReplay(t *testing.T) {
 		{`{"id":3,"action":"connect"}{}`, 2},
 		{strings.Repeat(" ", jsonLimit) + `{"id":3,"action":"connect"}`, 2},
 	} {
-		if _, err := parseCommand(tc.line, tc.last); err == nil {
-			t.Fatal("unsafe command accepted")
+		if _, err := parseCommand(tc.line, tc.last, 2); err == nil {
+			t.Fatalf("unsafe command accepted: %s", tc.line)
 		}
 	}
 	for _, bad := range []string{"truncated", strings.Repeat("x", jsonLimit) + "\n", "\n"} {

@@ -37,15 +37,20 @@ impl Command {
             id: 1,
             action: Action::Hello,
             url: None,
+            server: None,
             version: Some(PROTOCOL_VERSION),
         }
     }
     pub fn new(id: u64, action: Action) -> Self {
-        debug_assert!(!matches!(action, Action::Hello | Action::Import));
+        debug_assert!(!matches!(
+            action,
+            Action::Hello | Action::Import | Action::Select
+        ));
         Self {
             id,
             action,
             url: None,
+            server: None,
             version: None,
         }
     }
@@ -54,6 +59,17 @@ impl Command {
             id,
             action: Action::Import,
             url: Some(url),
+            server: None,
+            version: None,
+        }
+    }
+    /// Выбор сервера по непрозрачному id из снимка Go.
+    pub fn select(id: u64, server: String) -> Self {
+        Self {
+            id,
+            action: Action::Select,
+            url: None,
+            server: Some(server),
             version: None,
         }
     }
@@ -133,13 +149,13 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    const SAMPLE: &str = r#"{"version":1,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}"#;
+    const SAMPLE: &str = r#"{"version":2,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"proxy","servers":[]}"#;
 
     #[test]
     fn hello_is_exact_first_line() {
         assert_eq!(
             encode(&Command::hello()).unwrap(),
-            b"{\"id\":1,\"action\":\"hello\",\"version\":1}\n"
+            b"{\"id\":1,\"action\":\"hello\",\"version\":2}\n"
         );
     }
 
@@ -186,8 +202,8 @@ mod tests {
 
     #[test]
     fn mismatches_are_errors() {
-        let v2 = SAMPLE.replace("\"version\":1", "\"version\":2");
-        assert_eq!(decode_state(v2.as_bytes()), Err(ProtocolError::Version(2)));
+        let v1 = SAMPLE.replace("\"version\":2", "\"version\":1");
+        assert_eq!(decode_state(v1.as_bytes()), Err(ProtocolError::Version(1)));
         let mut bom = BOM.to_vec();
         bom.extend_from_slice(SAMPLE.as_bytes());
         assert_eq!(decode_state(&bom), Err(ProtocolError::Bom));
@@ -198,6 +214,12 @@ mod tests {
             SAMPLE.replace(",\"port\":2081", ""),
             SAMPLE.replace("\"rx\":0", "\"rx\":-1"),
             SAMPLE.replace("\"port\":2081", "\"port\":70000"),
+            SAMPLE.replace("\"proxy\"", "\"tun\""),
+            SAMPLE.replace(",\"servers\":[]", ""),
+            SAMPLE.replace(
+                "\"servers\":[]",
+                r#""servers":[{"id":"a","name":"x","availability":"available","selected":true,"selectable":false,"host":"10.0.0.1"}]"#,
+            ),
         ] {
             assert!(
                 matches!(decode_state(bad.as_bytes()), Err(ProtocolError::Json(_))),
@@ -252,6 +274,11 @@ mod tests {
                     .unwrap()
                     .trim_end()
             )
+        );
+        let encoded = |c: &Command| String::from_utf8(encode(c).unwrap()).unwrap();
+        assert_eq!(
+            lines.clone().last().map(|l| format!("{l}\n")),
+            Some(encoded(&Command::select(10, "7f3a9c21d0e4b5a6".into())))
         );
         for (line, action) in lines.zip(Action::ALL.iter().skip(1)) {
             let command: Command = serde_json::from_str(line).unwrap();

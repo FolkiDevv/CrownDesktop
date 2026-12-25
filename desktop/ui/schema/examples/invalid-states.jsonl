@@ -3,3 +3,8 @@
 {"version":1,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0}
 {"version":1,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"ack":3}
 {"version":1,"revision":1,"visible":"yes","phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081}
+{"version":3,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"proxy","servers":[]}
+{"version":2,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"proxy","servers":[{"id":"a","name":"x","availability":"broken","selected":false,"selectable":false}]}
+{"version":2,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"proxy","servers":[{"id":"a","name":"x","availability":"available","selected":false,"selectable":false,"host":"10.0.0.1"}]}
+{"version":2,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"tun","servers":[]}
+{"version":2,"revision":1,"visible":true,"phase":"empty","server":"","group":"","pending":"","error":"","seconds":0,"rx":0,"tx":0,"port":2081,"listen":"127.0.0.1","scope":"proxy"}

@@ -1,0 +1,9 @@
+{"id":1,"action":"hello","version":1}
+{"id":2,"action":"import","url":"http://127.0.0.1:8080/sub?token=test"}
+{"id":3,"action":"confirm"}
+{"id":4,"action":"cancel"}
+{"id":5,"action":"connect"}
+{"id":6,"action":"disconnect"}
+{"id":7,"action":"show"}
+{"id":8,"action":"hide"}
+{"id":9,"action":"quit"}

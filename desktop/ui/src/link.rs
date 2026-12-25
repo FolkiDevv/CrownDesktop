@@ -9,6 +9,7 @@ use std::thread;
 pub enum Request {
     Action(Action),
     Import(String),
+    Select(String),
 }
 
 /// Почему канал закрыт.
@@ -59,6 +60,7 @@ impl Link {
                     let command = match request {
                         Request::Action(action) => Command::new(id, action),
                         Request::Import(url) => Command::import(id, url),
+                        Request::Select(server) => Command::select(id, server),
                     };
                     if let Err(e) = write(&command) {
                         writer_end(End::Broken(e));
