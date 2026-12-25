@@ -69,6 +69,15 @@ func initScratch(scratch, input string, cases []string, now time.Time) error {
 		if err := os.WriteFile(filepath.Join(dst, appdataMarker), []byte(m.Nonce), 0o600); err != nil {
 			return err
 		}
+		// A synthetic device identity, so the run can show it survives: fixtures.py writes none.
+		hwid := filepath.Join(dst, "config", "hwid")
+		if _, err := os.Lstat(hwid); errors.Is(err, fs.ErrNotExist) {
+			id := make([]byte, 16)
+			rand.Read(id)
+			if err := os.WriteFile(hwid, []byte(hex.EncodeToString(id)), 0o600); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

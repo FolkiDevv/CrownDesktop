@@ -60,10 +60,15 @@ func compareHandover(before, after *Report, e *EditReport, wantDump bool) checks
 	devID, ok := b.Settings["device_id"]
 	c.add("identity_device_id", !ok || a.Settings["device_id"] == devID, "present=%v", ok)
 	// Unknown data Qt left: settings, columns, tables and crown.json keys Go does not know stay.
-	var lost []string
+	// Qt rewrites some of its own values on every start: a changed value is listed, a lost key or a changed
+	// unknown value fails.
+	var lost, rewritten []string
 	for k, v := range b.Settings {
-		if a.Settings[k] != v {
+		switch got, ok := a.Settings[k]; {
+		case !ok || (k == "future_setting" && got != v):
 			lost = append(lost, "setting "+k)
+		case got != v:
+			rewritten = append(rewritten, "setting "+k)
 		}
 	}
 	for t := range b.Tables {
@@ -81,8 +86,11 @@ func compareHandover(before, after *Report, e *EditReport, wantDump bool) checks
 		}
 	}
 	for k, v := range before.CrownJSON {
-		if k != "traffic_mode" && after.CrownJSON[k] != v {
+		switch got, ok := after.CrownJSON[k]; {
+		case !ok || (k == "future_ui" && got != v):
 			lost = append(lost, "crown.json "+k)
+		case k != "traffic_mode" && got != v:
+			rewritten = append(rewritten, "crown.json "+k)
 		}
 	}
 	for path := range before.Files {
@@ -92,6 +100,8 @@ func compareHandover(before, after *Report, e *EditReport, wantDump bool) checks
 	}
 	sort.Strings(lost)
 	c.add("kept_unknown_and_old", len(lost) == 0, "%s", strings.Join(lost, ", "))
+	sort.Strings(rewritten)
+	c.add("rewritten_by_qt_info", true, "%s", strings.Join(rewritten, ", "))
 	_, future := b.Settings["future_setting"]
 	_, futureUI := before.CrownJSON["future_ui"]
 	c.add("fixture_has_unknown_data", future && futureUI, "")
