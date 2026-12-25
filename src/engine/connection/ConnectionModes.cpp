@@ -82,7 +82,7 @@ namespace Engine {
         // Our own core's Tun may still be coming up or going down, and would read as another owner's.
         if (const auto state = connectionState(); state == ConnectionState::Connecting || state == ConnectionState::Stopping) return {};
         const qint64 now = MonotonicMs();
-        const int dnsProbePort = runningSnapshot() ? 0 : settings->core_dns_in_port;
+        const int dnsProbePort = !runningSnapshot() && settings->dnsInboundEnabled(true) ? settings->core_dns_in_port : 0;
         const auto key = QStringLiteral("%1|%2").arg(settings->vpn_tun_ipv4_cidr).arg(dnsProbePort);
         if (m_tunBlockedAtMs != 0 && key == m_tunBlockedKey && now - m_tunBlockedAtMs < kConnectionModesTunBlockedCacheMs) {
             return m_tunBlockedCache;

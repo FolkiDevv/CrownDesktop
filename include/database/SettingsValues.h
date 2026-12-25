@@ -313,8 +313,14 @@ namespace Configs {
         int core_box_api_port = -9091;
         QString core_box_api_secret = "";
         QString core_box_underlying_dns = "";
-        int core_dns_in_port = 5533;
+        static constexpr int defaultDnsInPort = 5533;
+        int core_dns_in_port = defaultDnsInPort;
         bool core_dns_in_lan = false;
+
+        // TUN handles DNS in the tunnel. Keep an explicitly shared or custom-port DNS service.
+        [[nodiscard]] bool dnsInboundEnabled(bool tun) const {
+            return !tun || core_dns_in_lan || core_dns_in_port != defaultDnsInPort;
+        }
 
         // Xray
         QString xray_log_level = "warning";

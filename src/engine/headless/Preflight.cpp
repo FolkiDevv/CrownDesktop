@@ -450,7 +450,7 @@ namespace Engine::Preflight {
         constexpr const char *preflightSettingKeys[] = {
             "remote_api_enable", "remote_api_lan", "remote_api_port", "remote_api_key", "inbound_address", "inbound_socks_port",
             "random_inbound_port", "disable_mixed_inbound", "core_dns_in_port", "core_box_clash_api", "core_box_clash_listen_addr",
-            "core_box_api_port", "kill_switch", "vpn_tun_ipv4_cidr", "tun_mode_enabled",
+            "core_box_api_port", "kill_switch", "vpn_tun_ipv4_cidr", "tun_mode_enabled", "core_dns_in_lan",
         };
 
         std::string preflightSettingsSql() {
@@ -1148,10 +1148,12 @@ namespace Engine::Preflight {
                                           QStringLiteral("pick another: thronectl settings set inbound_port=PORT"));
             }
 
-            const QString dnsLabel = QStringLiteral("the core's DNS server, dns_in_port");
-            const QString dnsChange = QStringLiteral("pick another: thronectl settings set dns_in_port=PORT");
-            listeners << coreListener(dnsLabel, QHostAddress(QHostAddress::LocalHost), settings.core_dns_in_port, false, dnsChange);
-            listeners << coreListener(dnsLabel, QHostAddress(QHostAddress::LocalHost), settings.core_dns_in_port, true, dnsChange);
+            if (settings.dnsInboundEnabled(instance.coreBound ? instance.tunOn : settings.remember_tun)) {
+                const QString dnsLabel = QStringLiteral("the core's DNS server, dns_in_port");
+                const QString dnsChange = QStringLiteral("pick another: thronectl settings set dns_in_port=PORT");
+                listeners << coreListener(dnsLabel, QHostAddress(QHostAddress::LocalHost), settings.core_dns_in_port, false, dnsChange);
+                listeners << coreListener(dnsLabel, QHostAddress(QHostAddress::LocalHost), settings.core_dns_in_port, true, dnsChange);
+            }
             if (settings.core_box_clash_api > 0) {
                 const QString clashLabel = QStringLiteral("the Clash API, clash_api_port");
                 const QString clashChange =

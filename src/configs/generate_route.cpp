@@ -251,12 +251,14 @@ namespace Configs {
                 inbounds += inboundObj;
             }
 
-            inbounds.prepend(QJsonObject{
-                {"tag", tags::dnsIn},
-                {"type", "direct"},
-                {"listen", settings.core_dns_in_lan ? "::" : "127.0.0.1"},
-                {"listen_port", settings.core_dns_in_port}
-            });
+            if (settings.dnsInboundEnabled(ctx.tunEnabled)) {
+                inbounds.prepend(QJsonObject{
+                    {"tag", tags::dnsIn},
+                    {"type", "direct"},
+                    {"listen", settings.core_dns_in_lan ? "::" : "127.0.0.1"},
+                    {"listen_port", settings.core_dns_in_port}
+                });
+            }
             if (systemDnsInbound(ctx)) {
                 inbounds.prepend(QJsonObject{
                     {"tag", tags::dnsSystem},
@@ -392,7 +394,7 @@ namespace Configs {
                     {"action", "hijack-dns"},
                 };
             }
-            if (ctx.policy.listeners) {
+            if (ctx.policy.listeners && settings.dnsInboundEnabled(ctx.tunEnabled)) {
                 injected.dnsInReject = QJsonObject{
                     {"inbound", tags::dnsIn},
                     {"action", "reject"},
