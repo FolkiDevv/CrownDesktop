@@ -249,7 +249,7 @@ namespace Crown::Ui {
 
     void HomePage::refreshMethod() {
         const QString address = ProxyAddressRow::CurrentAddress();
-        const auto proxyTip = address.isEmpty() ? tr("The local proxy is turned off in the classic interface's settings")
+        const auto proxyTip = address.isEmpty() ? ProxyAddressRow::DisabledReason()
                             : ProxyAddressRow::OpenToNetwork()
                                 ? tr("Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.")
                                 : tr("Local proxy, HTTP and SOCKS5: copy a link");

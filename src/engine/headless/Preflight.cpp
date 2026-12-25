@@ -449,6 +449,7 @@ namespace Engine::Preflight {
         // Database keys, as SettingsRepo stores them (remember_tun is tun_mode_enabled).
         constexpr const char *preflightSettingKeys[] = {
             "remote_api_enable", "remote_api_lan", "remote_api_port", "remote_api_key", "inbound_address", "inbound_socks_port",
+            "inbound_auth", "inbound_user", "inbound_pass",
             "random_inbound_port", "disable_mixed_inbound", "core_dns_in_port", "core_box_clash_api", "core_box_clash_listen_addr",
             "core_box_api_port", "kill_switch", "vpn_tun_ipv4_cidr", "tun_mode_enabled",
         };
@@ -1135,8 +1136,8 @@ namespace Engine::Preflight {
                 report.info(QStringLiteral("port: the Throne API is off (%1)").arg(api.source));
             }
 
-            if (settings.disable_mixed_inbound) {
-                report.info(QStringLiteral("port: the mixed proxy is off in the settings"));
+            if (!settings.mixedInboundFor(instance.coreBound ? instance.tunOn : settings.remember_tun, false)) {
+                report.info(QStringLiteral("port: the mixed proxy is off"));
             } else if (settings.random_inbound_port) {
                 report.info(QStringLiteral("port: the mixed proxy takes a random free port at each start"));
             } else if (const auto address = preflightListenAddress(settings.inbound_address, QStringLiteral("127.0.0.1")); !address) {

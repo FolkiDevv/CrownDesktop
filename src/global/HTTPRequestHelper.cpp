@@ -114,7 +114,7 @@ namespace Configs_network {
             return false;
         }
         if (!proxyRequired && !settings->spmode_system_proxy) return false;
-        if (!settings->disable_mixed_inbound) return true;
+        if (settings->mixedInboundEnabled()) return true;
         if (!settings->spmode_vpn) *error = QObject::tr("Request with proxy but the mixed inbound is disabled and Tun mode is off.");
         return false;
     }

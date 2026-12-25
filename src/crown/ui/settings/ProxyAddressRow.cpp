@@ -10,7 +10,9 @@
 #include "include/engine/EngineHost.h"
 #include "include/engine/connection/ConnectionManager.h"
 #include "include/global/Configs.hpp"
+#include "src/crown/CrownSettings.h"
 #include "src/crown/connection/LocalProxy.h"
+#include "src/crown/ui/settings/ConnectionMethod.h"
 #include "src/crown/ui/widgets/Buttons.h"
 #include "src/crown/ui/widgets/FlowLayout.h"
 #include "src/crown/ui/widgets/Overlays.h"
@@ -41,10 +43,13 @@ namespace Crown::Ui {
         setTrailing(trailing);
 
         connect(m_copy, &TextButton::clicked, this, [this] { ShowCopyMenu(m_copy); });
+        connect(CrownSettings::instance(), &CrownSettings::changed, this, [this](const QString &key) {
+            if (key == ConnectionMethod::Key) refresh();
+        });
         connect(Engine::EngineEvents::instance(), &Engine::EngineEvents::settingsChanged, this, [this](const QStringList &keys) {
             static const QStringList watched{QStringLiteral("inbound_address"), QStringLiteral("inbound_socks_port"),
                                              QStringLiteral("disable_mixed_inbound"), QStringLiteral("random_inbound_port"),
-                                             QStringLiteral("inbound_auth")};
+                                             QStringLiteral("inbound_auth"), QStringLiteral("inbound_user"), QStringLiteral("inbound_pass")};
             for (const auto &key : keys) {
                 if (watched.contains(key)) {
                     refresh();
@@ -59,8 +64,20 @@ namespace Crown::Ui {
 
     QString ProxyAddressRow::CurrentAddress() {
         const auto &settings = Configs::dataManager->settingsRepo;
-        if (settings->disable_mixed_inbound) return {};
+        // Classic can start proxy-only while Simple still remembers TUN. Only preview the saved method while idle.
+        if (settings->disable_mixed_inbound || settings->runningWithoutMixed) return {};
+        if (!Engine::host()->connection()->runningSnapshot() &&
+            !settings->mixedInboundFor(ConnectionMethod::Effective() == ConnectionMethod::Method::Tun, settings->spmode_system_proxy)) return {};
         return LocalProxy::Endpoint(settings->inbound_address, settings->inbound_socks_port);
+    }
+
+    QString ProxyAddressRow::DisabledReason() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->disable_mixed_inbound)
+            return tr("The local proxy is turned off in the classic interface's settings");
+        if (settings->runningWithoutMixed && settings->mixedInboundFor(settings->spmode_vpn, settings->spmode_system_proxy))
+            return tr("Reconnect to start the local proxy.");
+        return tr("To use the local proxy with TUN, enable authorization in the classic interface. Crown generates a login and password if the fields are empty.");
     }
 
     bool ProxyAddressRow::OpenToNetwork() {
@@ -116,7 +133,7 @@ namespace Crown::Ui {
         m_address->setVisible(!address.isEmpty());
         m_copy->setVisible(!address.isEmpty());
         if (address.isEmpty()) {
-            setSubtitle(tr("The local proxy is turned off in the classic interface's settings"));
+            setSubtitle(DisabledReason());
             return;
         }
         QStringList lines{tr("HTTP and SOCKS5, while the VPN is on. Enter it in the settings of the program you need")};

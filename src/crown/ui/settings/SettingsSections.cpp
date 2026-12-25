@@ -125,7 +125,7 @@ namespace Crown::Ui {
         });
         connect(Engine::host()->connection(), &Engine::ConnectionManager::statusChanged, tun, refresh);
         connect(Engine::host()->supervisor(), &Engine::CoreSupervisor::privilegeProbeRecovered, tun, refresh);
-        // The core opens the port with every method (#170).
+        // Also explains when the current method keeps the port closed.
         page->addRow(SettingsPage::Slot::ConnectionMethod, new ProxyAddressRow(page));
 
         auto *autostart = new SettingsRow(tr("Start Crown when you sign in"), tr("The window will not open: Crown appears in the tray"), page);

@@ -3,7 +3,7 @@
 #include <QString>
 
 // The core's mixed inbound, HTTP and SOCKS5 on one port (Throne's inbound_address and inbound_socks_port, by default
-// 127.0.0.1:2080). The core opens it with every connection method; with «Только прокси» (#165) it is the only way into the
+// 127.0.0.1:2080). TUN alone requires authentication; with «Только прокси» (#165) it is the only way into the
 // VPN. Pure: the callers read Throne's settings.
 namespace Crown::LocalProxy {
 

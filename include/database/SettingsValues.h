@@ -237,6 +237,12 @@ namespace Configs {
         QString inbound_user = "";
         QString inbound_pass = "";
 
+        // Proxy-only and the system proxy need this listener. TUN alone needs an explicit, authenticated opt-in.
+        [[nodiscard]] bool mixedInboundFor(bool tun, bool systemProxy) const {
+            if (disable_mixed_inbound) return false;
+            return !tun || systemProxy || (inbound_auth && !inbound_user.trimmed().isEmpty() && !inbound_pass.trimmed().isEmpty());
+        }
+
         // Routing
         QString custom_route_global = "{\"rules\": []}";
         QString active_routing = "Default";

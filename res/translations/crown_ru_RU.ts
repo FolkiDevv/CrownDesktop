@@ -1241,10 +1241,6 @@
         <translation>Готовы %1 из %2</translation>
     </message>
     <message>
-        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
-        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
-    </message>
-    <message>
         <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
         <translation>Локальный прокси, HTTP и SOCKS5: скопировать ссылку. Порт открыт в локальную сеть.</translation>
     </message>
@@ -1823,6 +1819,14 @@
     <message>
         <source>Copy a link to the proxy</source>
         <translation>Скопировать ссылку на прокси</translation>
+    </message>
+    <message>
+        <source>Reconnect to start the local proxy.</source>
+        <translation>Чтобы включить локальный прокси, подключитесь заново.</translation>
+    </message>
+    <message>
+        <source>To use the local proxy with TUN, enable authorization in the classic interface. Crown generates a login and password if the fields are empty.</source>
+        <translation>Чтобы использовать локальный прокси вместе с TUN, включите авторизацию в классическом интерфейсе. Если поля логина и пароля пусты, Crown заполнит их сам.</translation>
     </message>
     <message>
         <source>Link %1 with the login and password copied</source>

@@ -1,4 +1,5 @@
 #include "include/ui/setting/dialog_basic_settings.h"
+#include "include/api/remote/Protocol.hpp"
 
 #include "include/ui/widget/json/JsonEditorDialog.h"
 #include "include/ui/widget/json/SchemaStore.h"
@@ -262,6 +263,13 @@ DialogBasicSettings::DialogBasicSettings(QWidget *parent)
     S_LOAD_BOOL(inbound_auth)
     S_LOAD_STRING(inbound_user)
     S_LOAD_STRING(inbound_pass)
+    connect(ui->inbound_auth, &QCheckBox::clicked, this, [this](bool on) {
+        if (!on) return;
+        if (ui->inbound_user->text().trimmed().isEmpty())
+            ui->inbound_user->setText(QString::fromLatin1(RemoteApi::RandomBytes(8).toHex()));
+        if (ui->inbound_pass->text().trimmed().isEmpty())
+            ui->inbound_pass->setText(QString::fromLatin1(RemoteApi::RandomBytes(16).toHex()));
+    });
 
     ui->url_scheme_auto_register->setChecked(snapshot_.url_scheme_auto_register);
     ui->file_assoc_auto_register->setChecked(snapshot_.file_assoc_auto_register);

@@ -185,7 +185,8 @@ namespace Configs {
             const auto &tun = ctx.prerequisites.tun;
             QJsonArray inbounds;
 
-            if (!settings.disable_mixed_inbound) {
+            ctx.result->mixedInboundOmitted = !settings.mixedInboundFor(ctx.tunEnabled, settings.spmode_system_proxy);
+            if (!ctx.result->mixedInboundOmitted) {
                 QJsonObject inboundObj;
                 inboundObj["tag"] = tags::mixedIn;
                 inboundObj["type"] = "mixed";
@@ -202,7 +203,7 @@ namespace Configs {
                 inbounds += inboundObj;
             }
 
-            if (settings.spmode_vpn) {
+            if (ctx.tunEnabled) {
                 QJsonObject inboundObj;
                 inboundObj["tag"] = tags::tunIn;
                 inboundObj["type"] = "tun";

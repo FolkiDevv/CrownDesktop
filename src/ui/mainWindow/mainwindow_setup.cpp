@@ -857,6 +857,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
         Engine::SettingsService::Update([&address](Configs::SettingsValues &values) { values.inbound_address = address; }, {.interactive = true});
         syncSettingsMirrors();
     });
+    // Both switches determine which listeners the in-flight config opens.
+    connect(connection(), &Engine::ConnectionManager::connectionStateChanged, this, [this](ConnectionState state) {
+        const bool editable = state != ConnectionState::Connecting && state != ConnectionState::Stopping;
+        ui->checkBox_VPN->setEnabled(editable);
+        ui->checkBox_SystemProxy->setEnabled(editable);
+        ui->menu_spmode_vpn->setEnabled(editable);
+        ui->menu_spmode_system_proxy->setEnabled(editable);
+    });
     connect(ui->checkBox_VPN, &QCheckBox::clicked, this, [=,this](bool checked) { connection()->setTun(checked); });
     connect(ui->checkBox_SystemProxy, &QCheckBox::clicked, this, [=,this](bool checked) { connection()->setSystemProxy(checked); });
     connect(ui->menu_spmode, &QMenu::aboutToShow, this, [=,this]() {

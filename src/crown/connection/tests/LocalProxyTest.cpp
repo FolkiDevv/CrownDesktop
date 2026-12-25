@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "src/crown/connection/LocalProxy.h"
+#include "include/database/SettingsValues.h"
 
 using Crown::LocalProxy::Endpoint;
 using Crown::LocalProxy::Link;
@@ -13,6 +14,31 @@ class LocalProxyTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void tunRequiresCredentialsUnlessTheSystemProxyNeedsThePort() {
+        Configs::SettingsValues settings;
+        QVERIFY(settings.mixedInboundFor(false, false));
+        QVERIFY(settings.mixedInboundFor(false, true));
+        QVERIFY(settings.mixedInboundFor(true, true));
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        settings.inbound_auth = true;
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        settings.inbound_user = "user";
+        settings.inbound_pass = " ";
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        settings.inbound_pass = "password";
+        QVERIFY(settings.mixedInboundFor(true, false));
+        settings.inbound_auth = false;
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        settings.inbound_auth = true;
+        settings.inbound_user.clear();
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        settings.inbound_user = "user";
+        settings.disable_mixed_inbound = true;
+        QVERIFY(!settings.mixedInboundFor(true, false));
+        QVERIFY(!settings.mixedInboundFor(true, true));
+        QVERIFY(!settings.mixedInboundFor(false, false));
+    }
+
     void loopbackAsIs() {
         QCOMPARE(Endpoint(QStringLiteral("127.0.0.1"), 2080), QStringLiteral("127.0.0.1:2080"));
         QCOMPARE(Endpoint(QStringLiteral(" 127.0.0.1 "), 10808), QStringLiteral("127.0.0.1:10808"));
