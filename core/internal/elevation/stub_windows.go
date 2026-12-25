@@ -50,11 +50,15 @@ func RunStub(mode Mode) {
 func startStub(mode Mode, taskPath string) (_ *stub, err error) {
 	s := &stub{mode: mode}
 	var requestRead, replyWrite windows.Handle
+	handedOut := false
 	defer func() {
 		if err == nil {
 			return
 		}
-		// The child joins the job before it answers, so closing the job also kills one that answered too late.
+		if handedOut {
+			s.abandon()
+			return
+		}
 		for _, h := range []windows.Handle{s.job, s.gui, requestRead, replyWrite} {
 			if h != 0 {
 				windows.CloseHandle(h)
@@ -93,6 +97,7 @@ func startStub(mode Mode, taskPath string) (_ *stub, err error) {
 		return nil, fmt.Errorf("read the session id: %w", err)
 	}
 	arg0 := fmt.Sprintf("%d:%d:%d", os.Getpid(), requestRead, replyWrite)
+	handedOut = true
 	if err = runTask(taskPath, arg0, session); err != nil {
 		return nil, err
 	}
@@ -112,6 +117,20 @@ func startStub(mode Mode, taskPath string) (_ *stub, err error) {
 	windows.CloseHandle(requestRead)
 	windows.CloseHandle(replyWrite)
 	return s, nil
+}
+
+// abandon gives up on a child that may still come: Task Scheduler can start it long after the reply timeout. The child
+// duplicates handles out of this process by number, and this process goes on as the core, where a closed number soon names
+// something else, Throne's IPC pipe included. So the job and the child's pipe ends stay open for good, and the closed request
+// pipe is what ends a late core: it waits there for the PIPE line and reads the end of the file. A late guard ends with the
+// job, which closes when this process, a guard without the rights, exits.
+func (s *stub) abandon() {
+	windows.CloseHandle(s.gui)
+	// The child joins the job before it answers, so this kills one that answered too late.
+	_ = windows.TerminateJobObject(s.job, 1)
+	// Off this goroutine: Close waits for a request that is still being written. The reply pipe is not closed at all, its
+	// reader is blocked for as long as the write end above stays open.
+	go func() { _ = s.request.Close() }()
 }
 
 func newKillOnCloseJob() (windows.Handle, error) {
