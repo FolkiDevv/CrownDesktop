@@ -39,6 +39,29 @@ impl Lang {
     }
 }
 
+// The software renderer drops flags on a minimal Linux desktop, and
+// the native tray may show two missing glyphs. Render a pair of regional
+// indicators as its literal code everywhere without changing the saved name.
+fn server_label(name: &str) -> String {
+    let mut chars = name.chars().peekable();
+    let mut label = String::with_capacity(name.len());
+    let code = |c: char| (b'A' + (c as u32 - 0x1f1e6) as u8) as char;
+    let regional = |c: &char| ('\u{1f1e6}'..='\u{1f1ff}').contains(c);
+    while let Some(first) = chars.next() {
+        if regional(&first)
+            && let Some(second) = chars.next_if(regional)
+        {
+            label.push('[');
+            label.push(code(first));
+            label.push(code(second));
+            label.push(']');
+        } else {
+            label.push(first);
+        }
+    }
+    label
+}
+
 /// Что делает основная кнопка окна и тот же пункт Трея.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cta {
@@ -163,7 +186,7 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
         (Action::Show, t("Открыть Crown", "Show Crown"))
     };
     let status = if has_server && s.phase == Phase::Connected {
-        format!("{heading} · {}", s.server)
+        format!("{heading} · {}", server_label(&s.server))
     } else {
         heading.clone()
     };
@@ -175,7 +198,7 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
         error: s.error.clone(),
         cta_label,
         cta,
-        server: s.server.clone(),
+        server: server_label(&s.server),
         group: s.group.clone(),
         stats,
         elapsed: if stats {
@@ -453,7 +476,7 @@ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
             name: if v.name.is_empty() {
                 lang.tr("Без имени", "Unnamed").to_owned()
             } else {
-                v.name.clone()
+                server_label(&v.name)
             },
             note: if v.selected {
                 lang.tr("Выбран", "Selected").to_owned()
@@ -681,7 +704,7 @@ pub fn summary(s: &State, lang: Lang) -> Vec<(String, String)> {
         },
     ));
     if !s.server.is_empty() {
-        facts.push((t("Выбран", "Selected"), s.server.clone()));
+        facts.push((t("Выбран", "Selected"), server_label(&s.server)));
     }
     facts
 }
@@ -758,7 +781,7 @@ pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
     let title = if selected.is_empty() {
         label.to_owned()
     } else {
-        format!("{label}: {selected}")
+        format!("{label}: {}", server_label(selected))
     };
     let enabled = !list.rows.is_empty();
     let hint = if enabled { list.hint } else { String::new() };
@@ -792,6 +815,14 @@ pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
 mod tests {
     use super::*;
     use crate::protocol::Server;
+
+    #[test]
+    fn country_codes_work_without_an_emoji_font() {
+        assert_eq!(server_label("🇩🇪 Германия 2"), "[DE] Германия 2");
+        assert_eq!(server_label("VPN 🇫🇮🇳🇱"), "VPN [FI][NL]");
+        assert_eq!(server_label("A 🇮 B"), "A 🇮 B");
+        assert_eq!(server_label("DE-3 Frankfurt"), "DE-3 Frankfurt");
+    }
 
     fn state(phase: Phase) -> State {
         State {
