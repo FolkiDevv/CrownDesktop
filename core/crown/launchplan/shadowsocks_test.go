@@ -315,3 +315,11 @@ func TestCheckConfigRefusesABrokenPlan(t *testing.T) {
 		t.Fatal("CheckConfig accepted a final outbound that the plan does not have")
 	}
 }
+
+// log_level defaults to "info" in Qt (SettingsValues.h); the core reads it as its own level.
+func TestLogLevelIsQtsDefault(t *testing.T) {
+	options := parse(t, standPlan(t))
+	if options.Log == nil || options.Log.Level != "info" || options.Log.Disabled {
+		t.Errorf("log = %+v, want level info", options.Log)
+	}
+}

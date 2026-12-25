@@ -69,7 +69,7 @@ type routeSection struct {
 // The system resolver only resolves the server's own host name; the client's names go to the server unresolved.
 func proxyOnlyConfig(proxy outbound, localPort uint16) config {
 	return config{
-		Log: logSection{Level: "warn"},
+		Log: logSection{Level: "info"}, // log_level of SettingsValues.h
 		DNS: dnsSection{
 			Servers: []dnsServer{{Type: "local", Tag: tagDNS}},
 			Final:   tagDNS,
