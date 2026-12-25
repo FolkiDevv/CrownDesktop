@@ -283,8 +283,8 @@ func (p StandServer) local() bool {
 // classify turns a fetched subscription into the stored list. Only a server
 // of the local stand (this machine, the stand's ports and cipher) is
 // available; every other line stays visible with its reason. The previous
-// choice survives while its name is in the list and still available.
-func classify(list subscription.StandList, previous string) (standRecord, error) {
+// choice survives refresh. An ambiguous update needs a fresh choice.
+func classify(list subscription.StandList, previous standRecord) (standRecord, error) {
 	// Refuse a partial replacement. A truncated update could silently
 	// switch away from the previous selection or discard unknown records.
 	if len(list.Entries) > maxServers {
@@ -318,20 +318,40 @@ func classify(list subscription.StandList, previous string) (standRecord, error)
 		}
 		r.Servers = append(r.Servers, entry)
 	}
-	first := ""
+	var selected *StandServer
+	for _, e := range previous.Servers {
+		if e.ID == previous.Selected {
+			selected = e.Server
+		}
+	}
+	oldNames := 0
+	if selected != nil {
+		for _, e := range previous.Servers {
+			if e.Name == selected.Name {
+				oldNames++
+			}
+		}
+	}
 	for _, e := range r.Servers {
 		if e.Server == nil {
 			continue
 		}
-		if first == "" {
-			first = e.ID
+		if selected == nil {
+			r.Selected = e.ID
+			break
 		}
-		if e.ID == previous {
-			r.Selected = previous
+		if e.Name != selected.Name {
+			continue
 		}
-	}
-	if r.Selected == "" {
-		r.Selected = first
+		// With repeated names an occurrence index changes when the
+		// provider sorts its list. Match the actual endpoint instead.
+		if (oldNames > 1 || seen[e.Name] > 1) && (e.Server.Host != selected.Host || e.Server.Port != selected.Port) {
+			continue
+		}
+		if r.Selected != "" {
+			return standRecord{}, errors.New("ambiguous stand selection")
+		}
+		r.Selected = e.ID
 	}
 	if !r.valid() {
 		return standRecord{}, errors.New("no stand server")
@@ -479,6 +499,10 @@ func (s *simple) preview(raw string) {
 	}
 	// Only the documented loopback stand is in scope. No file, arbitrary
 	// endpoint, query credentials or redirect may be smuggled in via a link.
+	if routeLink(raw) {
+		s.fail(ErrRouteRetired.Error())
+		return
+	}
 	if raw != "http://127.0.0.1:18080/sub" {
 		s.fail("Для проверки используйте локальную тестовую подписку.")
 		return
@@ -503,6 +527,8 @@ func (s *simple) activate(action string) {
 	plan := subscription.Classify(action, subscription.SourceLink)
 	if plan.Kind == subscription.PlanSubscription {
 		s.preview(plan.URL)
+	} else if plan.Kind == subscription.PlanRoute && !s.busy() {
+		s.fail(ErrRouteRetired.Error())
 	}
 }
 
@@ -524,7 +550,7 @@ func (s *simple) handle(cmd command) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*timeout)
 		done := make(chan result, 1)
 		s.cancel, s.finished = cancel, done
-		previous := s.record.Selected
+		previous := s.record
 		go func() {
 			list, err := s.services.Fetch(ctx, raw)
 			var r standRecord

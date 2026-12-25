@@ -153,17 +153,17 @@ func TestStandRejectsCorruptAndUntrustedRecord(t *testing.T) {
 	} {
 		list := standList("Only")
 		change(list.Entries[0].Server)
-		if r, err := classify(list, ""); err == nil || r.Selected != "" {
+		if r, err := classify(list, standRecord{}); err == nil || r.Selected != "" {
 			t.Fatal("accepted a server outside the stand")
 		}
 		list = standList("Only", "Second")
 		change(list.Entries[0].Server)
-		r, err := classify(list, "")
+		r, err := classify(list, standRecord{})
 		if err != nil || r.Servers[0].Availability != "restricted" || r.Servers[0].Server != nil || r.Selected != r.Servers[1].ID {
 			t.Fatalf("restricted server not shown as such: %+v", r)
 		}
 	}
-	r, _ := classify(standList("forged\nline"), "")
+	r, _ := classify(standList("forged\nline"), standRecord{})
 	if r.Servers[0].Name != "forgedline" {
 		t.Fatal("control characters reached the list")
 	}
@@ -182,7 +182,7 @@ func TestStandRejectsCorruptAndUntrustedRecord(t *testing.T) {
 
 func TestSingleConnectionGeneration(t *testing.T) {
 	s := testSimple(t)
-	r, err := classify(standList(fixture().Name), "")
+	r, err := classify(standList(fixture().Name), standRecord{})
 	if err != nil || s.save(r) != nil {
 		t.Fatal(err)
 	}

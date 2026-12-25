@@ -32,3 +32,17 @@ func TestRetiredAutomationNeverActivatesGUI(t *testing.T) {
 		t.Fatal("retired GUI flags accepted")
 	}
 }
+
+func TestRetiredRouteNeverReachesPreview(t *testing.T) {
+	s := testSimple(t)
+	s.services.Preview = func(string) (string, error) { t.Fatal("route reached subscription preview"); return "", nil }
+	for _, arg := range []string{"crown://route/abc", "THRONE://route/abc", "throne://remoteroute?url=sensitive", "crown://remoteroute/abc"} {
+		if CheckLaunch([]string{arg}, "") != ErrRouteRetired {
+			t.Fatal("route command acknowledged")
+		}
+		s.handle(command{Action: "import", URL: arg})
+		if s.pending != "" || s.state.Error != ErrRouteRetired.Error() {
+			t.Fatal("route command entered confirmation")
+		}
+	}
+}

@@ -100,15 +100,32 @@ func TestServerListSelectionSurvivesRefreshAndRestart(t *testing.T) {
 		!slices.Equal(reopened.views(), s.views()) {
 		t.Fatalf("restart: %v", err)
 	}
-	// A refresh without the server picks the first available one.
+	// A replacement must never implicitly switch to an unrelated server.
 	importList(t, s, standList("Node A", "Node B"))
-	if s.selected.Name != "Node A" {
+	if s.selected.Name != "Нидерланды 2" || s.state.Phase != "failed" {
 		t.Fatalf("gone server: %+v", s.selected)
 	}
 	// A list without any stand server keeps the previous one.
 	importList(t, s, subscription.StandList{Group: "x", Entries: standList().Entries})
-	if s.state.Phase != "failed" || s.selected.Name != "Node A" {
+	if s.state.Phase != "failed" || s.selected.Name != "Нидерланды 2" {
 		t.Fatal("empty refresh replaced the list")
+	}
+}
+
+func TestDuplicateServerNamesDoNotSwapTheSelection(t *testing.T) {
+	s := testSimple(t)
+	list := standList("Same", "Same")
+	importList(t, s, list)
+	s.choose(s.record.Servers[1].ID)
+	list.Entries[0], list.Entries[1] = list.Entries[1], list.Entries[0]
+	importList(t, s, list)
+	if s.state.Phase != "ready" || s.selected.Port != 18401 || !s.views()[0].Selected {
+		t.Fatal("the occurrence number changed the server")
+	}
+	list.Entries[0].Server.Port = 18402
+	importList(t, s, list)
+	if s.state.Phase != "failed" || s.selected.Port != 18401 {
+		t.Fatal("ambiguous refresh lost the previous selection")
 	}
 }
 
@@ -219,12 +236,12 @@ func TestLargeListFitsOneLine(t *testing.T) {
 	for i := range 60 {
 		names = append(names, strings.Repeat("Ж", 60)+string(rune('A'+i%26))+strings.Repeat("я", i))
 	}
-	if _, err := classify(standList(names...), ""); err == nil {
+	if _, err := classify(standList(names...), standRecord{}); err == nil {
 		t.Fatal("accepted a partial subscription")
 	}
 	list := standList(names...)
 	list.Entries = list.Entries[:maxServers]
-	r, err := classify(list, "")
+	r, err := classify(list, standRecord{})
 	if err != nil || len(r.Servers) != maxServers {
 		t.Fatalf("cap: %v %d", err, len(r.Servers))
 	}
