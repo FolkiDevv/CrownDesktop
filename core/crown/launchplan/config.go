@@ -1,0 +1,100 @@
+package launchplan
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/netip"
+)
+
+// The tags of the Qt generator (include/configs/generate_internal.h), so logs and the stats read the same.
+const (
+	tagProxy   = "proxy"
+	tagMixedIn = "mixed-in"
+	tagDNS     = "dns-local"
+)
+
+// The listener of every plan: the loopback address only, never every interface.
+var loopbackListener = netip.MustParseAddr("127.0.0.1")
+
+// The sing-box configuration, as far as the plans of this package fill it. Field names are sing-box's.
+type config struct {
+	Log       logSection   `json:"log"`
+	DNS       dnsSection   `json:"dns"`
+	Inbounds  []inbound    `json:"inbounds"`
+	Outbounds []outbound   `json:"outbounds"`
+	Route     routeSection `json:"route"`
+}
+
+type logSection struct {
+	Level string `json:"level"`
+}
+
+type dnsSection struct {
+	Servers []dnsServer `json:"servers"`
+	Final   string      `json:"final"`
+}
+
+type dnsServer struct {
+	Type string `json:"type"`
+	Tag  string `json:"tag"`
+}
+
+type inbound struct {
+	Type       string `json:"type"`
+	Tag        string `json:"tag"`
+	Listen     string `json:"listen"`
+	ListenPort uint16 `json:"listen_port"`
+}
+
+type outbound struct {
+	Type       string `json:"type"`
+	Tag        string `json:"tag"`
+	Server     string `json:"server"`
+	ServerPort uint16 `json:"server_port"`
+	Method     string `json:"method,omitempty"`
+	Password   string `json:"password,omitempty"`
+}
+
+type resolver struct {
+	Server string `json:"server"`
+}
+
+type routeSection struct {
+	Final                 string   `json:"final"`
+	DefaultDomainResolver resolver `json:"default_domain_resolver"`
+}
+
+// proxyOnlyConfig is «Только прокси» without TUN and system proxy: one mixed listener on 127.0.0.1, the selected
+// server as the only outbound and the final. There is no direct outbound, so nothing can leave around the server.
+// The system resolver only resolves the server's own host name; the client's names go to the server unresolved.
+func proxyOnlyConfig(proxy outbound, localPort uint16) config {
+	return config{
+		Log: logSection{Level: "warn"},
+		DNS: dnsSection{
+			Servers: []dnsServer{{Type: "local", Tag: tagDNS}},
+			Final:   tagDNS,
+		},
+		Inbounds: []inbound{{
+			Type:       "mixed",
+			Tag:        tagMixedIn,
+			Listen:     loopbackListener.String(),
+			ListenPort: localPort,
+		}},
+		Outbounds: []outbound{proxy},
+		Route: routeSection{
+			Final:                 tagProxy,
+			DefaultDomainResolver: resolver{Server: tagDNS},
+		},
+	}
+}
+
+// marshal writes the configuration as compact JSON, without HTML escapes: a password keeps its <, > and &.
+func (c config) marshal() ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(c); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+}
