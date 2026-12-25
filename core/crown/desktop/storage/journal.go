@@ -51,8 +51,13 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 	if err := RequireHeld(l, configDir); err != nil {
 		return err
 	}
-	if _, err := os.Stat(journalPath(configDir)); err == nil {
+	if err := checkJournalPath(configDir); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(journalPath(configDir)); err == nil {
 		return ErrJournalPending
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	rec := journalRecord{Version: 1, State: statePrepared}
 	for _, rel := range sortedKeys(files) {
@@ -61,6 +66,14 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 		}
 		if err := checkNoLinks(configDir, rel); err != nil {
 			return err
+		}
+		for _, suffix := range []string{stagedSuffix, previousSuffix} {
+			if _, err := os.Lstat(abs(configDir, rel) + suffix); !errors.Is(err, os.ErrNotExist) {
+				if err != nil {
+					return err
+				}
+				return fmt.Errorf("storage: auxiliary path for %s is occupied", rel)
+			}
 		}
 		rec.Changes = append(rec.Changes, journalChange{Target: rel})
 	}
@@ -71,8 +84,9 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 	if err := ensureSpace(configDir, need*2+1<<20); err != nil {
 		return err
 	}
+	stagedCount := 0
 	cleanup := func() {
-		for _, c := range rec.Changes {
+		for _, c := range rec.Changes[:stagedCount] {
 			os.Remove(abs(configDir, c.Target) + stagedSuffix)
 		}
 	}
@@ -86,7 +100,12 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 			cleanup()
 			return err
 		}
-		sum, _ := fileSHA256(target + stagedSuffix)
+		stagedCount++
+		sum, err := fileSHA256(target + stagedSuffix)
+		if err != nil {
+			cleanup()
+			return err
+		}
 		rec.Changes[i].SHA256 = sum
 		if err := failpoint("stage:" + c.Target); err != nil {
 			cleanup()
@@ -124,6 +143,9 @@ func Recover(l *Lock, configDir string) (RecoverResult, error) {
 	if err := RequireHeld(l, configDir); err != nil {
 		return RecoverResult{}, err
 	}
+	if err := checkJournalPath(configDir); err != nil {
+		return RecoverResult{}, err
+	}
 	data, err := os.ReadFile(journalPath(configDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return RecoverResult{}, nil
@@ -132,7 +154,7 @@ func Recover(l *Lock, configDir string) (RecoverResult, error) {
 		return RecoverResult{}, err
 	}
 	var rec journalRecord
-	if json.Unmarshal(data, &rec) != nil || rec.Version != 1 {
+	if json.Unmarshal(data, &rec) != nil || rec.Version != 1 || rec.State != statePrepared && rec.State != stateCommitted {
 		// A torn journal was never the commit point: the commit record is written by an atomic rename.
 		return RecoverResult{Found: true}, fmt.Errorf("storage: the change journal is unreadable; it is kept for a manual check")
 	}
@@ -140,33 +162,59 @@ func Recover(l *Lock, configDir string) (RecoverResult, error) {
 		if err := checkRelative(c.Target); err != nil {
 			return RecoverResult{Found: true}, err
 		}
+		if err := checkNoLinks(configDir, c.Target+stagedSuffix); err != nil {
+			return RecoverResult{Found: true}, err
+		}
 	}
 	if rec.State != stateCommitted {
 		for _, c := range rec.Changes {
-			os.Remove(abs(configDir, c.Target) + stagedSuffix)
+			staged := abs(configDir, c.Target) + stagedSuffix
+			sum, err := fileSHA256(staged)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil || sum != c.SHA256 {
+				return RecoverResult{Found: true}, ErrConflict
+			}
+			if err := os.Remove(staged); err != nil {
+				return RecoverResult{Found: true}, err
+			}
 		}
 		return RecoverResult{Found: true, RolledBack: true}, removeJournal(configDir)
 	}
-	// Every staged file must still be what was committed before any target is replaced.
-	for _, c := range rec.Changes {
-		staged := abs(configDir, c.Target) + stagedSuffix
-		if _, err := os.Stat(staged); err != nil {
-			continue // already swapped
-		}
-		if sum, _ := fileSHA256(staged); sum != c.SHA256 {
-			return RecoverResult{Found: true}, fmt.Errorf("storage: staged %s does not match the journal", c.Target)
-		}
-	}
-	return RecoverResult{Found: true, RolledOn: true}, finish(configDir, rec)
+	err = finish(configDir, rec)
+	return RecoverResult{Found: true, RolledOn: err == nil}, err
 }
 
-// finish swaps each staged file in. Each step is repeatable: a target already swapped has no staged file left.
+func checkJournalPath(dir string) error {
+	return checkNoLinks(dir, "crown/"+journalDirName+"/"+journalFileName)
+}
+
+// Absence of the stage alone cannot prove a swap. Verify the whole
+// transaction before replacing any more targets or discarding a backup.
 func finish(configDir string, rec journalRecord) error {
+	for _, c := range rec.Changes {
+		for _, suffix := range []string{"", stagedSuffix, previousSuffix} {
+			if err := checkNoLinks(configDir, c.Target+suffix); err != nil {
+				return err
+			}
+		}
+		target := abs(configDir, c.Target)
+		sum, err := fileSHA256(target + stagedSuffix)
+		if errors.Is(err, os.ErrNotExist) {
+			sum, err = fileSHA256(target)
+		}
+		if err != nil || sum != c.SHA256 {
+			return fmt.Errorf("%w: %s does not match the journal", ErrConflict, c.Target)
+		}
+	}
 	for _, c := range rec.Changes {
 		target := abs(configDir, c.Target)
 		staged := target + stagedSuffix
-		if _, err := os.Lstat(staged); err != nil {
+		if _, err := os.Lstat(staged); errors.Is(err, os.ErrNotExist) {
 			continue
+		} else if err != nil {
+			return err
 		}
 		if err := checkNoLinks(configDir, c.Target); err != nil {
 			return err
@@ -174,7 +222,10 @@ func finish(configDir string, rec journalRecord) error {
 		if err := checkNoLinks(configDir, c.Target+stagedSuffix); err != nil {
 			return err
 		}
-		if exists(target) && !exists(target+previousSuffix) {
+		if exists(target) {
+			if exists(target + previousSuffix) {
+				return ErrConflict
+			}
 			if err := os.Rename(target, target+previousSuffix); err != nil {
 				return err
 			}
@@ -185,18 +236,24 @@ func finish(configDir string, rec journalRecord) error {
 		if err := os.Rename(staged, target); err != nil {
 			return err
 		}
-		syncDir(filepath.Dir(target))
+		if err := syncDir(filepath.Dir(target)); err != nil {
+			return err
+		}
 	}
 	if err := failpoint("swapped"); err != nil {
 		return err
 	}
-	if err := removeJournal(configDir); err != nil {
-		return err
+	for _, c := range rec.Changes {
+		if sum, err := fileSHA256(abs(configDir, c.Target)); err != nil || sum != c.SHA256 {
+			return ErrConflict
+		}
 	}
 	for _, c := range rec.Changes {
-		os.Remove(abs(configDir, c.Target) + previousSuffix)
+		if err := os.Remove(abs(configDir, c.Target) + previousSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	return nil
+	return removeJournal(configDir)
 }
 
 func writeJournal(configDir string, rec journalRecord) error {
@@ -219,8 +276,12 @@ func removeJournal(configDir string) error {
 
 // writeAtomic writes a file through a synced temporary file and a rename.
 func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := writeSynced(tmp, data); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".crown-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if err := syncContents(f, data); err != nil {
 		os.Remove(tmp)
 		return err
 	}
@@ -232,10 +293,18 @@ func writeAtomic(path string, data []byte) error {
 }
 
 func writeSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
+	if err := syncContents(f, data); err != nil {
+		os.Remove(path)
+		return err
+	}
+	return nil
+}
+
+func syncContents(f *os.File, data []byte) error {
 	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return err
@@ -250,8 +319,18 @@ func writeSynced(path string, data []byte) error {
 // checkRelative refuses a target that would leave the config directory.
 func checkRelative(rel string) error {
 	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+	lower := strings.ToLower(rel)
+	if rel == "." || strings.EqualFold(rel, LockFileName) ||
+		strings.HasPrefix(lower+"/", "crown/"+journalDirName+"/") {
+		return ErrConflict
+	}
+	for _, part := range strings.Split(lower, "/") {
+		if strings.HasSuffix(part, stagedSuffix) || strings.HasSuffix(part, previousSuffix) {
+			return ErrConflict
+		}
+	}
 	if rel == "" || clean != rel || strings.HasPrefix(rel, "/") || strings.Contains(rel, "\\") || filepath.IsAbs(filepath.FromSlash(rel)) || strings.HasPrefix(clean, "../") ||
-		clean == ".." || strings.Contains(rel, ":") || rel == LockFileName {
+		clean == ".." || strings.Contains(rel, ":") {
 		return fmt.Errorf("storage: %q is not a file inside the config directory", rel)
 	}
 	return nil

@@ -205,7 +205,8 @@ func (s *simple) apply(r standRecord) {
 }
 
 // serverID is stable while a subscription keeps a name: a refresh that moves
-// a server to another port keeps it chosen. It says nothing the name does not.
+// a server to another port keeps it chosen. Hash the whole source name
+// before shortening the label for the UI.
 func serverID(name string, occurrence int) string {
 	sum := sha256.Sum256([]byte(name + "\x00" + strconv.Itoa(occurrence)))
 	return hex.EncodeToString(sum[:8])
@@ -295,13 +296,16 @@ func classify(list subscription.StandList, previous standRecord) (standRecord, e
 	}
 	r := standRecord{Version: 1, Group: displayName(list.Group)}
 	seen := map[string]int{}
+	sourceNames := make([]string, 0, len(list.Entries))
 	for _, e := range list.Entries {
 		name := e.Name
 		if e.Server != nil && e.Server.Name != "" {
 			name = e.Server.Name
 		}
-		name = displayName(name)
-		entry := standEntry{ID: serverID(name, seen[name]), Name: name}
+		sourceNames = append(sourceNames, name)
+		label := displayName(name)
+		entry := standEntry{ID: serverID(name, seen[label]), Name: label}
+		name = label
 		seen[name]++
 		switch {
 		case e.Usable():
@@ -327,15 +331,18 @@ func classify(list subscription.StandList, previous standRecord) (standRecord, e
 			selected = e.Server
 		}
 	}
-	oldNames := 0
+	oldNames, occurrence := 0, 0
 	if selected != nil {
 		for _, e := range previous.Servers {
 			if e.Name == selected.Name {
+				if e.ID == previous.Selected {
+					occurrence = oldNames
+				}
 				oldNames++
 			}
 		}
 	}
-	for _, e := range r.Servers {
+	for i, e := range r.Servers {
 		if e.Server == nil {
 			continue
 		}
@@ -343,7 +350,7 @@ func classify(list subscription.StandList, previous standRecord) (standRecord, e
 			r.Selected = e.ID
 			break
 		}
-		if e.Name != selected.Name {
+		if e.Name != selected.Name || serverID(sourceNames[i], occurrence) != previous.Selected {
 			continue
 		}
 		// With repeated names an occurrence index changes when the

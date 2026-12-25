@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -425,14 +424,37 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 	if !choice.Confirmed || choice.ExportPath == "" || !exists(choice.ExportPath) {
 		return errors.New("storage: restoring the return point needs an export of the current data and a confirmed choice")
 	}
+	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
+		return err
+	}
+	if err := s.checkExportLocation(choice.ExportPath); err != nil {
+		return err
+	}
+	if rp == nil {
+		return ErrConflict
+	}
 	f, err := os.Open(choice.ExportPath)
 	if err != nil {
 		return err
 	}
-	_, err = ReadArchive(f)
+	archive, err := ReadArchive(f)
 	f.Close()
 	if err != nil {
 		return fmt.Errorf("storage: the export of the current data cannot be read back: %w", err)
+	}
+	// Compare the portable contents, not timestamps in the THRN header.
+	// Rebuild them while we hold the same exclusive session as the restore.
+	current, parts, err := s.exportContents(AllParts, "")
+	if err != nil {
+		return err
+	}
+	if archive.Parts() != parts || len(archive.Files) != len(current) {
+		return ErrConflict
+	}
+	for path, data := range current {
+		if saved, ok := archive.Files[path]; !ok || !bytes.Equal(saved, data) {
+			return ErrConflict
+		}
 	}
 	files := map[string][]byte{}
 	for rel, sum := range rp.Files {
@@ -464,47 +486,12 @@ func (s *Session) Export(path string, parts Parts, workDir string) error {
 	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(workDir, "crown-export-")
-	if err != nil {
+	if err := s.checkExportLocation(path); err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
-	files := map[string][]byte{}
-	held := parts
-	held.Icons = false
-	if parts.Settings {
-		data, err := readCrownSettings(s.ConfigDir)
-		if err != nil {
-			return err
-		}
-		if data != nil {
-			if files[crownSettings], err = portableSettings(data); err != nil {
-				return err
-			}
-		}
-	}
-	if parts.AnyDB() {
-		snap, _, err := s.Snapshot(tmp, DefaultSupport())
-		if err != nil {
-			return err
-		}
-		if err := stripForExport(snap.Path, parts); err != nil {
-			return err
-		}
-		if files["database"], err = os.ReadFile(snap.Path); err != nil {
-			return err
-		}
-	}
-	if info, err := os.Lstat(filepath.Join(s.ConfigDir, "icons")); parts.Icons && err == nil && info.Mode().Type() == fs.ModeDir {
-		entries, _ := os.ReadDir(filepath.Join(s.ConfigDir, "icons"))
-		for _, e := range entries {
-			if e.Type().IsRegular() {
-				if data, err := os.ReadFile(filepath.Join(s.ConfigDir, "icons", e.Name())); err == nil {
-					files["icons/"+e.Name()] = data
-					held.Icons = true
-				}
-			}
-		}
+	files, held, err := s.exportContents(parts, workDir)
+	if err != nil {
+		return err
 	}
 	if !held.Any() {
 		return errors.New("There is nothing to back up")
@@ -516,6 +503,91 @@ func (s *Session) Export(path string, parts Parts, workDir string) error {
 		return err
 	}
 	return writeAtomic(path, buf.Bytes())
+}
+
+func (s *Session) checkExportLocation(path string) error {
+	config, err := filepath.EvalSymlinks(s.ConfigDir)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		return err
+	}
+	config, err = filepath.Abs(config)
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(config, parent); err == nil && filepath.IsLocal(rel) {
+		return errors.New("storage: keep the export outside the configuration folder")
+	}
+	return nil
+}
+
+func (s *Session) exportContents(parts Parts, workDir string) (map[string][]byte, Parts, error) {
+	tmp, err := os.MkdirTemp(workDir, "crown-export-")
+	if err != nil {
+		return nil, Parts{}, err
+	}
+	defer os.RemoveAll(tmp)
+	files := map[string][]byte{}
+	held := parts
+	held.Icons = false
+	if parts.Settings {
+		data, err := readCrownSettings(s.ConfigDir)
+		if err != nil {
+			return nil, Parts{}, err
+		}
+		if data != nil {
+			if files[crownSettings], err = portableSettings(data); err != nil {
+				return nil, Parts{}, err
+			}
+		}
+	}
+	if parts.AnyDB() {
+		snap, _, err := s.Snapshot(tmp, DefaultSupport())
+		if err != nil {
+			return nil, Parts{}, err
+		}
+		if err := stripForExport(snap.Path, parts); err != nil {
+			return nil, Parts{}, err
+		}
+		if files["database"], err = os.ReadFile(snap.Path); err != nil {
+			return nil, Parts{}, err
+		}
+	}
+
+	if parts.Icons {
+		dir := filepath.Join(s.ConfigDir, "icons")
+		info, err := os.Lstat(dir)
+		if err == nil {
+			if !info.IsDir() {
+				return nil, Parts{}, ErrLinkEscape
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, Parts{}, err
+			}
+			for _, entry := range entries {
+				if !entry.Type().IsRegular() {
+					continue
+				}
+				data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+				if err != nil {
+					return nil, Parts{}, err
+				}
+				files["icons/"+entry.Name()] = data
+				held.Icons = true
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, Parts{}, err
+		}
+	}
+	return files, held, nil
 }
 
 var partTables = map[string][]string{

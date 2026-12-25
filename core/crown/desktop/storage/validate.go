@@ -392,16 +392,14 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 			r.add(Blocker, "active_unreadable", "the active profile setting is not a number")
 		}
 	}
-	routeID := int64(-1)
+	// Qt defaults to routing profile 1 when the setting is absent.
+	routeID := int64(1)
 	if v, ok := r.Settings["current_route_id"]; ok {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
 			r.add(Blocker, "active_route", "the active routing profile setting is not a number")
 		}
 		routeID = id
-		if id >= 0 && !routes[id] {
-			r.add(Blocker, "active_route", "the active routing profile %d does not exist", id)
-		}
 	}
 	if active >= 0 {
 		if p, ok := profiles[int64(active)]; ok && r.has("groups", "front_proxy_id") {
@@ -422,11 +420,11 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 			// A group's routing profile takes priority over the global one (approved in #295).
 			if groupRoute >= 0 {
 				routeID = groupRoute
-				if !routes[groupRoute] {
-					r.add(Blocker, "active_route", "the active group route %d does not exist", groupRoute)
-				}
 			}
 		}
+	}
+	if routeID >= 0 && !routes[routeID] && (active >= 0 || len(routes) > 0 || r.Settings["current_route_id"] != "") {
+		r.add(Blocker, "active_route", "the active routing profile %d does not exist", routeID)
 	}
 	if routeID >= 0 && routes[routeID] {
 		if err := r.checkActiveRoute(db, profiles, support, routeID); err != nil {
@@ -529,6 +527,18 @@ func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
 	flag("kill_switch", "kill_switch", "the kill switch is on and Go does not reproduce it yet", support.KillSwitch)
 	flag("tun_mode_enabled", "tun", "the TUN mode is on and Go does not reproduce it yet", support.TUN)
 	flag("system_proxy_enabled", "system_proxy", "the system proxy is enabled", support.SystemProxy)
+	flag("core_dns_in_lan", "lan_dns", "DNS is shared with the LAN", false)
+	if strings.EqualFold(strings.TrimSpace(r.Settings["exit_through"]), "warp") {
+		r.add(Blocker, "exit_through", "the WARP exit is not supported")
+	}
+	if v := strings.TrimSpace(r.Settings["custom_inbound"]); v != "" {
+		var object map[string]json.RawMessage
+		var entries []json.RawMessage
+		if json.Unmarshal([]byte(v), &object) != nil || object == nil ||
+			(object["inbounds"] != nil && (json.Unmarshal(object["inbounds"], &entries) != nil || len(entries) != 0)) {
+			r.add(Blocker, "custom_inbound", "the custom inbound settings cannot be reproduced")
+		}
+	}
 	positive := func(key, code, detail string) bool {
 		v, ok := r.Settings[key]
 		if !ok {

@@ -112,6 +112,27 @@ func TestServerListSelectionSurvivesRefreshAndRestart(t *testing.T) {
 	}
 }
 
+func TestShortLabelsDoNotReplaceServerIdentity(t *testing.T) {
+	s := testSimple(t)
+	prefix := strings.Repeat("a", maxNameSize)
+	importList(t, s, standList(prefix+"A"))
+	id := s.record.Selected
+	for _, port := range []uint16{18400, 18401} {
+		replacement := standList(prefix + "B")
+		replacement.Entries[0].Server.Port = port
+		importList(t, s, replacement)
+		if s.state.Phase != "failed" || s.selected.Port != 18400 || s.record.Selected != id {
+			t.Fatal("a truncated label was used as the server identity")
+		}
+	}
+	original := standList(prefix + "A")
+	original.Entries[0].Server.Port = 18401
+	importList(t, s, original)
+	if s.state.Phase != "ready" || s.selected.Port != 18401 || s.record.Selected != id {
+		t.Fatal("an unchanged full name could not refresh")
+	}
+}
+
 func TestDuplicateServerNamesDoNotSwapTheSelection(t *testing.T) {
 	s := testSimple(t)
 	list := standList("Same", "Same")

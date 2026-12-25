@@ -99,6 +99,10 @@ func TestIncompatibleReturnNeedsExplicitChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := tempDir(t)
+	stale := filepath.Join(tempDir(t), "stale.thrn")
+	if err := s.Export(stale, AllParts, tempDir(t)); err != nil {
+		t.Fatal(err)
+	}
 	snap, _, _ := s.Snapshot(work, testSupport())
 	db, _ := openSQLite(snap.Path)
 	mustExec(t, db, "CREATE TABLE crown_go_only (x)")
@@ -116,6 +120,15 @@ func TestIncompatibleReturnNeedsExplicitChoice(t *testing.T) {
 	}
 	if err := s.RestoreReturnPoint(rp, ReturnChoice{Confirmed: true}); err == nil {
 		t.Fatal("the return point was restored without an export")
+	}
+	partial := filepath.Join(tempDir(t), "partial.thrn")
+	if err := s.Export(partial, Parts{Settings: true}, tempDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{partial, stale} {
+		if err := s.RestoreReturnPoint(rp, ReturnChoice{ExportPath: path, Confirmed: true}); !errors.Is(err, ErrConflict) {
+			t.Fatalf("restore using a partial or stale export: %v", err)
+		}
 	}
 	if qtRead(t, config, "SELECT name FROM profiles WHERE id=40") != "Новый" {
 		t.Fatal("new data was lost")

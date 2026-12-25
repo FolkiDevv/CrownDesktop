@@ -9,6 +9,11 @@ func TestUpgradeRequiresActualPlan(t *testing.T) {
 	const base = `{"type":"shadowsocks","tag":"One","server":"vpn.example.com","server_port":8338,"method":"aes-128-gcm","password":"synthetic"`
 	for _, tc := range []struct{ name, extra, sql, want string }{
 		{"supported", "", "", ""},
+		{"WARP exit", "", "INSERT INTO settings VALUES('exit_through','warp')", "exit_through"},
+		{"LAN DNS", "", "INSERT INTO settings VALUES('core_dns_in_lan','true')", "lan_dns"},
+		{"custom inbound", "", `INSERT INTO settings VALUES('custom_inbound','{"inbounds":[{"type":"direct"}]}')`, "custom_inbound"},
+		{"default inbound", "", `INSERT INTO settings VALUES('custom_inbound','{"inbounds":[]}')`, ""},
+		{"implicit route one", "", "DELETE FROM settings WHERE key='current_route_id';UPDATE route_profiles SET id=1,default_outbound_id=-2 WHERE id=5", "active_route_unsupported"},
 		{"unknown option", `,"new_option":true`, "", "active_plan"},
 		{"resolver", `,"domain_resolver":"provider"`, "", "active_plan"},
 		{"plugin", `,"plugin":"other"`, "", "active_plan"},
