@@ -265,15 +265,16 @@ func (m *Manager) Connect(ctx context.Context, r Request) error {
 		return m.fail(ctx, generation, err)
 	}
 	m.mu.Lock()
-	if m.gen != generation {
-		m.mu.Unlock()
-		stopCtx, cancelStop := context.WithTimeout(context.Background(), timeout)
-		_ = session.Stop(stopCtx)
-		cancelStop()
+	// Even a late start owns the listener until Stop confirms the process is gone.
+	m.session = session
+	superseded := m.gen != generation
+	m.mu.Unlock()
+	if superseded {
+		if err := m.stopSession(ctx); err != nil {
+			return errors.Join(ErrSuperseded, err)
+		}
 		return ErrSuperseded
 	}
-	m.session = session
-	m.mu.Unlock()
 
 	if r.KillSwitch && !m.protected() {
 		return m.fail(ctx, generation, ErrKillSwitch)

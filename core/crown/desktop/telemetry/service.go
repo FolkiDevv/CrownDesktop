@@ -62,11 +62,16 @@ type Service struct {
 	ledger *ledger
 
 	mu       sync.Mutex
-	core     Core
-	restored bool
 	inFlight map[string]bool
-	// fileMu serializes the writes of the state blob.
+	// fileMu serializes state writes and the handoff between core processes.
 	fileMu sync.Mutex
+	active *coreRun
+}
+
+// Revisions are ordered only within one Run, even if the adapter is reused.
+type coreRun struct {
+	Core
+	saved int64 // last revision written successfully, under fileMu
 }
 
 var (
@@ -100,17 +105,6 @@ func New(o Options) (*Service, error) {
 // then the saving of the state and the poll of Удалённые изменения. A core that went away ends ctx; the next one
 // gets its own Run, which restores the state again before anything else.
 func (s *Service) Run(ctx context.Context, core Core) error {
-	s.mu.Lock()
-	s.core, s.restored = core, false
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		if s.core == core {
-			s.core, s.restored = nil, false
-		}
-		s.mu.Unlock()
-	}()
-
 	// 1. The state.
 	data, err := s.o.Files.Load(StateFile)
 	switch {
@@ -126,11 +120,17 @@ func (s *Service) Run(ctx context.Context, core Core) error {
 	if err := core.RestoreState(data); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	if s.core == core {
-		s.restored = true
-	}
-	s.mu.Unlock()
+	run := &coreRun{Core: core, saved: -1}
+	s.fileMu.Lock()
+	s.active = run
+	s.fileMu.Unlock()
+	defer func() {
+		s.fileMu.Lock()
+		if s.active == run {
+			s.active = nil
+		}
+		s.fileMu.Unlock()
+	}()
 
 	// 2. The device.
 	if err := s.setDevice(core); err != nil {
@@ -144,7 +144,7 @@ func (s *Service) Run(ctx context.Context, core Core) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.saveLoop(ctx, core)
+		s.saveLoop(ctx, run)
 	}()
 	s.pollLoop(ctx, core)
 	cancel()
@@ -167,13 +167,13 @@ func (s *Service) setDevice(core Core) error {
 	return err
 }
 
-func (s *Service) restoredCore() (Core, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.core == nil || !s.restored {
+func (s *Service) restoredCore() (*coreRun, error) {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	if s.active == nil {
 		return nil, errNotRestored
 	}
-	return s.core, nil
+	return s.active, nil
 }
 
 // SaveNow writes the core's state now. Only the state of a core that restored the stored one is written: a fresh
@@ -183,23 +183,31 @@ func (s *Service) SaveNow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, data, err := core.ExportState(ctx, -1, 0)
+	revision, data, err := core.ExportState(ctx, -1, 0)
 	if err != nil {
 		return err
 	}
-	return s.save(core, data)
+	return s.save(core, revision, data)
 }
 
-func (s *Service) save(core Core, data []byte) error {
+func (s *Service) save(core *coreRun, revision int64, data []byte) error {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	if current, err := s.restoredCore(); err != nil || current != core {
+	if s.active != core {
 		return errNotRestored
 	}
-	return s.o.Files.Save(StateFile, data)
+	// An unconfigured core exports no blob. Concurrent exports can finish out of order.
+	if len(data) == 0 || revision <= core.saved {
+		return nil
+	}
+	if err := s.o.Files.Save(StateFile, data); err != nil {
+		return err
+	}
+	core.saved = revision
+	return nil
 }
 
-func (s *Service) saveLoop(ctx context.Context, core Core) {
+func (s *Service) saveLoop(ctx context.Context, core *coreRun) {
 	known := int64(-1)
 	for ctx.Err() == nil {
 		revision, data, err := core.ExportState(ctx, known, s.o.PollWait)
@@ -212,7 +220,7 @@ func (s *Service) saveLoop(ctx context.Context, core Core) {
 		if revision == known {
 			continue
 		}
-		if err := s.save(core, data); err != nil {
+		if err := s.save(core, revision, data); err != nil {
 			log.Printf("telemetry: the state was not written: %v", err)
 			if !s.sleep(ctx) {
 				return
@@ -251,6 +259,10 @@ func (s *Service) pollLoop(ctx context.Context, core Core) {
 				return
 			}
 			s.handle(ctx, core, change)
+			// The change's send_log step owns this request, including redeliveries.
+			if change.ID == reply.LogRequest {
+				reply.LogRequest = ""
+			}
 		}
 		if reply.LogRequest != "" {
 			s.sendLog(ctx, core, reply.LogRequest)

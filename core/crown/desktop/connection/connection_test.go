@@ -537,13 +537,51 @@ func TestSupersededStartIsDropped(t *testing.T) {
 	}
 }
 
+func TestSupersededStartKeepsSessionUntilStopConfirmed(t *testing.T) {
+	m, ev, core, _, _, j := newTest(t)
+	failure := errors.New("stop not confirmed")
+	late := &fakeSession{ev: ev, done: make(chan error), stopErr: failure}
+	blocking := &blockingCore{started: make(chan struct{}), late: late}
+	m.cfg.Core = blocking
+	r := proxyRequest()
+	r.KillSwitch = true
+	errs := make(chan error, 1)
+	go func() { errs <- m.Connect(t.Context(), r) }()
+	<-blocking.started
+	m.Supersede()
+	if err := <-errs; !errors.Is(err, ErrSuperseded) || !errors.Is(err, failure) {
+		t.Fatalf("late start did not report both supersession and stop failure: %v", err)
+	}
+	m.cfg.Core = core
+	if err := m.Connect(t.Context(), r); !errors.Is(err, failure) || core.starts != 0 {
+		t.Fatalf("replacement while late core still running: %v, starts %d", err, core.starts)
+	}
+	if err := m.Disconnect(t.Context()); !errors.Is(err, failure) {
+		t.Fatalf("disconnect: %v", err)
+	}
+	if rec, err := j.Load(); err != nil || rec == nil || !rec.CoreStarted || !rec.GuardArmed || !m.protected() {
+		t.Fatalf("lost guard or recovery record: %+v, %v", rec, err)
+	}
+	late.stopErr = nil
+	if err := m.Disconnect(t.Context()); err != nil || m.protected() {
+		t.Fatalf("retry: %v", err)
+	}
+	if rec, err := j.Load(); err != nil || rec != nil {
+		t.Fatalf("journal after stop: %+v, %v", rec, err)
+	}
+}
+
 type blockingCore struct {
 	release, started chan struct{}
+	late             Session
 }
 
 func (b *blockingCore) Start(ctx context.Context, _ uint64, _ *Request) (Session, error) {
 	close(b.started)
 	<-ctx.Done()
+	if b.late != nil {
+		return b.late, nil
+	}
 	return nil, ctx.Err()
 }
 

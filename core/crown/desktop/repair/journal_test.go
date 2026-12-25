@@ -136,17 +136,21 @@ func TestJournalFileDamagedSetAsideNewerLeftAlone(t *testing.T) {
 		t.Fatal("damaged file not set aside")
 	}
 
-	newer := `{"version": 2, "changes": [{"id":"x","setting":"s","before":"a","after":"b"}]}`
-	_ = os.WriteFile(path, []byte(newer), 0o600)
-	g := JournalFileIn(dir)
-	if _, err := g.Records(); !errors.Is(err, ErrJournalUnreadable) {
-		t.Fatalf("newer format: %v", err)
-	}
-	if err := g.Add(Record{ID: "y", Setting: "s"}); err == nil {
-		t.Fatal("wrote over a newer format")
-	}
-	if data, _ := os.ReadFile(path); string(data) != newer {
-		t.Fatal("newer file changed")
+	for _, newer := range []string{
+		`{"version": 2, "changes": [{"id":"x","setting":"s","before":"a","after":"b"}]}`,
+		`{"version": 2, "changes": {}}`,
+	} {
+		_ = os.WriteFile(path, []byte(newer), 0o600)
+		g := JournalFileIn(dir)
+		if _, err := g.Records(); !errors.Is(err, ErrJournalUnreadable) {
+			t.Fatalf("newer format: %v", err)
+		}
+		if err := g.Add(Record{ID: "y", Setting: "s"}); err == nil {
+			t.Fatal("wrote over a newer format")
+		}
+		if data, _ := os.ReadFile(path); string(data) != newer {
+			t.Fatal("newer file changed")
+		}
 	}
 }
 

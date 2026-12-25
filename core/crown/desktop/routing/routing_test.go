@@ -15,6 +15,7 @@ import (
 )
 
 type memProfiles struct {
+	failSave string
 	next     int64
 	groups   map[int64]bool
 	profiles map[int64]Profile
@@ -31,7 +32,13 @@ func (m *memProfiles) Add(p Profile) (int64, error) {
 	m.profiles[p.ID] = p
 	return p.ID, nil
 }
-func (m *memProfiles) Save(p Profile) error { m.profiles[p.ID] = p; return nil }
+func (m *memProfiles) Save(p Profile) error {
+	if m.failSave != "" && p.Spec.Key == m.failSave {
+		return errors.New("profile write failed")
+	}
+	m.profiles[p.ID] = p
+	return nil
+}
 func (m *memProfiles) AddGroup(string) (int64, error) {
 	m.next++
 	m.groups[m.next] = true
@@ -351,6 +358,39 @@ func TestServiceFlow(t *testing.T) {
 	st.fail = true
 	if _, err := s.SelectMode(ctx, RouteState{GlobalRoute: 1, SmartRoute: 1, WhitelistRoute: 2}, ModeWhitelist, false, false, false); err == nil || s.Snapshot().Mode != ModeAuto {
 		t.Fatal("mode changed without a save")
+	}
+}
+
+func TestFailedWhitelistRefreshFallsBackToCurrentAuto(t *testing.T) {
+	profiles := newProfiles()
+	store := &memState{state: State{Mode: ModeWhitelist}}
+	s, err := NewService(t.Context(), store, profiles, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateCatalog(catalog()); err != nil {
+		t.Fatal(err)
+	}
+	profiles.failSave = KeyAutoWhitelist
+	if err := s.UpdateCatalog(Catalog{Subscriptions: []Server{{ID: 9}}}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := s.PrepareTarget(t.Context())
+	p, _ := profiles.Get(target.Profile)
+	if err != nil || target.Whitelist || p.Spec.Key != KeyAuto || !slices.Equal(p.Spec.Members(), []int64{9}) {
+		t.Fatalf("fallback: %+v, members %v, %v", target, p.Spec.Members(), err)
+	}
+	s.Started(target.Profile)
+	if err := s.UpdateCatalog(Catalog{Subscriptions: []Server{{ID: 10}}}); err == nil {
+		t.Fatal("neither selector could be refreshed")
+	}
+	if target, err := s.PrepareTarget(t.Context()); err == nil || target.Profile != 0 {
+		t.Fatalf("stale running fallback: %+v, %v", target, err)
+	}
+	s.Stopped()
+	profiles.failSave = ""
+	if target, err := s.PrepareTarget(t.Context()); err != nil || !target.Whitelist {
+		t.Fatalf("whitelist retry: %+v, %v", target, err)
 	}
 }
 

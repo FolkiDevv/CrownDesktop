@@ -47,7 +47,7 @@ func loadLedger(files Files) (*ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &l.entries); err != nil {
+	if err := json.Unmarshal(data, &l.entries); err != nil || l.entries == nil {
 		// A broken ledger: keep nothing of it rather than guess. The core's last_n still stops a replay.
 		l.entries = map[string]*entry{}
 	}

@@ -72,8 +72,8 @@ func (f *JournalFile) warn(format string, args ...any) {
 }
 
 type journalDoc struct {
-	Version int               `json:"version"`
-	Changes []json.RawMessage `json:"changes"`
+	Version int             `json:"version"`
+	Changes json.RawMessage `json:"changes"`
 }
 
 // recordFromJSON reads one record as the Qt client does: id and setting must be there, before and after must be
@@ -117,7 +117,16 @@ func (f *JournalFile) loadLocked() bool {
 		return false
 	}
 	var doc journalDoc
-	if err := json.Unmarshal(data, &doc); err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+	err = json.Unmarshal(data, &doc)
+	if err == nil && doc.Version > journalFileVersion {
+		f.warn("repair journal: newer format, left alone: %s", f.path)
+		return false
+	}
+	var changes []json.RawMessage
+	if err == nil && doc.Changes != nil {
+		err = json.Unmarshal(doc.Changes, &changes)
+	}
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		// Kept aside for a look, never read again: the next change writes a good file.
 		aside := f.path + ".damaged"
 		_ = os.Remove(aside)
@@ -126,11 +135,7 @@ func (f *JournalFile) loadLocked() bool {
 		f.loaded = true
 		return true
 	}
-	if doc.Version > journalFileVersion {
-		f.warn("repair journal: newer format, left alone: %s", f.path)
-		return false
-	}
-	for _, raw := range doc.Changes {
+	for _, raw := range changes {
 		if r, ok := recordFromJSON(raw); ok {
 			f.records = append(f.records, r)
 		} else {

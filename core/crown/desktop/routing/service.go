@@ -116,25 +116,35 @@ func (s *Service) UpdateCatalog(c Catalog) error {
 	if _, _, ok := AutoSpecs(c); !ok {
 		return nil
 	}
-	return s.ensureAutoLocked(context.Background())
+	_, err := s.ensureAutoLocked(context.Background())
+	return err
 }
 
-func (s *Service) ensureAutoLocked(ctx context.Context) error {
+func (s *Service) ensureAutoLocked(ctx context.Context) (whitelistReady bool, err error) {
 	auto, wl, ok := AutoSpecs(s.catalog)
 	if !ok {
-		return ErrNoServers
+		return false, ErrNoServers
 	}
 	before := s.state.Registry
 	before.Profiles = cloneEntries(before.Profiles)
-	if _, err := s.state.Registry.Ensure(s.profiles, auto, s.running); err != nil {
-		return err
+	ordinary, err := s.state.Registry.Ensure(s.profiles, auto, s.running)
+	if err != nil {
+		return false, err
 	}
 	// A failed «Авто · белые списки» leaves «Авто» standing in for it, as in Qt.
-	_, _ = s.state.Registry.Ensure(s.profiles, wl, s.running)
+	_, wlErr := s.state.Registry.Ensure(s.profiles, wl, s.running)
 	if s.state.Registry.Group != before.Group || !mapsEqual(s.state.Registry.Profiles, before.Profiles) {
-		return s.store.Save(ctx, s.state)
+		if err := s.store.Save(ctx, s.state); err != nil {
+			return false, err
+		}
 	}
-	return nil
+	if wlErr != nil && s.state.Mode == ModeWhitelist && ordinary.ID == s.running {
+		// Ensure leaves a running selector alone. It may still have the old members.
+		if p, ok := s.profiles.Get(ordinary.ID); !ok || !p.Spec.equal(auto) {
+			return false, wlErr
+		}
+	}
+	return wlErr == nil, nil
 }
 
 func cloneEntries(m map[string]ManagedEntry) map[string]ManagedEntry {
@@ -225,13 +235,14 @@ func (s *Service) PrepareTarget(ctx context.Context) (Target, error) {
 		}
 		return Target{Profile: e.ID}, s.store.Save(ctx, s.state)
 	}
-	if err := s.ensureAutoLocked(ctx); err != nil {
+	whitelistReady, err := s.ensureAutoLocked(ctx)
+	if err != nil {
 		if errors.Is(err, ErrNoServers) {
 			return Target{}, ErrNoTarget
 		}
 		return Target{}, err
 	}
-	if s.state.Mode == ModeWhitelist {
+	if s.state.Mode == ModeWhitelist && whitelistReady {
 		if id := s.state.Registry.StoredID(s.profiles, KeyAutoWhitelist); id > 0 {
 			return Target{Profile: id, Whitelist: true}, nil
 		}

@@ -53,13 +53,15 @@ func (m *memFiles) Save(name string, data []byte) error {
 
 // fakeCore serves the given changes on every poll until they are answered once each (answers counts them).
 type fakeCore struct {
-	mu        sync.Mutex
-	journal   *[]string
-	changes   []sender.RemoteChange
-	redeliver int
-	answers   []sender.RemoteResult
-	state     []byte
-	polled    chan struct{}
+	mu         sync.Mutex
+	journal    *[]string
+	changes    []sender.RemoteChange
+	logRequest string
+	export     func(ctx context.Context, known int64, wait time.Duration) (int64, []byte, error)
+	redeliver  int
+	answers    []sender.RemoteResult
+	state      []byte
+	polled     chan struct{}
 }
 
 func (f *fakeCore) log(s string) {
@@ -74,6 +76,9 @@ func (f *fakeCore) RestoreState(data []byte) error {
 }
 
 func (f *fakeCore) ExportState(ctx context.Context, known int64, wait time.Duration) (int64, []byte, error) {
+	if f.export != nil {
+		return f.export(ctx, known, wait)
+	}
 	if wait > 0 {
 		<-ctx.Done()
 		return 0, nil, ctx.Err()
@@ -102,7 +107,7 @@ func (f *fakeCore) RemoteChanges(ctx context.Context, known int64, wait time.Dur
 		<-ctx.Done()
 		return sender.RemoteChanges{}, ctx.Err()
 	}
-	return sender.RemoteChanges{Revision: known + 1, Changes: f.changes}, nil
+	return sender.RemoteChanges{Revision: known + 1, Changes: f.changes, LogRequest: f.logRequest}, nil
 }
 
 func (f *fakeCore) RemoteChangeResult(r sender.RemoteResult) error {
@@ -226,6 +231,7 @@ func TestDoubleDeliveredChangeIsAppliedOnce(t *testing.T) {
 	files := newFiles(&journal)
 	applier := &fakeApplier{journal: &journal}
 	core := &fakeCore{journal: &journal, polled: make(chan struct{}, 1), changes: []sender.RemoteChange{change()}, redeliver: 2, state: []byte("claimed")}
+	core.logRequest = changeID
 	notices := 0
 	s := newService(t, files, applier, func(n Notice, notify bool) {
 		notices++
@@ -234,6 +240,9 @@ func TestDoubleDeliveredChangeIsAppliedOnce(t *testing.T) {
 		}
 	})
 	run(t, s, core)
+	if n := strings.Count(strings.Join(journal, ","), "send-log:"+changeID); n != 1 {
+		t.Fatalf("queued %d logs for one change: %v", n, journal)
+	}
 	if applier.settings != 1 || applier.acts["reconnect"] != 1 {
 		t.Fatalf("applied %d settings, %d reconnects", applier.settings, applier.acts["reconnect"])
 	}
@@ -253,6 +262,16 @@ func TestDoubleDeliveredChangeIsAppliedOnce(t *testing.T) {
 	}
 	if string(files.data[StateFile]) != "claimed" {
 		t.Fatalf("state %q", files.data[StateFile])
+	}
+}
+
+func TestSeparateLogRequestStillSent(t *testing.T) {
+	var journal []string
+	core := &fakeCore{journal: &journal, polled: make(chan struct{}, 1), changes: []sender.RemoteChange{change()},
+		redeliver: 1, state: []byte("claimed"), logRequest: "other"}
+	run(t, newService(t, newFiles(nil), &fakeApplier{journal: &journal}, nil), core)
+	if index(journal, "send-log:other") < 0 {
+		t.Fatalf("missed separate log request: %v", journal)
 	}
 }
 
@@ -312,6 +331,91 @@ func TestFailedActionIsUnavailableAndNotRetried(t *testing.T) {
 	}
 }
 
+func TestDelayedPollCannotOverwriteSaveNow(t *testing.T) {
+	var journal []string
+	files := newFiles(nil)
+	s := newService(t, files, nil, nil)
+	core := &fakeCore{journal: &journal}
+	ready, release, saved := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	core.export = func(ctx context.Context, known int64, wait time.Duration) (int64, []byte, error) {
+		if wait == 0 {
+			return 5, []byte("new"), nil
+		}
+		if known == -1 {
+			close(ready)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return 0, nil, ctx.Err()
+			}
+			return 4, []byte("old"), nil
+		}
+		close(saved)
+		<-ctx.Done()
+		return 0, nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx, core) }()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal("no poll")
+	}
+	previous, err := s.restoredCore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.SaveNow(ctx)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-saved:
+	case <-ctx.Done():
+		t.Fatal("poll did not resume")
+	}
+	cancel()
+	<-done
+	if data, _ := files.Load(StateFile); string(data) != "new" {
+		t.Fatalf("delayed poll replaced newer state with %q", data)
+	}
+	// A restarted core can reuse the adapter and count from 1. Its predecessor can no longer write.
+	core.export = nil
+	core.polled, core.state = make(chan struct{}, 1), []byte("restart")
+	core.changes, core.redeliver = []sender.RemoteChange{{ID: changeID}}, 1
+	s.o.Notify = func(Notice, bool) {
+		if err := s.save(previous, 6, []byte("late")); !errors.Is(err, errNotRestored) {
+			t.Errorf("previous run could still write: %v", err)
+		}
+	}
+	run(t, s, core)
+	if data, _ := files.Load(StateFile); string(data) != "restart" {
+		t.Fatalf("next core could not save revision 1: %q", data)
+	}
+}
+
+func TestNullLedgerAcceptsNextChange(t *testing.T) {
+	files := newFiles(nil)
+	files.data[LedgerFile] = []byte("null")
+	l, err := loadLedger(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.put(changeID, entry{Steps: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := loadLedger(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.get(changeID); !ok {
+		t.Fatal("change missing after reload")
+	}
+}
+
 func TestStateOfAnotherCoreIsNotSaved(t *testing.T) {
 	var journal []string
 	files := newFiles(&journal)
@@ -320,7 +424,7 @@ func TestStateOfAnotherCoreIsNotSaved(t *testing.T) {
 	old := &fakeCore{journal: &journal, polled: make(chan struct{}, 1), state: []byte("old")}
 	run(t, s, old)
 	// The old core is gone: a late save of its state must not reach the file.
-	if err := s.save(old, []byte("late")); err == nil {
+	if err := s.save(&coreRun{Core: old}, 2, []byte("late")); err == nil {
 		t.Fatal("a gone core's state was written")
 	}
 }
@@ -329,12 +433,16 @@ func TestStateOfAnotherCoreIsNotSaved(t *testing.T) {
 func TestLocalWithoutAddressSendsNothing(t *testing.T) {
 	var journal []string
 	files := newFiles(&journal)
+	files.data[StateFile] = []byte("stored queue and device")
 	tel := ctel.NewAt(ctel.Config{}, time.Now, func() int64 { return 0 }, func() ctel.NetContext { return ctel.NetContext{} })
 	core := Local{T: tel, S: sender.New(tel, sender.Options{})}
 	s := newService(t, files, &fakeApplier{journal: &journal}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	_ = s.Run(ctx, core)
+	if string(files.data[StateFile]) != "stored queue and device" || index(journal, "save-state") >= 0 {
+		t.Fatalf("unconfigured core overwrote state: %q, %v", files.data[StateFile], journal)
+	}
 	if tel.Enabled() {
 		t.Fatal("telemetry on without the backend's address")
 	}
