@@ -13,8 +13,12 @@ import (
 )
 
 func privateDir() (string, error) {
+	return privateDirFor("crown-ipc-297")
+}
+
+func privateDirFor(name string) (string, error) {
 	// Keep AF_UNIX names short even with a long TMPDIR on macOS.
-	dir := fmt.Sprintf("/tmp/crown-ipc-297-%d", os.Geteuid())
+	dir := fmt.Sprintf("/tmp/%s-%d", name, os.Geteuid())
 	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return "", err
 	}

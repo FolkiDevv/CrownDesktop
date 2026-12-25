@@ -10,11 +10,15 @@ import (
 )
 
 func privateDir() (string, error) {
+	return privateDirFor("crown-ipc-297")
+}
+
+func privateDirFor(name string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(dir, "crown-ipc-297")
+	dir = filepath.Join(dir, name)
 	return dir, os.MkdirAll(dir, 0700)
 }
 

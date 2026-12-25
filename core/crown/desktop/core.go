@@ -1,4 +1,4 @@
-// Package desktop contains the standalone, unprivileged process probe for #297.
+// Package desktop manages the unprivileged coordinator's private child processes.
 package desktop
 
 import (
@@ -126,36 +126,50 @@ func startCore(dir, private string) (*core, error) {
 	return nil, errors.New("core failed to connect")
 }
 
-// The only RPC in this probe. EmptyReq serializes to zero bytes. This is the
-// existing dispatcher protocol (internal/rpc/dispatch.go), not gRPC.
 func privileges(conn net.Conn, pid int) (bool, error) {
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return false, err
-	}
-	defer conn.SetDeadline(time.Time{})
-	const method = "IsPrivileged"
-	req := binary.LittleEndian.AppendUint32(nil, 1)
-	req = binary.LittleEndian.AppendUint16(req, uint16(len(method)))
-	req = append(req, method...)
-	req = binary.LittleEndian.AppendUint32(req, 0)
-	if _, err := conn.Write(req); err != nil {
-		return false, err
-	}
-	var header [9]byte
-	if _, err := io.ReadFull(conn, header[:]); err != nil {
-		return false, err
-	}
-	n := binary.LittleEndian.Uint32(header[5:])
-	if binary.LittleEndian.Uint32(header[:4]) != 1 || header[4] != 0 || n > 4096 {
-		return false, errors.New("bad core response header")
-	}
-	payload := make([]byte, n)
-	if _, err := io.ReadFull(conn, payload); err != nil {
-		return false, err
-	}
 	var reply gen.IsPrivilegedResponse
-	if err := proto.Unmarshal(payload, &reply); err != nil || int(reply.GetCorePid()) != pid || reply.HasPrivilege == nil {
+	if err := call(conn, 1, "IsPrivileged", &gen.EmptyReq{}, &reply, 4096); err != nil {
+		return false, err
+	}
+	if int(reply.GetCorePid()) != pid || reply.HasPrivilege == nil {
 		return false, fmt.Errorf("invalid privilege report for pid %d", pid)
 	}
 	return reply.GetHasPrivilege(), nil
+}
+
+// The dispatcher protocol (internal/rpc/dispatch.go) is sequential here.
+// On any framing error the caller discards the connection and the child.
+func call(conn net.Conn, id uint32, method string, in, out proto.Message, limit uint32) error {
+	body, err := proto.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if len(body) > 4<<20 || len(method) > 255 {
+		return errors.New("oversize core request")
+	}
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	defer conn.SetDeadline(time.Time{})
+	req := binary.LittleEndian.AppendUint32(nil, id)
+	req = binary.LittleEndian.AppendUint16(req, uint16(len(method)))
+	req = append(req, method...)
+	req = binary.LittleEndian.AppendUint32(req, uint32(len(body)))
+	req = append(req, body...)
+	if _, err := conn.Write(req); err != nil {
+		return err
+	}
+	var header [9]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		return err
+	}
+	n := binary.LittleEndian.Uint32(header[5:])
+	if binary.LittleEndian.Uint32(header[:4]) != id || header[4] != 0 || n > limit {
+		return errors.New("bad core response header")
+	}
+	payload := make([]byte, n)
+	if _, err := io.ReadFull(conn, payload); err != nil {
+		return err
+	}
+	return proto.Unmarshal(payload, out)
 }

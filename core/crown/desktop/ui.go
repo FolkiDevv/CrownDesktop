@@ -21,6 +21,16 @@ type ui struct {
 }
 
 func startUI(dir, mode string, s *state) (*ui, error) {
+	u, err := launchUI(dir, mode)
+	if err != nil {
+		return nil, err
+	}
+	u.session = session{state: s, name: rand.Text()}
+	go u.read(frameLimit, frame)
+	return u, nil
+}
+
+func launchUI(dir string, args ...string) (*ui, error) {
 	stdin, output, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -33,7 +43,14 @@ func startUI(dir, mode string, s *state) (*ui, error) {
 	}
 	defer stdout.Close()
 	cmd := sibling(dir, "CrownUI")
-	cmd.Args = append(cmd.Args, mode)
+	cmd.Args = append(cmd.Args, args...)
+	// The renderer needs its display, accessibility and desktop bus, but
+	// inherits neither network proxy settings nor core credentials.
+	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		if v, ok := os.LookupEnv(k); ok {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, os.Stderr
 	ch, err := start(cmd)
 	if err != nil {
@@ -41,17 +58,16 @@ func startUI(dir, mode string, s *state) (*ui, error) {
 		output.Close()
 		return nil, err
 	}
-	u := &ui{child: ch, session: session{state: s, name: rand.Text()}, input: input, output: output,
+	u := &ui{child: ch, input: input, output: output,
 		frames: make(chan string, 8), closed: make(chan struct{}), heartbeat: time.Now()}
-	go u.read()
 	return u, nil
 }
 
-func (u *ui) read() {
+func (u *ui) read(limit int, readFrame func(*bufio.Reader) (string, error)) {
 	defer close(u.frames)
-	r := bufio.NewReaderSize(u.input, frameLimit)
+	r := bufio.NewReaderSize(u.input, limit)
 	for {
-		msg, err := frame(r)
+		msg, err := readFrame(r)
 		if err != nil {
 			return
 		}
@@ -77,10 +93,14 @@ func (u *ui) send(messages ...string) bool {
 }
 
 func writeFrames(w io.Writer, deadline <-chan time.Time, messages ...string) error {
+	return writeBounded(w, deadline, frameLimit, messages...)
+}
+
+func writeBounded(w io.Writer, deadline <-chan time.Time, limit int, messages ...string) error {
 	done := make(chan error, 1)
 	go func() {
 		for _, line := range messages {
-			if len(line) == 0 || len(line) >= frameLimit {
+			if len(line) == 0 || len(line) >= limit {
 				done <- errors.New("bad outbound frame size")
 				return
 			}
