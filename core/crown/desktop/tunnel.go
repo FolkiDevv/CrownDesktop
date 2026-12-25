@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"ThroneCore/crown/desktop/connection"
 	"ThroneCore/gen"
 	"google.golang.org/protobuf/proto"
 )
@@ -68,26 +69,91 @@ func (c *control) load(ctx context.Context, config []byte) error {
 	return c.request("Start", req, &gen.ErrorResp{})
 }
 
-// Every attempt owns a fresh process. Even a late PrepareStart reply or a
-// partially read response can never be reused by the next attempt.
-func runTunnel(ctx context.Context, bin, private string, config []byte, updates chan<- sample) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	ch, err := startCore(bin, private)
-	if err != nil {
-		return err
-	}
-	defer ch.close()
-	c := control{ch.conn, 1}
-	if err = c.load(ctx, config); err != nil {
-		return err
-	}
-	defer func() { _ = c.request("Stop", &gen.EmptyReq{}, &gen.ErrorResp{}) }()
+// The manager owns shutdown and watches the lifetime of the exact child.
+// The caller reads counters on the same sequential pipe until disconnect.
+type proxyCore struct {
+	open   func(context.Context) (*core, error)
+	check  func(context.Context, uint16) error
+	active *proxySession
+}
 
-	if err = verifyPath(ctx, standPort); err != nil {
+type proxySession struct {
+	*control
+	child *core
+	done  chan error
+}
+
+func (s *proxySession) Done() <-chan error { return s.done }
+
+func (s *proxySession) Stop(ctx context.Context) error {
+	// A refused Stop still requires termination. Only report success
+	// after Wait confirms that our child can no longer own the port.
+	interrupt := context.AfterFunc(ctx, func() { _ = s.conn.Close() })
+	defer interrupt()
+	_ = s.request("Stop", &gen.EmptyReq{}, &gen.ErrorResp{})
+	s.child.close()
+	return nil
+}
+
+func (p *proxyCore) Start(ctx context.Context, _ uint64, r *connection.Request) (connection.Session, error) {
+	if r.Mode != connection.ModeProxyOnly || r.KillSwitch || r.Listener != (connection.Listener{Host: listenAddr, Port: standPort}) {
+		return nil, connection.ErrUnsupported
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ch, err := p.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Connect's context expires when Start has returned. Stop listening
+	// to cancellation before transferring ownership to the session.
+	interrupt := context.AfterFunc(ctx, func() { _ = ch.conn.Close() })
+	c := &control{ch.conn, 1}
+	if err = c.load(ctx, r.Config); err == nil {
+		err = p.check(ctx, r.Listener.Port)
+	}
+	if !interrupt() || ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		ch.close()
+		return nil, err
+	}
+	s := &proxySession{control: c, child: ch, done: make(chan error)}
+	go func() {
+		<-ch.done
+		_ = ch.conn.Close()
+		close(s.done)
+	}()
+	p.active = s
+	return s, nil
+}
+
+func runTunnel(ctx context.Context, bin, private string, config []byte, updates chan<- sample) error {
+	p := &proxyCore{
+		open:  func(ctx context.Context) (*core, error) { return startCoreContext(ctx, bin, private) },
+		check: verifyPath,
+	}
+	return runProxy(ctx, p, config, updates)
+}
+
+func runProxy(ctx context.Context, p *proxyCore, config []byte, updates chan<- sample) (err error) {
+	manager := connection.New(connection.Config{Core: p})
+	req := connection.Request{Mode: connection.ModeProxyOnly, Interactive: true,
+		Listener: connection.Listener{Host: listenAddr, Port: standPort}, Config: config}
+	if err = manager.Connect(ctx, req); err != nil {
 		return err
 	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		err = errors.Join(err, manager.Disconnect(stop))
+	}()
+	return p.active.stream(ctx, updates)
+}
+
+func (c *proxySession) stream(ctx context.Context, updates chan<- sample) error {
 	start := time.Now()
 	previous := start
 	select {
@@ -101,7 +167,7 @@ func runTunnel(ctx context.Context, bin, private string, config []byte, updates 
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ch.done:
+		case <-c.done:
 			return errors.New("core exited")
 		case <-tick.C:
 			var counters gen.QueryStatsResp

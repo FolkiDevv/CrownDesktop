@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -72,6 +73,13 @@ func (c *core) close() {
 }
 
 func startCore(dir, private string) (*core, error) {
+	return startCoreContext(context.Background(), dir, private)
+}
+
+func startCoreContext(ctx context.Context, dir, private string) (*core, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	name := address(private, rand.Text())
 	ln, err := listen(name)
 	if err != nil {
@@ -111,7 +119,12 @@ func startCore(dir, private string) (*core, error) {
 	case conn := <-accepted:
 		if conn != nil {
 			c := &core{ch, conn}
+			interrupt := context.AfterFunc(ctx, func() { _ = conn.Close() })
 			privileged, err := privileges(conn, ch.process.Pid)
+			if !interrupt() || ctx.Err() != nil {
+				c.close()
+				return nil, ctx.Err()
+			}
 			if err != nil {
 				c.close()
 				return nil, err
@@ -120,6 +133,9 @@ func startCore(dir, private string) (*core, error) {
 			return c, nil
 		}
 	case <-ch.done:
+	case <-ctx.Done():
+		ch.stop()
+		return nil, ctx.Err()
 	case <-time.After(2 * timeout):
 	}
 	ch.stop()
