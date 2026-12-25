@@ -73,6 +73,8 @@ type Snapshot struct {
 	Path string
 	// Sources holds the SHA-256 of each source file copied: the database, and its -wal or -journal if present.
 	Sources map[string]string
+	// keep is what the live database held that a change must conserve; Session.Snapshot fills it.
+	keep *conserved
 }
 
 // SnapshotDatabase makes a consistent copy of srcDB at dstPath. The database and its -wal (and a hot -journal) are

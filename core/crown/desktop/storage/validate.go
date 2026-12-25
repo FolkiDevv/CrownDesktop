@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ThroneCore/crown/launchplan"
 )
 
 // Severity of a finding.
@@ -67,19 +69,35 @@ func (r *DBReport) add(s Severity, code, format string, args ...any) {
 	r.Findings = append(r.Findings, Finding{s, code, fmt.Sprintf(format, args...)})
 }
 
-// Support says which profile types the Go side can run. An active profile outside it blocks a transfer.
+// Support says what the Go side can run in place of Qt. Anything active outside it blocks a transfer: Qt keeps
+// running until Go reproduces the same behaviour.
 type Support struct {
+	// ProfileTypes are the registry IDs (launchplan) Go builds as an outbound. Aliases resolve through the registry.
 	ProfileTypes map[string]bool
+	// Chains: Go builds local chains and group front and landing proxies; their members are checked one by one.
+	Chains bool
+	// Routes: Go applies structured routing profiles (rules, group overrides, endpoint profiles).
+	Routes bool
+	// TUN and KillSwitch: Go reproduces the TUN mode and the kill switch.
+	TUN, KillSwitch bool
 }
 
-// DefaultSupport lists the outbound types the Go core runs without an external program.
+// DefaultSupport is what the Go core runs today, read from the launchplan registry: the types it builds a plan
+// for, and nothing it does not build yet (chains, routes, TUN, the kill switch).
 func DefaultSupport() Support {
 	types := map[string]bool{}
-	for _, t := range []string{"socks", "http", "shadowsocks", "vmess", "vless", "trojan", "hysteria", "hysteria2",
-		"tuic", "wireguard", "anytls", "shadowtls", "ssh", "naive", "chain"} {
-		types[t] = true
+	for _, t := range launchplan.Types() {
+		if launchplan.CanLaunch(t.ID) == nil {
+			types[t.ID] = true
+		}
 	}
-	return Support{ProfileTypes: types}
+	return Support{ProfileTypes: types, Chains: launchplan.CanLaunch("chain") == nil}
+}
+
+// runs reports whether Go builds the type as an outbound of its own.
+func (s Support) runs(typ string) bool {
+	id, ok := launchplan.Canonical(typ)
+	return ok && s.ProfileTypes[id]
 }
 
 // ValidateDatabase reads a database Go owns (a snapshot copy) and checks integrity, counts, IDs and references.
@@ -294,21 +312,193 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 	}
 
 	// The active profile and what it depends on must be runnable by Go before anything changes.
+	active := -1
 	if v, ok := r.Settings["remember_id"]; ok {
 		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id >= 0 {
 			r.ActiveProfile = id
-			r.checkActive(profiles, support, id, map[int64]bool{})
+			active = int(id)
+			r.checkActive(profiles, support, id, true, map[int64]bool{})
+		} else if err != nil {
+			r.add(Blocker, "active_unreadable", "the active profile setting %q is not a number", v)
 		}
 	}
-	if v, ok := r.Settings["current_route_id"]; ok && len(routes) > 0 {
-		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id >= 0 && !routes[id] {
+	routeID := int64(-1)
+	if v, ok := r.Settings["current_route_id"]; ok {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			r.add(Blocker, "active_route", "the active routing profile setting %q is not a number", v)
+		}
+		routeID = id
+		if id >= 0 && len(routes) > 0 && !routes[id] {
 			r.add(Blocker, "active_route", "the active routing profile %d does not exist", id)
+		}
+	}
+	if active >= 0 {
+		if p, ok := profiles[int64(active)]; ok && r.has("groups", "front_proxy_id") {
+			var front, landing, groupRoute int64 = -1, -1, -1
+			db.QueryRow("SELECT front_proxy_id, landing_proxy_id, route_id FROM groups WHERE id = ?", p.gid).Scan(&front, &landing, &groupRoute)
+			for _, dep := range []int64{front, landing} {
+				if dep < 0 {
+					continue
+				}
+				if !support.Chains {
+					r.add(Blocker, "active_group_chain", "the active group %d sends traffic through profile %d, a chain Go does not build", p.gid, dep)
+					continue
+				}
+				r.checkActive(profiles, support, dep, false, map[int64]bool{})
+			}
+			// A group's routing profile takes priority over the global one (approved in #295).
+			if groupRoute >= 0 {
+				routeID = groupRoute
+			}
+		}
+	}
+	if routeID >= 0 && routes[routeID] {
+		if err := r.checkActiveRoute(db, profiles, support, routeID); err != nil {
+			return err
+		}
+	}
+	r.checkActiveSettings(db, support)
+	return nil
+}
+
+// checkActiveRoute: the routing profile in use must behave the same under Go. Without route support only a profile
+// that sends everything through the proxy passes; with it, every outbound and endpoint it names must run.
+func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, support Support, id int64) error {
+	if !r.has("route_profiles", "default_outbound_id") {
+		r.add(Blocker, "active_route", "the active routing profile %d cannot be read", id)
+		return nil
+	}
+	var def, raw, remote, autoUpdate, customDNS int64
+	var endpoints, inner sql.NullString
+	err := db.QueryRow(`SELECT default_outbound_id, is_raw, is_remote, auto_update, custom_dns, endpoint_profile_ids,
+		inner_hop_endpoint_ids FROM route_profiles WHERE id = ?`, id).Scan(&def, &raw, &remote, &autoUpdate, &customDNS, &endpoints, &inner)
+	if err != nil {
+		r.add(Blocker, "active_route", "the active routing profile %d cannot be read: %v", id, err)
+		return nil
+	}
+	var rules []int64
+	if r.has("route_rules", "outbound_id") {
+		q := "SELECT outbound_id FROM route_rules WHERE route_profile_id = ?"
+		if r.has("route_rules", "disabled") {
+			q += " AND disabled = 0"
+		}
+		rows, err := db.Query(q, id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var o int64
+			rows.Scan(&o)
+			rules = append(rules, o)
+		}
+		rows.Close()
+	}
+	if raw != 0 {
+		r.add(Blocker, "active_route_raw", "the active routing profile %d is raw JSON, which Go does not apply", id)
+		return nil
+	}
+	if remote != 0 && autoUpdate != 0 {
+		r.add(Blocker, "active_route_update", "the active routing profile %d updates itself from a remote source", id)
+	}
+	if !support.Routes {
+		if len(rules) > 0 || def != -1 || customDNS != 0 {
+			r.add(Blocker, "active_route_unsupported", "the active routing profile %d has rules Go does not apply yet", id)
+		}
+		return nil
+	}
+	deps := append([]int64{def}, rules...)
+	for _, field := range []sql.NullString{endpoints, inner} {
+		var list []int64
+		if field.String != "" && json.Unmarshal([]byte(field.String), &list) != nil {
+			r.add(Blocker, "active_route_endpoint", "the active routing profile %d names endpoints that cannot be read", id)
+		}
+		deps = append(deps, list...)
+	}
+	for _, o := range deps {
+		switch {
+		case o >= 0:
+			r.checkActive(profiles, support, o, false, map[int64]bool{})
+		case o < -3:
+			// -1 proxy, -2 direct, -3 block: anything else is an outbound this version does not know.
+			r.add(Blocker, "active_route_outbound", "the active routing profile %d names outbound %d, which is unknown", id, o)
 		}
 	}
 	return nil
 }
 
-func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, id int64, seen map[int64]bool) {
+// settingBlockers are the settings that change behaviour Go cannot reproduce (docs/design/migration/scope-settings.md).
+// Each check gets the stored text; an unreadable value is a blocker as well: fail closed.
+func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
+	flag := func(key, code, detail string, allowed bool) {
+		v, ok := r.Settings[key]
+		if !ok || allowed {
+			return
+		}
+		on, known := parseQtBool(v)
+		if !known {
+			r.add(Blocker, code, "%s holds %q, which cannot be read", key, v)
+		} else if on {
+			r.add(Blocker, code, "%s", detail)
+		}
+	}
+	flag("use_dns_object", "dns_object", "a custom DNS JSON is in use", false)
+	flag("remote_api_enable", "remote_api", "the remote HTTP API is on", false)
+	flag("kill_switch", "kill_switch", "the kill switch is on and Go does not reproduce it yet", support.KillSwitch)
+	flag("tun_mode_enabled", "tun", "the TUN mode is on and Go does not reproduce it yet", support.TUN)
+	positive := func(key, code, detail string) bool {
+		v, ok := r.Settings[key]
+		if !ok {
+			return false
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil {
+			r.add(Blocker, code, "%s holds %q, which cannot be read", key, v)
+			return false
+		}
+		if n > 0 && detail != "" {
+			r.add(Blocker, code, "%s", detail)
+		}
+		return n > 0
+	}
+	positive("core_box_clash_api", "clash_api", "the Clash API of the core is published")
+	if positive("route_auto_update", "route_auto_update", "") && r.has("route_profiles", "is_remote") {
+		var n int
+		db.QueryRow("SELECT COUNT(*) FROM route_profiles WHERE is_remote != 0").Scan(&n)
+		if n > 0 {
+			r.add(Blocker, "route_auto_update", "routing profiles update themselves on a schedule")
+		}
+	}
+	if v, ok := r.Settings["custom_route"]; ok && strings.TrimSpace(v) != "" {
+		var global map[string]json.RawMessage
+		if json.Unmarshal([]byte(v), &global) != nil {
+			r.add(Blocker, "custom_route", "the global JSON rules cannot be read")
+		} else {
+			for k, raw := range global {
+				var list []json.RawMessage
+				if k != "rules" || json.Unmarshal(raw, &list) != nil || len(list) > 0 {
+					r.add(Blocker, "custom_route", "global JSON rules override routing")
+					break
+				}
+			}
+		}
+	}
+}
+
+// parseQtBool reads a bool as the settings table stores it.
+func parseQtBool(v string) (on, known bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true", "1":
+		return true, true
+	case "false", "0", "":
+		return false, true
+	}
+	return false, false
+}
+
+// checkActive: a profile the active connection depends on must exist and run under Go. root is the profile
+// selected itself: a direct profile may be part of a supported route or chain, never the selection.
+func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, id int64, root bool, seen map[int64]bool) {
 	if seen[id] {
 		r.add(Blocker, "active_cycle", "the active profile's chain loops through profile %d", id)
 		return
@@ -319,12 +509,25 @@ func (r *DBReport) checkActive(profiles map[int64]profileRow, support Support, i
 		r.add(Blocker, "active_missing", "the active dependency profile %d does not exist", id)
 		return
 	}
-	if !support.ProfileTypes[p.typ] {
+	typ, _ := launchplan.Canonical(p.typ)
+	switch {
+	case typ == "chain":
+		if !support.Chains {
+			r.add(Blocker, "active_unsupported", "the active dependency profile %d is a chain, which Go does not build yet", id)
+			return
+		}
+		if len(p.list) == 0 {
+			r.add(Blocker, "active_unsupported", "the active chain %d has no members", id)
+		}
+		for _, m := range p.list {
+			r.checkActive(profiles, support, m, false, seen)
+		}
+	case typ == "direct":
+		if root {
+			r.add(Blocker, "active_direct", "the active profile %d sends traffic around the VPN", id)
+		}
+	case !support.runs(p.typ):
 		r.add(Blocker, "active_unsupported", "the active dependency profile %d has type %q, which Go does not run", id, p.typ)
-		return
-	}
-	for _, m := range p.list {
-		r.checkActive(profiles, support, m, seen)
 	}
 }
 

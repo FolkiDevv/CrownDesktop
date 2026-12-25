@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -27,7 +28,7 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			if o, _ := ReadOwner(config); o.Mode != LockMode {
 				t.Fatalf("owner %+v", o)
 			}
-			rp, rep, err := s.Begin(DefaultSupport())
+			rp, rep, err := s.Begin(testSupport())
 			if err != nil {
 				t.Fatalf("Begin: %v %+v", err, rep)
 			}
@@ -35,7 +36,7 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 				t.Fatal("the return point lacks the device identity")
 			}
 			work := tempDir(t)
-			snap, _, err := s.Snapshot(work, DefaultSupport())
+			snap, _, err := s.Snapshot(work, testSupport())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,7 +45,7 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			mustExec(t, db, "UPDATE entity_ids SET profile_last_id = MAX(profile_last_id, 30)")
 			db.Close()
 			ui := []byte(`{"traffic_mode":"all","future_ui":{"version":42}}`)
-			if err := s.ReplaceDatabase(snap, snap.Path, map[string][]byte{"crown.json": ui}, DefaultSupport()); err != nil {
+			if err := s.ReplaceDatabase(snap, snap.Path, map[string][]byte{"crown.json": ui}, testSupport()); err != nil {
 				t.Fatal(err)
 			}
 			plan, err := s.PlanReturn(rp, tempDir(t))
@@ -65,10 +66,12 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 				qtRead(t, config, "SELECT value FROM settings WHERE key='device_id'") != "dev-fixture" {
 				t.Fatal("Qt does not read the data back")
 			}
-			if got, _ := os.ReadFile(filepath.Join(config, "crown.json")); !bytes.Equal(got, ui) {
-				t.Fatal("crown.json was not replaced")
+			var merged map[string]any
+			got, _ := os.ReadFile(filepath.Join(config, "crown.json"))
+			if json.Unmarshal(got, &merged) != nil || merged["traffic_mode"] != "all" || merged["connection_method"] != "proxy_only" || merged["future_ui"] == nil {
+				t.Fatalf("crown.json lost fields or the change: %s", got)
 			}
-			got, _ := os.ReadFile(filepath.Join(config, "hwid"))
+			got, _ = os.ReadFile(filepath.Join(config, "hwid"))
 			q, _ := os.ReadFile(filepath.Join(config, "crown", "telemetry", "queue.json"))
 			if !bytes.Equal(got, hwid) || !bytes.Equal(q, telemetry) {
 				t.Fatal("device identity or the telemetry queue changed")
@@ -91,17 +94,17 @@ func TestIncompatibleReturnNeedsExplicitChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	rp, _, err := s.Begin(DefaultSupport())
+	rp, _, err := s.Begin(testSupport())
 	if err != nil {
 		t.Fatal(err)
 	}
 	work := tempDir(t)
-	snap, _, _ := s.Snapshot(work, DefaultSupport())
+	snap, _, _ := s.Snapshot(work, testSupport())
 	db, _ := openSQLite(snap.Path)
 	mustExec(t, db, "CREATE TABLE crown_go_only (x)")
 	mustExec(t, db, "INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (40,'socks','Новый',1,'{}')")
 	db.Close()
-	if err := s.ReplaceDatabase(snap, snap.Path, nil, DefaultSupport()); err != nil {
+	if err := s.ReplaceDatabase(snap, snap.Path, nil, testSupport()); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := s.PlanReturn(rp, tempDir(t))
@@ -161,7 +164,7 @@ func TestPartialRestoreKeepsDeviceSettings(t *testing.T) {
 	}
 	defer d.Close()
 	archive, _ := os.ReadFile(export)
-	if err := d.RestoreArchive(archive, Parts{Profiles: true}, tempDir(t)); err != nil {
+	if err := d.RestoreArchive(archive, Parts{Profiles: true}, tempDir(t), testSupport()); err != nil {
 		t.Fatal(err)
 	}
 	if qtRead(t, dst, "SELECT COUNT(*) FROM profiles") != "2" || qtRead(t, dst, "SELECT COUNT(*) FROM groups") != "2" {
@@ -174,7 +177,7 @@ func TestPartialRestoreKeepsDeviceSettings(t *testing.T) {
 	if qtRead(t, dst, "SELECT route_id FROM groups WHERE id=1") != "-1" {
 		t.Fatal("a group kept a route override into routes that were not restored")
 	}
-	if err := d.RestoreArchive(archive, Parts{Settings: true}, tempDir(t)); err != nil {
+	if err := d.RestoreArchive(archive, Parts{Settings: true}, tempDir(t), testSupport()); err != nil {
 		t.Fatal(err)
 	}
 	if qtRead(t, dst, "SELECT value FROM settings WHERE key='inbound_socks_port'") != "23456" ||
@@ -183,7 +186,7 @@ func TestPartialRestoreKeepsDeviceSettings(t *testing.T) {
 		t.Fatal("settings restore lost device settings or did not apply")
 	}
 	broken := archive[:len(archive)-17]
-	if err := d.RestoreArchive(broken, Parts{Profiles: true}, tempDir(t)); err == nil {
+	if err := d.RestoreArchive(broken, Parts{Profiles: true}, tempDir(t), testSupport()); err == nil {
 		t.Fatal("a broken archive was restored")
 	}
 }
@@ -276,9 +279,9 @@ func TestReplaceRefusesStaleBase(t *testing.T) {
 	config := makeProfile(t, tempDir(t), "subscriptions")
 	s, _ := Open(config)
 	defer s.Close()
-	snap, _, _ := s.Snapshot(tempDir(t), DefaultSupport())
+	snap, _, _ := s.Snapshot(tempDir(t), testSupport())
 	setLive(t, config, "UPDATE profiles SET name='changed' WHERE id=11")
-	if err := s.ReplaceDatabase(snap, snap.Path, nil, DefaultSupport()); !errors.Is(err, ErrConflict) {
+	if err := s.ReplaceDatabase(snap, snap.Path, nil, testSupport()); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale base: %v", err)
 	}
 }

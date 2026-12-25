@@ -112,7 +112,7 @@ func TestPreflightIsReadOnly(t *testing.T) {
 		t.Run(kase, func(t *testing.T) {
 			config := makeProfile(t, tempDir(t), kase)
 			before := treeHash(t, config)
-			rep, err := Preflight(config, tempDir(t), DefaultSupport())
+			rep, err := Preflight(config, tempDir(t), testSupport())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestPreflightIsReadOnly(t *testing.T) {
 func TestPreflightBlocksUnsupportedActiveDependency(t *testing.T) {
 	config := makeProfile(t, tempDir(t), "dependencies")
 	setLive(t, config, "UPDATE settings SET value='14' WHERE key='remember_id'")
-	rep, err := Preflight(config, tempDir(t), DefaultSupport())
+	rep, err := Preflight(config, tempDir(t), testSupport())
 	if err != nil {
 		t.Fatal(err)
 	}

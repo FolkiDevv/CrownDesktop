@@ -105,7 +105,7 @@ func TakeInventory(configDir string) (Inventory, error) {
 			e.Size = info.Size()
 		}
 		e.Class, e.Kind = classify(rel, d)
-		if d.Type()&fs.ModeSymlink != 0 {
+		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 			e.Kind = "link"
 		}
 		inv.Entries = append(inv.Entries, e)

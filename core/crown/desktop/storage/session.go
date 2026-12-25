@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,7 +203,13 @@ func (s *Session) Snapshot(dir string, support Support) (*Snapshot, *DBReport, e
 		return nil, nil, err
 	}
 	rep, err := ValidateDatabase(snap.Path, support)
-	return snap, rep, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if snap.keep, err = takeConserved(snap.Path); err != nil {
+		return nil, nil, err
+	}
+	return snap, rep, nil
 }
 
 // ErrConflict means the live database changed after the copy a change was made on.
@@ -211,9 +218,31 @@ var ErrConflict = errors.New("storage: the database changed since the copy this 
 // ReplaceDatabase puts a changed copy in place of crown.db, together with the other files, through the journal.
 // base is the snapshot the copy came from; the live database must still match it. The new copy must pass
 // validation without a blocker. Qt's WAL is checkpointed first, so no stale -wal applies to the new file.
+//
+// Records Go does not run, tables it does not know and the device settings must come out unchanged
+// (ErrNotConserved). crown.json in other is merged into the current file: fields Go does not set are kept.
 func (s *Session) ReplaceDatabase(base *Snapshot, changed string, other map[string][]byte, support Support) error {
+	return s.replaceDatabase(base, changed, other, support, conservation{})
+}
+
+// deviceTarget: files a change never writes: the device's identity, its telemetry queue, the return points and
+// the journal. Only the return point's own restore puts files back.
+func deviceTarget(rel string) bool {
+	return rel == "hwid" || rel == LockFileName || strings.HasPrefix(rel, "crown/telemetry/") ||
+		strings.HasPrefix(rel, "crown/"+returnDirName+"/") || strings.HasPrefix(rel, "crown/"+journalDirName+"/")
+}
+
+func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[string][]byte, support Support, allow conservation) error {
 	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
 		return err
+	}
+	if base == nil || base.keep == nil {
+		return errors.New("storage: a change needs a base taken by Session.Snapshot")
+	}
+	for rel := range other {
+		if rel == "crown.db" || deviceTarget(rel) {
+			return fmt.Errorf("storage: %s is not written by a change", rel)
+		}
 	}
 	live := filepath.Join(s.ConfigDir, "crown.db")
 	for name, sum := range base.Sources {
@@ -234,7 +263,14 @@ func (s *Session) ReplaceDatabase(base *Snapshot, changed string, other map[stri
 		return err
 	}
 	if rep.Blocked() {
-		return fmt.Errorf("%w: %s", ErrBlocked, rep.Findings[0].Detail)
+		return fmt.Errorf("%w: %s", ErrBlocked, firstBlocker(rep.Findings))
+	}
+	after, err := takeConserved(changed)
+	if err != nil {
+		return err
+	}
+	if err := base.keep.check(after, allow); err != nil {
+		return err
 	}
 	data, err := os.ReadFile(changed)
 	if err != nil {
@@ -245,6 +281,15 @@ func (s *Session) ReplaceDatabase(base *Snapshot, changed string, other map[stri
 	}
 	files := map[string][]byte{"crown.db": data}
 	for k, v := range other {
+		if k == "crown.json" {
+			current, err := os.ReadFile(filepath.Join(s.ConfigDir, "crown.json"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if v, err = MergeCrownJSON(current, v); err != nil {
+				return err
+			}
+		}
 		files[k] = v
 	}
 	return CommitFiles(s.Lock, s.ConfigDir, files)
@@ -292,8 +337,8 @@ func (s *Session) PlanReturn(rp *ReturnPoint, workDir string) (*ReturnPlan, erro
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	// The plan reports schema, not what Go can run: no profile type is checked here.
-	_, rep, err := s.Snapshot(tmp, Support{})
+	// The plan reports what Qt can read, not what Go can run: Go's support is not checked here.
+	snap, rep, err := s.Snapshot(tmp, Support{})
 	if err != nil {
 		return nil, err
 	}
@@ -309,6 +354,19 @@ func (s *Session) PlanReturn(rp *ReturnPoint, workDir string) (*ReturnPlan, erro
 	}
 	if rep.Integrity != "ok" {
 		plan.Incompatible = append(plan.Incompatible, "integrity: "+rep.Integrity)
+	}
+	// Values matter as well as tables: a return point without its database copy cannot vouch for anything.
+	rpDB := filepath.Join(rp.Dir, "files", "crown.db")
+	if sum, ok := rp.Files["crown.db"]; !ok || !exists(rpDB) {
+		plan.Incompatible = append(plan.Incompatible, "the return point holds no copy of crown.db")
+	} else if got, _ := fileSHA256(rpDB); got != sum {
+		plan.Incompatible = append(plan.Incompatible, "the return point copy of crown.db is damaged")
+	} else if rep.Integrity == "ok" {
+		changes, err := returnValueChanges(rpDB, rep, snap.Path)
+		if err != nil {
+			return nil, err
+		}
+		plan.Incompatible = append(plan.Incompatible, changes...)
 	}
 	plan.Compatible = len(plan.Incompatible) == 0
 	if !plan.Compatible {
@@ -330,8 +388,24 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 	if !choice.Confirmed || choice.ExportPath == "" || !exists(choice.ExportPath) {
 		return errors.New("storage: restoring the return point needs an export of the current data and a confirmed choice")
 	}
+	f, err := os.Open(choice.ExportPath)
+	if err != nil {
+		return err
+	}
+	_, err = ReadArchive(f)
+	f.Close()
+	if err != nil {
+		return fmt.Errorf("storage: the export of the current data cannot be read back: %w", err)
+	}
 	files := map[string][]byte{}
 	for rel, sum := range rp.Files {
+		if err := checkRelative(rel); err != nil {
+			return err
+		}
+		// The device stays itself and sends nothing twice: its identity and telemetry queue are not rolled back.
+		if rel == "hwid" || strings.HasPrefix(rel, "crown/telemetry/") {
+			continue
+		}
 		path := filepath.Join(rp.Dir, "files", filepath.FromSlash(rel))
 		if got, err := fileSHA256(path); err != nil || got != sum {
 			return fmt.Errorf("storage: the return point copy of %s is damaged", rel)
@@ -370,7 +444,7 @@ func (s *Session) Export(path string, parts Parts, workDir string) error {
 			return err
 		}
 	}
-	if parts.Icons {
+	if info, err := os.Lstat(filepath.Join(s.ConfigDir, "icons")); parts.Icons && err == nil && info.Mode().Type() == fs.ModeDir {
 		entries, _ := os.ReadDir(filepath.Join(s.ConfigDir, "icons"))
 		for _, e := range entries {
 			if e.Type().IsRegular() {

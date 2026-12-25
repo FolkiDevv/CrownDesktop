@@ -13,7 +13,9 @@ import (
 // RestoreArchive applies parts of a THRN archive to crown.db as Database::restoreSelective does: the archive's
 // database is checked first, device settings and ids that stay with this host are kept, ID counters stay ahead of
 // restored rows, and the result goes in through the journal. Nothing is sent and no network is touched.
-func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string) error {
+//
+// support is what Go runs: a restore that makes an unsupported profile, route or setting active is refused.
+func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string, support Support) error {
 	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
 		return err
 	}
@@ -43,29 +45,34 @@ func (s *Session) RestoreArchive(archive []byte, parts Parts, workDir string) er
 		if rep, err := ValidateDatabase(bak, Support{}); err != nil || rep.Integrity != "ok" {
 			return fmt.Errorf("The backup's database is damaged: %v", errOr(err, rep))
 		}
-		base, _, err := s.Snapshot(tmp, DefaultSupport())
+		base, _, err := s.Snapshot(tmp, Support{})
 		if err != nil {
 			return err
 		}
 		if err := restoreSelective(base.Path, bak, parts); err != nil {
 			return err
 		}
-		if !parts.Icons {
-			return s.ReplaceDatabase(base, base.Path, nil, DefaultSupport())
+		if parts.Icons {
+			files = archiveIcons(a)
 		}
-		for k, v := range a.Files {
-			if name, ok := strings.CutPrefix(k, "icons/"); ok && name != "" && filepath.Base(name) == name && !strings.Contains(name, "..") {
-				files["icons/"+name] = v
-			}
-		}
-		return s.ReplaceDatabase(base, base.Path, files, DefaultSupport())
+		return s.replaceDatabase(base, base.Path, files, support, conservation{profiles: parts.Profiles})
 	}
+	files = archiveIcons(a)
+	if len(files) == 0 {
+		return errors.New("storage: the backup holds no icon this version restores")
+	}
+	return CommitFiles(s.Lock, s.ConfigDir, files)
+}
+
+// archiveIcons takes the icons Qt would restore: Qt's own names only, never a path (BackupArchive.cpp).
+func archiveIcons(a *Archive) map[string][]byte {
+	files := map[string][]byte{}
 	for k, v := range a.Files {
-		if name, ok := strings.CutPrefix(k, "icons/"); ok && name != "" && filepath.Base(name) == name && !strings.Contains(name, "..") {
+		if name, ok := strings.CutPrefix(k, "icons/"); ok && qtIcon(name) {
 			files["icons/"+name] = v
 		}
 	}
-	return CommitFiles(s.Lock, s.ConfigDir, files)
+	return files
 }
 
 func errOr(err error, rep *DBReport) string {

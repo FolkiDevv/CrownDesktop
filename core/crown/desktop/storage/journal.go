@@ -59,6 +59,9 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 		if err := checkRelative(rel); err != nil {
 			return err
 		}
+		if err := checkNoLinks(configDir, rel); err != nil {
+			return err
+		}
 		rec.Changes = append(rec.Changes, journalChange{Target: rel})
 	}
 	var need int64
@@ -162,8 +165,14 @@ func finish(configDir string, rec journalRecord) error {
 	for _, c := range rec.Changes {
 		target := abs(configDir, c.Target)
 		staged := target + stagedSuffix
-		if _, err := os.Stat(staged); err != nil {
+		if _, err := os.Lstat(staged); err != nil {
 			continue
+		}
+		if err := checkNoLinks(configDir, c.Target); err != nil {
+			return err
+		}
+		if err := checkNoLinks(configDir, c.Target+stagedSuffix); err != nil {
+			return err
 		}
 		if exists(target) && !exists(target+previousSuffix) {
 			if err := os.Rename(target, target+previousSuffix); err != nil {
