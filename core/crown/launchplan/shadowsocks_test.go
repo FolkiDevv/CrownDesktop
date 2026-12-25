@@ -298,7 +298,7 @@ func TestAcceptedEdges(t *testing.T) {
 
 // A control for the tests above: the same check refuses a plan whose outbound the core cannot build.
 func TestCheckConfigRefusesABrokenPlan(t *testing.T) {
-	broken := proxyOnlyConfig(outbound{Type: "shadowsocks", Tag: tagProxy, Server: standHost, ServerPort: standPort, Method: "bogus", Password: "x"}, localPort)
+	broken := proxyOnlyConfig([]any{outbound{Type: "shadowsocks", Tag: tagProxy, Server: standHost, ServerPort: standPort, Method: "bogus", Password: "x"}}, nil, localPort)
 	plan, err := broken.marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestCheckConfigRefusesABrokenPlan(t *testing.T) {
 	if err := boxmain.Check(plan); err == nil {
 		t.Fatal("CheckConfig accepted an unknown method")
 	}
-	broken = proxyOnlyConfig(outbound{Type: "shadowsocks", Tag: tagProxy, Server: standHost, ServerPort: standPort, Method: standMethod, Password: standPassword}, localPort)
+	broken = proxyOnlyConfig([]any{outbound{Type: "shadowsocks", Tag: tagProxy, Server: standHost, ServerPort: standPort, Method: standMethod, Password: standPassword}}, nil, localPort)
 	broken.Route.Final = "direct"
 	if plan, err = broken.marshal(); err != nil {
 		t.Fatal(err)

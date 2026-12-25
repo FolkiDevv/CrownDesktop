@@ -28,24 +28,52 @@ type Settings struct {
 // Plan builds the «Только прокси» plan of a server: a mixed listener on 127.0.0.1, the server as the only outbound
 // and the route's final.
 func Plan(server Server, settings Settings) ([]byte, error) {
+	return assemble(server, settings, CanLaunch)
+}
+
+// Checked builds the plan of a server whose generator is ported, whether its launch is approved or not: the types
+// with LaunchChecked as well as LaunchGo, and a chain with every server it depends on. It is for CheckConfig, the
+// comparison with the Qt generator and a live check in a test VM. The launch and the transfer of records go by
+// CanLaunch and Plan, which still refuse a LaunchChecked type with CodeNotPorted.
+func Checked(server Server, settings Settings) ([]byte, error) {
+	return assemble(server, settings, CanCheck)
+}
+
+// assemble builds the plan; gate decides which types may be in it: the selected one and every dependency.
+func assemble(server Server, settings Settings, gate func(string) error) ([]byte, error) {
 	if server == nil {
 		return nil, refuse(CodeUnknownType, "type", "no server")
 	}
 	if settings.LocalPort == 0 {
 		return nil, refuse(CodeLocalPort, "listen_port", "required")
 	}
-	if err := CanLaunch(server.TypeID()); err != nil {
+	if err := gate(server.TypeID()); err != nil {
 		return nil, err
 	}
-	proxy, err := server.build(settings.LocalPort)
+	outbounds, endpoints, err := selected(server, settings.LocalPort, gate)
 	if err != nil {
 		return nil, err
 	}
-	plan := proxyOnlyConfig(proxy, settings.LocalPort)
+	plan := proxyOnlyConfig(outbounds, endpoints, settings.LocalPort)
 	if settings.Stats {
 		plan.Experimental = &experimentalSection{ClashAPI: &clashAPI{}}
 	}
 	return plan.marshal()
+}
+
+// selected builds the selected server tagged proxy: a chain gives its hops, an endpoint goes to the endpoints.
+func selected(server Server, localPort uint16, gate func(string) error) (outbounds, endpoints []any, err error) {
+	if chain, ok := server.(ChainServer); ok {
+		return chain.hops(localPort, gate)
+	}
+	proxy, err := server.build(localPort)
+	if err != nil {
+		return nil, nil, err
+	}
+	if isEndpoint(server) {
+		return nil, []any{proxy}, nil
+	}
+	return []any{proxy}, nil, nil
 }
 
 // ProxyOnly builds the «Только прокси» plan without the stats; see Plan.

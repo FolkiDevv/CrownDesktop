@@ -36,6 +36,9 @@ const (
 	LaunchGo
 	// LaunchRefused: the matrix never lets it run here. Refused with CodeRefused.
 	LaunchRefused
+	// LaunchChecked: this package builds a plan that passes CheckConfig (Checked), but the launch and the transfer
+	// of records are not approved yet: CanLaunch still refuses it with CodeNotPorted, and so does Plan.
+	LaunchChecked
 )
 
 // Type is one row of the matrix (docs/design/migration/scope-protocols.md), keyed by the Qt ID.
@@ -75,11 +78,11 @@ var registry = []Type{
 	{ID: "tuic", Schemes: []string{"tuic"}, SingBox: []string{"tuic"}, Clash: []string{"tuic"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchGo},
 	{ID: "naive", Schemes: []string{"naive+https", "naive+quic"}, SingBox: []string{"naive"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "trusttunnel", Schemes: []string{"tt"}, SingBox: []string{"trusttunnel"}, Clash: []string{"trusttunnel"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "anytls", Schemes: []string{"anytls"}, SingBox: []string{"anytls"}, Clash: []string{"anytls"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "anytls", Schemes: []string{"anytls"}, SingBox: []string{"anytls"}, Clash: []string{"anytls"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchChecked},
 	{ID: "mieru", Schemes: []string{"mierus", "mieru"}, SingBox: []string{"mieru"}, Clash: []string{"mieru"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "snell", Schemes: []string{"snell"}, SingBox: []string{"snell"}, Clash: []string{"snell"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "shadowtls", Schemes: []string{"shadowtls"}, SingBox: []string{"shadowtls"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
-	{ID: "wireguard", Schemes: []string{"awg", "amneziawg", "wg", "wireguard"}, SingBox: []string{"wireguard", "awg"}, Clash: []string{"wireguard"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "wireguard", Schemes: []string{"awg", "amneziawg", "wg", "wireguard"}, SingBox: []string{"wireguard", "awg"}, Clash: []string{"wireguard"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchChecked},
 	{ID: "masque", SingBox: []string{"masque"}, Clash: []string{"masque"}, Import: true, Subscription: true, Rename: true, Export: ExportArchive},
 	// Parser::link sends the general masque:// to masque-client.
 	{ID: "masque-client", Schemes: []string{"masque"}, SingBox: []string{"masque-client"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
@@ -87,7 +90,7 @@ var registry = []Type{
 	{ID: "openconnect", SingBox: []string{"openconnect"}, Import: true, Subscription: true, Rename: true, Export: ExportArchive},
 	{ID: "ikev2", SingBox: []string{"ikev2-client"}, Import: true, Subscription: true, Rename: true, Export: ExportArchive},
 	{ID: "tailscale", SingBox: []string{"tailscale"}, Clash: []string{"tailscale"}, Import: true, Subscription: true, Rename: true, Export: ExportArchive},
-	{ID: "ssh", Schemes: []string{"ssh"}, SingBox: []string{"ssh"}, Clash: []string{"ssh"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
+	{ID: "ssh", Schemes: []string{"ssh"}, SingBox: []string{"ssh"}, Clash: []string{"ssh"}, Import: true, Subscription: true, Rename: true, Export: ExportLink, Launch: LaunchChecked},
 	// dnst:// with the MasterDNS transport is masterdns: the transport decides, not the scheme.
 	{ID: "dnstt", Schemes: []string{"dnst", "slipnet", "slipnet-enc", "slipnet-bundle-enc"}, SingBox: []string{"dnstt"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
 	{ID: "masterdns", Schemes: []string{"masterdns", "stormdns"}, SingBox: []string{"masterdns"}, Import: true, Subscription: true, Rename: true, Export: ExportLink},
@@ -97,7 +100,7 @@ var registry = []Type{
 		Refusal: "an arbitrary full configuration cannot run in this version"},
 	{ID: "extracore", Saved: SavedKeep, Export: ExportArchive, Launch: LaunchRefused,
 		Refusal: "the profile needs an external program, which Crown does not start"},
-	{ID: "chain", Saved: SavedLocal, Export: ExportArchive},
+	{ID: "chain", Saved: SavedLocal, Export: ExportArchive, Launch: LaunchChecked},
 }
 
 // Aliases inside the registry: the protocol version or the client variant stays in the record, the type is one.
@@ -178,4 +181,13 @@ func CanLaunch(id string) error {
 	default:
 		return refuse(CodeNotPorted, "type", "%s is not built by the Go generator yet", row.ID)
 	}
+}
+
+// CanCheck says whether this package builds a checked plan for the type (Checked): CanLaunch, and the types whose
+// generator is ported while their launch is not approved yet (LaunchChecked).
+func CanCheck(id string) error {
+	if row, ok := Lookup(id); ok && row.Launch == LaunchChecked {
+		return nil
+	}
+	return CanLaunch(id)
 }

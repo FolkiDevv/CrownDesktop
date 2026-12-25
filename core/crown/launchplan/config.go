@@ -18,10 +18,12 @@ var loopbackListener = netip.MustParseAddr("127.0.0.1")
 
 // The sing-box configuration, as far as the plans of this package fill it. Field names are sing-box's.
 type config struct {
-	Log       logSection   `json:"log"`
-	DNS       dnsSection   `json:"dns"`
-	Inbounds  []inbound    `json:"inbounds"`
-	Outbounds []any        `json:"outbounds"`
+	Log       logSection `json:"log"`
+	DNS       dnsSection `json:"dns"`
+	Inbounds  []inbound  `json:"inbounds"`
+	Outbounds []any      `json:"outbounds,omitempty"`
+	// Endpoints are the VPN endpoints (WireGuard); the route reaches them by their tag, as it does an outbound.
+	Endpoints []any        `json:"endpoints,omitempty"`
 	Route     routeSection `json:"route"`
 	// Experimental is only the stats switch of Settings.Stats.
 	Experimental *experimentalSection `json:"experimental,omitempty"`
@@ -76,7 +78,7 @@ type routeSection struct {
 // proxyOnlyConfig is «Только прокси» without TUN and system proxy: one mixed listener on 127.0.0.1, the selected
 // server as the only outbound and the final. There is no direct outbound, so nothing can leave around the server.
 // The system resolver only resolves the server's own host name; the client's names go to the server unresolved.
-func proxyOnlyConfig(proxy any, localPort uint16) config {
+func proxyOnlyConfig(outbounds, endpoints []any, localPort uint16) config {
 	return config{
 		Log: logSection{Level: "info"}, // log_level of SettingsValues.h
 		DNS: dnsSection{
@@ -89,7 +91,8 @@ func proxyOnlyConfig(proxy any, localPort uint16) config {
 			Listen:     loopbackListener.String(),
 			ListenPort: localPort,
 		}},
-		Outbounds: []any{proxy},
+		Outbounds: outbounds,
+		Endpoints: endpoints,
 		Route: routeSection{
 			Final:                 tagProxy,
 			DefaultDomainResolver: resolver{Server: tagDNS},

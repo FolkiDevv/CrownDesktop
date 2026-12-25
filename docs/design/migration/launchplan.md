@@ -21,6 +21,14 @@ plan, err := launchplan.Plan(server, launchplan.Settings{LocalPort: port, Stats:
 
 `server` — значение одного из типов пакета: `ShadowsocksServer`, `SOCKSServer`, `HTTPServer`, `TrojanServer`, `VMessServer`, `VLESSServer`, `Hysteria2Server`, `TUICServer`. Интерфейс `Server` закрыт: другой тип вне пакета его не реализует. `ProxyOnly(server, port)` — тот же план без счётчиков.
 
+### Проверенные, но не допущенные к запуску типы
+
+```go
+plan, err := launchplan.Checked(server, launchplan.Settings{LocalPort: port})
+```
+
+`Checked` строит план и для типов, у которых генератор уже перенесён, а запуск ещё не согласован: `AnyTLSServer`, `SSHServer`, `WireGuardServer`, `ChainServer`. Их строки реестра имеют исход `LaunchChecked`, и `CanCheck(id)` для них отвечает `nil`. `CanLaunch` и `Plan` по-прежнему отказывают им с кодом `not_ported`. Поэтому `storage.DefaultSupport` и проверка переноса хранилища не расширяются: записи этих типов сохраняются как есть и не считаются запускаемыми. `Checked` нужен для `CheckConfig`, сравнения с генератором Qt и живой проверки в тестовой ВМ. Для типов `LaunchGo` `Checked` даёт те же байты, что `Plan`. Это проверяет `TestCheckedIsPlanForLaunchedTypes`, а `TestCheckedFamiliesStayOutOfTheLaunch` проверяет, что допуск не расширился.
+
 ### Счётчики QueryStats
 
 RPC `QueryStats` читает `trafficcontrol.Manager` из контекста ядра. sing-box создаёт его только при `experimental.clash_api`, службе `api` или журнале платформы. Без них `QueryStats` отвечает пустыми счётчиками без ошибки, и скорость на стенде #300 остаётся нулевой. Qt добавляет службу `api` с `listen_port: 0`, то есть открывает случайный порт на `127.0.0.1`. `Settings.Stats` добавляет `"experimental":{"clash_api":{}}` без `external_controller`: счётчики появляются, порт не открывается, файлы не пишутся. Ядро должно быть собрано с тегом `with_clash_api`, как в `script/build_go.sh` и `script/build_android.sh`. Тест `TestStatsGiveQueryStatsItsTrafficManager` создаёт ядро без запуска и проверяет счётчики с переключателем и их отсутствие без него.
@@ -79,6 +87,24 @@ TLS: имя сервера, `disable_sni`, `insecure`, ALPN, версии 1.0–
 
 Тесты, которым нужен тег ядра, например uTLS (`with_utls`) и QUIC (`with_quic`), без тега проверяются только разбором ядром. Полная проверка — с тегами `script/build_go.sh` и `-ldflags=-checklinkname=0`.
 
+## Новые семейства (`Checked`)
+
+Каждый тип проходит `boxmain.Check` с тегами `script/build_go.sh` и разбор ядром. Отказы покрыты отрицательными тестами. Контрольный тест показывает, что та же проверка отклоняет WireGuard с испорченным ключом и `detour` на несуществующий переход.
+
+| Тип | Что строится | Отличия от Qt |
+|---|---|---|
+| AnyTLS | пароль, интервалы простоя, `min_idle_session`, TLS с uTLS и REALITY | TLS и пароль обязательны. `tcp_fast_open` не пишется, как и в Qt. `client_metadata` не строится. |
+| SSH | пользователь, пароль, ключ PEM с парольной фразой, ключи сервера, алгоритмы, версия клиента | Путь к файлу ключа (`private_key_path`) не строится: план не заставляет ядро читать файл, названный записью. Нет ни пароля, ни ключа — отказ. Без ключей сервера ядро примет любой ключ, как и в Qt. |
+| WireGuard, AmneziaWG | endpoint sing-box в пространстве пользователя, один peer, `allowed_ips` `0.0.0.0/0` и `::/0`, `reserved`, keepalive, AmneziaWG `jc`–`s4`, `h1`–`h4` | Системный интерфейс (`system`) не строится: это часть адаптера ОС. Форма ключей проверяется заранее: 32 байта в base64. AmneziaWG `i1`–`i5` и поля 3.x не строятся. |
+| Цепочка | переходы из явных зависимостей, теги и `detour` как в `buildSingboxChain` | Только переходы sing-box: Xray, мосты, WARP и автоселектор как переход не строятся. |
+
+Цепочка `ChainServer{ID, Hops, Profiles}` получает зависимости явно: `Profiles` содержит каждую запись, на которую ссылается `Hops`, и пакет ничего не ищет сам. Порядок `Hops` — порядок редактора цепочки: первый переход выходит в сеть, последний ведёт к адресату. Как в Qt, последний получает тег `proxy`, переход под ним — `config-1`, следующий — `config-2`. Каждый указывает `detour` на следующий, первый переход редактора выходит в сеть. Endpoint WireGuard в цепочке попадает в `endpoints` со своим тегом и `detour`. Отказы:
+
+- `dependency`: цепочка без переходов или ID, которого нет в `Profiles`;
+- `cycle`: путь по вложенным цепочкам возвращается к цепочке на этом пути, включая саму себя;
+- `conflict`: цепочка внутри цепочки без цикла, как в Qt («Chain in Chain is not allowed»);
+- отказ самого перехода получает его позицию в поле, например `hops[1].version`. Каждый переход проверяется тем же допуском, что и выбранный сервер: через `Plan` — `CanLaunch`, через `Checked` — `CanCheck`.
+
 ## Реестр типов
 
 [`registry.go`](../../../core/crown/launchplan/registry.go) повторяет таблицу [матрицы](scope-protocols.md): 30 ID Qt в порядке реестра Qt, схемы ссылок, типы sing-box и Clash, колонки «Сохранённый», «Подписка», «Правка», «Экспорт». Тест `TestRegistryFollowsTheMatrixDocument` читает таблицу из документа и сверяет ID, их порядок и схемы. Правка матрицы без правки реестра роняет тест.
@@ -93,13 +119,14 @@ TLS: имя сервера, `disable_sni`, `insecure`, ALPN, версии 1.0–
 |---|---|
 | План строится | `socks`, `http`, `shadowsocks`, `trojan`, `vmess`, `vless`, `hysteria` (только Hysteria2), `tuic` |
 | `refused` | `direct` (сам по себе), `custom`, `extracore` |
-| `not_ported` | остальные 19 типов, включая `autoselector`, `chain` и `xrayvless` |
+| `not_ported` | остальные 19 типов, включая `autoselector`, `chain` и `xrayvless`. Из них `anytls`, `ssh`, `wireguard` и `chain` строит `Checked` (`LaunchChecked`) |
 | `unknown_type` | любой ID вне матрицы |
 
 ## Что осталось по #302
 
-- Остальные семейства: naive, AnyTLS, ShadowTLS, Mieru, Snell, TrustTunnel, SSH, VPN endpoints, DNS-туннели, составные профили (цепочка, автоселектор), Xray. Плагин, UoT и мультиплексирование Shadowsocks, HTTP/2 и HTTP/3, Hysteria 1, realm, сертификаты и ECH.
+- Согласование запуска и переноса для AnyTLS, SSH, WireGuard и цепочки: перевод строк из `LaunchChecked` в `LaunchGo` после живой проверки в ВМ. Вместе с ним меняется ожидание `TestDefaultSupportFollowsTheRegistry` в хранилище.
+- Остальные семейства: naive (нужен тег `with_naive_outbound` и библиотека cronet), ShadowTLS, Mieru, Snell, TrustTunnel, OpenVPN, OpenConnect, IKEv2 с существующей привязкой OTP через поставщика текущих учётных данных, Tailscale, MASQUE, DNS-туннели dnstt и MasterDNS, автоселектор, Xray. Плагин, UoT и мультиплексирование Shadowsocks, HTTP/2 и HTTP/3, Hysteria 1, realm, сертификаты и ECH.
 - Варианты TUN и тестовый, шаблоны DNS, порядок пользовательских правил и вывод о происхождении правила.
-- Явная передача зависимостей и часов, проверка отсутствующих ссылок, циклов, неизвестных полей и несовместимой версии.
+- Явная передача часов, проверка неизвестных полей и несовместимой версии. Зависимости, отсутствующие ссылки и циклы цепочек сделаны.
 - Защита от применения устаревшей подготовки к новому запросу при прерывании между `PrepareStart` и `Start`. Последовательность RPC сейчас ведёт координатор #300.
 - Автоматическое сравнение с дампами Qt из #296 и проверка трафика на стенде. Живая проверка в ВМ остаётся за #300.
