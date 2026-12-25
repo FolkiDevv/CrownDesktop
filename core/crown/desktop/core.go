@@ -1,0 +1,161 @@
+// Package desktop contains the standalone, unprivileged process probe for #297.
+package desktop
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"ThroneCore/gen"
+	"google.golang.org/protobuf/proto"
+)
+
+const timeout = 5 * time.Second
+
+func sibling(dir, name string) *exec.Cmd {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	cmd := exec.Command(filepath.Join(dir, name))
+	cmd.Dir = dir
+	// Never forward the coordinator's environment (API keys, debug, elevation,
+	// guard identity or another process's THRONE_CORE_SOCKET).
+	cmd.Env = []string{}
+	for _, key := range []string{"SystemRoot", "HOME", "TMPDIR", "TEMP", "TMP"} {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	return cmd
+}
+
+type child struct {
+	process *os.Process
+	done    chan struct{}
+}
+
+func start(cmd *exec.Cmd) (*child, error) {
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	ch := &child{cmd.Process, make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(ch.done) }()
+	return ch, nil
+}
+
+func (ch *child) stop() {
+	select {
+	case <-ch.done:
+	case <-time.After(time.Second):
+		_ = ch.process.Kill()
+		<-ch.done
+	}
+}
+
+type core struct {
+	*child
+	conn net.Conn
+}
+
+func (c *core) close() {
+	c.conn.Close()
+	c.stop()
+}
+
+func startCore(dir, private string) (*core, error) {
+	name := address(private, rand.Text())
+	ln, err := listen(name)
+	if err != nil {
+		return nil, err
+	}
+	defer ln.Close()
+	cmd := sibling(dir, "ThroneCore")
+	cmd.Env = append(cmd.Env, "THRONE_CORE_SOCKET="+name)
+	ch, err := start(cmd)
+	if err != nil {
+		return nil, err
+	}
+	// A timeout can race Accept. Don't strand an accepted connection in that case.
+	accepted := make(chan net.Conn)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err == nil {
+				if pid, e := peerPID(conn); e != nil || pid != ch.process.Pid {
+					conn.Close()
+					continue
+				}
+			}
+			select {
+			case accepted <- conn:
+			case <-stop:
+				if conn != nil {
+					conn.Close()
+				}
+			}
+			return
+		}
+	}()
+	select {
+	case conn := <-accepted:
+		if conn != nil {
+			c := &core{ch, conn}
+			privileged, err := privileges(conn, ch.process.Pid)
+			if err != nil {
+				c.close()
+				return nil, err
+			}
+			log.Printf("core verified pid=%d privileged=%t", ch.process.Pid, privileged)
+			return c, nil
+		}
+	case <-ch.done:
+	case <-time.After(2 * timeout):
+	}
+	ch.stop()
+	return nil, errors.New("core failed to connect")
+}
+
+// The only RPC in this probe. EmptyReq serializes to zero bytes. This is the
+// existing dispatcher protocol (internal/rpc/dispatch.go), not gRPC.
+func privileges(conn net.Conn, pid int) (bool, error) {
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return false, err
+	}
+	defer conn.SetDeadline(time.Time{})
+	const method = "IsPrivileged"
+	req := binary.LittleEndian.AppendUint32(nil, 1)
+	req = binary.LittleEndian.AppendUint16(req, uint16(len(method)))
+	req = append(req, method...)
+	req = binary.LittleEndian.AppendUint32(req, 0)
+	if _, err := conn.Write(req); err != nil {
+		return false, err
+	}
+	var header [9]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		return false, err
+	}
+	n := binary.LittleEndian.Uint32(header[5:])
+	if binary.LittleEndian.Uint32(header[:4]) != 1 || header[4] != 0 || n > 4096 {
+		return false, errors.New("bad core response header")
+	}
+	payload := make([]byte, n)
+	if _, err := io.ReadFull(conn, payload); err != nil {
+		return false, err
+	}
+	var reply gen.IsPrivilegedResponse
+	if err := proto.Unmarshal(payload, &reply); err != nil || int(reply.GetCorePid()) != pid || reply.HasPrivilege == nil {
+		return false, fmt.Errorf("invalid privilege report for pid %d", pid)
+	}
+	return reply.GetHasPrivilege(), nil
+}
