@@ -7,11 +7,13 @@
 #include "include/global/Configs.hpp"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QMutex>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSet>
 #include <QThreadPool>
 
 
@@ -277,9 +279,39 @@ namespace Configs {
 
     namespace gen {
 
+        // Named after the resolver, not numbered: chains are built apart, and hops sharing a resolver must name one server.
+        QString echResolverTag(const QString &resolver) {
+            const auto digest = QCryptographicHash::hash(resolver.toUtf8(), QCryptographicHash::Sha256).toHex().left(8);
+            return QString(tags::dnsEchPrefix) + '-' + QString::fromLatin1(digest);
+        }
+
+        bool customDnsObject(const BuildContext &ctx) {
+            return ctx.policy.fullDns && !ctx.routeOwnsDns && dataManager->settingsRepo->use_dns_object;
+        }
+
+        QJsonObject echResolverServer(BuildContext &ctx, const QString &tag, const QString &resolver) {
+            auto server = buildDnsObj(ctx, resolver);
+            server["tag"] = tag;
+            server["domain_resolver"] = tags::dnsLocal;
+            return server;
+        }
+
+        void addEchResolverServers(BuildContext &ctx, const HopNeeds &needs) {
+            if (needs.echResolvers.isEmpty()) return;
+            auto dns = ctx.result->coreConfig.value("dns").toObject();
+            auto servers = dns.value("servers").toArray();
+            QSet<QString> present;
+            for (const auto &server : std::as_const(servers)) present << server.toObject().value("tag").toString();
+            for (auto it = needs.echResolvers.cbegin(); it != needs.echResolvers.cend(); ++it) {
+                if (!present.contains(it.key())) servers.append(echResolverServer(ctx, it.key(), it.value()));
+            }
+            dns["servers"] = servers;
+            ctx.result->coreConfig["dns"] = dns;
+        }
+
         void buildDNSSection(BuildContext &ctx, const HopNeeds &needs, const QList<QString> &vpnAuxTags, bool useDnsObj) {
             const auto &settings = *dataManager->settingsRepo;
-            if (!ctx.routeOwnsDns && settings.use_dns_object && useDnsObj) {
+            if (useDnsObj && customDnsObject(ctx)) {
                 ctx.result->coreConfig["dns"] = QString2QJsonObject(settings.dns_object);
                 return;
             }
@@ -402,17 +434,21 @@ namespace Configs {
                 };
             }
 
-            if (ctx.policy.fullDns && !needs.echQueryNames.isEmpty()) {
-                appendDnsRoute(headRules, QJsonObject{
-                    {"domain", QJsonArray::fromStringList(needs.echQueryNames)},
-                    {"query_type", QJsonArray{"HTTPS"}},
-                }, tags::dnsDirect, false, race);
-            }
-
             if (ctx.policy.fullDns && !needs.dnsTunnelDomains.isEmpty()) {
                 appendDnsRoute(headRules, QJsonObject{
                     {"domain_suffix", QJsonArray::fromStringList(needs.dnsTunnelDomains)},
                 }, tags::dnsDirect, false, race);
+            }
+
+            // An ad domain's HTTPS record carries ECH keys, which would hide from the route rule's sniffer the name it blocks on.
+            // Addresses still resolve, so DNS-answer probes see nothing; ahead of the VPN gates, whose resolvers would hand the keys out.
+            if (ctx.policy.fullDns && ctx.prerequisites.routing.adblock) {
+                headRules += QJsonObject{
+                    {"rule_set", QJsonArray{tags::adblockRuleSet}},
+                    {"query_type", QJsonArray{"HTTPS"}},
+                    {"action", "predefined"},
+                    {"rcode", "NOERROR"},
+                };
             }
 
             // Strict tunnel DNS takes every query that would otherwise go to dns-remote.
@@ -505,22 +541,9 @@ namespace Configs {
             dnsLocalObj["tag"] = tags::dnsLocal;
             servers += dnsLocalObj;
 
-            int echDnsIdx = 0;
-            for (auto it = needs.echResolvers.cbegin(); it != needs.echResolvers.cend(); ++it) {
-                const QString tag = hopTag(tags::dnsEchPrefix, echDnsIdx++);
-
-                auto echDnsObj = buildDnsObj(ctx, it.value());
-                echDnsObj["tag"] = tag;
-                echDnsObj["domain_resolver"] = tags::dnsLocal;
-                servers.append(echDnsObj);
-
-                headRules.prepend(QJsonObject{
-                    {"domain", QJsonArray{it.key()}},
-                    {"query_type", QJsonArray{"HTTPS"}},
-                    {"action", "route"},
-                    {"server", tag},
-                });
-            }
+            // Named by the hops' domain_resolver only: the core's ECH query skips DNS rules.
+            for (auto it = needs.echResolvers.cbegin(); it != needs.echResolvers.cend(); ++it)
+                servers.append(echResolverServer(ctx, it.key(), it.value()));
 
             // Crown (#33): in the merged list, after the head rules.
             ctx.result->profileDnsRuleIndex = static_cast<int>(headRules.size() + profileDnsStart);

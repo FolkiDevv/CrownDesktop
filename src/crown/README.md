@@ -79,7 +79,7 @@
 | `include/global/Utils.hpp`, `src/global/Utils.cpp` | #37: `Deeplink_IsLink` — ссылка `throne://` или `crown://`; им распознаются ссылки в аргументах запуска и в `Deeplink_Submit` |
 | `src/ui/app/GuiStartup.cpp` | #37: `Deeplink_IsLink` вместо `throne://` для ссылки от второго экземпляра и `QFileOpenEvent` macOS |
 | `include/database/entities/Group.h`, `src/database/entities/Group.cpp` | #44: `SubUserInfo::device_limit` (последний ответ панели с `x-hwid-max-devices-reached` или `x-hwid-limit`) и `SubUserInfo::no_servers` (последний ответ без серверов, остались старые), в `sub_metadata` группы |
-| `src/configs/sub/GroupUpdater.cpp` | #44: `fetch` читает заголовки лимита устройств в `device_limit`; `applyRefresh` при ответе без серверов ставит `no_servers` |
+| `src/configs/sub/GroupUpdater.cpp` | #44: `fetch` читает заголовки лимита устройств в `device_limit`; `applyRefresh` при ответе без серверов и `hwidRefusal` ставят `no_servers`; при лимите устройств новая (пустая) подписка принимает ответ панели с заглушками, а подписка с серверами остаётся как есть |
 | `src/database/SettingsRepo.cpp` | #43: `GetUserAgent` по умолчанию — `Crown/<Windows|Linux|macOS>/<версия>` (без суффикса `-pre.N`, как у Throne); свой User-Agent из настроек и у группы по-прежнему важнее |
 | `src/ui/mainWindow/mainwindow_setup.cpp` | #37: `MW_handle_deeplink` сначала отдаёт ссылку `Crown::Ui::RouteDeeplink`, `MW_import_files` — файлы `Crown::Ui::TakeLaunchFiles` |
 | `include/configs/ConfigBuild.h`, `src/configs/generate_outbounds.cpp` | #34: `AutoSelectorBuildInfo::rejected` — участники плана, которых генератор не взял в сборку |
@@ -93,7 +93,7 @@
 | `src/engine/autoselector/AutoSelectorController.cpp` | #139: старты пересборки несут причину в `StartRequest::autoRebuild`: `exhausted` (`onPoolExhausted`), `group_changed` (`onSubscriptionGroupChanged`), `finish_early` (`finishEarlySweep`) |
 | `src/stats/autoselector/AutoSelectorMonitor.cpp` | #34: `poolExhausted` несёт паузу; паузу сбрасывает только ответивший сервер (`NoteAnswered`, при остановке — `NoteAnswered(-1)`); при «нет интернета» (`KeepForNoInternet`) пересборки нет |
 | `include/global/HTTPRequestHelper.hpp`, `src/global/HTTPRequestHelper.cpp` | #103: `HttpGetOptions::hopHeaders` — заголовки для каждого хопа запроса; с ними `HttpGet` сам проходит редиректы (не с https на http, не больше 50). `HTTPResponse` несёт `networkError` и `tooLarge`. #258: `AssetAttempt` задаёт прокси одной попытки скачивания и возвращает тип сбоя. `UpdateDirectProxy` использует тот же прямой маршрут, что и подписки. |
-| `include/configs/sub/GroupUpdater.hpp`, `src/configs/sub/GroupUpdater.cpp` | #103: `fetch` при выключенной отправке HWID берёт `Crown::Telemetry::OwnHopHeaders`; `UpdateOutcome` несёт `FetchFailure`, `received`, `admitted`; конец задачи обновления зовёт `Crown::Telemetry::SubscriptionUpdated` |
+| `include/configs/sub/GroupUpdater.hpp`, `src/configs/sub/GroupUpdater.cpp` | #103: `fetch` при выключенной отправке HWID берёт `Crown::Telemetry::OwnHopHeaders`; `UpdateOutcome` несёт `FetchFailure` (из `FetchAnswer::failure`), `received`, `admitted`; конец задачи обновления зовёт `Crown::Telemetry::SubscriptionUpdated` |
 | `src/ui/stats/dialog_auto_selector.cpp` | #34: строка «Все серверы недоступны…» в окне состояния (`KeptExhausted`) и подвал без обещания пересборки |
 | `src/global/Logger.cpp` | #106: `Init` после чистого завершения сохраняет журнал прошлого запуска как `logs/previous.log` (вместо обрезки), чтобы «Отправить журнал в поддержку» отправил и его |
 | `src/main.cpp` | #102: `Crown::Telemetry::Crashes::Start(Logging::CrashDir(), arguments)` сразу после `StartLogging` |
@@ -103,7 +103,6 @@
 | `include/engine/supervisor/CoreSupervisor.h`, `src/engine/supervisor/CoreSupervisor.cpp` | #242 При успешной повторной проверке прав ядра сигнал `privilegeProbeRecovered` обновляет описание TUN в настройках. Повторно запускать профиль не нужно. |
 | `src/stats/connectionLister/connectionLister.cpp` | #164: `update` отдаёт новые байты каждого соединения ещё и `Crown::Routing::VpnTraffic::Credit` (байты через VPN по программам для «Добавить программу») |
 | `src/engine/connection/StartCoordinator.cpp` | #95: после Start, принятого ядром, конфиг sing-box запоминается для отчёта «Починки» (`Crown::Repair::Report::NoteStartConfig`) |
-| `src/sys/macos/TrayIcon.mm` | #169: `setIcon` делает картинку template-изображением, если `QIcon::isMask()` (значок «выключен» трея Crown) |
 
 ## Переключение интерфейсов
 
