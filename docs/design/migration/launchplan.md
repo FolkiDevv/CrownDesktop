@@ -1,6 +1,6 @@
 # План запуска в Go
 
-[Задача #302](https://github.com/FolkiDevv/CrownDesktop/issues/302). Первый срез переноса [генераторов Qt](../../../src/configs/) в [`core/crown/launchplan`](../../../core/crown/launchplan/). Срез нужен для первого пути без Qt в [#300](https://github.com/FolkiDevv/CrownDesktop/issues/300): одна подписка стенда, один сервер Shadowsocks, режим «Только прокси».
+[Задача #302](https://github.com/FolkiDevv/CrownDesktop/issues/302). Перенос [генераторов Qt](../../../src/configs/) в [`core/crown/launchplan`](../../../core/crown/launchplan/). Срез нужен для первого пути без Qt в [#300](https://github.com/FolkiDevv/CrownDesktop/issues/300): одна подписка стенда, один сервер Shadowsocks, режим «Только прокси».
 
 ## Граница пакета
 
@@ -13,13 +13,25 @@
 - неперенесённый или запрещённый матрицей тип даёт отказ `Error` с кодом. Подмены другим типом или прямым выходом нет;
 - из входных данных ничего не запускается.
 
-## API для #300
+## API
+
+```go
+plan, err := launchplan.Plan(server, launchplan.Settings{LocalPort: port, Stats: true})
+```
+
+`server` — значение одного из типов пакета: `ShadowsocksServer`, `SOCKSServer`, `HTTPServer`, `TrojanServer`, `VMessServer`, `VLESSServer`, `Hysteria2Server`, `TUICServer`. Интерфейс `Server` закрыт: другой тип вне пакета его не реализует. `ProxyOnly(server, port)` — тот же план без счётчиков.
+
+### Счётчики QueryStats
+
+RPC `QueryStats` читает `trafficcontrol.Manager` из контекста ядра. sing-box создаёт его только при `experimental.clash_api`, службе `api` или журнале платформы. Без них `QueryStats` отвечает пустыми счётчиками без ошибки, и скорость на стенде #300 остаётся нулевой. Qt добавляет службу `api` с `listen_port: 0`, то есть открывает случайный порт на `127.0.0.1`. `Settings.Stats` добавляет `"experimental":{"clash_api":{}}` без `external_controller`: счётчики появляются, порт не открывается, файлы не пишутся. Ядро должно быть собрано с тегом `with_clash_api`, как в `script/build_go.sh` и `script/build_android.sh`. Тест `TestStatsGiveQueryStatsItsTrafficManager` создаёт ядро без запуска и проверяет счётчики с переключателем и их отсутствие без него.
+
+### Shadowsocks для #300
 
 ```go
 plan, err := launchplan.Shadowsocks(host, port, method, password, localPort)
 ```
 
-`plan` — полный JSON sing-box. `err` — `*launchplan.Error` с кодом `host`, `port`, `local_port`, `loop`, `method` или `password`. Порт слушателя выбирает вызывающая сторона, источника динамических портов в пакете нет. Тот же вход даёт те же байты.
+`plan` — полный JSON sing-box. `err` — `*launchplan.Error` с кодом `host`, `port`, `local_port`, `loop`, `method` или `password`. Остальные типы добавляют коды `user` (UUID или имя пользователя), `option` (значение, которого ядро не знает) и `conflict` (несовместимые поля). Чтобы счётчики работали, #300 вызывает `Plan(ShadowsocksServer{...}, Settings{LocalPort: port, Stats: true})`. Порт слушателя выбирает вызывающая сторона, источника динамических портов в пакете нет. Тот же вход даёт те же байты.
 
 | Раздел | Значение | Почему |
 |---|---|---|
@@ -49,6 +61,24 @@ plan, err := launchplan.Shadowsocks(host, port, method, password, localPort)
 
 Эталоны [#296](qt.md) хранят только контрольные суммы дампов. Самих JSON в репозитории нет. Поэтому сравнение идёт по коду генератора на `4cf0cbad`, а не по файлу дампа. Побайтное сравнение с эталоном `stand` требует нормализации `compare.py` и остаётся задачей следующего среза.
 
+## Обычные исходящие
+
+Каждый тип проходит `boxmain.Check` и разбор ядром. Отказы покрыты отрицательными тестами. Поле, которое выбранный тип или транспорт не поддерживает, даёт отказ `conflict` и не теряется молча. Прямого выхода в плане по-прежнему нет.
+
+| Тип | Что строится | Отличия от Qt |
+|---|---|---|
+| SOCKS | версии 5, 4, 4a, имя и пароль, `network`, UDP over TCP 1 и 2 | Пароль для SOCKS4 и пароль без имени — отказ, в Qt предупреждение. Шлюз (`use_gateway`) не строится: адрес шлюза знает только адаптер ОС. |
+| HTTP(S) | имя и пароль, путь, заголовки, TLS | Пароль без имени — отказ. Версии HTTP/2 и HTTP/3 не строятся. |
+| Trojan, VMess, VLESS | TLS, транспорт `ws`, `http`, `httpupgrade`, `grpc`, `quic`, sing-mux, Vision | UUID только в виде 8-4-4-4-12: ядро превратило бы другой текст в UUID по имени, неизвестный серверу. Vision без TLS, с транспортом или мультиплексированием — отказ. |
+| Hysteria2 | диапазоны портов в форме `a:b`, интервал смены, скорости, salamander | Hysteria 1, realm и Gecko не строятся. uTLS поверх QUIC — отказ. |
+| TUIC | UUID, пароль, контроль перегрузки, режим UDP, 0-RTT, heartbeat | TLS обязателен, в Qt его можно выключить. |
+
+TLS: имя сервера, `disable_sni`, `insecure`, ALPN, версии 1.0–1.3, отпечаток uTLS, REALITY. Как в Qt, REALITY без отпечатка получает `chrome`. Для транспорта QUIC отпечаток отбрасывается (`TlsForTransport`). WebSocket поверх TLS без REALITY получает заголовок `Host` из имени сервера, если своего нет (`TransportForTls`). Сертификаты, ECH, фрагментация и подмена SNI придут с переносом настроек.
+
+Входы эталона: сервер SOCKS `East` из `experiments/qt-296/fixtures.py` (`203.0.113.12:1081`) проходит `boxmain.Check` без лишних полей.
+
+Тесты, которым нужен тег ядра, например uTLS (`with_utls`) и QUIC (`with_quic`), без тега проверяются только разбором ядром. Полная проверка — с тегами `script/build_go.sh` и `-ldflags=-checklinkname=0`.
+
 ## Реестр типов
 
 [`registry.go`](../../../core/crown/launchplan/registry.go) повторяет таблицу [матрицы](scope-protocols.md): 30 ID Qt в порядке реестра Qt, схемы ссылок, типы sing-box и Clash, колонки «Сохранённый», «Подписка», «Правка», «Экспорт». Тест `TestRegistryFollowsTheMatrixDocument` читает таблицу из документа и сверяет ID, их порядок и схемы. Правка матрицы без правки реестра роняет тест.
@@ -61,14 +91,14 @@ plan, err := launchplan.Shadowsocks(host, port, method, password, localPort)
 
 | Исход | Типы |
 |---|---|
-| План строится | `shadowsocks` |
+| План строится | `socks`, `http`, `shadowsocks`, `trojan`, `vmess`, `vless`, `hysteria` (только Hysteria2), `tuic` |
 | `refused` | `direct` (сам по себе), `custom`, `extracore` |
-| `not_ported` | остальные 26 типов, включая `autoselector` и `chain` |
+| `not_ported` | остальные 19 типов, включая `autoselector`, `chain` и `xrayvless` |
 | `unknown_type` | любой ID вне матрицы |
 
 ## Что осталось по #302
 
-- Остальные семейства по плану задачи: ссылки и обычные исходящие, транспорт, TLS, мультиплексирование, VPN endpoints, DNS-туннели, составные профили, Xray.
+- Остальные семейства: naive, AnyTLS, ShadowTLS, Mieru, Snell, TrustTunnel, SSH, VPN endpoints, DNS-туннели, составные профили (цепочка, автоселектор), Xray. Плагин, UoT и мультиплексирование Shadowsocks, HTTP/2 и HTTP/3, Hysteria 1, realm, сертификаты и ECH.
 - Варианты TUN и тестовый, шаблоны DNS, порядок пользовательских правил и вывод о происхождении правила.
 - Явная передача зависимостей и часов, проверка отсутствующих ссылок, циклов, неизвестных полей и несовместимой версии.
 - Защита от применения устаревшей подготовки к новому запросу при прерывании между `PrepareStart` и `Start`. Последовательность RPC сейчас ведёт координатор #300.
