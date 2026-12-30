@@ -272,7 +272,7 @@ func (p *policy) giveUp() {
 					p.leftFor = ""
 				}
 			} else {
-				p.site.rest(p.ep.host, min(2*p.site.rests[p.ep.host].pause, deadFor))
+				p.site.vain(p.ep.host)
 			}
 		} else if p.m.now.Sub(c.silences[0]) <= downloadForget {
 			c.at = p.m.now

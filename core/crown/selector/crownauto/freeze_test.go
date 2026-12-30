@@ -462,6 +462,28 @@ func TestRefusedSiteCostsLittle(t *testing.T) {
 	}
 }
 
+// A second connection to a site goes silent while a long search for it is on, which finds nothing: that is no reason to ask
+// about it again before its pause is over.
+func TestSearchInVainIsNotRepeatedAtOnce(t *testing.T) {
+	backups := []string{"s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"}
+	r := newFreezeRig(t, backups...)
+	r.policies(t, selector.PolicyConfig{Tag: "auto", Tiers: [][]string{append([]string{"s1"}, backups...)}})
+	r.mute["s1 site"] = true
+	o := r.others(false)
+	o.run(10 * time.Second)
+	r.traffic.open("auto", "s1", "site:443", "site").wrote()
+	o.run(26 * time.Second)
+	r.traffic.open("auto", "s1", "site:443", "site").wrote()
+	o.run(42 * time.Second)
+	if r.sites["s1 site"] != 1 {
+		t.Errorf("asked %v", r.sites)
+	}
+	o.run(time.Minute)
+	if r.sites["s1 site"] != 2 {
+		t.Errorf("the second connection was forgotten: %v", r.sites)
+	}
+}
+
 // A site that no server got an answer from comes back: once it answered a check it is an ordinary one again, and when it
 // goes silent through the selected server alone, the selection soon leaves that server.
 func TestDeadSiteThatCameBack(t *testing.T) {

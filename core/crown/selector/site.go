@@ -104,6 +104,13 @@ func (q *siteQuestion) answered(host string) {
 	}
 }
 
+// vain: a search found no server for host, nor that it is dead. Its next check waits twice as long, and so do the ones of
+// other sites.
+func (q *siteQuestion) vain(host string) {
+	q.rest(host, min(2*q.rests[host].pause, deadFor))
+	q.pause = min(2*q.pause, sitePauseMax)
+}
+
 // dead: no server gets an answer from host, so it is let be.
 func (q *siteQuestion) dead(host string) {
 	q.rest(host, deadFor)
