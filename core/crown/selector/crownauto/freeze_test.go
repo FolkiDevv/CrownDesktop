@@ -15,6 +15,7 @@ type freezeRig struct {
 	machine   *selector.Machine
 	freezes   map[string]bool
 	mute      map[string]bool          // "server host": the host does not answer through the server
+	refuses   map[string]bool          // the same: it refuses the connection
 	asked     map[string]int           // the same, how often it was asked
 	latency   map[string]time.Duration // of a small check, 100 ms by default
 	loses     int                      // every so-many-th small check of s1 gets no answer, 0 for none
@@ -30,7 +31,7 @@ type freezeRig struct {
 
 func newFreezeRig(t *testing.T, freezes ...string) *freezeRig {
 	r := &freezeRig{base: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), freezes: map[string]bool{},
-		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, asked: map[string]int{}, sites: map[string]int{}}
+		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, refuses: map[string]bool{}, asked: map[string]int{}, sites: map[string]int{}}
 	r.now = r.base
 	for _, tag := range freezes {
 		r.freezes[tag] = true
@@ -81,6 +82,8 @@ func (r *freezeRig) handle(ev selector.Event) {
 					found, takes = selector.DownloadFroze, downloadIdle
 				} else if r.mute[a.Server+" "+a.Host] {
 					found, takes = selector.DownloadMute, downloadIdle
+				} else if r.refuses[a.Server+" "+a.Host] {
+					found = selector.DownloadUnknown
 				}
 				if a.Host != "" {
 					r.asked[a.Server+" "+a.Host]++
@@ -418,6 +421,44 @@ func TestOneFrozenDownloadForASite(t *testing.T) {
 	r.run(5 * time.Minute)
 	if r.asked["s1 dead"] == 0 || len(r.moves) > 0 {
 		t.Errorf("asked %v, moved at %v: %v", r.asked, r.movedAt, r.moves)
+	}
+}
+
+// A download through the only other server freezes in the search for a site: that says nothing of the site, and the next
+// search soon finds that it answers there.
+func TestFrozenBackupIsNotASilentSite(t *testing.T) {
+	r := newFreezeRig(t, "s2")
+	r.policies(t, selector.PolicyConfig{Tag: "auto", Tiers: [][]string{{"s1", "s2"}}})
+	r.mute["s1 site"] = true
+	o := r.others(false)
+	o.retried("site", 10*time.Second, 40*time.Second)
+	r.freezes["s2"] = false
+	o.retried("site", 40*time.Second, 5*time.Minute)
+	if len(r.moves) != 1 || r.selected() != "s2" || r.movedAt[0] > 2*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.asked, r.movedAt, r.moves)
+	}
+}
+
+// A site is silent through the selected server and refused through the others, and an application asks for it all day: the
+// searches grow rare.
+func TestRefusedSiteCostsLittle(t *testing.T) {
+	for _, every := range []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute} {
+		r := newFreezeRig(t)
+		r.mute["s1 site"] = true
+		for _, s := range []string{"s2", "s3", "s4", "w1"} {
+			r.refuses[s+" site"] = true
+		}
+		for at := time.Minute; at < 24*time.Hour; at += every {
+			r.run(at)
+			c := r.traffic.open("auto", "s1", "site:443", "site")
+			c.wrote()
+			r.run(at + 8*time.Second)
+			r.traffic.remove(c)
+		}
+		if len(r.moves) > 0 || r.downloads > 400 {
+			t.Errorf("every %v: %d downloads, moved at %v: %v", every, r.downloads, r.movedAt, r.moves)
+		}
+		t.Logf("every %v: %d downloads, %d MB", every, r.downloads, r.downloads*64/1024)
 	}
 }
 

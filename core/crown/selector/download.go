@@ -256,7 +256,8 @@ func (p *policy) vain() bool {
 
 // giveUp ends a vain search. The traffic of a selected server that froze again may still hang, so it is asked again after
 // the pause, as long as something of it waited lately; a host that answers through no server is let be. When no other
-// server could say anything of the host, it is asked about again after its pause (siteQuestion.rests).
+// server was silent for the host, because the download froze there or the host refused, it is asked about again after its
+// pause (siteQuestion.rests), which grows with every such search.
 func (p *policy) giveUp() {
 	c := &p.selected.suspicion
 	if found, _ := p.verdict(p.selected); found == DownloadFroze {
@@ -266,6 +267,8 @@ func (p *policy) giveUp() {
 				if p.leftFor == p.ep.host {
 					p.leftFor = ""
 				}
+			} else {
+				p.site.rest(p.ep.host, min(2*p.site.rests[p.ep.host].pause, deadFor))
 			}
 		} else if p.m.now.Sub(c.silences[0]) <= downloadForget {
 			c.at = p.m.now
@@ -274,10 +277,10 @@ func (p *policy) giveUp() {
 	p.ep = nil
 }
 
-// muteElsewhere: the host of the search did not answer through another server either.
+// muteElsewhere: the host of the search was silent through another server too, one that lets data through.
 func (p *policy) muteElsewhere() bool {
 	for s := range p.ep.tried {
-		if found, ok := p.verdict(s); s != p.selected && ok && found == DownloadFroze {
+		if _, ok := p.verdict(s); s != p.selected && ok && s.suspicion.found == DownloadMute {
 			return true
 		}
 	}

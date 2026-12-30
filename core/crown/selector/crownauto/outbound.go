@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -279,15 +280,15 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 }
 
 // site is the address of a connection to destination, by the name the router knows it by (the one the application asked
-// for, or the one sniffed) when there is one, and that name for a TLS site: the host a check may ask. A name the
-// application hides (ECH) is not one: the check would show it. A connection of the core itself, to a DNS server, comes with
-// the name that server is asked for: it goes by its address.
+// for, or the one sniffed) when there is one, and that name for a TLS site: the host a check may ask. The check shows the
+// name to everyone on the way, so it is only one the application showed itself in its first message: with ECH that one has
+// another name, or the router says so (ECHPublicName). A connection of the core itself, to a DNS server, comes with the
+// name that server is asked for: it goes by its address.
 func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
 	metadata := adapter.ContextFrom(ctx)
+	own := metadata == nil || !metadata.Destination.IsValid()
 	switch {
-	case destination.IsDomain():
-		host = destination.Fqdn
-	case metadata == nil || !metadata.Destination.IsValid():
+	case destination.IsDomain() || own:
 		host = destination.AddrString()
 	case metadata.Destination.IsDomain() || metadata.Destination.Addr.Unmap() == destination.Addr.Unmap(): // else another hop
 		host = metadata.Domain
@@ -296,7 +297,8 @@ func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
 		return destination.String(), ""
 	}
 	to = M.ParseSocksaddrHostPort(host, destination.Port).String()
-	if destination.Port != 443 || (metadata != nil && metadata.ECHPublicName != "") {
+	shown := own || (metadata.Protocol == C.ProtocolTLS && strings.EqualFold(metadata.Domain, host) && metadata.ECHPublicName == "")
+	if destination.Port != 443 || !shown {
 		host = ""
 	}
 	return to, host

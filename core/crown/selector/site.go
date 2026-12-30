@@ -62,8 +62,9 @@ func (m *Machine) planSites() {
 			q.pause = downloadPause
 		}
 		q.asked, q.askedAt = host, m.now
-		maps.DeleteFunc(q.rests, func(_ string, r rest) bool { return m.now.Sub(r.at) > r.pause+downloadForget })
-		q.rest(host, min(max(2*q.rests[host].pause, downloadPause), sitePauseMax))
+		maps.DeleteFunc(q.rests, func(_ string, r rest) bool { return m.now.Sub(r.at) > r.pause+deadFor })
+		pause := q.rests[host].pause
+		q.rest(host, max(pause, min(max(2*pause, downloadPause), sitePauseMax))) // a longer one is of searches (giveUp)
 		m.emit(CheckSite{Server: s.tag, Policy: p.tag, Host: host, Timeout: m.p.DownloadTimeout})
 	}
 }

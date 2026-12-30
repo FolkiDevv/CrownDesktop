@@ -339,16 +339,18 @@ func TestSiteOfAConnection(t *testing.T) {
 		to       M.Socksaddr
 		host     string
 	}{
-		"a name":                    {&adapter.InboundContext{Destination: named}, named, "site.test"},
-		"a resolved name":           {&adapter.InboundContext{Destination: named, Domain: "site.test"}, address, "site.test"},
-		"a sniffed name":            {&adapter.InboundContext{Destination: address, Domain: "site.test"}, address, "site.test"},
-		"an address":                {&adapter.InboundContext{Destination: address}, address, ""},
-		"another port":              {&adapter.InboundContext{Destination: M.ParseSocksaddr("site.test:80")}, M.ParseSocksaddr("site.test:80"), ""},
-		"a DNS server":              {&adapter.InboundContext{Domain: "asked.test"}, address, "192.0.2.1"},
-		"a DNS server by its name":  {&adapter.InboundContext{Domain: "asked.test"}, named, "site.test"},
-		"a server of another chain": {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Domain: "asked.test"}, address, ""},
-		"a hidden name":             {&adapter.InboundContext{Destination: address, Domain: "hidden.test", ECHPublicName: "cover.test"}, address, ""},
-		"a hidden name, FakeIP":     {&adapter.InboundContext{Destination: named, ECHPublicName: "cover.test"}, named, ""},
+		"a name":                       {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "site.test"}, named, "site.test"},
+		"a resolved name":              {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "site.test"}, address, "site.test"},
+		"a sniffed name":               {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS, Domain: "site.test"}, address, "site.test"},
+		"an address":                   {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS}, address, ""},
+		"another port":                 {&adapter.InboundContext{Destination: M.ParseSocksaddr("site.test:80"), Domain: "site.test"}, M.ParseSocksaddr("site.test:80"), ""},
+		"a DNS server":                 {&adapter.InboundContext{Domain: "asked.test"}, address, "192.0.2.1"},
+		"a DNS server by its name":     {&adapter.InboundContext{Domain: "asked.test"}, named, "site.test"},
+		"another hop":                  {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Protocol: C.ProtocolTLS, Domain: "asked.test"}, address, ""},
+		"hidden, the router knows":     {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS, Domain: "site.test", ECHPublicName: "cover.test"}, address, ""},
+		"hidden, FakeIP, it knows":     {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, ECHPublicName: "cover.test"}, named, ""},
+		"hidden, FakeIP, it does not":  {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "cover.test"}, named, ""},
+		"a name nobody has seen shown": {&adapter.InboundContext{Destination: named}, named, ""},
 	} {
 		if _, host := site(adapter.WithContext(context.Background(), c.metadata), c.to); host != c.host {
 			t.Errorf("%s: %q, not %q", name, host, c.host)
