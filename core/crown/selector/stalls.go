@@ -2,6 +2,8 @@ package selector
 
 import "time"
 
+const fullWait = 5 * time.Second
+
 // Keep separate histories for TCP and UDP. The driver reports at most once
 // per five seconds per protocol. Count two full waits or three reports
 // (including early ones under load) in a rolling 60-second window.
@@ -15,7 +17,6 @@ type stallHistory struct {
 
 func (h *stallHistory) repeated(now, since time.Time) bool {
 	const window = 60 * time.Second
-	const fullWait = 5 * time.Second
 	// The driver keeps its reports five seconds apart by its own clock, read a moment before this one. A report dropped
 	// for a millisecond may have been the last: a connection is reported once, and an application may open no other.
 	const slack = 100 * time.Millisecond
@@ -33,9 +34,6 @@ func (h *stallHistory) repeated(now, since time.Time) bool {
 			h.last, h.lastFull = now, true
 			repeated := !h.full.IsZero() && now.Sub(h.full) <= window
 			h.full = now
-			if repeated {
-				h.evict(now)
-			}
 			return repeated
 		}
 		if since.Before(h.last) && now.Sub(h.last) < fullWait-slack {
@@ -48,10 +46,16 @@ func (h *stallHistory) repeated(now, since time.Time) bool {
 		repeated = repeated || (!h.full.IsZero() && now.Sub(h.full) <= window)
 		h.full = now
 	}
-	if repeated {
-		h.evict(now)
-	}
 	return repeated
+}
+
+// suspicious reports whether a silence of TCP connections is worth a download check (Machine.suspect): one full wait, or
+// three reports of a server that lets requests wait under load.
+func (h *stallHistory) suspicious(now, since time.Time) bool {
+	if now.Sub(since) >= fullWait {
+		return !since.Before(h.avoidAt)
+	}
+	return h.repeated(now, since)
 }
 
 func (h *stallHistory) evict(now time.Time) {
@@ -71,48 +75,20 @@ func (h *stallHistory) avoidFor(base time.Duration) time.Duration {
 	return min(base<<shift, 15*base)
 }
 
-func (m *Machine) trafficStalled(s *server, since time.Time, udp bool) {
-	if udp {
+func (m *Machine) trafficStalled(s *server, since time.Time, e ConnStalled) {
+	if e.UDP {
 		if s.udp != UDPBroken && s.udpStalls.repeated(m.now, since) {
 			// Give the moved flows a chance. A DNS reply already in flight
 			// cannot undo this decision. The periodic UDP check can.
+			s.udpStalls.evict(m.now)
 			s.udpAt, s.udpWanted = m.now, false
 			m.udpBroken(s)
 		}
 		return
 	}
-	m.stallsToo(s)
-	if s.tcpStalls.repeated(m.now, since) {
-		s.frozeHere = true
-		freshWindow := max(2*m.p.WatchInterval, m.p.WatchInterval+m.p.ProbeTimeout)
-		for _, p := range m.policies {
-			if _, member := p.tierOf[s]; !member {
-				continue
-			}
-			if p.selected == s {
-				// A search already in progress owns its wave and its replies.
-				if p.ep == nil {
-					p.ep = newEpisode(m.now)
-					p.ep.stalls = true
-					p.ep.deep = true
-				}
-				continue
-			}
-			// Connections left on an abandoned server that stalls repeatedly while
-			// the selected server is healthy must close so apps reconnect on the
-			// working server instead of hanging for minutes.
-			switch sel := p.selected; {
-			case sel.state != Working:
-			case !sel.lastGood.Before(since) || !m.now.After(sel.lastGood.Add(freshWindow)):
-				m.emit(CloseConns{Policy: p.tag, Server: s.tag, TCPOnly: true})
-			default:
-				// It took the selection a moment ago and is checked soon: they wait for its answer (flushFrozen).
-				if p.frozen == nil {
-					p.frozen = map[*server]time.Time{}
-				}
-				p.frozen[s] = m.now
-			}
-		}
+	s.suspicion.silence(m.now, e.Brought)
+	if s.tcpStalls.suspicious(m.now, since) {
+		m.suspect(s, e.Host, e.Policy, false)
 	}
 }
 

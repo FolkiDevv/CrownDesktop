@@ -131,6 +131,10 @@ type runner struct {
 	// traffic watches the connections of the plain servers for silence; udpCheck checks a server's UDP.
 	traffic  *traffic
 	udpCheck udpCheckFunc
+	// quicCheck checks whether QUIC passes through a server whose UDP works.
+	quicCheck udpCheckFunc
+	// download checks a server whose traffic is suspect.
+	download downloadFunc
 	// forUDP is the server for UDP of each policy last logged.
 	forUDP map[string]string
 	timer  *time.Timer
@@ -164,21 +168,23 @@ type runner struct {
 func newRunner(ctx context.Context, logger log.ContextLogger, link string, params selector.Params, probe probeFunc, now func() time.Time) *runner {
 	ctx, cancel := context.WithCancel(ctx)
 	return &runner{
-		ctx:      ctx,
-		cancel:   cancel,
-		logger:   logger,
-		link:     link,
-		params:   params,
-		probe:    probe,
-		now:      now,
-		members:  map[string]adapter.Outbound{},
-		stats:    map[string]*serverStats{},
-		inflight: map[selector.ProbeID]context.CancelFunc{},
-		conns:    map[connKey]*interrupt.Group{},
-		flows:    map[connKey]map[*udpFlow]struct{}{},
-		traffic:  newTraffic(now),
-		udpCheck: dnsUDPCheck,
-		forUDP:   map[string]string{},
+		ctx:       ctx,
+		cancel:    cancel,
+		logger:    logger,
+		link:      link,
+		params:    params,
+		probe:     probe,
+		now:       now,
+		members:   map[string]adapter.Outbound{},
+		stats:     map[string]*serverStats{},
+		inflight:  map[selector.ProbeID]context.CancelFunc{},
+		conns:     map[connKey]*interrupt.Group{},
+		flows:     map[connKey]map[*udpFlow]struct{}{},
+		traffic:   newTraffic(now),
+		udpCheck:  dnsUDPCheck,
+		quicCheck: quicCheck,
+		download:  downloadCheck,
+		forUDP:    map[string]string{},
 	}
 }
 
@@ -493,6 +499,10 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 	}
 	now := r.clock()
 	switch ev.(type) {
+	case selector.NetworkLost, selector.NetworkBack, selector.NetworkChanged, selector.Woke, selector.Returned:
+		r.traffic.forgetQUIC(now)
+	}
+	switch ev.(type) {
 	case selector.NetworkLost:
 		if r.offlineSince.IsZero() {
 			r.offlineSince = now
@@ -560,6 +570,10 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			})
 		case selector.CloseConns:
 			conns, o := r.conns[connKey{a.Policy, a.Server}], r.policy(a.Policy)
+			// The server the user pinned answers, so the application would only connect through it again.
+			if a.TCPOnly && o != nil && o.pinned == a.Server {
+				continue
+			}
 			var flows []*udpFlow
 			if !a.TCPOnly {
 				flows = r.flowsLocked(a.Policy, a.Server)
@@ -594,6 +608,8 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			})
 		case selector.CheckUDP:
 			r.startUDPCheck(a, now)
+		case selector.CheckDownload:
+			r.startDownload(a, now)
 		case selector.Notify:
 			if o := r.policy(a.Policy); o != nil {
 				after = append(after, func() { o.logger.Info("auto-selector: ", string(a.Kind), " ", a.Tier) })
@@ -639,23 +655,66 @@ func (r *runner) udpChoicesLocked() []func() {
 	return after
 }
 
-// startUDPCheck runs a UDP check of a server; the result comes back as UDPChecked, started at now.
+// startUDPCheck runs a UDP check of a server; the result comes back as UDPChecked, started at now. Whether QUIC passes
+// too stays here (traffic.noQUIC): the machine moves UDP flows to a server for UDP, and QUIC has TCP to go to.
 func (r *runner) startUDPCheck(a selector.CheckUDP, now time.Time) {
 	detour := r.members[a.Server]
 	ctx, cancel := context.WithTimeout(r.ctx, a.Timeout)
 	go func() {
 		defer cancel()
 		var err error
+		quic := make(chan error, 1)
 		if detour == nil || !common.Contains(detour.Network(), N.NetworkUDP) {
 			err = E.New("no UDP through ", a.Server)
 		} else {
+			go func() { quic <- r.quicCheck(ctx, detour) }()
 			err = r.udpCheck(ctx, detour)
 		}
 		if err != nil && r.ctx.Err() != nil {
 			return // stopped
 		}
 		r.handle(selector.UDPChecked{Server: a.Server, Works: err == nil, Started: now})
+		if err != nil {
+			return // the silence of the QUIC check says no more
+		}
+		passes := <-quic == nil
+		if r.ctx.Err() == nil && r.traffic.setQUIC(a.Server, passes, now) {
+			if o := r.first(); o != nil {
+				o.logger.Info("crown-auto-selector: QUIC through ", a.Server, ": ", map[bool]string{true: "works", false: "does not pass, its flows are refused"}[passes])
+			}
+		}
 	}()
+}
+
+// startDownload checks a server with a download; the result comes back as DownloadChecked, started at now.
+func (r *runner) startDownload(a selector.CheckDownload, now time.Time) {
+	detour := r.members[a.Server]
+	r.traffic.startCheck(a.Server)
+	ctx, cancel := context.WithTimeout(r.ctx, a.Timeout)
+	go func() {
+		defer cancel()
+		found := selector.DownloadUnknown
+		if detour != nil {
+			found = r.download(ctx, detour, a)
+		}
+		if r.ctx.Err() != nil {
+			return // stopped
+		}
+		if o := r.first(); o != nil {
+			o.logger.Info("crown-auto-selector: a download through ", a.Server, ": ", found.String())
+		}
+		r.handle(selector.DownloadChecked{Server: a.Server, Found: found, Started: now})
+	}()
+}
+
+// first is the first crown-auto-selector of the runner, whose log the words on a server go to.
+func (r *runner) first() *Outbound {
+	r.access.Lock()
+	defer r.access.Unlock()
+	if len(r.outbounds) == 0 {
+		return nil
+	}
+	return r.outbounds[0]
 }
 
 // Keep the regular scan even when a pending request merits one extra look
@@ -677,6 +736,9 @@ func (r *runner) watchTraffic() {
 		for _, a := range r.traffic.answers() {
 			r.handle(a)
 		}
+		for _, a := range r.traffic.retries() {
+			r.handle(a)
+		}
 		stalls, next := r.traffic.scanStalls()
 		if regular && next < r.traffic.every {
 			// A step of the clock late rather than a hair early: an early look would leave the wait to the next tick.
@@ -693,13 +755,7 @@ func (r *runner) watchTraffic() {
 
 // logStall writes a new silence to the log; a flow that still waits is not written again.
 func (r *runner) logStall(e selector.ConnStalled) {
-	r.access.Lock()
-	var o *Outbound
-	if len(r.outbounds) > 0 {
-		o = r.outbounds[0]
-	}
-	r.access.Unlock()
-	if o != nil {
+	if o := r.first(); o != nil {
 		elapsed := r.traffic.now().Sub(e.Since).Truncate(min(time.Second, r.traffic.after))
 		o.logger.Info("crown-auto-selector: traffic through ", e.Server, " has had no answer for ", elapsed.String(),
 			map[bool]string{true: " (UDP)", false: ""}[e.UDP])

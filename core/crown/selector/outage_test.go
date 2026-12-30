@@ -70,6 +70,10 @@ func pathStallClosesNothing(t *testing.T, ordinary int, latencies map[string]tim
 		for _, stall := range []time.Duration{5 * sec, 9 * sec, 15 * sec} {
 			for onset := 2 * time.Minute; onset < 2*time.Minute+params.WatchInterval; onset += 250 * ms {
 				s := newSim(t, auto(names("o", ordinary), names("w", 2)), pathStall(latencies, onset, onset+stall, lost))
+				for tag := range latencies { // the downloads of the stall freeze too, and none after it
+					s.SetDownload(tag, sim.Phases(sim.Answers(300*ms), sim.Phase{From: onset - 300*ms, Then: sim.Hangs()},
+						sim.Phase{From: onset + stall, Then: sim.Answers(300 * ms)}))
+				}
 				openOn(s, "auto", onset-10*sec, 2)
 				s.Do(onset-10*sec, func() { s.OpenOn("auto", "w1") })
 				stallTraffic(s, []string{"o1", "w1"}, onset, onset+stall)
