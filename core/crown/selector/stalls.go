@@ -88,7 +88,7 @@ func (m *Machine) trafficStalled(s *server, since time.Time, e ConnStalled) {
 	}
 	s.suspicion.silence(m.now, e.Brought)
 	if s.tcpStalls.suspicious(m.now, since) {
-		m.suspect(s, e.Host, e.Policy, false)
+		m.suspect(s, false)
 	}
 }
 

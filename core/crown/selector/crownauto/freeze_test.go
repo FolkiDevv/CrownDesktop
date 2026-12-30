@@ -18,16 +18,17 @@ type freezeRig struct {
 	asked     map[string]int           // the same, how often it was asked
 	latency   map[string]time.Duration // of a small check, 100 ms by default
 	slow      map[string]time.Duration // how long a download check takes, by default as long as downloadCheck does
-	pending   []selector.DownloadChecked
+	pending   []selector.Event
 	pendingAt []time.Time
 	downloads int
+	sites     map[string]int // "server host": how often a CheckSite asked it
 	moves     []selector.Select
 	movedAt   []time.Duration
 }
 
 func newFreezeRig(t *testing.T, freezes ...string) *freezeRig {
 	r := &freezeRig{base: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), freezes: map[string]bool{},
-		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, asked: map[string]int{}}
+		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, asked: map[string]int{}, sites: map[string]int{}}
 	r.now = r.base
 	for _, tag := range freezes {
 		r.freezes[tag] = true
@@ -80,6 +81,14 @@ func (r *freezeRig) handle(ev selector.Event) {
 				}
 				r.pending = append(r.pending, selector.DownloadChecked{Server: a.Server, Found: found, Started: r.now})
 				r.pendingAt = append(r.pendingAt, r.now.Add(takes))
+			case selector.CheckSite:
+				silent, takes := r.mute[a.Server+" "+a.Host], 100*time.Millisecond
+				if silent {
+					takes = downloadIdle
+				}
+				r.sites[a.Server+" "+a.Host]++
+				r.pending = append(r.pending, selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Started: r.now})
+				r.pendingAt = append(r.pendingAt, r.now.Add(takes))
 			case selector.Select:
 				r.moves, r.movedAt = append(r.moves, a), append(r.movedAt, r.at())
 			}
@@ -103,6 +112,9 @@ func (r *freezeRig) run(at time.Duration) {
 				r.handle(a)
 			}
 			for _, a := range r.traffic.retries() {
+				r.handle(a)
+			}
+			for _, a := range r.traffic.silentSites() {
 				r.handle(a)
 			}
 			stalls, _ := r.traffic.scanStalls()
@@ -228,6 +240,174 @@ func TestSiteThatDoesNotAnswer(t *testing.T) {
 	}
 	if r.asked["s3 site"]+r.asked["s4 site"] > 0 {
 		t.Errorf("the name went to servers of another policy: %v", r.asked)
+	}
+}
+
+// traffic beside a site: a video in parts and an API, answered at once. chatty: each ends with a frame that gets no answer.
+type others struct {
+	r         *freezeRig
+	chatty    bool
+	feed, api *track
+}
+
+func (r *freezeRig) others(chatty bool) *others {
+	return &others{r, chatty, r.traffic.open("auto", "s1", "feed:443", "feed"), r.traffic.open("auto", "s1", "api:443", "api")}
+}
+
+// run moves the clock to at, a whole second, and lets them talk on the way: nothing answers through a server that freezes.
+func (o *others) run(at time.Duration) {
+	for o.r.at().Truncate(time.Second) < at {
+		now := o.r.at().Truncate(time.Second) + time.Second
+		o.r.run(now)
+		for _, c := range []struct {
+			track *track
+			every time.Duration
+			bytes int
+		}{{o.feed, 11 * time.Second, 300 << 10}, {o.api, 2 * time.Second, 2000}} {
+			if now%c.every != 0 {
+				continue
+			}
+			c.track.wrote()
+			if !o.r.freezes[o.r.selected()] {
+				c.track.got(c.bytes)
+				if o.chatty {
+					c.track.wrote()
+				}
+			}
+		}
+	}
+}
+
+// retried opens site through s1 again every 10 s from start to end, as a player does, until the selection leaves.
+func (o *others) retried(site string, start, end time.Duration) {
+	var c *track
+	for at := start; at < end && o.r.selected() == "s1"; at += 10 * time.Second {
+		o.run(at)
+		if c != nil {
+			o.r.traffic.remove(c)
+		}
+		c = o.r.traffic.open("auto", "s1", site+":443", site)
+		c.wrote()
+	}
+	o.run(end)
+}
+
+// One site does not answer through the selected server while everything else does: neither the answers nor the silences of
+// the others hide it.
+func TestSilentSiteNextToTraffic(t *testing.T) {
+	for _, chatty := range []bool{false, true} {
+		for shift := range 10 {
+			r := newFreezeRig(t)
+			r.mute["s1 site"] = true
+			start := time.Minute + time.Duration(shift)*time.Second
+			r.others(chatty).retried("site", start, start+time.Minute)
+			if len(r.moves) != 1 || r.moves[0].Reason != selector.ReasonStalls || r.movedAt[0] < start || r.movedAt[0]-start > 20*time.Second {
+				t.Errorf("silent since %v, moved at %v: %v", start, r.movedAt, r.moves)
+			}
+		}
+	}
+}
+
+// A site that takes a while to answer is not silent, however busy the server is.
+func TestSlowSiteNextToTraffic(t *testing.T) {
+	r := newFreezeRig(t)
+	o := r.others(false)
+	for at := 10 * time.Second; at < 10*time.Minute; at += 10 * time.Second {
+		o.run(at)
+		c := r.traffic.open("auto", "s1", "slow:443", "slow")
+		c.wrote()
+		o.run(at + 4*time.Second)
+		c.got(3000)
+		r.traffic.remove(c)
+	}
+	if r.downloads > 0 || len(r.sites) > 0 || len(r.moves) > 0 {
+		t.Errorf("%d downloads, asked %v, moved at %v: %v", r.downloads, r.sites, r.movedAt, r.moves)
+	}
+}
+
+// The whole server freezes while a site that answers nowhere is asked about, or shortly after: the freeze is found as soon
+// as without that site.
+func TestSilentSiteDoesNotHideFreeze(t *testing.T) {
+	for after := time.Duration(0); after < 40*time.Second; after += time.Second {
+		var left [2]time.Duration
+		for i, site := range []bool{false, true} {
+			r := newFreezeRig(t)
+			for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+				r.mute[s+" dead"] = true
+			}
+			o := r.others(false)
+			o.run(time.Minute)
+			if site {
+				r.traffic.open("auto", "s1", "dead:443", "dead").wrote()
+			}
+			froze := time.Minute + after
+			o.run(froze)
+			r.freezes["s1"] = true
+			o.run(froze + time.Minute)
+			if len(r.moves) != 1 {
+				t.Fatalf("site %v, froze after %v: moved at %v: %v", site, after, r.movedAt, r.moves)
+			}
+			left[i] = r.movedAt[0] - froze
+		}
+		if left[1] > left[0]+4*time.Second {
+			t.Errorf("froze %v after the site: left in %v, and in %v without it", after, left[1], left[0])
+		}
+	}
+}
+
+// A site that answers through no server costs one search, beside healthy traffic too.
+func TestDeadSiteNextToTraffic(t *testing.T) {
+	r := newFreezeRig(t)
+	for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+		r.mute[s+" dead"] = true
+	}
+	r.others(false).retried("dead", time.Minute, 31*time.Minute)
+	if len(r.moves) > 0 || r.downloads > 5 || r.sites["s1 dead"] != 1 {
+		t.Errorf("%d downloads, asked %v, moved at %v: %v", r.downloads, r.sites, r.movedAt, r.moves)
+	}
+}
+
+// The connections that waited when a site answered a check are answered by it: only one that asked later is a reason to ask
+// again. Nor is a site asked again that was found dead meanwhile.
+func TestSiteIsAskedOnce(t *testing.T) {
+	for _, dead := range []bool{false, true} {
+		r := newFreezeRig(t)
+		for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+			r.mute[s+" site"] = dead
+		}
+		o := r.others(false)
+		o.run(time.Minute)
+		for at := time.Minute; at < time.Minute+5*time.Second; at += time.Second {
+			o.run(at)
+			r.traffic.open("auto", "s1", "site:443", "site").wrote()
+		}
+		o.run(3 * time.Minute)
+		if n := r.sites["s1 site"]; n != 1 || len(r.moves) > 0 {
+			t.Errorf("dead %v: asked %d times, moved at %v: %v", dead, n, r.movedAt, r.moves)
+		}
+		r.traffic.open("auto", "s1", "site:443", "site").wrote()
+		o.run(4 * time.Minute)
+		if n, want := r.sites["s1 site"], map[bool]int{false: 2, true: 1}[dead]; n != want {
+			t.Errorf("dead %v: asked %d times after another connection", dead, n)
+		}
+	}
+}
+
+// A site that answers every check, though its connections hang, does not keep another one from its turn.
+func TestSitesTakeTurns(t *testing.T) {
+	r := newFreezeRig(t)
+	r.mute["s1 site"] = true
+	o := r.others(false)
+	for at := 10 * time.Second; at < 2*time.Minute && r.selected() == "s1"; at += 5 * time.Second {
+		o.run(at)
+		if at >= time.Minute {
+			r.traffic.open("auto", "s1", "site:443", "site").wrote()
+		}
+		o.run(at + time.Second)
+		r.traffic.open("auto", "s1", "odd:443", "odd").wrote()
+	}
+	if len(r.moves) != 1 || r.movedAt[0] > 2*time.Minute {
+		t.Errorf("moved at %v: %v, asked %v", r.movedAt, r.moves, r.sites)
 	}
 }
 
@@ -396,6 +576,27 @@ func TestTwoSilentSites(t *testing.T) {
 	}
 }
 
+// The second of them waits for the search for the first, and not for the pause that an hour of silences made long.
+func TestSecondSilentSiteDoesNotWaitLong(t *testing.T) {
+	r := newFreezeRig(t)
+	r.policies(t, selector.PolicyConfig{Tag: "auto", Tiers: [][]string{{"s1", "s2"}}},
+		selector.PolicyConfig{Tag: "other", Tiers: [][]string{{"s3", "s4"}}})
+	r.mute["s1 x"], r.mute["s3 y"] = true, true
+	push := r.traffic.open("other", "s3", "push:443", "push")
+	for at := time.Second; at < time.Hour; at += 20 * time.Second {
+		r.run(at)
+		push.got(50)
+		push.wrote()
+	}
+	start := r.at()
+	r.traffic.open("auto", "s1", "x:443", "x").wrote()
+	r.traffic.open("other", "s3", "y:443", "y").wrote()
+	r.run(start + 40*time.Second)
+	if len(r.moves) != 2 {
+		t.Errorf("silent since %v, moved at %v: %v", start, r.movedAt, r.moves)
+	}
+}
+
 // Connections that end in order, one after another to the same address, are no freeze.
 func TestShortConnectionsAreNotSuspect(t *testing.T) {
 	r := newFreezeRig(t)
@@ -527,7 +728,7 @@ func TestOtherChecksDoNotPutOffTheProof(t *testing.T) {
 		r.run(at + 100*time.Millisecond)
 		w.got(1000)
 		r.traffic.remove(w)
-		r.handle(selector.ConnStalled{Server: "s2", Since: r.now.Add(-5 * time.Second), Policy: "all", Brought: 3 << 20})
+		r.handle(selector.ConnStalled{Server: "s2", Since: r.now.Add(-5 * time.Second), Brought: 3 << 20})
 	}
 	if r.selected() != "s2" {
 		t.Errorf("moved at %v: %v, asked %v", r.movedAt, r.moves, r.asked)

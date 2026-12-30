@@ -289,8 +289,12 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 	case ConnRetried:
 		if s := m.byTag[e.Server]; s != nil {
 			s.suspicion.silence(m.now, e.Brought)
-			m.suspect(s, "", "", true)
+			m.suspect(s, true)
 		}
+	case SiteSilent:
+		m.siteSilent(e)
+	case SiteChecked:
+		m.siteChecked(e)
 	case DownloadChecked:
 		if s := m.byTag[e.Server]; s != nil {
 			m.downloadChecked(s, e.Found, e.Started)
@@ -436,6 +440,9 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 	}
 	for _, p := range m.policies {
 		p.timers(consider)
+		if p.site.host != "" {
+			consider(p.site.due())
+		}
 	}
 	return at, ok
 }
@@ -824,6 +831,7 @@ func (m *Machine) plan() {
 	}
 	m.planUDP()
 	m.planDownloads()
+	m.planSites()
 }
 
 // slot reports whether a check of class c may start now.

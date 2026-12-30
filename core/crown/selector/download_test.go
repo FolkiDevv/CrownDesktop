@@ -102,7 +102,7 @@ func TestSharedBackupIsCheckedAgain(t *testing.T) {
 		"b1": sim.Answers(40 * ms), "s2": sim.Answers(2 * sec),
 	})
 	s.SetDownload("b1", sim.Hangs())
-	s.At(6500*ms, S.ConnStalled{Server: "b1", Since: s.Time(1500 * ms), Policy: "p1"})
+	s.At(6500*ms, S.ConnStalled{Server: "b1", Since: s.Time(1500 * ms)})
 	s.Run(20 * sec)
 	require(t, s, len(s.Notifies("p2")) == 0 && s.M.Selected("p2") == "s2", "%s, %v", s.M.Selected("p2"), s.Notifies("p2"))
 }

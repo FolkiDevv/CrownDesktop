@@ -33,9 +33,11 @@ type server struct {
 	// udpOK: its UDP checks pass and its UDP flows echo what they get; packets are the flows opened through it.
 	udpOK   bool
 	packets []*fakePacket
-	// noQUIC: QUIC does not pass through it. freezes: a download through it freezes; asked are the hosts of the downloads.
+	// noQUIC: QUIC does not pass through it. freezes: a download through it freezes; asked are the hosts of the downloads,
+	// and mute is a site that does not answer through it.
 	noQUIC, freezes bool
 	asked           []string
+	mute            string
 	// listenDelay: opening a UDP flow through it takes that long.
 	listenDelay time.Duration
 }
@@ -139,7 +141,21 @@ func download(_ context.Context, detour adapter.Outbound, check selector.CheckDo
 	s.access.Lock()
 	defer s.access.Unlock()
 	s.asked = append(s.asked, check.Host)
-	if s.freezes {
+	switch {
+	case s.freezes:
+		return selector.DownloadFroze
+	case check.Host != "" && check.Host == s.mute:
+		return selector.DownloadMute
+	}
+	return selector.DownloadCame
+}
+
+// asksSite is the runner's check of a site over fake servers, at once.
+func asksSite(_ context.Context, detour adapter.Outbound, host string) selector.Download {
+	s := detour.(*server)
+	s.access.Lock()
+	defer s.access.Unlock()
+	if host == s.mute {
 		return selector.DownloadFroze
 	}
 	return selector.DownloadCame
@@ -322,6 +338,7 @@ func (b *testBox) add(tag string, options Options) *Outbound {
 	o.runner.udpCheck = udpCheck
 	o.runner.quicCheck = quicPasses
 	o.runner.download = download
+	o.runner.site = asksSite
 	b.manager.outbounds[tag] = o
 	b.groups = append(b.groups, o)
 	return o

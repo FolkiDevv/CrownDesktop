@@ -133,8 +133,9 @@ type runner struct {
 	udpCheck udpCheckFunc
 	// quicCheck checks whether QUIC passes through a server whose UDP works.
 	quicCheck udpCheckFunc
-	// download checks a server whose traffic is suspect.
+	// download checks a server whose traffic is suspect, site a site that went silent.
 	download downloadFunc
+	site     siteFunc
 	// forUDP is the server for UDP of each policy last logged.
 	forUDP map[string]string
 	timer  *time.Timer
@@ -184,6 +185,7 @@ func newRunner(ctx context.Context, logger log.ContextLogger, link string, param
 		udpCheck:  dnsUDPCheck,
 		quicCheck: quicCheck,
 		download:  downloadCheck,
+		site:      handshakeCheck,
 		forUDP:    map[string]string{},
 	}
 }
@@ -610,6 +612,8 @@ func (r *runner) handleLocked(ev selector.Event) (after []func()) {
 			r.startUDPCheck(a, now)
 		case selector.CheckDownload:
 			r.startDownload(a, now)
+		case selector.CheckSite:
+			r.startSiteCheck(a, now)
 		case selector.Notify:
 			if o := r.policy(a.Policy); o != nil {
 				after = append(after, func() { o.logger.Info("auto-selector: ", string(a.Kind), " ", a.Tier) })
@@ -707,6 +711,28 @@ func (r *runner) startDownload(a selector.CheckDownload, now time.Time) {
 	}()
 }
 
+// startSiteCheck asks a site through a server; the result comes back as SiteChecked, started at now. The log does not name
+// the site.
+func (r *runner) startSiteCheck(a selector.CheckSite, now time.Time) {
+	detour := r.members[a.Server]
+	ctx, cancel := context.WithTimeout(r.ctx, a.Timeout)
+	go func() {
+		defer cancel()
+		found := selector.DownloadUnknown
+		if detour != nil {
+			found = r.site(ctx, detour, a.Host)
+		}
+		if r.ctx.Err() != nil {
+			return // stopped
+		}
+		silent := found == selector.DownloadFroze
+		if o := r.first(); o != nil {
+			o.logger.Info("crown-auto-selector: a site that went silent through ", a.Server, ": ", map[bool]string{true: "does not answer", false: "answers a new connection"}[silent])
+		}
+		r.handle(selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Started: now})
+	}()
+}
+
 // first is the first crown-auto-selector of the runner, whose log the words on a server go to.
 func (r *runner) first() *Outbound {
 	r.access.Lock()
@@ -737,6 +763,9 @@ func (r *runner) watchTraffic() {
 			r.handle(a)
 		}
 		for _, a := range r.traffic.retries() {
+			r.handle(a)
+		}
+		for _, a := range r.traffic.silentSites() {
 			r.handle(a)
 		}
 		stalls, next := r.traffic.scanStalls()
