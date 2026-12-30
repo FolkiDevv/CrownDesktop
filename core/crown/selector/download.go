@@ -260,7 +260,11 @@ func (p *policy) vain() bool {
 // pause (siteQuestion.rests), which grows with every such search.
 func (p *policy) giveUp() {
 	c := &p.selected.suspicion
-	if found, _ := p.verdict(p.selected); found == DownloadFroze {
+	found, _ := p.verdict(p.selected)
+	if found == DownloadCame && p.ep.host != "" {
+		p.site.answered(p.ep.host)
+	}
+	if found == DownloadFroze {
 		if p.ep.host != "" {
 			if p.muteElsewhere() {
 				p.site.dead(p.ep.host)

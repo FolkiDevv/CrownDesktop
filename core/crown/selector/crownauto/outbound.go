@@ -273,20 +273,24 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 	if N.NetworkName(network) == N.NetworkUDP {
 		conn = &trackedConn{Conn: conn, track: o.runner.traffic.watch(&track{udp: true, quic: isQUIC(ctx, destination)}, tag)}
 	} else {
-		to, host := site(ctx, destination)
-		conn = &trackedConn{Conn: conn, track: o.runner.traffic.open(o.Tag(), tag, to, host)}
+		to, host, own := site(ctx, destination)
+		tracked := &trackedConn{Conn: conn}
+		if !own {
+			tracked.host, host = host, "" // until the application shows it
+		}
+		tracked.track = o.runner.traffic.open(o.Tag(), tag, to, host)
+		conn = tracked
 	}
 	return o.runner.connsOf(o.Tag(), tag).NewConn(conn, false), nil
 }
 
 // site is the address of a connection to destination, by the name the router knows it by (the one the application asked
-// for, or the one sniffed) when there is one, and that name for a TLS site: the host a check may ask. The check shows the
-// name to everyone on the way, so it is only one the application showed itself in its first message: with ECH that one has
-// another name, or the router says so (ECHPublicName). A connection of the core itself, to a DNS server, comes with the
-// name that server is asked for: it goes by its address.
-func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
+// for, or the one sniffed) when there is one, and that name when it may be the one of a TLS site: the host a check may ask,
+// once the application showed it (trackedConn.look). own: a connection of the core itself, to a DNS server. It comes with
+// the name that server is asked for, so it goes by its address, which is no secret.
+func site(ctx context.Context, destination M.Socksaddr) (to, host string, own bool) {
 	metadata := adapter.ContextFrom(ctx)
-	own := metadata == nil || !metadata.Destination.IsValid()
+	own = metadata == nil || !metadata.Destination.IsValid()
 	switch {
 	case destination.IsDomain() || own:
 		host = destination.AddrString()
@@ -294,14 +298,14 @@ func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
 		host = metadata.Domain
 	}
 	if host == "" {
-		return destination.String(), ""
+		return destination.String(), "", own
 	}
 	to = M.ParseSocksaddrHostPort(host, destination.Port).String()
-	shown := own || (metadata.Protocol == C.ProtocolTLS && strings.EqualFold(metadata.Domain, host) && metadata.ECHPublicName == "")
-	if destination.Port != 443 || !shown {
+	hop := !own && destination.IsDomain() && !strings.EqualFold(host, metadata.Destination.Fqdn) && !strings.EqualFold(host, metadata.Domain)
+	if destination.Port != 443 || hop {
 		host = ""
 	}
-	return to, host
+	return to, host, own
 }
 
 // refusesQUIC reports whether destination is a QUIC one and QUIC does not pass through the server for UDP. That is no

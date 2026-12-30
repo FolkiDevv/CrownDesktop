@@ -324,6 +324,7 @@ func (p *policy) choose(s *server, why Reason) {
 	} else if why == ReasonStalls {
 		p.failoverAt = p.ep.at
 		p.left, p.leftFor, p.prove = p.ep.at, p.ep.host, nil
+		p.site.answered(p.ep.host)
 		p.m.evicted(p, from)
 		from.evict(p.m.now)
 		if !slices.ContainsFunc(p.m.policies, func(x *policy) bool { return x != p && x.selected == from }) {

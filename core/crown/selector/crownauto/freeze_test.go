@@ -99,7 +99,7 @@ func (r *freezeRig) handle(ev selector.Event) {
 					takes = downloadIdle
 				}
 				r.sites[a.Server+" "+a.Host]++
-				r.pending = append(r.pending, selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Started: r.now})
+				r.pending = append(r.pending, selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Answered: !silent, Started: r.now})
 				r.pendingAt = append(r.pendingAt, r.now.Add(takes))
 			case selector.Select:
 				r.moves, r.movedAt = append(r.moves, a), append(r.movedAt, r.at())
@@ -459,6 +459,63 @@ func TestRefusedSiteCostsLittle(t *testing.T) {
 			t.Errorf("every %v: %d downloads, moved at %v: %v", every, r.downloads, r.movedAt, r.moves)
 		}
 		t.Logf("every %v: %d downloads, %d MB", every, r.downloads, r.downloads*64/1024)
+	}
+}
+
+// A site that no server got an answer from comes back: once it answered a check it is an ordinary one again, and when it
+// goes silent through the selected server alone, the selection soon leaves that server.
+func TestDeadSiteThatCameBack(t *testing.T) {
+	r := newFreezeRig(t)
+	o := r.others(false)
+	for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+		r.mute[s+" site"] = true
+	}
+	o.retried("site", time.Minute, 2*time.Minute)
+	clear(r.mute)
+	o.retried("site", 62*time.Minute, 62*time.Minute+20*time.Second)
+	if len(r.moves) > 0 || r.sites["s1 site"] != 2 {
+		t.Fatalf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
+	}
+	r.mute["s1 site"] = true
+	o.retried("site", 65*time.Minute, 125*time.Minute)
+	if len(r.moves) != 1 || r.movedAt[0] > 67*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
+	}
+}
+
+// The same when a search after many vain ones finds a server: the next silence, through that one, is asked about soon.
+func TestSiteFoundAfterVainSearches(t *testing.T) {
+	r := newFreezeRig(t)
+	o := r.others(false)
+	r.mute["s1 site"] = true
+	for _, s := range []string{"s2", "s3", "s4", "w1"} {
+		r.refuses[s+" site"] = true
+	}
+	o.retried("site", time.Minute, 22*time.Minute)
+	clear(r.refuses)
+	for at := 22 * time.Minute; at < 90*time.Minute && len(r.moves) == 0; at += 10 * time.Second {
+		o.run(at)
+		if len(r.moves) == 0 {
+			r.traffic.open("auto", "s1", "site:443", "site").wrote()
+		}
+	}
+	if len(r.moves) != 1 {
+		t.Fatalf("asked %v, moved at %v", r.sites, r.movedAt)
+	}
+	first, second := r.movedAt[0], r.selected()
+	delete(r.mute, "s1 site")
+	r.mute[second+" site"] = true
+	feed := r.traffic.open("auto", second, "feed:443", "feed")
+	for at := r.at().Truncate(time.Second) + time.Second; at < first+time.Hour && len(r.moves) < 2; at += time.Second {
+		r.run(at)
+		feed.wrote()
+		feed.got(1000)
+		if at > first+3*time.Minute && at%(10*time.Second) == 0 {
+			r.traffic.open("auto", second, "site:443", "site").wrote()
+		}
+	}
+	if len(r.moves) != 2 || r.movedAt[1] > first+5*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
 	}
 }
 

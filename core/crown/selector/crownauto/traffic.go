@@ -1,8 +1,10 @@
 package crownauto
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"ThroneCore/crown/selector"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/sniff"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -92,8 +95,8 @@ type track struct {
 	t      *traffic
 	udp    bool
 	server atomic.Pointer[serverTraffic]
-	// to is the address of a TCP connection, host the name in it when it is one of a TLS site; "" when unknown. policy is
-	// the crown-auto-selector it goes through. ended: the other side ended it, so it did not freeze.
+	// to is the address of a TCP connection, host the name in it when it is one of a TLS site (under traffic.access); ""
+	// when unknown. policy is the crown-auto-selector it goes through. ended: the other side ended it, so it did not freeze.
 	to, host, policy string
 	ended            atomic.Bool
 	// quic: a UDP flow that may be QUIC (isQUIC).
@@ -199,6 +202,13 @@ func (t *traffic) open(policy, server, to, host string) *track {
 		s.retried = s.retried || t.now().Sub(at) <= retryWithin
 	}
 	return tr
+}
+
+// shown: the connection is one of the TLS site host.
+func (tr *track) shown(host string) {
+	tr.t.access.Lock()
+	tr.host = host
+	tr.t.access.Unlock()
 }
 
 // stopped: tr got its first bytes, few enough for a filter that freezes it, and nothing for a while.
@@ -483,6 +493,29 @@ type trackedConn struct {
 	net.Conn
 	track *track
 	once  sync.Once
+	// host is the name the application may show in its first message, "" once that was read; hello is what came of it so
+	// far. One goroutine writes to a routed connection.
+	host  string
+	hello []byte
+}
+
+// helloMax is how much of a first message is kept while it is not whole.
+const helloMax = 16 << 10
+
+// look reads the first message of the application. A check shows the name of its site to everyone on the way, so it asks
+// only for one the application showed there itself: what the router knows may come from elsewhere (a DNS answer, FakeIP), and
+// with ECH, or without SNI, the message does not have it.
+func (c *trackedConn) look(b []byte) {
+	c.hello = append(c.hello, b[:min(len(b), helloMax-len(c.hello))]...)
+	var shown adapter.InboundContext
+	err := sniff.TLSClientHello(context.Background(), &shown, bytes.NewReader(c.hello))
+	if errors.Is(err, sniff.ErrNeedMoreData) && len(c.hello) < helloMax {
+		return
+	}
+	if err == nil && strings.EqualFold(shown.Domain, c.host) {
+		c.track.shown(c.host)
+	}
+	c.host, c.hello = "", nil
 }
 
 func (c *trackedConn) Read(b []byte) (int, error) {
@@ -498,6 +531,9 @@ func (c *trackedConn) Read(b []byte) (int, error) {
 
 func (c *trackedConn) Write(b []byte) (int, error) {
 	if len(b) > 0 {
+		if c.host != "" {
+			c.look(b)
+		}
 		c.track.wrote()
 	}
 	return c.Conn.Write(b)

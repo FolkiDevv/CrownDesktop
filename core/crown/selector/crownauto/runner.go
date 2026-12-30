@@ -729,7 +729,7 @@ func (r *runner) startSiteCheck(a selector.CheckSite, now time.Time) {
 		if o := r.first(); o != nil {
 			o.logger.Info("crown-auto-selector: a site that went silent through ", a.Server, ": ", map[bool]string{true: "does not answer", false: "answers a new connection"}[silent])
 		}
-		r.handle(selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Started: now})
+		r.handle(selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Answered: found == selector.DownloadCame, Started: now})
 	}()
 }
 

@@ -80,7 +80,13 @@ func (q *siteQuestion) rest(host string, pause time.Duration) {
 // nothing.
 func (m *Machine) siteChecked(e SiteChecked) {
 	p := m.byPolicy[e.Policy]
-	if p == nil || m.down || !e.Silent || p.selected.tag != e.Server || p.site.asked != e.Host || e.Started.Before(p.site.askedAt) {
+	if p == nil || m.down || p.selected.tag != e.Server || p.site.asked != e.Host || e.Started.Before(p.site.askedAt) {
+		return
+	}
+	if e.Answered {
+		p.site.answered(e.Host)
+	}
+	if !e.Silent {
 		return
 	}
 	if p.ep != nil || m.searchesOther(e.Host) {
@@ -88,6 +94,14 @@ func (m *Machine) siteChecked(e SiteChecked) {
 		return
 	}
 	p.compare(e.Host)
+}
+
+// answered: host answers, so the long rest that searches in vain gave it (giveUp) is over. What the checks alone made of
+// its pause stays: a site that answers them may still be silent for its connections.
+func (q *siteQuestion) answered(host string) {
+	if r, asked := q.rests[host]; asked && r.pause > sitePauseMax {
+		q.rests[host] = rest{r.at, sitePauseMax}
+	}
 }
 
 // dead: no server gets an answer from host, so it is let be.

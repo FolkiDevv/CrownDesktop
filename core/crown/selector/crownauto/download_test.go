@@ -1,7 +1,11 @@
 package crownauto
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
@@ -330,30 +334,122 @@ func TestQUICVerdictIsOfThisNetwork(t *testing.T) {
 	}
 }
 
-// The site of a connection is the name its application asked for. What a DNS server is asked for is no name of the
-// connection to it, that server is asked by its own address, and a name the application hides (ECH) is not told.
+// The site of a connection is the name its application asked for, or showed. What a DNS server is asked for is no name of the
+// connection to it: that server is asked by its own address.
 func TestSiteOfAConnection(t *testing.T) {
 	address, named := M.ParseSocksaddr("192.0.2.1:443"), M.ParseSocksaddr("site.test:443")
 	for name, c := range map[string]struct {
 		metadata *adapter.InboundContext
 		to       M.Socksaddr
 		host     string
+		own      bool
 	}{
-		"a name":                       {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "site.test"}, named, "site.test"},
-		"a resolved name":              {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "site.test"}, address, "site.test"},
-		"a sniffed name":               {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS, Domain: "site.test"}, address, "site.test"},
-		"an address":                   {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS}, address, ""},
-		"another port":                 {&adapter.InboundContext{Destination: M.ParseSocksaddr("site.test:80"), Domain: "site.test"}, M.ParseSocksaddr("site.test:80"), ""},
-		"a DNS server":                 {&adapter.InboundContext{Domain: "asked.test"}, address, "192.0.2.1"},
-		"a DNS server by its name":     {&adapter.InboundContext{Domain: "asked.test"}, named, "site.test"},
-		"another hop":                  {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Protocol: C.ProtocolTLS, Domain: "asked.test"}, address, ""},
-		"hidden, the router knows":     {&adapter.InboundContext{Destination: address, Protocol: C.ProtocolTLS, Domain: "site.test", ECHPublicName: "cover.test"}, address, ""},
-		"hidden, FakeIP, it knows":     {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, ECHPublicName: "cover.test"}, named, ""},
-		"hidden, FakeIP, it does not":  {&adapter.InboundContext{Destination: named, Protocol: C.ProtocolTLS, Domain: "cover.test"}, named, ""},
-		"a name nobody has seen shown": {&adapter.InboundContext{Destination: named}, named, ""},
+		"a name":                   {&adapter.InboundContext{Destination: named}, named, "site.test", false},
+		"a resolved name":          {&adapter.InboundContext{Destination: named, Domain: "site.test"}, address, "site.test", false},
+		"a sniffed name":           {&adapter.InboundContext{Destination: address, Domain: "site.test"}, address, "site.test", false},
+		"an address":               {&adapter.InboundContext{Destination: address}, address, "", false},
+		"another port":             {&adapter.InboundContext{Destination: M.ParseSocksaddr("site.test:80"), Domain: "site.test"}, M.ParseSocksaddr("site.test:80"), "", false},
+		"a DNS server":             {&adapter.InboundContext{Domain: "asked.test"}, address, "192.0.2.1", true},
+		"a DNS server by its name": {&adapter.InboundContext{Domain: "asked.test"}, named, "site.test", true},
+		"another hop":              {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Domain: "asked.test"}, address, "", false},
+		"another hop by its name":  {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Domain: "asked.test"}, named, "", false},
 	} {
-		if _, host := site(adapter.WithContext(context.Background(), c.metadata), c.to); host != c.host {
-			t.Errorf("%s: %q, not %q", name, host, c.host)
+		if _, host, own := site(adapter.WithContext(context.Background(), c.metadata), c.to); host != c.host || own != c.own {
+			t.Errorf("%s: %q, not %q, own %v", name, host, c.host, own)
+		}
+	}
+}
+
+// clientHello is the first message of a TLS client that asks for name, hidden (ECH) behind cover.test or shown.
+func clientHello(t *testing.T, name string, hidden bool) []byte {
+	config := &tls.Config{ServerName: name, MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}
+	if hidden {
+		key, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := append([]byte{1, 0, 0x20, 0, 32}, key.PublicKey().Bytes()...)
+		contents = append(contents, 0, 4, 0, 1, 0, 1, 0, byte(len("cover.test")))
+		contents = append(append(contents, "cover.test"...), 0, 0)
+		list := append([]byte{0xfe, 0x0d, 0, byte(len(contents))}, contents...)
+		config.EncryptedClientHelloConfigList = append([]byte{0, byte(len(list))}, list...)
+	}
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	go tls.Client(client, config).Handshake()
+	hello := make([]byte, helloMax)
+	n, err := peer.Read(hello)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hello[:n]
+}
+
+// A check shows the name of a site to everyone on the way, so it asks only for one the application showed itself in its
+// first message, wherever the router has the name from.
+func TestOnlyAShownNameIsAsked(t *testing.T) {
+	b := newTestBox(t, "a")
+	auto := b.add("Авто", Options{Outbounds: []string{"a"}})
+	b.start()
+	ready(t, auto)
+	address, named := M.ParseSocksaddr("192.0.2.1:443"), M.ParseSocksaddr("site.test:443")
+	shown, other := clientHello(t, "Site.test", false), clientHello(t, "other.test", false)
+	unnamed, hidden := clientHello(t, "192.0.2.1", false), clientHello(t, "site.test", true)
+	if !bytes.Contains(hidden, []byte("cover.test")) || bytes.Contains(hidden, []byte("site.test")) {
+		t.Fatal("the name is not hidden")
+	}
+	for name, c := range map[string]struct {
+		to     M.Socksaddr
+		domain string
+		first  []byte
+		piece  int
+		host   string
+	}{
+		"sniffed":                     {address, "site.test", shown, 0, "site.test"},
+		"FakeIP or a proxy":           {named, "", shown, 0, "site.test"},
+		"in pieces":                   {named, "", shown, 100, "site.test"},
+		"another name":                {named, "", other, 0, ""},
+		"no name, reverse mapping":    {address, "site.test", unnamed, 0, ""},
+		"no name, FakeIP":             {named, "", unnamed, 0, ""},
+		"hidden, reverse mapping":     {address, "site.test", hidden, 0, ""},
+		"hidden, FakeIP or a proxy":   {named, "", hidden, 0, ""},
+		"hidden, in pieces":           {named, "", hidden, 100, ""},
+		"no TLS":                      {named, "", []byte("GET / HTTP/1.1\r\nHost: site.test\r\n\r\n"), 0, ""},
+		"a message that does not end": {named, "", append([]byte{22, 3, 1, 0x40, 0, 1, 0, 0xff, 0xff}, make([]byte, 3*helloMax)...), 1000, ""},
+	} {
+		ctx := adapter.WithContext(context.Background(), &adapter.InboundContext{Destination: c.to, Domain: c.domain})
+		conn, err := auto.DialContext(ctx, N.NetworkTCP, c.to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := b.servers["a"]
+		s.access.Lock()
+		remote := s.conns[len(s.conns)-1]
+		s.access.Unlock()
+		came := make(chan []byte)
+		go func() { all, _ := io.ReadAll(remote); came <- all }()
+		for rest := c.first; len(rest) > 0; {
+			n := len(rest)
+			if c.piece > 0 {
+				n = min(n, c.piece)
+			}
+			if _, err := conn.Write(rest[:n]); err != nil {
+				t.Fatal(err)
+			}
+			rest = rest[n:]
+		}
+		tr := auto.runner.traffic
+		tr.access.Lock()
+		for x := range tr.servers["a"].conns {
+			if x.host != c.host {
+				t.Errorf("%s: %q, not %q", name, x.host, c.host)
+			}
+		}
+		tr.access.Unlock()
+		conn.Close()
+		if all := <-came; !bytes.Equal(all, c.first) {
+			t.Errorf("%s: the server got something else", name)
 		}
 	}
 }
