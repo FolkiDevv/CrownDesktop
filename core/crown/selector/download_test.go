@@ -123,3 +123,142 @@ func TestMoveAnswersTheQuestion(t *testing.T) {
 	require(t, s, s.M.Selected("auto") == "w1" && closed == 1 && s.Downloads("o1", 0, 70*sec) == 2,
 		"%s, closed %d times, %d downloads", s.M.Selected("auto"), closed, s.Downloads("o1", 0, 70*sec))
 }
+
+// The whole network is away for a while: both downloads through the selected server freeze, it loses a check, and the others
+// answer afterwards. That is no reason to leave it for its traffic.
+func TestAwayNetworkIsNotTheServer(t *testing.T) {
+	for from := 10 * sec; from < 11*sec; from += 100 * ms {
+		for back := from + 6900*ms; back < from+7500*ms; back += 50 * ms {
+			away := func(ok sim.Behavior) sim.Behavior {
+				return sim.Phases(ok, sim.Phase{From: from, Then: sim.Hangs()}, sim.Phase{From: back, Then: ok})
+			}
+			servers := map[string]sim.Behavior{}
+			for i, tag := range names("o", 3) {
+				servers[tag] = away(sim.Answers(time.Duration(50+10*i) * ms))
+			}
+			s := newSim(t, auto(names("o", 3), nil), servers)
+			for tag := range servers {
+				s.SetDownload(tag, away(sim.Answers(300*ms)))
+			}
+			s.At(from+ms, S.ConnStalled{Server: "o1", Since: s.Time(from - 5*sec)})
+			s.Run(time.Minute)
+			for _, move := range s.Selections("auto") {
+				require(t, s, move.Reason != S.ReasonStalls, "away from %v to %v: %v", from, back, move)
+			}
+		}
+	}
+}
+
+// A search cut short found nothing out: what asked for it asks again after the same pause, and not after a longer one.
+func TestInterruptedSearchDoesNotLengthenThePause(t *testing.T) {
+	refused := S.DialFailed{Server: "o1"}
+	for name, c := range map[string]struct {
+		site       bool
+		cut        []S.Event     // what cuts the search short
+		after      time.Duration // the question that began it, when
+		from, back time.Duration // the others do not answer the checks sent between them
+	}{
+		"a site, a doubt":   {true, []S.Event{refused}, 4*sec + 20*ms, 3900 * ms, 4100 * ms},
+		"a site, a failure": {true, []S.Event{refused, refused}, 4*sec + 20*ms, 3900 * ms, 4100 * ms},
+		"a site, a tier":    {true, []S.Event{S.PreferTier{Policy: "auto", Tier: 1}}, 4*sec + 20*ms, 3900 * ms, 4100 * ms},
+		"a freeze, a doubt": {false, []S.Event{refused}, 8*sec - 20*ms, 3 * sec, 9 * sec}, // while the second download ends
+	} {
+		var asked []time.Duration
+		others := func(at time.Duration) sim.Reply {
+			if n := len(asked); n > 0 && at > asked[n-1]+c.from && at < asked[n-1]+c.back {
+				return sim.Reply{Hang: true}
+			}
+			return sim.Reply{OK: true, Latency: 50 * ms}
+		}
+		s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{"o2": others, "w1": sim.Hangs()})
+		if !c.site {
+			s.SetDownload("o1", sim.Hangs())
+		}
+		for at := 10 * sec; at < 2*time.Minute && len(asked) < 3; at += sec {
+			sel, since := s.M.Selected("auto"), s.Time(at-5*sec)
+			switch {
+			case c.site && (at == 10*sec || len(s.Selections("auto")) > 0): // one connection waits, and those that open after a move
+				s.At(at, S.SiteSilent{Server: sel, Policy: "auto", Host: "site", Since: since})
+			case !c.site && at%(16*sec) == 10*sec:
+				s.At(at, S.ConnStalled{Server: "o1", Since: since})
+			}
+			s.Run(at)
+			sites := 0
+			for _, e := range s.Journal {
+				if _, ok := e.Action.(S.CheckSite); ok {
+					sites++
+				}
+			}
+			if sites > len(asked) || (!c.site && s.Downloads("o1", 0, at+ms) > 2*len(asked)) { // the search asks once more
+				asked = append(asked, at)
+				if c.site {
+					s.At(at+4*sec, S.SiteChecked{Server: sel, Policy: "auto", Host: "site", Silent: true, Started: s.Time(at)})
+				}
+				s.At(at+sec, S.PreferTier{Policy: "auto"})
+				for i, ev := range c.cut {
+					if _, dial := ev.(S.DialFailed); dial {
+						ev = S.DialFailed{Server: sel}
+					}
+					s.At(at+c.after+time.Duration(i)*ms, ev)
+				}
+			}
+		}
+		require(t, s, len(asked) == 3 && asked[2]-asked[1] <= asked[1]-asked[0]+sec, "%s: asked at %v", name, asked)
+	}
+}
+
+// The network changes, or goes away and comes back, during a doubt: the search that waited for its end is of the old one.
+func TestHeldSearchEndsWithItsNetwork(t *testing.T) {
+	for _, evs := range [][]S.Event{{S.NetworkChanged{}}, {S.NetworkLost{}, S.NetworkBack{}}} {
+		s := newSim(t, auto(names("o", 3), nil), nil)
+		s.SetDownload("o1", sim.Hangs())
+		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)}) // froze at 14 s
+		s.At(16*sec, S.DialFailed{Server: "o1"})
+		for i, ev := range evs {
+			s.At(16*sec+time.Duration(10+i)*ms, ev)
+		}
+		s.Run(time.Minute)
+		require(t, s, len(s.Selections("auto")) == 0 && s.Downloads("", 16*sec, time.Minute) == 0,
+			"%T: %d downloads, moved %v", evs[0], s.Downloads("", 16*sec, time.Minute), s.Selections("auto"))
+	}
+}
+
+// The selected server fails during the search: the ordinary failover goes as it does without one, up to the better server that
+// answers a moment later.
+func TestFailureDuringTheSearch(t *testing.T) {
+	for _, search := range []bool{false, true} {
+		s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{
+			"o1": sim.Phases(sim.Answers(50*ms), sim.Phase{From: 16 * sec, Then: sim.Refuses()}), "o2": sim.Answers(800 * ms),
+		})
+		if search {
+			s.SetDownload("o1", sim.Hangs())
+			s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)}) // froze at 14 s
+		}
+		s.At(16*sec, S.DialFailed{Server: "o1"})
+		s.At(16100*ms, S.DialFailed{Server: "o1"})
+		s.Run(17 * sec)
+		sels := s.Selections("auto")
+		require(t, s, len(sels) == 2 && sels[0].Reason == S.ReasonFailover && sels[1].Reason == S.ReasonUp, "search %v: %v", search, sels)
+	}
+}
+
+// The search of one policy waits for the end of a doubt while another policy starts the check of their common backup again:
+// the first one then waits for the new check.
+func TestHeldSearchWaitsForSharedBackup(t *testing.T) {
+	s := newSim(t, S.Config{Policies: []S.PolicyConfig{
+		{Tag: "p1", Tiers: [][]string{{"a1", "a2", "s"}}, Selected: "a1"},
+		{Tag: "p2", Tiers: [][]string{{"b1", "s"}}, Selected: "b1"},
+	}}, map[string]sim.Behavior{
+		"a1": sim.Answers(400 * ms), "a2": sim.Answers(50 * ms), "b1": sim.Answers(50 * ms), "s": sim.Answers(3 * sec),
+	})
+	for _, tag := range []string{"a1", "a2", "b1"} {
+		s.SetDownload(tag, sim.Hangs())
+	}
+	s.At(20*sec, S.ConnStalled{Server: "a1", Since: s.Time(15 * sec)})      // froze at 24 s: the search checks s
+	s.At(22800*ms, S.ConnStalled{Server: "b1", Since: s.Time(17800 * ms)})  // froze at 26.8 s: s is checked again
+	s.At(26600*ms, S.DialFailed{Server: "a1", Started: s.Time(26600 * ms)}) // a doubt until 27 s
+	s.Run(28*sec + 500*ms)
+	require(t, s, len(s.Selections("p1")) == 0, "moved without the check: %v", s.Selections("p1"))
+	s.Run(32 * sec)
+	require(t, s, s.M.Selected("p1") == "s", "%s", s.M.Selected("p1"))
+}

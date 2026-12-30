@@ -308,7 +308,7 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		m.forgive()
 		m.down = true
 		for _, p := range m.policies {
-			p.ep = nil
+			p.ep, p.held = nil, nil
 		}
 		// The Crown core reports the loss late: the bad results of the moments before it are the network's.
 		for _, s := range m.servers {
@@ -806,8 +806,10 @@ func (m *Machine) plan() {
 			}
 			m.start(w.server, w.class, w.extra)
 			for _, p := range m.policies {
-				if instead != nil && p.ep != nil && p.ep.tried[w.server] == instead {
-					p.ep.tried[w.server] = w.server.probe
+				for _, ep := range []*episode{p.ep, p.held} {
+					if instead != nil && ep != nil && ep.tried[w.server] == instead {
+						ep.tried[w.server] = w.server.probe
+					}
 				}
 			}
 		} else if w.class == urgent && !w.extra {

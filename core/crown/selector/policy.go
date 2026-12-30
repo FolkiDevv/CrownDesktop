@@ -72,6 +72,9 @@ type policy struct {
 	watchAt time.Time
 	// ep is the wave in progress: the checks of Checking, Searching, a Silent round, or a change of the preferred tier.
 	ep *episode
+	// held is the search for a server that lets a download through (episode.stalls) while the selected one is doubtful: the
+	// doubt has an episode of its own, and the search goes on after it with what it found.
+	held *episode
 	// silent: NoAnswer was sent and no server answered since. silentAt is the next round, silentPause the pause after it.
 	silent      bool
 	silentAt    time.Time
@@ -134,7 +137,7 @@ func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*ser
 // start puts the policy in Start: the selection is checked again before it counts.
 func (p *policy) start() {
 	p.state = Start
-	p.ep = nil
+	p.ep, p.held = nil, nil
 	p.kick = true
 	p.watchAt = time.Time{}
 	p.left, p.leftFor, p.prove, p.site = time.Time{}, "", nil, siteQuestion{}
@@ -165,6 +168,7 @@ func (p *policy) prefer(tier int) {
 		return
 	}
 	if p.state == Running || p.state == Start {
+		p.interrupted()
 		p.ep = newEpisode(p.m.now)
 		p.ep.upgrade = true
 	}
@@ -186,7 +190,9 @@ func (p *policy) evaluate() bool {
 	case Working, Recovering:
 		p.answers()
 		p.state = Running
-		if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
+		if p.held != nil {
+			p.ep, p.held = p.held, nil
+		} else if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
 			p.ep = nil
 		}
 		if s, why := p.better(); s != nil {
@@ -194,10 +200,19 @@ func (p *policy) evaluate() bool {
 		}
 	case Doubtful:
 		p.state = Checking
+		if p.ep != nil && p.ep.stalls {
+			// Without an answer of another server the whole network may be away, which froze the downloads too.
+			if m.quickSince(sel, p.ep.at) {
+				p.held = p.ep
+			} else {
+				p.interrupted()
+			}
+		}
 		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
+		p.interrupted()
 		// Back from «Никто не отвечает»: the first answer of another server does not move the selection there and back.
 		// The selected server is checked again first (plan), and the selection moves only when that check fails too.
 		fresh := p.freshBackup()
@@ -307,7 +322,6 @@ func (p *policy) choose(s *server, why Reason) {
 	} else if why == ReasonStalls {
 		p.failoverAt = p.ep.at
 		p.left, p.leftFor, p.prove = p.ep.at, p.ep.host, nil
-		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
 		p.m.evicted(p, from)
 		from.evict(p.m.now)
 		if !slices.ContainsFunc(p.m.policies, func(x *policy) bool { return x != p && x.selected == from }) {
@@ -318,6 +332,7 @@ func (p *policy) choose(s *server, why Reason) {
 				x.evict(p.m.now)
 			}
 		}
+		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
 	}
 	var cause Reason
 	if ep := p.ep; ep != nil {

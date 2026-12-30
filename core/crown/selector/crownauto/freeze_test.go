@@ -17,6 +17,8 @@ type freezeRig struct {
 	mute      map[string]bool          // "server host": the host does not answer through the server
 	asked     map[string]int           // the same, how often it was asked
 	latency   map[string]time.Duration // of a small check, 100 ms by default
+	loses     int                      // every so-many-th small check of s1 gets no answer, 0 for none
+	probed    int                      // the small checks of s1 since loses was set
 	slow      map[string]time.Duration // how long a download check takes, by default as long as downloadCheck does
 	pending   []selector.Event
 	pendingAt []time.Time
@@ -60,6 +62,13 @@ func (r *freezeRig) handle(ev selector.Event) {
 				latency := 100 * time.Millisecond
 				if l, ok := r.latency[a.Server]; ok {
 					latency = l
+				}
+				if r.loses > 0 && a.Server == "s1" {
+					if r.probed++; r.probed%r.loses == 0 {
+						r.pending = append(r.pending, selector.ProbeDone{ID: a.ID})
+						r.pendingAt = append(r.pendingAt, r.now.Add(a.Timeout))
+						continue
+					}
 				}
 				queue = append(queue, selector.ProbeDone{ID: a.ID, OK: true, Latency: latency})
 			case selector.CheckUDP:
@@ -303,6 +312,34 @@ func TestSilentSiteNextToTraffic(t *testing.T) {
 			r.others(chatty).retried("site", start, start+time.Minute)
 			if len(r.moves) != 1 || r.moves[0].Reason != selector.ReasonStalls || r.movedAt[0] < start || r.movedAt[0]-start > 20*time.Second {
 				t.Errorf("silent since %v, moved at %v: %v", start, r.movedAt, r.moves)
+			}
+		}
+	}
+}
+
+// A small check of the selected server gets lost now and then while a server is sought instead of it: what the search has
+// found already stands, so the selection leaves as soon as without the loss. When every check fails, it does not wait for
+// the search.
+func TestLostSmallCheckDoesNotEndTheSearch(t *testing.T) {
+	for _, site := range []bool{false, true} {
+		for loses := range 4 {
+			why, within := selector.ReasonStalls, 15*time.Second
+			if loses == 1 {
+				why, within = selector.ReasonFailover, 8*time.Second
+			}
+			for shift := range 50 {
+				r := newFreezeRig(t)
+				start := 20*time.Second + time.Duration(shift)*100*time.Millisecond
+				r.run(start)
+				r.freezes["s1"], r.mute["s1 video"], r.loses = !site, site, loses
+				for at := start; at < start+time.Minute && r.selected() == "s1"; at += 5 * time.Second {
+					r.run(at)
+					r.traffic.open("auto", "s1", "video:443", "video").wrote()
+					r.run(at + 5*time.Second)
+				}
+				if len(r.moves) != 1 || r.moves[0].Reason != why || r.movedAt[0]-start > within {
+					t.Errorf("site %v, 1 of %d checks lost, silent since %v: moved at %v: %v", site, loses, start, r.movedAt, r.moves)
+				}
 			}
 		}
 	}
