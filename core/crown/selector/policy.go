@@ -123,8 +123,10 @@ type episode struct {
 	cause Reason
 	// stalls: waves to find a server that lets a download through instead of the selected one, which passes its checks and
 	// lets none (download.go). host is asked with each (CheckDownload.Host) when it is only that one that does not answer.
+	// again: a download through the selected server counts only when it started since (downloadChecked).
 	stalls bool
 	host   string
+	again  time.Time
 	// round: a round of Silent; its checks skip the pauses of the failed servers.
 	round bool
 	// extras are the servers unlike the failed ones checked for the next wave so far: a wave that waits for slots, or for
@@ -618,6 +620,11 @@ func (p *policy) wave(anyPause bool) []*server {
 	for i, tier := range p.ordered() {
 		if ep != nil && ep.upgrade && i >= p.rank(sel) {
 			break
+		}
+		if ep != nil && ep.stalls {
+			// The ones whose last download did not come through go last, the longest ago first: a search has a few waves, and
+			// the next one is to get further down.
+			slices.SortStableFunc(tier, func(a, b *server) int { return a.suspicion.missed(ep.host).Compare(b.suspicion.missed(ep.host)) })
 		}
 		taken := 0
 		for _, s := range tier {

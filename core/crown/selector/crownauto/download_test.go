@@ -124,7 +124,8 @@ func TestDownloadCheck(t *testing.T) {
 		"slow, but it comes":          {server: webServer{slow: 3 * time.Second}, want: selector.DownloadCame, within: 16 * time.Second},
 		"the host never answers":      {server: webServer{silent: map[string]bool{"site.test": true}}, host: "site.test", want: selector.DownloadMute, within: 5 * time.Second},
 		"the host answers":            {host: "site.test", want: selector.DownloadCame, within: time.Second},
-		"the host refuses":            {server: webServer{refuses: map[string]bool{"site.test": true}}, host: "site.test", want: selector.DownloadCame, within: time.Second},
+		"the host refuses":            {server: webServer{refuses: map[string]bool{"site.test": true}}, host: "site.test", want: selector.DownloadUnknown, within: time.Second},
+		"an address answers":          {host: "192.0.2.1", want: selector.DownloadCame, within: time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -322,6 +323,36 @@ func TestQUICVerdictIsOfThisNetwork(t *testing.T) {
 			t.Errorf("%q is taken for QUIC", protocol)
 		}
 		conn.Close()
+	}
+	unknown := adapter.WithContext(context.Background(), &adapter.InboundContext{SniffError: E.New("no protocol")})
+	if auto.refusesQUIC(unknown, quic) {
+		t.Error("what the router looked at and did not take for QUIC is refused")
+	}
+}
+
+// The site of a connection is the name its application asked for. What a DNS server is asked for is no name of the
+// connection to it, that server is asked by its own address, and a name the application hides (ECH) is not told.
+func TestSiteOfAConnection(t *testing.T) {
+	address, named := M.ParseSocksaddr("192.0.2.1:443"), M.ParseSocksaddr("site.test:443")
+	for name, c := range map[string]struct {
+		metadata *adapter.InboundContext
+		to       M.Socksaddr
+		host     string
+	}{
+		"a name":                    {&adapter.InboundContext{Destination: named}, named, "site.test"},
+		"a resolved name":           {&adapter.InboundContext{Destination: named, Domain: "site.test"}, address, "site.test"},
+		"a sniffed name":            {&adapter.InboundContext{Destination: address, Domain: "site.test"}, address, "site.test"},
+		"an address":                {&adapter.InboundContext{Destination: address}, address, ""},
+		"another port":              {&adapter.InboundContext{Destination: M.ParseSocksaddr("site.test:80")}, M.ParseSocksaddr("site.test:80"), ""},
+		"a DNS server":              {&adapter.InboundContext{Domain: "asked.test"}, address, "192.0.2.1"},
+		"a DNS server by its name":  {&adapter.InboundContext{Domain: "asked.test"}, named, "site.test"},
+		"a server of another chain": {&adapter.InboundContext{Destination: M.ParseSocksaddr("198.51.100.1:443"), Domain: "asked.test"}, address, ""},
+		"a hidden name":             {&adapter.InboundContext{Destination: address, Domain: "hidden.test", ECHPublicName: "cover.test"}, address, ""},
+		"a hidden name, FakeIP":     {&adapter.InboundContext{Destination: named, ECHPublicName: "cover.test"}, named, ""},
+	} {
+		if _, host := site(adapter.WithContext(context.Background(), c.metadata), c.to); host != c.host {
+			t.Errorf("%s: %q, not %q", name, host, c.host)
+		}
 	}
 }
 

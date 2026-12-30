@@ -226,20 +226,74 @@ func TestHeldSearchEndsWithItsNetwork(t *testing.T) {
 // The selected server fails during the search: the ordinary failover goes as it does without one, up to the better server that
 // answers a moment later.
 func TestFailureDuringTheSearch(t *testing.T) {
-	for _, search := range []bool{false, true} {
-		s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{
-			"o1": sim.Phases(sim.Answers(50*ms), sim.Phase{From: 16 * sec, Then: sim.Refuses()}), "o2": sim.Answers(800 * ms),
-		})
-		if search {
-			s.SetDownload("o1", sim.Hangs())
-			s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)}) // froze at 14 s
+	for name, fails := range map[string]sim.Behavior{"before another answers": sim.Refuses(), "after another answered": sim.Hangs()} {
+		for _, search := range []bool{false, true} {
+			s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{
+				"o1": sim.Phases(sim.Answers(50*ms), sim.Phase{From: 16 * sec, Then: fails}), "o2": sim.Answers(800 * ms),
+				"w1": sim.Answers(50 * ms),
+			})
+			s.At(12*sec, S.DialFailed{Server: "o2"}) // it is not steady: only the episode of the failure takes it
+			if search {
+				s.SetDownload("o1", sim.Hangs())
+				s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)}) // froze at 14 s
+			}
+			s.At(16*sec, S.DialFailed{Server: "o1"})
+			s.At(16200*ms, S.DialFailed{Server: "o1"})
+			s.Run(17500 * ms)
+			sels := s.Selections("auto")
+			require(t, s, len(sels) == 2 && sels[0].Reason == S.ReasonFailover && sels[1].Reason == S.ReasonUp,
+				"fails %s, search %v: %v", name, search, sels)
 		}
-		s.At(16*sec, S.DialFailed{Server: "o1"})
-		s.At(16100*ms, S.DialFailed{Server: "o1"})
-		s.Run(17 * sec)
-		sels := s.Selections("auto")
-		require(t, s, len(sels) == 2 && sels[0].Reason == S.ReasonFailover && sels[1].Reason == S.ReasonUp, "search %v: %v", search, sels)
 	}
+}
+
+// The best servers all freeze: each search goes on below the ones that froze in the last, until it finds the one that works.
+func TestSearchesGoDownTheList(t *testing.T) {
+	s := newSim(t, auto(names("o", 25), nil), nil)
+	for _, tag := range names("o", 24) {
+		s.SetDownload(tag, sim.Hangs())
+	}
+	for at := 10 * sec; at < 20*time.Minute && len(s.Selections("auto")) == 0; at += 10 * sec {
+		s.At(at, S.ConnStalled{Server: "o1", Since: s.Time(at - 5*sec)})
+		s.Run(at)
+	}
+	require(t, s, s.M.Selected("auto") == "o25", "%s, %d downloads", s.M.Selected("auto"), s.Downloads("", 0, s.Now()))
+}
+
+// A lost check ends the search before another server has answered. The connection that waits is reported once, and the
+// frozen server is left all the same.
+func TestInterruptedSearchStartsAgain(t *testing.T) {
+	s := newSim(t, auto(names("o", 2), nil), map[string]sim.Behavior{
+		"o1": sim.Phases(sim.Answers(100*ms), sim.Phase{From: 20 * sec, Then: sim.Hangs()}, sim.Phase{From: 20500 * ms, Then: sim.Answers(100 * ms)}),
+		"o2": sim.Phases(sim.Answers(100*ms), sim.Phase{From: 12 * sec, Then: sim.Answers(1400 * ms)}),
+	})
+	s.SetDownload("o1", sim.Hangs())
+	s.SetDownload("o2", sim.Answers(6*sec))
+	s.At(12500*ms, S.ConnStalled{Server: "o1", Since: s.Time(7500 * ms)})
+	s.Run(2 * time.Minute)
+	require(t, s, s.M.Selected("auto") == "o2", "stays on the frozen server")
+}
+
+// No other server could say anything of a site: that does not make it one that answers nowhere.
+func TestSiteNobodyWasAskedFor(t *testing.T) {
+	s := newSim(t, auto(names("o", 2), nil), map[string]sim.Behavior{
+		"o2": sim.Phases(sim.Refuses(), sim.Phase{From: 2 * sec, Then: sim.Answers(50 * ms)}), // recovering when it is needed
+	})
+	s.SetDownload("o1", sim.Answers(6*sec))
+	s.At(10*sec, S.SiteSilent{Server: "o1", Policy: "auto", Host: "site", Since: s.Time(5 * sec)})
+	s.At(14*sec, S.SiteChecked{Server: "o1", Policy: "auto", Host: "site", Started: s.Time(10 * sec), Silent: true})
+	s.At(18*sec, S.DownloadChecked{Server: "o1", Started: s.Time(14 * sec), Found: S.DownloadMute})
+	for at := 30 * sec; at < 5*time.Minute; at += 10 * sec {
+		s.At(at, S.SiteSilent{Server: "o1", Policy: "auto", Host: "site", Since: s.Time(at - 5*sec)})
+	}
+	s.Run(5 * time.Minute)
+	asked := 0
+	for _, e := range s.Journal {
+		if _, ok := e.Action.(S.CheckSite); ok {
+			asked++
+		}
+	}
+	require(t, s, asked > 1, "asked %d times", asked)
 }
 
 // The search of one policy waits for the end of a doubt while another policy starts the check of their common backup again:

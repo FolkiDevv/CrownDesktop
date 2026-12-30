@@ -279,18 +279,24 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 }
 
 // site is the address of a connection to destination, by the name the router knows it by (the one the application asked
-// for, or the one sniffed) when there is one, and that name for a TLS site.
+// for, or the one sniffed) when there is one, and that name for a TLS site: the host a check may ask. A name the
+// application hides (ECH) is not one: the check would show it. A connection of the core itself, to a DNS server, comes with
+// the name that server is asked for: it goes by its address.
 func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
-	if destination.IsDomain() {
+	metadata := adapter.ContextFrom(ctx)
+	switch {
+	case destination.IsDomain():
 		host = destination.Fqdn
-	} else if metadata := adapter.ContextFrom(ctx); metadata != nil {
+	case metadata == nil || !metadata.Destination.IsValid():
+		host = destination.AddrString()
+	case metadata.Destination.IsDomain() || metadata.Destination.Addr.Unmap() == destination.Addr.Unmap(): // else another hop
 		host = metadata.Domain
 	}
 	if host == "" {
 		return destination.String(), ""
 	}
 	to = M.ParseSocksaddrHostPort(host, destination.Port).String()
-	if destination.Port != 443 {
+	if destination.Port != 443 || (metadata != nil && metadata.ECHPublicName != "") {
 		host = ""
 	}
 	return to, host
@@ -298,8 +304,11 @@ func site(ctx context.Context, destination M.Socksaddr) (to, host string) {
 
 // refusesQUIC reports whether destination is a QUIC one and QUIC does not pass through the server for UDP. That is no
 // failure of the server and no reason to look for another one: the application takes TCP, which works. What the router
-// knows to be something else than QUIC has a chance yet.
+// knows to be something else than QUIC, or looked at and did not recognise (WireGuard, a game), has a chance yet.
 func (o *Outbound) refusesQUIC(ctx context.Context, destination M.Socksaddr) bool {
+	if metadata := adapter.ContextFrom(ctx); metadata != nil && metadata.Protocol == "" && metadata.SniffError != nil {
+		return false
+	}
 	return isQUIC(ctx, destination) && o.runner.traffic.withoutQUIC(o.runner.pick(o, true, nil, false))
 }
 

@@ -404,6 +404,23 @@ func TestDeadSiteNextToTraffic(t *testing.T) {
 	}
 }
 
+// One download freezes while a site that answers nowhere is looked for: once is not enough to leave a server.
+func TestOneFrozenDownloadForASite(t *testing.T) {
+	r := newFreezeRig(t)
+	for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+		r.mute[s+" dead"] = true
+	}
+	r.run(10 * time.Second)
+	r.handle(selector.SiteSilent{Server: "s1", Policy: "auto", Host: "dead", Since: r.now.Add(-5 * time.Second)})
+	r.freezes["s1"] = true
+	r.run(15 * time.Second)
+	r.freezes["s1"] = false
+	r.run(5 * time.Minute)
+	if r.asked["s1 dead"] == 0 || len(r.moves) > 0 {
+		t.Errorf("asked %v, moved at %v: %v", r.asked, r.movedAt, r.moves)
+	}
+}
+
 // The connections that waited when a site answered a check are answered by it: only one that asked later is a reason to ask
 // again. Nor is a site asked again that was found dead meanwhile.
 func TestSiteIsAskedOnce(t *testing.T) {
