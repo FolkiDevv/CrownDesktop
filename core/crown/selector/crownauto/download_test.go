@@ -372,7 +372,7 @@ func TestSilentTrafficAsksForADownload(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		auto.runner.handle(selector.ConnStalled{Server: "a", Since: time.Now().Add(-6 * time.Second), Host: "site.test", Policy: "Авто"})
+		auto.runner.handle(selector.ConnStalled{Server: "a", Since: time.Now().Add(-6 * time.Second)})
 		if freezes {
 			eventually(t, "moved to b", func() bool { return auto.Status().Selected == "b" })
 		} else {
@@ -383,9 +383,53 @@ func TestSilentTrafficAsksForADownload(t *testing.T) {
 		}
 		a := b.servers["a"]
 		a.access.Lock()
-		if want := map[bool]int{true: 2, false: 1}[freezes]; len(a.asked) != want || a.asked[0] != "site.test" {
+		if want := map[bool]int{true: 2, false: 1}[freezes]; len(a.asked) != want {
 			t.Errorf("freezes %v: asked a for %q", freezes, a.asked)
 		}
 		a.access.Unlock()
+	}
+}
+
+// The same for one site: its connection gets nothing while another one through the same server is answered.
+func TestSilentSiteWithTheRealDriver(t *testing.T) {
+	b := newTestBox(t, "a", "b")
+	b.servers["a"].mute = "site.test"
+	auto := b.add("Авто", Options{Outbounds: []string{"a", "b"}, Strategy: "priority"})
+	auto.runner.traffic.after, auto.runner.traffic.every = 150*time.Millisecond, 20*time.Millisecond
+	b.start()
+	ready(t, auto)
+	open := func(host string) (conn, remote net.Conn) {
+		conn, err := auto.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort(host, 443))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := b.servers["a"]
+		a.access.Lock()
+		defer a.access.Unlock()
+		return conn, a.conns[len(a.conns)-1]
+	}
+	other, answers := open("other.test")
+	defer other.Close()
+	go io.Copy(answers, answers)
+	go func() {
+		for buffer := make([]byte, 5); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := other.Write(buffer); err != nil {
+				return
+			}
+			if _, err := io.ReadFull(other, buffer); err != nil {
+				return
+			}
+		}
+	}()
+	conn, remote := open("site.test")
+	defer conn.Close()
+	go io.Copy(io.Discard, remote)
+	if _, err := conn.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "moved to b", func() bool { return auto.Status().Selected == "b" })
+	eventually(t, "closed the connection", func() bool { return closed(conn) })
+	if b.logged("site.test") {
+		t.Error("the log names the site")
 	}
 }

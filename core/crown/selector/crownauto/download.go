@@ -90,6 +90,10 @@ func fetch(ctx context.Context, detour adapter.Outbound, link string) (found sel
 	return selector.DownloadCame, true
 }
 
+// siteFunc asks host through detour (selector.CheckSite): DownloadFroze when nothing came back. It must return by the
+// deadline of ctx.
+type siteFunc func(ctx context.Context, detour adapter.Outbound, host string) selector.Download
+
 // handshakeCheck starts a TLS handshake with host through detour: any answer will do.
 func handshakeCheck(ctx context.Context, detour adapter.Outbound, host string) selector.Download {
 	p, ctx := newPulse(ctx)

@@ -91,11 +91,11 @@ type policy struct {
 	due   *server
 	// left is when the search began after which the selection last left a server because its traffic froze in this network,
 	// zero for never, and leftFor the host it froze for (episode.host). prove is the server that is to let a download
-	// through before the selection moves on to it (trustworthy). dead are the hosts no server of the policy got an answer from.
+	// through before the selection moves on to it (trustworthy).
 	left    time.Time
 	leftFor string
 	prove   *server
-	dead    map[string]time.Time
+	site    siteQuestion
 }
 
 // episode is one run of waves.
@@ -137,7 +137,7 @@ func (p *policy) start() {
 	p.ep = nil
 	p.kick = true
 	p.watchAt = time.Time{}
-	p.left, p.leftFor, p.prove, p.dead = time.Time{}, "", nil, nil
+	p.left, p.leftFor, p.prove, p.site = time.Time{}, "", nil, siteQuestion{}
 }
 
 // changed tells the policy that the state of s changed.
@@ -340,7 +340,7 @@ func (p *policy) choose(s *server, why Reason) {
 	} else if !returned {
 		p.formers = nil
 	}
-	p.selected = s
+	p.selected, p.site.host = s, ""
 	if p.m.experience != nil && s.state == Working { // it answered here, and not only the last time
 		p.m.experience.Picked(p.tag, s.tag, p.m.now)
 	}

@@ -18,9 +18,10 @@
 // Actions in order: Probe (check a server and report ProbeDone within its timeout), Cancel (that check is not wanted),
 // Select (send new connections of the policy through another server), CloseConns, Notify (an event for the «Авто»
 // watcher and the client), CheckUDP (check a server's UDP and report UDPChecked), CheckDownload (load enough through a
-// server whose traffic went silent, and report DownloadChecked), MoveUDP (open the UDP flows of a server whose UDP broke
-// again through ForUDP). Send Tick again at Next. Handle is not safe for concurrent use: the driver serializes the
-// events. Queries between events: Selected, Fallback (the server to retry a failed dial through), ForUDP, Snapshot.
+// server whose traffic went silent, and report DownloadChecked), CheckSite (ask a site that went silent, and report
+// SiteChecked), MoveUDP (open the UDP flows of a server whose UDP broke again through ForUDP). Send Tick again at Next.
+// Handle is not safe for concurrent use: the driver serializes the events. Queries between events: Selected, Fallback
+// (the server to retry a failed dial through), ForUDP, Snapshot.
 //
 // The inputs from the Crown core are explicit events: NetworkLost, NetworkBack and NetworkChanged from netwatch, Woke
 // after a sleep, PreferTier from the «Авто» watcher. The model guesses nothing about the network: no connectivity

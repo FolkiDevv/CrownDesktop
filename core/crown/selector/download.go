@@ -59,17 +59,15 @@ const (
 
 // suspicion is what the traffic of a server and its download checks say.
 type suspicion struct {
-	// at is when its traffic last gave a reason for a check; zero when a check has answered it. host is a host that never
-	// answered through the server, and policy whose connection that was (ConnStalled).
-	at           time.Time
-	host, policy string
-	// check is the start of the check in flight, zero for none, and asks the host asked with it, for asksFor.
-	check         time.Time
-	asks, asksFor string
-	// found is the verdict of the last check that ended, foundAt its start, asked the host asked with it, for askedFor.
-	found           Download
-	foundAt         time.Time
-	asked, askedFor string
+	// at is when its traffic last gave a reason for a check; zero when a check has answered it.
+	at time.Time
+	// check is the start of the check in flight, zero for none, and asks the host asked with it.
+	check time.Time
+	asks  string
+	// found is the verdict of the last check that ended, foundAt its start, asked the host asked with it.
+	found   Download
+	foundAt time.Time
+	asked   string
 	// checked is when the last check ended, pause the longest pause after it (due). silences are the last reports of
 	// silence since a download came through, the latest first. busy and brought, the bytes that came since the last check,
 	// shorten the pause.
@@ -78,9 +76,9 @@ type suspicion struct {
 	silences [downloadBusy]time.Time
 	busy     bool
 	brought  int64
-	// left: an application gave up on a connection that went silent, or a site did not send a byte. That says more than
-	// a silence, which healthy traffic is full of, so it has a pause of its own: leftPause after leftAt, when the last
-	// check for it started. waited: a silence asked too. Both since the last check started.
+	// left: an application gave up on a connection that went silent. That says more than a silence, which healthy traffic
+	// is full of, so it has a pause of its own: leftPause after leftAt, when the last check for it started. waited: a
+	// silence asked too. Both since the last check started.
 	left, waited bool
 	leftAt       time.Time
 	leftPause    time.Duration
@@ -145,18 +143,15 @@ func (c *suspicion) verdict(since time.Time, host string) (found Download, ok bo
 	return c.found, true
 }
 
-// suspect: the traffic of s gives a reason to check s with a download. host is one that never answered a connection of
-// policy through s, "" for none known; left: the application gave up on a connection (suspicion.left).
-func (m *Machine) suspect(s *server, host, policy string, left bool) {
+// suspect: the traffic of s gives a reason to check s with a download. left: the application gave up on a connection
+// (suspicion.left).
+func (m *Machine) suspect(s *server, left bool) {
 	if m.down || (s.state != Working && s.state != Recovering) {
 		return
 	}
-	if p := m.byPolicy[policy]; p == nil || (!p.dead[host].IsZero() && m.now.Sub(p.dead[host]) < deadFor) {
-		host = ""
-	}
 	c := &s.suspicion
-	c.at, c.host, c.policy = m.now, host, policy
-	if left || host != "" {
+	c.at = m.now
+	if left {
 		c.left = true
 	} else {
 		c.waited = true
@@ -242,18 +237,12 @@ func (p *policy) giveUp() {
 	c := &p.selected.suspicion
 	if found, _ := p.verdict(p.selected); found == DownloadFroze {
 		if p.ep.host != "" {
-			if p.dead == nil {
-				p.dead = map[string]time.Time{}
-			}
-			p.dead[p.ep.host] = p.m.now
+			p.site.dead(p.ep.host)
 			if p.leftFor == p.ep.host {
 				p.leftFor = ""
 			}
-			if c.host == p.ep.host {
-				c.at, c.host = time.Time{}, "" // asked while the search ran, which has the answer
-			}
 		} else if p.m.now.Sub(c.silences[0]) <= downloadForget {
-			c.at, c.host = p.m.now, ""
+			c.at = p.m.now
 		}
 	}
 	p.ep = nil
@@ -296,38 +285,28 @@ func (p *policy) mayProve(s *server) bool {
 	return !c.check.IsZero() || c.foundAt.Before(p.left) || !p.m.now.Before(c.checked.Add(pause))
 }
 
-// froze: a download through s froze, or its host did not answer; asked: the traffic of s was the reason for it.
+// compare starts the search for a server instead of the selected one, through which the traffic froze, or host alone does
+// not answer.
+func (p *policy) compare(host string) {
+	p.ep = newEpisode(p.m.now)
+	p.ep.stalls, p.ep.deep, p.ep.host = true, true, host
+}
+
+// froze: a download through s froze; asked: the traffic of s was the reason for it.
 func (m *Machine) froze(s *server, asked bool) {
 	c := &s.suspicion
-	mute := c.found == DownloadMute
-	if !mute {
-		m.stallsToo(s)
-	}
+	m.stallsToo(s)
 	if m.selectedByAny(s) {
 		for _, p := range m.policies {
-			if p.selected != s || (mute && p.tag != c.askedFor) {
-				continue
-			}
-			// A search already in progress owns its wave and its replies, and only one asks for a host at a time: the
-			// question stands until it is over.
-			if p.ep != nil || (mute && m.searchesOther(c.asked)) {
+			switch {
+			case p.selected != s:
+			case p.ep != nil: // that search owns its wave and its replies: the question stands until it is over
 				c.at = m.now
-				if mute {
-					c.host, c.policy = c.asked, c.askedFor
-				}
-				continue
-			}
-			p.ep = newEpisode(m.now)
-			p.ep.stalls = true
-			p.ep.deep = true
-			if mute {
-				p.ep.host = c.asked
+			default:
+				p.compare("")
 			}
 		}
 		return // the search decides whether s froze
-	}
-	if mute {
-		return
 	}
 	freshWindow := max(2*m.p.WatchInterval, m.p.WatchInterval+m.p.ProbeTimeout)
 	left := false
@@ -380,18 +359,28 @@ func (m *Machine) downloadChecked(s *server, found Download, started time.Time) 
 	if m.down || started.Before(m.upAt) {
 		return
 	}
-	c.found, c.foundAt, c.checked = found, started, m.now
-	c.asked, c.askedFor = c.asks, c.asksFor
-	c.busy, c.brought = false, 0
+	c.found, c.foundAt, c.asked = found, started, c.asks
+	ofSite := false // by a search for a site, which does not put off what the other traffic of s asks
+	for _, p := range m.policies {
+		if p.ep != nil && p.ep.stalls && p.ep.host != "" && p.selected == s {
+			ofSite = ofSite || c.asked == p.ep.host
+			if found == DownloadFroze {
+				p.ep.host = "" // it is not the site alone
+			}
+		}
+	}
+	if !ofSite {
+		c.checked, c.busy, c.brought = m.now, false, 0
+	}
 	asked := !c.at.IsZero()
-	switch {
-	case found == DownloadFroze || found == DownloadMute:
+	switch found {
+	case DownloadFroze:
 		if m.compared(s) {
 			return // the search decides; what the traffic asked meanwhile stands
 		}
 		c.at = time.Time{}
 		m.froze(s, asked)
-	case found == DownloadCame:
+	case DownloadCame:
 		c.silences = [downloadBusy]time.Time{}
 		if !asked {
 			c.pause = downloadPause // it was not its traffic that asked in vain
@@ -404,18 +393,18 @@ func (m *Machine) downloadChecked(s *server, found Download, started time.Time) 
 	}
 }
 
-// downloadDue reports whether s is to be checked with a download now, the host to ask with it and the policy that host is
-// of: for a search that compares it, before the selection moves to it, or because its traffic is suspect. own: not for a
-// search, which has its own end.
-func (m *Machine) downloadDue(s *server) (host, policy string, own, due bool) {
+// downloadDue reports whether s is to be checked with a download now, and the host to ask with it: for a search that
+// compares it, before the selection moves to it, or because its traffic is suspect. own: not for a search, which has its
+// own end.
+func (m *Machine) downloadDue(s *server) (host string, own, due bool) {
 	c := &s.suspicion
 	if !c.check.IsZero() || (s.state != Working && s.state != Recovering) {
-		return "", "", false, false
+		return "", false, false
 	}
 	searched := false
 	for _, p := range m.policies {
 		if p.prove == s && p.mayProve(s) {
-			return p.leftFor, p.tag, true, true
+			return p.leftFor, true, true
 		}
 		if p.ep == nil || !p.ep.stalls {
 			continue
@@ -426,32 +415,23 @@ func (m *Machine) downloadDue(s *server) (host, policy string, own, due bool) {
 			continue
 		}
 		if _, ok := p.verdict(s); !ok {
-			return p.ep.host, p.tag, false, true
+			return p.ep.host, false, true
 		}
 	}
 	if searched || c.at.IsZero() || m.now.Before(c.due()) {
-		return "", "", false, false
+		return "", false, false
 	}
-	if !m.replaceable(s) {
+	if !slices.ContainsFunc(m.policies, func(p *policy) bool { return p.replaceable(s) }) {
 		c.at = time.Time{}
-		return "", "", false, false
+		return "", false, false
 	}
-	return c.host, c.policy, true, true
+	return "", true, true
 }
 
-// replaceable: some policy over s has another server to send the traffic of s to.
-func (m *Machine) replaceable(s *server) bool {
-	for _, p := range m.policies {
-		if _, member := p.tierOf[s]; !member {
-			continue
-		}
-		for _, x := range p.members {
-			if x != s && x.state != Down && !p.avoiding(x) {
-				return true
-			}
-		}
-	}
-	return false
+// replaceable: p has another server to send the traffic of s to.
+func (p *policy) replaceable(s *server) bool {
+	_, member := p.tierOf[s]
+	return member && slices.ContainsFunc(p.members, func(x *server) bool { return x != s && x.state != Down && !p.avoiding(x) })
 }
 
 // lengthen lengthens the pause of what asked for the check that starts now.
@@ -482,7 +462,7 @@ func (c *suspicion) lengthen(now time.Time) {
 // planDownloads starts the download checks that are due.
 func (m *Machine) planDownloads() {
 	for _, s := range m.servers {
-		host, policy, own, due := m.downloadDue(s)
+		host, own, due := m.downloadDue(s)
 		if !due {
 			continue
 		}
@@ -491,7 +471,7 @@ func (m *Machine) planDownloads() {
 			c.lengthen(m.now)
 		}
 		c.left, c.waited = false, false
-		c.check, c.asks, c.asksFor = m.now, host, policy
+		c.check, c.asks = m.now, host
 		again := c.found == DownloadFroze && m.now.Sub(c.foundAt) <= downloadForget
 		m.emit(CheckDownload{Server: s.tag, Host: host, Timeout: m.p.DownloadTimeout, Again: again})
 	}

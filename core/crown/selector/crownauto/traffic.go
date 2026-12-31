@@ -1,6 +1,7 @@
 package crownauto
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"net"
@@ -42,10 +43,11 @@ const (
 )
 
 // traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
-// on any connection of its server, for stallAfter (sooner under load), the server is silent (selector.ConnStalled). A connection that waits
-// while another of its server gets answers is a silent address, not a silent server: nothing is reported. TCP and UDP
-// count apart: a connection waits on the answers of its own kind, since a server (or the network on the way) can carry
-// one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
+// on any connection of its server, for stallAfter (sooner under load), the server is silent (selector.ConnStalled). A
+// connection that waits while another of its server gets answers is a silent address, not a silent server: of those only a
+// site that has not sent a byte is reported, on its own (silentSites). TCP and UDP count apart: a connection waits on the
+// answers of its own kind, since a server (or the network on the way) can carry one and drop the other. A UDP-only silence
+// also checks the server's TCP: one check more, and no failure.
 //
 // An answer to what a TCP connection sent is a good result of its server (selector.ConnAnswered, reported by answers):
 // it puts off the server's next watch, so traffic that answers spares the checks (#222).
@@ -104,6 +106,9 @@ type track struct {
 	waitSince atomic.Int64
 	// lastWrite tracks continued datagrams of this flow, also used for repeat reports.
 	lastWrite atomic.Int64
+	// asked is when a TCP connection first sent something (stamp); told, under traffic.access: silentSites had it.
+	asked atomic.Int64
+	told  bool
 	// reported is the waitSince already reported, reportedAt when, reportedFull whether that report
 	// already reached t.after (vs an early active-stall report), under traffic.access.
 	reported     int64
@@ -299,6 +304,9 @@ func (tr *track) wrote() {
 		tr.lastWrite.Store(now)
 		answered = s.lastUDPRead.Load()
 	} else {
+		if tr.asked.Load() == 0 {
+			tr.asked.Store(now)
+		}
 		// An upload may outlive another connection's reply and subsequent wait.
 		s.lastTCPWrite.Store(now)
 		answered = s.lastTCPRead.Load()
@@ -402,9 +410,6 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			st.again = st.again && repeat && !upgrade
 			if st.Since.IsZero() || since.Before(st.Since) {
 				st.ConnStalled = selector.ConnStalled{Server: s.tag, UDP: tr.udp, Since: since}
-				if tr.received.Load() == 0 {
-					st.Host, st.Policy = tr.host, tr.policy
-				}
 			}
 		}
 		if !tcp.Since.IsZero() {
@@ -419,6 +424,30 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 	}
 	slices.SortStableFunc(list, func(a, b stall) int { return strings.Compare(a.Server, b.Server) })
 	return list, next
+}
+
+// silentSites are the TLS sites that have not sent a byte over a connection for t.after since it first asked, whatever else
+// came through its server, each connection once. The wait is always the whole one: what makes scanStalls look sooner says
+// how busy the server is, and nothing of the site.
+func (t *traffic) silentSites() []selector.SiteSilent {
+	now := t.stamp()
+	t.access.Lock()
+	defer t.access.Unlock()
+	var list []selector.SiteSilent
+	for _, s := range t.servers {
+		for tr := range s.conns {
+			asked := tr.asked.Load()
+			if tr.told || tr.host == "" || asked == 0 || now-asked < int64(t.after) || tr.received.Load() > 0 || tr.ended.Load() {
+				continue
+			}
+			tr.told = true
+			list = append(list, selector.SiteSilent{Server: s.tag, Policy: tr.policy, Host: tr.host, Since: t.at(asked)})
+		}
+	}
+	slices.SortFunc(list, func(a, b selector.SiteSilent) int {
+		return cmp.Or(a.Since.Compare(b.Since), strings.Compare(a.Host, b.Host))
+	})
+	return list
 }
 
 // answers are the servers whose TCP connections got an answer to what they sent since the last call, at most one per
