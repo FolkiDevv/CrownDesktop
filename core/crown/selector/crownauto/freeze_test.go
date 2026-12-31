@@ -15,8 +15,11 @@ type freezeRig struct {
 	machine   *selector.Machine
 	freezes   map[string]bool
 	mute      map[string]bool          // "server host": the host does not answer through the server
+	refuses   map[string]bool          // the same: it refuses the connection
 	asked     map[string]int           // the same, how often it was asked
 	latency   map[string]time.Duration // of a small check, 100 ms by default
+	loses     int                      // every so-many-th small check of s1 gets no answer, 0 for none
+	probed    int                      // the small checks of s1 since loses was set
 	slow      map[string]time.Duration // how long a download check takes, by default as long as downloadCheck does
 	pending   []selector.Event
 	pendingAt []time.Time
@@ -28,7 +31,7 @@ type freezeRig struct {
 
 func newFreezeRig(t *testing.T, freezes ...string) *freezeRig {
 	r := &freezeRig{base: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), freezes: map[string]bool{},
-		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, asked: map[string]int{}, sites: map[string]int{}}
+		latency: map[string]time.Duration{}, slow: map[string]time.Duration{}, mute: map[string]bool{}, refuses: map[string]bool{}, asked: map[string]int{}, sites: map[string]int{}}
 	r.now = r.base
 	for _, tag := range freezes {
 		r.freezes[tag] = true
@@ -61,6 +64,13 @@ func (r *freezeRig) handle(ev selector.Event) {
 				if l, ok := r.latency[a.Server]; ok {
 					latency = l
 				}
+				if r.loses > 0 && a.Server == "s1" {
+					if r.probed++; r.probed%r.loses == 0 {
+						r.pending = append(r.pending, selector.ProbeDone{ID: a.ID})
+						r.pendingAt = append(r.pendingAt, r.now.Add(a.Timeout))
+						continue
+					}
+				}
 				queue = append(queue, selector.ProbeDone{ID: a.ID, OK: true, Latency: latency})
 			case selector.CheckUDP:
 				queue = append(queue, selector.UDPChecked{Server: a.Server, Works: true, Started: r.now})
@@ -72,6 +82,8 @@ func (r *freezeRig) handle(ev selector.Event) {
 					found, takes = selector.DownloadFroze, downloadIdle
 				} else if r.mute[a.Server+" "+a.Host] {
 					found, takes = selector.DownloadMute, downloadIdle
+				} else if r.refuses[a.Server+" "+a.Host] {
+					found = selector.DownloadUnknown
 				}
 				if a.Host != "" {
 					r.asked[a.Server+" "+a.Host]++
@@ -87,7 +99,7 @@ func (r *freezeRig) handle(ev selector.Event) {
 					takes = downloadIdle
 				}
 				r.sites[a.Server+" "+a.Host]++
-				r.pending = append(r.pending, selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Started: r.now})
+				r.pending = append(r.pending, selector.SiteChecked{Server: a.Server, Policy: a.Policy, Host: a.Host, Silent: silent, Answered: !silent, Started: r.now})
 				r.pendingAt = append(r.pendingAt, r.now.Add(takes))
 			case selector.Select:
 				r.moves, r.movedAt = append(r.moves, a), append(r.movedAt, r.at())
@@ -308,6 +320,34 @@ func TestSilentSiteNextToTraffic(t *testing.T) {
 	}
 }
 
+// A small check of the selected server gets lost now and then while a server is sought instead of it: what the search has
+// found already stands, so the selection leaves as soon as without the loss. When every check fails, it does not wait for
+// the search.
+func TestLostSmallCheckDoesNotEndTheSearch(t *testing.T) {
+	for _, site := range []bool{false, true} {
+		for loses := range 4 {
+			why, within := selector.ReasonStalls, 15*time.Second
+			if loses == 1 {
+				why, within = selector.ReasonFailover, 8*time.Second
+			}
+			for shift := range 50 {
+				r := newFreezeRig(t)
+				start := 20*time.Second + time.Duration(shift)*100*time.Millisecond
+				r.run(start)
+				r.freezes["s1"], r.mute["s1 video"], r.loses = !site, site, loses
+				for at := start; at < start+time.Minute && r.selected() == "s1"; at += 5 * time.Second {
+					r.run(at)
+					r.traffic.open("auto", "s1", "video:443", "video").wrote()
+					r.run(at + 5*time.Second)
+				}
+				if len(r.moves) != 1 || r.moves[0].Reason != why || r.movedAt[0]-start > within {
+					t.Errorf("site %v, 1 of %d checks lost, silent since %v: moved at %v: %v", site, loses, start, r.movedAt, r.moves)
+				}
+			}
+		}
+	}
+}
+
 // A site that takes a while to answer is not silent, however busy the server is.
 func TestSlowSiteNextToTraffic(t *testing.T) {
 	r := newFreezeRig(t)
@@ -364,6 +404,140 @@ func TestDeadSiteNextToTraffic(t *testing.T) {
 	r.others(false).retried("dead", time.Minute, 31*time.Minute)
 	if len(r.moves) > 0 || r.downloads > 5 || r.sites["s1 dead"] != 1 {
 		t.Errorf("%d downloads, asked %v, moved at %v: %v", r.downloads, r.sites, r.movedAt, r.moves)
+	}
+}
+
+// One download freezes while a site that answers nowhere is looked for: once is not enough to leave a server.
+func TestOneFrozenDownloadForASite(t *testing.T) {
+	r := newFreezeRig(t)
+	for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+		r.mute[s+" dead"] = true
+	}
+	r.run(10 * time.Second)
+	r.handle(selector.SiteSilent{Server: "s1", Policy: "auto", Host: "dead", Since: r.now.Add(-5 * time.Second)})
+	r.freezes["s1"] = true
+	r.run(15 * time.Second)
+	r.freezes["s1"] = false
+	r.run(5 * time.Minute)
+	if r.asked["s1 dead"] == 0 || len(r.moves) > 0 {
+		t.Errorf("asked %v, moved at %v: %v", r.asked, r.movedAt, r.moves)
+	}
+}
+
+// A download through the only other server freezes in the search for a site: that says nothing of the site, and the next
+// search soon finds that it answers there.
+func TestFrozenBackupIsNotASilentSite(t *testing.T) {
+	r := newFreezeRig(t, "s2")
+	r.policies(t, selector.PolicyConfig{Tag: "auto", Tiers: [][]string{{"s1", "s2"}}})
+	r.mute["s1 site"] = true
+	o := r.others(false)
+	o.retried("site", 10*time.Second, 40*time.Second)
+	r.freezes["s2"] = false
+	o.retried("site", 40*time.Second, 5*time.Minute)
+	if len(r.moves) != 1 || r.selected() != "s2" || r.movedAt[0] > 2*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.asked, r.movedAt, r.moves)
+	}
+}
+
+// A site is silent through the selected server and refused through the others, and an application asks for it all day: the
+// searches grow rare.
+func TestRefusedSiteCostsLittle(t *testing.T) {
+	for _, every := range []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute} {
+		r := newFreezeRig(t)
+		r.mute["s1 site"] = true
+		for _, s := range []string{"s2", "s3", "s4", "w1"} {
+			r.refuses[s+" site"] = true
+		}
+		for at := time.Minute; at < 24*time.Hour; at += every {
+			r.run(at)
+			c := r.traffic.open("auto", "s1", "site:443", "site")
+			c.wrote()
+			r.run(at + 8*time.Second)
+			r.traffic.remove(c)
+		}
+		if len(r.moves) > 0 || r.downloads > 400 {
+			t.Errorf("every %v: %d downloads, moved at %v: %v", every, r.downloads, r.movedAt, r.moves)
+		}
+		t.Logf("every %v: %d downloads, %d MB", every, r.downloads, r.downloads*64/1024)
+	}
+}
+
+// A second connection to a site goes silent while a long search for it is on, which finds nothing: that is no reason to ask
+// about it again before its pause is over.
+func TestSearchInVainIsNotRepeatedAtOnce(t *testing.T) {
+	backups := []string{"s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"}
+	r := newFreezeRig(t, backups...)
+	r.policies(t, selector.PolicyConfig{Tag: "auto", Tiers: [][]string{append([]string{"s1"}, backups...)}})
+	r.mute["s1 site"] = true
+	o := r.others(false)
+	o.run(10 * time.Second)
+	r.traffic.open("auto", "s1", "site:443", "site").wrote()
+	o.run(26 * time.Second)
+	r.traffic.open("auto", "s1", "site:443", "site").wrote()
+	o.run(42 * time.Second)
+	if r.sites["s1 site"] != 1 {
+		t.Errorf("asked %v", r.sites)
+	}
+	o.run(time.Minute)
+	if r.sites["s1 site"] != 2 {
+		t.Errorf("the second connection was forgotten: %v", r.sites)
+	}
+}
+
+// A site that no server got an answer from comes back: once it answered a check it is an ordinary one again, and when it
+// goes silent through the selected server alone, the selection soon leaves that server.
+func TestDeadSiteThatCameBack(t *testing.T) {
+	r := newFreezeRig(t)
+	o := r.others(false)
+	for _, s := range []string{"s1", "s2", "s3", "s4", "w1"} {
+		r.mute[s+" site"] = true
+	}
+	o.retried("site", time.Minute, 2*time.Minute)
+	clear(r.mute)
+	o.retried("site", 62*time.Minute, 62*time.Minute+20*time.Second)
+	if len(r.moves) > 0 || r.sites["s1 site"] != 2 {
+		t.Fatalf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
+	}
+	r.mute["s1 site"] = true
+	o.retried("site", 65*time.Minute, 125*time.Minute)
+	if len(r.moves) != 1 || r.movedAt[0] > 67*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
+	}
+}
+
+// The same when a search after many vain ones finds a server: the next silence, through that one, is asked about soon.
+func TestSiteFoundAfterVainSearches(t *testing.T) {
+	r := newFreezeRig(t)
+	o := r.others(false)
+	r.mute["s1 site"] = true
+	for _, s := range []string{"s2", "s3", "s4", "w1"} {
+		r.refuses[s+" site"] = true
+	}
+	o.retried("site", time.Minute, 22*time.Minute)
+	clear(r.refuses)
+	for at := 22 * time.Minute; at < 90*time.Minute && len(r.moves) == 0; at += 10 * time.Second {
+		o.run(at)
+		if len(r.moves) == 0 {
+			r.traffic.open("auto", "s1", "site:443", "site").wrote()
+		}
+	}
+	if len(r.moves) != 1 {
+		t.Fatalf("asked %v, moved at %v", r.sites, r.movedAt)
+	}
+	first, second := r.movedAt[0], r.selected()
+	delete(r.mute, "s1 site")
+	r.mute[second+" site"] = true
+	feed := r.traffic.open("auto", second, "feed:443", "feed")
+	for at := r.at().Truncate(time.Second) + time.Second; at < first+time.Hour && len(r.moves) < 2; at += time.Second {
+		r.run(at)
+		feed.wrote()
+		feed.got(1000)
+		if at > first+3*time.Minute && at%(10*time.Second) == 0 {
+			r.traffic.open("auto", second, "site:443", "site").wrote()
+		}
+	}
+	if len(r.moves) != 2 || r.movedAt[1] > first+5*time.Minute {
+		t.Errorf("asked %v, moved at %v: %v", r.sites, r.movedAt, r.moves)
 	}
 }
 

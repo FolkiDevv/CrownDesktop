@@ -62,8 +62,9 @@ func (m *Machine) planSites() {
 			q.pause = downloadPause
 		}
 		q.asked, q.askedAt = host, m.now
-		maps.DeleteFunc(q.rests, func(_ string, r rest) bool { return m.now.Sub(r.at) > r.pause+downloadForget })
-		q.rest(host, min(max(2*q.rests[host].pause, downloadPause), sitePauseMax))
+		maps.DeleteFunc(q.rests, func(_ string, r rest) bool { return m.now.Sub(r.at) > r.pause+deadFor })
+		pause := q.rests[host].pause
+		q.rest(host, max(pause, min(max(2*pause, downloadPause), sitePauseMax))) // a longer one is of searches (giveUp)
 		m.emit(CheckSite{Server: s.tag, Policy: p.tag, Host: host, Timeout: m.p.DownloadTimeout})
 	}
 }
@@ -79,7 +80,13 @@ func (q *siteQuestion) rest(host string, pause time.Duration) {
 // nothing.
 func (m *Machine) siteChecked(e SiteChecked) {
 	p := m.byPolicy[e.Policy]
-	if p == nil || m.down || !e.Silent || p.selected.tag != e.Server || p.site.asked != e.Host || e.Started.Before(p.site.askedAt) {
+	if p == nil || m.down || p.selected.tag != e.Server || p.site.asked != e.Host || e.Started.Before(p.site.askedAt) {
+		return
+	}
+	if e.Answered {
+		p.site.answered(e.Host)
+	}
+	if !e.Silent {
 		return
 	}
 	if p.ep != nil || m.searchesOther(e.Host) {
@@ -87,6 +94,21 @@ func (m *Machine) siteChecked(e SiteChecked) {
 		return
 	}
 	p.compare(e.Host)
+}
+
+// answered: host answers, so the long rest that searches in vain gave it (giveUp) is over. What the checks alone made of
+// its pause stays: a site that answers them may still be silent for its connections.
+func (q *siteQuestion) answered(host string) {
+	if r, asked := q.rests[host]; asked && r.pause > sitePauseMax {
+		q.rests[host] = rest{r.at, sitePauseMax}
+	}
+}
+
+// vain: a search found no server for host, nor that it is dead. Its next check waits twice as long, and so do the ones of
+// other sites.
+func (q *siteQuestion) vain(host string) {
+	q.rest(host, min(2*q.rests[host].pause, deadFor))
+	q.pause = min(2*q.pause, sitePauseMax)
 }
 
 // dead: no server gets an answer from host, so it is let be.

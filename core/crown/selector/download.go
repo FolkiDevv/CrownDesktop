@@ -158,14 +158,37 @@ func (m *Machine) suspect(s *server, left bool) {
 	}
 }
 
+// search is the one for a server instead of a selected one whose traffic froze, also while it is held; nil for none.
+func (p *policy) search() *episode {
+	if p.ep != nil && p.ep.stalls {
+		return p.ep
+	}
+	return p.held
+}
+
+// missed is when the last download through s started that did not bring what a search for host ("": whatever comes) needs;
+// zero when it did, or there was none.
+func (c *suspicion) missed(host string) time.Time {
+	if c.found == DownloadCame || (c.found == DownloadMute && c.asked != host) {
+		return time.Time{}
+	}
+	return c.foundAt
+}
+
 // verdict is what a download through s found in the search of p.
 func (p *policy) verdict(s *server) (found Download, ok bool) {
-	return s.suspicion.verdict(p.ep.at, p.ep.host)
+	ep := p.search()
+	since := ep.at
+	if s == p.selected {
+		since = later(since, ep.again)
+	}
+	return s.suspicion.verdict(since, ep.host)
 }
 
 // candidate: s answered in the search for a server instead of a selected one whose traffic froze.
 func (p *policy) candidate(s *server) bool {
-	return p.ep.tried[s] != nil && s != p.selected && !p.avoiding(s) && s.state == Working && s.lastGood.After(p.ep.at)
+	ep := p.search()
+	return ep.tried[s] != nil && s != p.selected && !p.avoiding(s) && s.state == Working && s.lastGood.After(ep.at)
 }
 
 // evict: the traffic leaves s because it froze here.
@@ -232,20 +255,63 @@ func (p *policy) vain() bool {
 }
 
 // giveUp ends a vain search. The traffic of a selected server that froze again may still hang, so it is asked again after
-// the pause, as long as something of it waited lately; a host that answers through no server is let be.
+// the pause, as long as something of it waited lately; a host that answers through no server is let be. When no other
+// server was silent for the host, because the download froze there or the host refused, it is asked about again after its
+// pause (siteQuestion.rests), which grows with every such search.
 func (p *policy) giveUp() {
 	c := &p.selected.suspicion
-	if found, _ := p.verdict(p.selected); found == DownloadFroze {
+	found, _ := p.verdict(p.selected)
+	if found == DownloadCame && p.ep.host != "" {
+		p.site.answered(p.ep.host)
+	}
+	if found == DownloadFroze {
 		if p.ep.host != "" {
-			p.site.dead(p.ep.host)
-			if p.leftFor == p.ep.host {
-				p.leftFor = ""
+			if p.muteElsewhere() {
+				p.site.dead(p.ep.host)
+				if p.leftFor == p.ep.host {
+					p.leftFor = ""
+				}
+			} else {
+				p.site.vain(p.ep.host)
 			}
 		} else if p.m.now.Sub(c.silences[0]) <= downloadForget {
 			c.at = p.m.now
 		}
 	}
 	p.ep = nil
+}
+
+// muteElsewhere: the host of the search was silent through another server too, one that lets data through.
+func (p *policy) muteElsewhere() bool {
+	for s := range p.ep.tried {
+		if _, ok := p.verdict(s); s != p.selected && ok && s.suspicion.found == DownloadMute {
+			return true
+		}
+	}
+	return false
+}
+
+// interrupted drops a search cut short before its end. It found nothing out, so what the check that began it added to the
+// pauses is taken back, and the site or the traffic that waits is asked about again: a connection is reported only once.
+func (p *policy) interrupted() {
+	ep := p.search()
+	if ep == nil {
+		return
+	}
+	if ep.host != "" {
+		p.site.rest(ep.host, p.site.rests[ep.host].pause/2)
+		p.site.host = ep.host
+	} else {
+		c := &p.selected.suspicion
+		c.pause, c.leftPause = c.pause/2, c.leftPause/2
+		if p.selected.state != Down && p.m.now.Sub(later(c.silences[0], c.leftAt)) <= downloadForget {
+			c.at = p.m.now
+		}
+	}
+	if p.ep == ep { // else it is held, and the doubt has an episode of its own, which goes on
+		p.ep = nil
+	}
+	p.held = nil
 }
 
 // trustworthy is what wish gives of the servers that may take the selection. Once the traffic froze in this network, that is
@@ -337,14 +403,16 @@ func (m *Machine) froze(s *server, asked bool) {
 // searchesOther: a search asks for another host than host. One at a time: a server keeps one verdict.
 func (m *Machine) searchesOther(host string) bool {
 	return slices.ContainsFunc(m.policies, func(p *policy) bool {
-		return p.ep != nil && p.ep.stalls && p.ep.host != "" && p.ep.host != host
+		ep := p.search()
+		return ep != nil && ep.host != "" && ep.host != host
 	})
 }
 
 // compared: a search for a server instead of one whose traffic froze looks at s.
 func (m *Machine) compared(s *server) bool {
 	return slices.ContainsFunc(m.policies, func(p *policy) bool {
-		return p.ep != nil && p.ep.stalls && (p.selected == s || p.ep.tried[s] != nil)
+		ep := p.search()
+		return ep != nil && (p.selected == s || ep.tried[s] != nil)
 	})
 }
 
@@ -362,10 +430,10 @@ func (m *Machine) downloadChecked(s *server, found Download, started time.Time) 
 	c.found, c.foundAt, c.asked = found, started, c.asks
 	ofSite := false // by a search for a site, which does not put off what the other traffic of s asks
 	for _, p := range m.policies {
-		if p.ep != nil && p.ep.stalls && p.ep.host != "" && p.selected == s {
-			ofSite = ofSite || c.asked == p.ep.host
+		if ep := p.search(); ep != nil && ep.host != "" && p.selected == s {
+			ofSite = ofSite || c.asked == ep.host
 			if found == DownloadFroze {
-				p.ep.host = "" // it is not the site alone
+				ep.host, ep.again = "", m.now // it is not the site alone, and this is the first download that froze
 			}
 		}
 	}
@@ -406,7 +474,8 @@ func (m *Machine) downloadDue(s *server) (host string, own, due bool) {
 		if p.prove == s && p.mayProve(s) {
 			return p.leftFor, true, true
 		}
-		if p.ep == nil || !p.ep.stalls {
+		ep := p.search()
+		if ep == nil {
 			continue
 		}
 		if s == p.selected {
@@ -415,7 +484,7 @@ func (m *Machine) downloadDue(s *server) (host string, own, due bool) {
 			continue
 		}
 		if _, ok := p.verdict(s); !ok {
-			return p.ep.host, false, true
+			return ep.host, false, true
 		}
 	}
 	if searched || c.at.IsZero() || m.now.Before(c.due()) {

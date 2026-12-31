@@ -55,11 +55,16 @@ func downloadCheck(ctx context.Context, detour adapter.Outbound, check selector.
 			break
 		}
 	}
-	// A server that lets the data through but not the host's answer freezes too, for the one who waits for that host.
-	if answer := <-answered; found == selector.DownloadCame && answer == selector.DownloadFroze {
+	answer := <-answered
+	if found != selector.DownloadCame {
+		return found
+	}
+	// A server that lets the data through but not the host's answer freezes too, for the one who waits for that host. One
+	// through which the host refuses has not shown that it answers there.
+	if answer == selector.DownloadFroze {
 		return selector.DownloadMute
 	}
-	return found
+	return answer
 }
 
 // fetch loads downloadSize bytes of link through detour. started: something came from the source, so another one would

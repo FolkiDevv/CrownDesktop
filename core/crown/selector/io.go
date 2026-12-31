@@ -69,11 +69,11 @@ type SiteSilent struct {
 	Since                time.Time
 }
 
-// SiteChecked is the result of a CheckSite, started at Started. Silent: Host did not answer; a check that broke off, or
-// was refused, did not find it silent.
+// SiteChecked is the result of a CheckSite, started at Started. Silent: Host did not answer. Answered: it did; a check
+// that broke off, or was refused, found neither.
 type SiteChecked struct {
 	Server, Policy, Host string
-	Silent               bool
+	Silent, Answered     bool
 	Started              time.Time
 }
 
