@@ -38,7 +38,7 @@ replace github.com/sagernet/sing-box => github.com/throneproj/sing-box <верс
 
 Скрипт вызывают все сборки ядра:
 
-- `script/build_go.sh` — десктоп. Legacy-сборки идут с `-modfile`, а он не работает вместе с `go.work`. Поэтому для них временный `go.mod` сам заменяет sing-box на патченую копию.
+- `script/build_go.sh` — десктоп.
 - `script/build_android.sh` — Android AAR. `gomobile bind` берёт replace из `go list -m all`, где виден `go.work`.
 - `script/gen_schema.sh` — JSON-схема sing-box для редакторов: в ней есть опции из патчей.
 

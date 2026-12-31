@@ -73,6 +73,10 @@
         <translation>Другое подключение ещё запускается или останавливается. Попробуйте ещё раз через несколько секунд.</translation>
     </message>
     <message>
+        <source>TUN needs administrator rights, and Crown&apos;s core does not have them now. Try again: Crown will ask for them.</source>
+        <translation>Для TUN нужны права администратора, а у ядра Crown их сейчас нет. Повторите попытку: Crown предложит их вернуть.</translation>
+    </message>
+    <message>
         <source>The kill switch did not let the server&apos;s extra core through.</source>
         <translation>Kill switch не пропустил дополнительное ядро сервера.</translation>
     </message>
@@ -901,6 +905,10 @@
 <context>
     <name>Crown::Ui::ConnectionMethod</name>
     <message>
+        <source>The system proxy did not turn on: Crown&apos;s local proxy is off in the classic interface.</source>
+        <translation>Системный прокси не включился: локальный прокси Crown выключен в классическом интерфейсе.</translation>
+    </message>
+    <message>
         <source>Crown did not get administrator rights. The log shows why.</source>
         <translation>Crown не получил права администратора. Причина — в журнале.</translation>
     </message>
@@ -925,8 +933,24 @@
         <translation>Использовать системный прокси</translation>
     </message>
     <message>
-        <source>The permission was given, but the VPN core still did not get administrator rights. The log shows why.</source>
-        <translation>Разрешение выдано, но ядро VPN всё равно не получило права администратора. Причина — в журнале.</translation>
+        <source>Crown has the permission, but the VPN core started without administrator rights. Set the TUN service up again: Windows will ask to confirm.</source>
+        <translation>Разрешение у Crown есть, но ядро VPN запустилось без прав администратора. Настройте службу TUN заново: Windows попросит подтвердить.</translation>
+    </message>
+    <message>
+        <source>The TUN service did not start</source>
+        <translation>Служба TUN не запустилась</translation>
+    </message>
+    <message>
+        <source>Set up again</source>
+        <translation>Настроить заново</translation>
+    </message>
+    <message>
+        <source>Starting the TUN service…</source>
+        <translation>Запускаем службу TUN…</translation>
+    </message>
+    <message>
+        <source>The TUN service works</source>
+        <translation>Служба TUN работает</translation>
     </message>
     <message>
         <source>TUN needs administrator rights, and this Windows account cannot give them. Sign in as an administrator, or connect through the system proxy.</source>
@@ -1215,10 +1239,6 @@
     <message>
         <source>%1 of %2 ready</source>
         <translation>Готовы %1 из %2</translation>
-    </message>
-    <message>
-        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
-        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
     </message>
     <message>
         <source>Local proxy, HTTP and SOCKS5: copy a link. The port is open to the local network.</source>
@@ -1801,6 +1821,10 @@
         <translation>Скопировать ссылку на прокси</translation>
     </message>
     <message>
+        <source>Turn on the local proxy in Connection settings.</source>
+        <translation>Включите локальный прокси в настройках подключения.</translation>
+    </message>
+    <message>
         <source>Link %1 with the login and password copied</source>
         <translation>Ссылка %1 с логином и паролем скопирована</translation>
     </message>
@@ -1821,24 +1845,127 @@
         <translation>Адрес без схемы</translation>
     </message>
     <message>
-        <source>HTTP and SOCKS5, while the VPN is on. Enter it in the settings of the program you need</source>
-        <translation>HTTP и SOCKS5, пока VPN включён. Укажите адрес в настройках нужной программы</translation>
-    </message>
-    <message>
-        <source>The port asks for a login and password: the copied links carry them, the address alone does not.</source>
-        <translation>На порту включены логин и пароль: они уже в скопированных ссылках, а с адресом без схемы их нужно ввести в программе отдельно.</translation>
+        <source>Copy the address or a link for HTTP or SOCKS5.</source>
+        <translation>Скопируйте адрес или ссылку для HTTP или SOCKS5.</translation>
     </message>
     <message>
         <source>The port is open to the local network: other devices can connect to it too.</source>
         <translation>Порт открыт в локальную сеть: к нему могут подключиться и другие устройства.</translation>
     </message>
     <message>
-        <source>The local proxy is turned off in the classic interface&apos;s settings</source>
-        <translation>Локальный порт выключен в настройках классического интерфейса</translation>
-    </message>
-    <message>
         <source>Address %1 copied</source>
         <translation>Адрес %1 скопирован</translation>
+    </message>
+</context>
+<context>
+    <name>Crown::Ui::ProxySettings</name>
+    <message>
+        <source>Use local proxy</source>
+        <translation>Использовать локальный прокси</translation>
+    </message>
+    <message>
+        <source>Require a password for the local proxy</source>
+        <translation>Требовать пароль для локального прокси</translation>
+    </message>
+    <message>
+        <source>Only apps with the login and password can use the proxy.</source>
+        <translation>Прокси доступен только программам, которым вы указали логин и пароль.</translation>
+    </message>
+    <message>
+        <source>Proxy without a password</source>
+        <translation>Прокси без пароля</translation>
+    </message>
+    <message>
+        <source>Any app on this computer can use the VPN and see its exit address.</source>
+        <translation>Любая программа на этом компьютере может пользоваться VPN и узнать адрес выхода.</translation>
+    </message>
+    <message>
+        <source>Enable password</source>
+        <translation>Включить пароль</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Copy password</source>
+        <translation>Скопировать пароль</translation>
+    </message>
+    <message>
+        <source>Copy login</source>
+        <translation>Скопировать логин</translation>
+    </message>
+    <message>
+        <source>Password copied</source>
+        <translation>Пароль скопирован</translation>
+    </message>
+    <message>
+        <source>Login copied</source>
+        <translation>Логин скопирован</translation>
+    </message>
+    <message>
+        <source>Login</source>
+        <translation>Логин</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Пароль</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Показать</translation>
+    </message>
+    <message>
+        <source>New password</source>
+        <translation>Новый пароль</translation>
+    </message>
+    <message>
+        <source>Update the password in apps that use this proxy.</source>
+        <translation>После смены пароля укажите его в программах, которые используют прокси.</translation>
+    </message>
+    <message>
+        <source>This connection method needs the proxy. Switch to TUN to turn it off.</source>
+        <translation>Этот способ подключения требует прокси. Чтобы выключить его, выберите TUN.</translation>
+    </message>
+    <message>
+        <source>Set the port and local network access in the classic interface.</source>
+        <translation>Порт и доступ из локальной сети можно настроить в классическом интерфейсе.</translation>
+    </message>
+    <message>
+        <source>Crown creates a login and password for apps on this computer. The proxy works while connected.</source>
+        <translation>Crown создаст логин и пароль для программ на этом компьютере. Прокси работает при подключении к VPN.</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Скрыть</translation>
+    </message>
+    <message>
+        <source>Remove the proxy password?</source>
+        <translation>Отключить пароль прокси?</translation>
+    </message>
+    <message>
+        <source>Create a new password?</source>
+        <translation>Создать новый пароль?</translation>
+    </message>
+    <message>
+        <source>Any app on this computer will be able to use the VPN and see its exit address. Crown will turn off local network access.</source>
+        <translation>Любая программа на этом компьютере сможет пользоваться VPN и узнать адрес выхода. Crown закроет доступ из локальной сети.</translation>
+    </message>
+    <message>
+        <source>Apps using the old password will lose access until you enter the new one.</source>
+        <translation>Программы со старым паролем потеряют доступ к прокси, пока вы не укажете новый.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Remove password</source>
+        <translation>Отключить пароль</translation>
+    </message>
+    <message>
+        <source>Create password</source>
+        <translation>Создать пароль</translation>
     </message>
 </context>
 <context>
@@ -2162,8 +2289,8 @@
         <translation>Системный прокси указывает на программу, которая уже не работает: сайты не открываются</translation>
     </message>
     <message>
-        <source>The Crown TUN service is not installed</source>
-        <translation>Служба Crown для TUN не установлена</translation>
+        <source>The Crown TUN service is not installed or does not work</source>
+        <translation>Служба Crown для TUN не установлена или не работает</translation>
     </message>
     <message>
         <source>The Crown TUN service is stopped</source>
@@ -3511,6 +3638,10 @@
     <message>
         <source>Connection</source>
         <translation>Подключение</translation>
+    </message>
+    <message>
+        <source>Local proxy</source>
+        <translation>Локальный прокси</translation>
     </message>
     <message>
         <source>At startup</source>

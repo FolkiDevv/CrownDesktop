@@ -1,8 +1,8 @@
 #include "src/crown/ui/servers/SubscriptionDialogs.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <algorithm>
 
-#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QGridLayout>
@@ -98,7 +98,7 @@ namespace Crown::Ui::SubscriptionDialogs {
         dialog->addButton(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Close"));
         QPointer<QWidget> window(inWindow->window());
         dialog->addButton(QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "Copy the link"), [window, link] {
-            QGuiApplication::clipboard()->setText(link);
+            SensitiveClipboard::Copy(link);
             if (window) Snackbar::Show(window, QCoreApplication::translate("Crown::Ui::SubscriptionDialogs", "The link is copied"));
         }, TextButton::Style::Filled);
         dialog->open();

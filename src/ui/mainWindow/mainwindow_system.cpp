@@ -239,6 +239,8 @@ void MainWindow::request_unattended_exit(ExitReason reason) {
 }
 
 void MainWindow::toggle_system_proxy() {
+    const auto state = connection()->connectionState();
+    if (state == ConnectionState::Connecting || state == ConnectionState::Stopping) return;
     auto currentState = Configs::dataManager->settingsRepo->spmode_system_proxy;
     if (currentState) {
         connection()->setSystemProxy(false);
@@ -259,9 +261,13 @@ bool MainWindow::StopVPNProcess() {
 }
 
 void MainWindow::show_startstop_menu() {
-    if (!Configs::dataManager->settingsRepo->kill_switch) return;
+    const bool running = runningSnapshot() != nullptr;
+    const bool killSwitch = Configs::dataManager->settingsRepo->kill_switch;
+    if (!running && !killSwitch) return;
     QMenu menu(this);
-    connect(menu.addAction(tr("Disable kill switch")), &QAction::triggered, this, [this] { confirm_disable_kill_switch(); });
+    if (running) menu.addAction(ui->actionGo_to_Running_Profile);
+    if (running && killSwitch) menu.addSeparator();
+    if (killSwitch) connect(menu.addAction(tr("Disable kill switch")), &QAction::triggered, this, [this] { confirm_disable_kill_switch(); });
     auto *button = ui->toolButton_startstop;
     menu.exec(button->mapToGlobal(QPoint(0, button->height())));
 }

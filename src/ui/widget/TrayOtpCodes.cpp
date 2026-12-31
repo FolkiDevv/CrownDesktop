@@ -1,6 +1,6 @@
 #include "include/ui/widget/TrayOtpCodes.hpp"
+#include "include/ui/utils/SensitiveClipboard.h"
 
-#include <QClipboard>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -22,12 +22,14 @@ namespace {
 
 TrayOtpCodes::TrayOtpCodes(QWidget *parent) : TrayPopupFrame(parent) {
     setMinimumWidth(POPUP_MIN_WIDTH);
+    setAccessibleName(tr("OTP Codes"));
 
     auto *list = new QListWidget(m_card);
     list->setUniformItemSizes(true);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     list->setMinimumHeight(LIST_MIN_HEIGHT);
+    list->setAccessibleName(tr("OTP accounts"));
     m_cardLayout->addWidget(list, 1);
     setListWidget(list);
 
@@ -90,7 +92,7 @@ void TrayOtpCodes::copyCurrent(const QListWidgetItem *item) {
         QToolTip::showText(QCursor::pos(), tr("Invalid secret"), m_list);
         return;
     }
-    QGuiApplication::clipboard()->setText(code);
+    SensitiveClipboard::Copy(code);
     QToolTip::showText(QCursor::pos(), tr("Copied"), m_list);
 }
 

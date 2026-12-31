@@ -10,6 +10,7 @@
 #include "src/crown/ui/advanced/ClassicScreens.h"
 #include "src/crown/ui/repair/RepairEntry.h"  // #88
 #include "src/crown/ui/settings/SettingsSections.h"  // #38
+#include "src/crown/ui/settings/ProxySettings.h"
 #include "src/crown/ui/settings/TelemetrySettings.h"  // #106
 #include "src/crown/ui/telemetry/RemoteHistory.h"  // #105
 #include "src/crown/ui/theme/SimpleTheme.h"
@@ -47,6 +48,9 @@ namespace Crown::Ui {
         m_connection = new SettingsSection(tr("Connection method"), this);
         m_connectionMethodAnchor = crownSettingsAnchor(m_connection);
         column()->addWidget(m_connection);
+
+        m_proxy = new SettingsSection(tr("Local proxy"), this);
+        column()->addWidget(m_proxy);
 
         m_auto = new SettingsSection(tr("Choosing a server"), this);
         column()->addWidget(m_auto);
@@ -103,6 +107,7 @@ namespace Crown::Ui {
 
         connect(this, &Page::tabChanged, this, [this](int index) {
             m_connection->setVisible(index == 0);
+            m_proxy->setVisible(index == 0);
             m_auto->setVisible(index == 0);
             m_startup->setVisible(index == 0);
             m_subscriptions->setVisible(index == 1);
@@ -124,6 +129,7 @@ namespace Crown::Ui {
         addRow(Slot::Repair, new RepairEntry(this));
         // #38 «Способ подключения» and the switches of «Подключение»: Slot::ConnectionMethod.
         ConnectionSettings::AddRows(this);
+        new ProxySettings(this);
         // ADR 0014 «Авто» учится на опыте: Slot::Auto.
         AutoSettings::AddRows(this);
         // #38 «Перенос на другой компьютер»: Slot::Transfer.
@@ -145,6 +151,7 @@ namespace Crown::Ui {
                 m_repairSlot->setVisible(currentTab() == 2);
                 break;
             case Slot::ConnectionMethod: m_connection->insertRow(row, m_connectionMethodAnchor); break;
+            case Slot::LocalProxy: m_proxy->addRow(row); break;
             case Slot::Auto: m_auto->addRow(row); break;
             case Slot::Startup: m_startup->addRow(row); break;
             case Slot::Subscriptions: m_subscriptions->addRow(row); break;
@@ -181,6 +188,7 @@ namespace Crown::Ui {
         switch (slot) {
             case Slot::Repair: group = m_repairSlot; break;
             case Slot::ConnectionMethod: group = m_connection; break;
+            case Slot::LocalProxy: group = m_proxy; break;
             case Slot::Auto: group = m_auto; break;
             case Slot::Startup: group = m_startup; break;
             case Slot::Subscriptions: group = m_subscriptions; break;
@@ -190,7 +198,7 @@ namespace Crown::Ui {
             case Slot::Telemetry: group = m_telemetry; break;
             case Slot::Support: group = m_support; break;
         }
-        if (group == m_connection || group == m_startup) selectTab(0);
+        if (group == m_connection || group == m_proxy || group == m_startup) selectTab(0);
         else if (group == m_advanced) selectTab(3);
         else if (group == m_repairSlot || group == m_support) selectTab(2);
         else selectTab(1);

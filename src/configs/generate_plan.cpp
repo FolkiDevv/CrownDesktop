@@ -223,6 +223,7 @@ namespace Configs {
             }
             // A verbatim raw profile takes no twins, and an unreachable bridge still starts a tun.
             ctx.l3Bridge = l3BridgeEnabled(ctx) && !(routeChain->isRaw && routeChain->preventModifications);
+            preReqs.routing.adblock = settings.adblock_enable && !(routeChain->isRaw && routeChain->preventModifications);
 
             if (auto exitRefusal = exitError(); !exitRefusal.isEmpty()) {
                 ctx.error = std::move(exitRefusal);
@@ -336,7 +337,7 @@ namespace Configs {
                         return;
                     }
                     if (!Protocols::Is(exitEnt->type, Protocols::VpnEndpoint)) {
-                        ctx.error = QObject::tr("%1 is listed as a routing profile endpoint, so its last hop must be an OpenVPN or OpenConnect profile").arg(endpointName);
+                        ctx.error = QObject::tr("%1 is listed as a routing profile endpoint, so its last hop must be an OpenVPN, OpenConnect or IKEv2 profile").arg(endpointName);
                         return;
                     }
                     for (int hopID : hopIDs) {

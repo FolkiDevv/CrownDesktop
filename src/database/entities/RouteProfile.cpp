@@ -568,6 +568,10 @@ namespace Configs {
             return issue.field == "static_key" || issue.field == "tls.certificate" || issue.field == "tls.client_certificate";
         }
         if (type == "openconnect") return issue.field == "tls.client_certificate" || issue.field == "tls.mca_certificate";
+        if (type == "ikev2") {
+            static const QStringList stripped = {"pre_shared_key", "username", "password", "client_key", "eap_tls.client_key"};
+            return stripped.contains(issue.field);
+        }
         return false;
     }
 
@@ -899,6 +903,8 @@ namespace Configs {
         auto createAdblockRule = []() -> QJsonObject {
             QJsonObject obj;
             obj["action"] = "reject";
+            // Past 50 rejects in 30 s the core would silently drop instead, stalling ad-heavy pages on SYN retries.
+            obj["no_drop"] = true;
             QJsonArray jarray;
             jarray.append(adblockRuleSetTag);
             obj["rule_set"] = jarray;

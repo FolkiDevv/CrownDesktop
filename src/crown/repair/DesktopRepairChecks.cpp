@@ -454,7 +454,7 @@ namespace Crown::Repair {
             s.connected = ConnectionModel::instance()->phase() == ConnectionModel::Phase::Protected;
             s.corePrivileged = Engine::host()->connection()->tunPrivileged();
             const auto &settings = Configs::dataManager->settingsRepo;
-            s.proxy.port = settings->inbound_socks_port;
+            s.proxy.port = settings->mixedInboundFor(s.tun, settings->spmode_system_proxy) ? settings->inbound_socks_port : 0;
             s.proxy.address = settings->inbound_address;
             s.proxy.connectionMethod = QString::fromLatin1(desktopRepairMethod());
             s.proxy.vpnConnected = s.connected;

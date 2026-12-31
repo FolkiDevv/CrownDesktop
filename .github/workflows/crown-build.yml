@@ -37,7 +37,7 @@ env:
   GO_VERSION: "1.27.5"
   PROTOC_VERSION: "36.2"
   # throneproj/cronet-go commit whose Chromium toolchain builds the Linux core.
-  CRONET_GO_REF: "a95ae18edac8608c1b9ba8584344c04b2933e513"
+  CRONET_GO_REF: "e06f659afd6fa1dcafde3a1e15a6e88b7f4b2ede"
   # Qt of the app, as upstream builds it: throneproj/buildqt releases on Windows and Linux, install-qt-action on macOS.
   QT_VERSION: "6.12.1"
   # Qt, OpenSSL and srslist.h below, like protoc (.github/actions/core-toolchain), are pinned: a

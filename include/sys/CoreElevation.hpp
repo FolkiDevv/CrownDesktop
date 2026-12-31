@@ -46,7 +46,8 @@ namespace Sys::CoreElevation {
     void ApplyEnvironment(QProcessEnvironment &env);
     // Each privilege report of the core: whether that core was started through the grant, and whether it is privileged.
     void NoteCoreReport(bool throughGrant, bool privileged);
-    // The grant is current, yet the last core started through it is not privileged: granting again cannot help.
+    // The grant is current, yet the last core started through it is not privileged: the way out is a new grant,
+    // which makes the task and the protected copy anew.
     bool GrantIneffective();
     // The grant's scheduled task for this install and user, in the Task Scheduler root folder ("Throne Core <key>"), and the
     // protected core copy it runs (empty when Program Files is unknown). Any thread.

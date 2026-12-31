@@ -38,6 +38,31 @@ namespace Subscription {
         bool webPage = false;
     };
 
+    // A panel's answer about the device ID: Remnawave's and 3x-ui's x-hwid-* headers, PasarGuard's 403 texts.
+    struct HwidAnswer {
+        bool active = false;
+        bool notSupported = false;
+        bool limitReached = false;
+        bool blocked = false;
+        int status = 0;
+
+        // The panel serves only clients that send their HWID.
+        [[nodiscard]] bool required() const { return notSupported || (active && status >= 400 && status < 500); }
+        // The body is a placeholder or an error, never the subscription.
+        [[nodiscard]] bool refused() const { return required() || limitReached || blocked; }
+    };
+
+    // What a download said besides its body and subscription info.
+    struct FetchAnswer {
+        // The "routing" header (a Happ routing link), empty when absent.
+        QString routing;
+        // Content-Disposition's file name without its extension; empty when absent or generic.
+        QString fileName;
+        HwidAnswer hwid;
+        // Crown (#103): how the download failed.
+        FetchFailure failure;
+    };
+
     // A refresh's or a quiet import's result. Nothing was applied unless ok().
     struct UpdateOutcome {
         enum class Failure {
@@ -104,7 +129,8 @@ namespace Subscription {
         // Epoch seconds of the next automatic refresh (<= now: due), -1 when none is scheduled. UI thread only.
         [[nodiscard]] qint64 NextAutoUpdate() const;
 
-        void SubscribeUrl(const QString &url, const Finish &finish = nullptr);
+        // name: the new group's name; empty takes the server's file name, else the URL's host.
+        void SubscribeUrl(const QString &url, const Finish &finish = nullptr, const QString &name = {});
 
         void ImportUrl(const QString &url, const Finish &finish = nullptr);
 
@@ -164,10 +190,9 @@ namespace Subscription {
         // fileNames: each document's file name, see ParseDocument.
         UpdateOutcome importDocuments(int gid, QList<QByteArray> documents, const QString &emptyReason = {}, bool quiet = false,
                                       const QStringList &fileNames = {});
-        // *routing gets the "routing" header (a Happ routing link), empty when absent; *failure how the download failed.
+        // *answer is filled even when the download fails.
         bool fetch(const QString &url, const QString &name, const RequestIdentity &identity, QByteArray &body,
-                   Configs::SubUserInfo &subInfo, QString *error = nullptr, QString *routing = nullptr,
-                   FetchFailure *failure = nullptr);
+                   Configs::SubUserInfo &subInfo, QString *error = nullptr, FetchAnswer *answer = nullptr);
         [[nodiscard]] qint64 autoUpdateDue(const Configs::Group &group, qint64 interval) const;
 
         // UI thread only: in-memory, so a restart retries a failing group once.

@@ -288,7 +288,23 @@ namespace Engine {
         postProcessRestart([] { Lifecycle::StopRunningProfile(true, true, false); });
     }
 
+    void CoreSupervisor::setTunWanted(std::function<bool()> wanted) {
+        ENGINE_CHECK_MAIN_THREAD();
+        m_tunWanted = std::move(wanted);
+    }
+
+    bool CoreSupervisor::retryElevation() {
+        const auto &settings = Configs::dataManager->settingsRepo;
+        // Without Tun the rights are not worth a second wait at launch.
+        if (m_elevationRetried || !(settings->spmode_vpn || settings->remember_tun || (m_tunWanted && m_tunWanted()))) return false;
+        LOG_WARN("The core started without administrator rights although they were granted; restarting it once");
+        killForPrivilegeChange();
+        m_elevationRetried = true;
+        return true;
+    }
+
     void CoreSupervisor::killForPrivilegeChange() {
+        m_elevationRetried = false;
         const CoreState current = m_state;
         if (current == CoreState::ListenFailed || current == CoreState::ShuttingDown) return;
         if (current == CoreState::Backoff || current == CoreState::GaveUp) {
@@ -466,10 +482,11 @@ namespace Engine {
         if (!ok && !API::defaultClient->IsConnected()) return;
         // On failure the old answer stays cached, as IsAdmin(true) keeps it.
         if (ok) {
+            const bool throughGrant = startedThroughGrant(gen);
+            // Before anything learns of this core: the start that waits for it goes to the next one.
+            if (throughGrant && !privileged && attempt == 0 && retryElevation()) return;
             Configs::SetKnownAdmin(privileged);
             if (coreSupervisorProbeReply) Configs::SetKnownCapabilities(*coreSupervisorProbeReply);
-            QMutexLocker lock(&m_processMutex);
-            const bool throughGrant = m_process && m_process->generation.load() == gen && m_process->through_grant.load();
             Sys::CoreElevation::NoteCoreReport(throughGrant, privileged);
         }
         if (ok && coreSupervisorProbeReply && coreSupervisorProbeReply->corePid > 0) {
@@ -621,7 +638,7 @@ namespace Engine {
         // The accept can be dispatched before this post arrives.
         if (m_state != CoreState::Starting || gen <= m_acceptedGen || exiting()) return;
         m_connectGen = gen;
-        m_connectTimer->start(kConnectTimeoutMs);
+        m_connectTimer->start(startedThroughGrant(gen) ? kGrantConnectTimeoutMs : kConnectTimeoutMs);
     }
 
     void CoreSupervisor::onConnectTimeout() {
@@ -629,7 +646,7 @@ namespace Engine {
         const quint64 gen = m_connectGen;
         if (gen <= m_acceptedGen || gen != currentGeneration()) return;
         m_timedOutGen = gen;
-        MW_show_log("[Warn] " + tr("The core did not connect within %1 s, restarting it.").arg(kConnectTimeoutMs / 1000));
+        MW_show_log("[Warn] " + tr("The core did not connect within %1 s, restarting it.").arg(m_connectTimer->interval() / 1000));
         // Not marked expected, so the exit counts as a failure.
         runOnThread([this, gen] {
             if (m_process && m_process->generation.load() == gen) m_process->Kill();
@@ -641,7 +658,7 @@ namespace Engine {
         if (gen <= m_handledExitGen || gen < m_lastCoreErrorGen || m_expectedExitGen.load() == gen) return;
         m_lastCoreErrorGen = gen;
         m_lastCoreError = gen == m_timedOutGen && !coreSupervisorIsPanicLine(line)
-                              ? QStringLiteral("did not connect within %1 s").arg(kConnectTimeoutMs / 1000)
+                              ? QStringLiteral("did not connect within %1 s").arg(m_connectTimer->interval() / 1000)
                               : line;
     }
 
@@ -678,7 +695,10 @@ namespace Engine {
             scheduleRestart(kIntentRestartDelayMs);
             return;
         }
-        if (wasConnected && m_connectedAt.isValid() && m_connectedAt.elapsed() >= kStableMs) m_failures = 0;
+        if (wasConnected && m_connectedAt.isValid() && m_connectedAt.elapsed() >= kStableMs) {
+            m_failures = 0;
+            m_elevationRetried = false;
+        }
         ++m_failures;
         if (!wasConnected) ++m_startFailures;
 
@@ -752,6 +772,7 @@ namespace Engine {
         m_connectTimer->stop();
         m_failures = 0;
         m_startFailures = 0;
+        m_elevationRetried = false;
         m_lastFailure.clear();
         m_lastCoreError.clear();
         setState(CoreState::Starting);
@@ -775,6 +796,11 @@ namespace Engine {
     quint64 CoreSupervisor::currentGeneration() const {
         QMutexLocker lock(&m_processMutex);
         return m_process ? m_process->generation.load() : 0;
+    }
+
+    bool CoreSupervisor::startedThroughGrant(quint64 gen) const {
+        QMutexLocker lock(&m_processMutex);
+        return m_process && m_process->generation.load() == gen && m_process->through_grant.load();
     }
 
     void CoreSupervisor::setState(CoreState state) {

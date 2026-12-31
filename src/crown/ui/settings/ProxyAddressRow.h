@@ -22,8 +22,9 @@ namespace Crown::Ui {
     public:
         explicit ProxyAddressRow(QWidget *parent = nullptr);
 
-        // "127.0.0.1:2080"; empty when the mixed inbound is turned off (disable_mixed_inbound) or has no port.
+        // "127.0.0.1:2080"; empty when the mixed inbound is off for this method or has no port.
         static QString CurrentAddress();
+        static QString DisabledReason();
 
         // Whether other devices may reach the port (inbound_address is not a loopback one).
         static bool OpenToNetwork();

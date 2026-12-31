@@ -25,6 +25,9 @@ namespace Engine {
 
     public:
         static constexpr int kConnectTimeoutMs = 20000;
+        // A core started through the grant connects only after its elevated child answers, for which the stub waits 15 s
+        // (replyTimeout in core/internal/elevation) before it goes on without the rights.
+        static constexpr int kGrantConnectTimeoutMs = 35000;
         static constexpr qint64 kStableMs = 60 * 1000;
         static constexpr int kBackoffFirstMs = 500;
         static constexpr int kBackoffCapMs = 30000;
@@ -57,6 +60,9 @@ namespace Engine {
         void restartForGuard();
         // Any thread; waits until a running core is killed. The core restarts and resumes the started profile.
         void killForPrivilegeChange();
+        // Main thread. Whether the user chose Tun while Throne's own Tun mode is still off: then too a core that the grant left
+        // without the rights is restarted once more.
+        void setTunWanted(std::function<bool()> wanted);
 
         // Main thread. The profile to start once the next core connects. False when no core process exists yet.
         bool setStartWhenUp(int profileId);
@@ -116,6 +122,8 @@ namespace Engine {
         void startPrivilegeProbe(quint64 gen, int attempt = 0);
         void onPrivilegeProbed(quint64 gen, bool ok, bool privileged, int attempt);
         void emitCoreStarted();
+        // Whether a core that started through the grant without the rights is being restarted for another try.
+        bool retryElevation();
         void attachProcess(Configs_sys::CoreProcess *process);
 
         void onCoreSpawned(quint64 gen);
@@ -131,6 +139,7 @@ namespace Engine {
         void postProcessRestart(const std::function<void()> &before = {});
         bool exiting() const;
         quint64 currentGeneration() const;
+        bool startedThroughGrant(quint64 gen) const;
         void setState(CoreState state);
 
         QString m_corePath;
@@ -143,9 +152,13 @@ namespace Engine {
         std::atomic<CoreState> m_state{CoreState::NotStarted};
         // Written by the DS_cores task right before an intentional Kill(); that exit restarts the core without counting.
         std::atomic<quint64> m_expectedExitGen{0};
+        // One more try after a start through the grant that brought no rights. A requested restart or a core that ran for
+        // kStableMs allows the next one: the try resets the failure counters, so a core that keeps dying must not earn it.
+        std::atomic<bool> m_elevationRetried{false};
 
         // Main thread only.
         int m_startWhenUp = -1;
+        std::function<bool()> m_tunWanted;
         // The accepted core's privilege probe is running, so its coreStarted is still to come.
         bool m_probing = false;
         int m_failures = 0;

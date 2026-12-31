@@ -3,22 +3,48 @@ set -e
 
 VERSION="$1"
 ARCH="$2"
-SUFFIX=""
-[[ $3 == "systemqt" ]] && SUFFIX="-system-qt"
 DIST="$(cd "$(dirname "$0")/../dist/linux" && pwd)"
 
-if [[ $3 == "systemqt" ]]; then
-    DEPENDS="desktop-file-utils, libqt6core6, libqt6gui6, libqt6network6, libqt6widgets6, qt6-qpa-plugins, qt6-wayland, qt6-gtk-platformtheme, qt6-xdgdesktopportal-platformtheme, libxcb-cursor0, fonts-noto-color-emoji"
-else
-    # usr/lib bundles only Qt and xcb-cursor/xcb-util, and the TLS plugin links OpenSSL statically. Throne links libxcb
-    # itself, and the bundled Qt loads the rest from the system even headless, so slim images and Pi OS Lite fail in the
-    # loader without them.
-    DEPENDS="desktop-file-utils, libegl1, libgl1, libopengl0, libglx0, libfontconfig1, libfreetype6, libxkbcommon0, libx11-6, libx11-xcb1, libxcb1, libdbus-1-3, libglib2.0-0 | libglib2.0-0t64, ca-certificates"
-fi
+# The Debian package of every library a packed ELF file links that the package does not carry. glibc's libraries come
+# with the floor below, and the GTK theme plugin stays optional: Qt skips it where GTK is missing. A library this list
+# lacks fails the packing instead of becoming an undeclared dependency.
+deb_package() {
+    case "$1" in
+    ld-linux* | libc.so.* | libm.so.* | libdl.so.* | libpthread.so.* | librt.so.* | libresolv.so.* | libutil.so.*) ;;
+    libgcc_s.so.1) echo "libgcc-s1 | libgcc1" ;;
+    libstdc++.so.6) echo libstdc++6 ;;
+    libz.so.1) echo zlib1g ;;
+    libEGL.so.1) echo libegl1 ;;
+    libGL.so.1) echo libgl1 ;;
+    libGLX.so.0) echo libglx0 ;;
+    libOpenGL.so.0) echo libopengl0 ;;
+    libfontconfig.so.1) echo libfontconfig1 ;;
+    libfreetype.so.6) echo libfreetype6 ;;
+    libxkbcommon.so.0) echo libxkbcommon0 ;;
+    libxkbcommon-x11.so.0) echo libxkbcommon-x11-0 ;;
+    libX11.so.6) echo libx11-6 ;;
+    libX11-xcb.so.1) echo libx11-xcb1 ;;
+    libxcb*.so.*) echo "${1%%.so.*}${1##*.so.}" ;;
+    libwayland-client.so.0) echo libwayland-client0 ;;
+    libwayland-cursor.so.0) echo libwayland-cursor0 ;;
+    libdbus-1.so.3) echo libdbus-1-3 ;;
+    libglib-2.0.so.0 | libgthread-2.0.so.0) echo "libglib2.0-0 | libglib2.0-0t64" ;;
+    *) return 1 ;;
+    esac
+}
+
+DEPENDS="desktop-file-utils, ca-certificates"
+declare -A listed=()
+for lib in $( (find "linux-$ARCH" -type f ! -name Throne.debug ! -name libqgtk3.so -exec readelf -d -W {} + 2>/dev/null || true) \
+    | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | sort -u); do
+    [ ! -e "linux-$ARCH/usr/lib/$lib" ] || continue
+    pkg=$(deb_package "$lib") || { echo "No Debian package known for $lib: add it to deb_package in $0" >&2; exit 1; }
+    [ -z "$pkg" ] || [ -n "${listed[$pkg]:-}" ] || { listed[$pkg]=1; DEPENDS+=", $pkg"; }
+done
 
 # No dpkg-shlibdeps here, so the glibc floor comes from the highest GLIBC_ symbol version any packed ELF file needs
 # (readelf skips the rest): apt then refuses a system whose loader would reject them.
-GLIBC_NEED=$( (find "linux-$ARCH$SUFFIX" -type f ! -name Throne.debug -exec readelf -V -W {} + 2>/dev/null || true) \
+GLIBC_NEED=$( (find "linux-$ARCH" -type f ! -name Throne.debug -exec readelf -V -W {} + 2>/dev/null || true) \
     | { grep -o 'GLIBC_[0-9][0-9.]*' || true; } | sed 's/^GLIBC_//' | sort -Vu | tail -n1)
 if [ -n "$GLIBC_NEED" ]; then
     DEPENDS="libc6 (>= $GLIBC_NEED), $DEPENDS"
@@ -29,9 +55,9 @@ PKG=$(mktemp -d)
 trap 'rm -rf "$PKG"' EXIT
 chmod 0755 "$PKG"
 
-[ -x "linux-$ARCH$SUFFIX/thronectl" ] || { echo "linux-$ARCH$SUFFIX has no thronectl" >&2; exit 1; }
+[ -x "linux-$ARCH/thronectl" ] || { echo "linux-$ARCH has no thronectl" >&2; exit 1; }
 mkdir -p "$PKG/DEBIAN" "$PKG/opt" "$PKG/usr/bin" "$PKG/usr/lib/systemd/system" "$PKG/etc/throne"
-cp -r "linux-$ARCH$SUFFIX" "$PKG/opt/Throne"
+cp -r "linux-$ARCH" "$PKG/opt/Throne"
 rm -f "$PKG/opt/Throne/Throne.debug"
 ln -s /opt/Throne/thronectl "$PKG/usr/bin/thronectl"
 
@@ -60,11 +86,12 @@ cat >/usr/share/applications/Throne.desktop<<-END
 [Desktop Entry]
 Name=Throne
 Comment=Qt based cross-platform GUI proxy configuration manager (backend: sing-box)
-Exec=sh -c "PATH=/opt/Throne:$PATH /opt/Throne/Throne -appdata"
+Exec=sh -c "PATH=/opt/Throne:$PATH exec /opt/Throne/Throne -appdata"
 Icon=/opt/Throne/Throne.png
 Terminal=false
 Type=Application
 Categories=Network;Application;
+StartupWMClass=Throne
 END
 
 update-desktop-database >/dev/null 2>&1 || true
@@ -112,4 +139,4 @@ chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm" "$PKG/DEBIAN/postrm"
 # desktop && PATH
 
 # xz, not Ubuntu's zstd default: dpkg before Debian 12 (Debian 10/11, Raspberry Pi OS bullseye) cannot unpack zstd.
-dpkg-deb -Zxz --root-owner-group --build "$PKG" "Throne-$VERSION-debian-$ARCH$SUFFIX.deb"
+dpkg-deb -Zxz --root-owner-group --build "$PKG" "Throne-$VERSION-debian-$ARCH.deb"

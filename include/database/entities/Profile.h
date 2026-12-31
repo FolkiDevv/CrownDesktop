@@ -16,6 +16,7 @@
 #include "include/configs/outbounds/http.h"
 #include "include/configs/outbounds/hysteria.h"
 #include "include/configs/outbounds/masque.h"
+#include "include/configs/outbounds/masqueClient.h"
 #include "include/configs/outbounds/shadowsocks.h"
 #include "include/configs/outbounds/ssh.h"
 #include "include/configs/outbounds/trojan.h"
@@ -24,6 +25,7 @@
 #include "include/configs/outbounds/naive.h"
 #include "include/configs/outbounds/openvpn.h"
 #include "include/configs/outbounds/openconnect.h"
+#include "include/configs/outbounds/ikev2.h"
 #include "include/configs/outbounds/shadowtls.h"
 #include "include/configs/outbounds/vless.h"
 #include "include/configs/outbounds/vmess.h"
@@ -177,12 +179,20 @@ namespace Configs {
             return dynamic_cast<Configs::masque *>(outbound.get());
         };
 
+        [[nodiscard]] Configs::masqueClient *MasqueClient() const {
+            return dynamic_cast<Configs::masqueClient *>(outbound.get());
+        };
+
         [[nodiscard]] Configs::openvpn *OpenVPN() const {
             return dynamic_cast<Configs::openvpn *>(outbound.get());
         };
 
         [[nodiscard]] Configs::openconnect *OpenConnect() const {
             return dynamic_cast<Configs::openconnect *>(outbound.get());
+        };
+
+        [[nodiscard]] Configs::ikev2 *IKEv2() const {
+            return dynamic_cast<Configs::ikev2 *>(outbound.get());
         };
 
         [[nodiscard]] Configs::Custom *Custom() const {

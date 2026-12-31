@@ -920,7 +920,7 @@ func named(s *sim.Sim, view *experience.View, at time.Duration) {
 	s.At(at, selector.Placed{})
 }
 
-// The traffic of a freezes for the second time just after the name has moved the selection to b, which answered here a
+// The traffic of a freezes just after the name has moved the selection to b, which answered here a
 // while ago and is being checked now. What was left on a hangs: it closes once b answers, after a missed check too. When
 // a takes the selection back, or the network was at fault, nothing closes for it.
 func TestFrozenAgainRightAfterTheMove(t *testing.T) {
@@ -945,7 +945,6 @@ func TestFrozenAgainRightAfterTheMove(t *testing.T) {
 		s, view := lateName(t, [][]string{{"a", "b"}}, "a", map[string]sim.Behavior{"a": sim.Answers(40 * ms), "b": sim.Phases(quick, c.then...)})
 		s.At(arrival, selector.NetworkChanged{})
 		named(s, view, arrival+9*sec)
-		s.At(arrival+5400*ms, selector.ConnStalled{Server: "a", Since: s.Time(arrival + 250*ms)})
 		s.Run(arrival + 5200*ms)
 		conn := s.Open("auto")
 		s.At(frozen, selector.ConnStalled{Server: "a", Since: s.Time(arrival + 5250*ms)})
@@ -1154,7 +1153,7 @@ func TestNameDuringASearchForStalls(t *testing.T) {
 				return conn.ClosedAt, s.Selections("auto"), view.Stalls("b", s.Time(arrival+40*sec))
 			}
 			closed, moves, _ := run(0)
-			for _, name := range []time.Duration{6050 * ms, 6150 * ms, 6500 * ms} {
+			for _, name := range []time.Duration{6060 * ms, 6150 * ms, 6500 * ms} { // the download that starts the search froze at 6.05 s
 				closed2, moves2, blamed := run(arrival + name)
 				if closed == 0 || closed2 != closed || moves2[0] != moves[0] || blamed || (b == 200*ms && moves2[len(moves2)-1].Server != "b") {
 					t.Errorf("c %v, b %v, the name at %v: closed at %v, b blamed %v: %v\nwithout it %v: %v", c, b, name, closed2, blamed, moves2, closed, moves)
@@ -2138,7 +2137,6 @@ func TestFailedServerIsNotBlamed(t *testing.T) {
 	cfg := selector.Config{Policies: []selector.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"a", "b"}}}}, Experience: view}
 	s := newSim(t, cfg, map[string]sim.Behavior{
 		"a": sim.Phases(sim.Answers(40*ms), sim.Phase{From: 20 * sec, Then: sim.Hangs()}), "b": sim.Answers(60 * ms)})
-	s.At(8*sec, selector.ConnStalled{Server: "a", Since: s.Time(2 * sec)})
 	s.At(18*sec, selector.ConnStalled{Server: "a", Since: s.Time(12 * sec)})
 	for at := 19 * sec; at < 3*time.Minute; at += sec {
 		s.At(at, selector.ConnAnswered{Server: "b", Sent: s.Time(at - 100*ms), At: s.Time(at)})
@@ -2178,7 +2176,6 @@ func TestWhoProvesAStall(t *testing.T) {
 		view.Enter("home")
 		cfg := selector.Config{Policies: []selector.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"a", "b", "c"}}}}, Experience: view}
 		s := newSim(t, cfg, map[string]sim.Behavior{"a": sim.Answers(40 * ms), "b": c.b, "c": sim.Answers(90 * ms)})
-		s.At(8*sec, selector.ConnStalled{Server: "a", Since: s.Time(2 * sec)})
 		s.At(18*sec, selector.ConnStalled{Server: "a", Since: s.Time(12 * sec)})
 		c.also(s)
 		for at := 19 * sec; at < 3*time.Minute; at += sec {
@@ -2199,15 +2196,14 @@ func TestWhoProvesAStall(t *testing.T) {
 	}
 }
 
-// A server for whitelists is often the first to answer when the traffic leaves a frozen one, and gives way at once: the
-// ordinary server that takes over from it proves the stalls as well.
-func TestAStopgapDoesNotHideAStall(t *testing.T) {
+// A server for whitelists is often the first to answer when the traffic leaves a frozen one. The frozen one still answers
+// its checks, so the search waits for the ordinary server, which takes the traffic over at once and proves the stalls.
+func TestNoStopgapForAStall(t *testing.T) {
 	t.Parallel()
 	view := experience.New().View(map[string]string{"a": "a", "b": "b", "w": "w"}, nil)
 	view.Enter("home")
 	cfg := selector.Config{Policies: []selector.PolicyConfig{{Tag: "auto", Tiers: [][]string{{"a", "b"}, {"w"}}}}, Experience: view}
 	s := newSim(t, cfg, map[string]sim.Behavior{"a": sim.Answers(40 * ms), "b": sim.Answers(400 * ms), "w": sim.Answers(20 * ms)})
-	s.At(8*sec, selector.ConnStalled{Server: "a", Since: s.Time(2 * sec)})
 	s.At(18*sec, selector.ConnStalled{Server: "a", Since: s.Time(12 * sec)})
 	for at := 18 * sec; at < 2*time.Minute; at += 50 * ms {
 		s.Do(at, func() {
@@ -2217,10 +2213,8 @@ func TestAStopgapDoesNotHideAStall(t *testing.T) {
 		})
 	}
 	s.Run(2 * time.Minute)
-	stopgap, why, first := selectionAt(s, "auto", "w", 0)
-	taken, _, then := selectionAt(s, "auto", "b", 0)
-	if !first || !then || why != selector.ReasonStalls || taken-stopgap < 50*ms || taken-stopgap > 3*sec {
-		t.Fatalf("no stopgap: %v", s.Selections("auto"))
+	if taken, why, ok := selectionAt(s, "auto", "b", 0); !ok || why != selector.ReasonStalls || taken > 19*sec || len(s.Selections("auto")) != 1 {
+		t.Fatalf("not straight to b: %v", s.Selections("auto"))
 	}
 	if !view.Stalls("a", s.Time(2*time.Minute)) {
 		t.Errorf("the stalls of a are not remembered: %v", s.Selections("auto"))
@@ -2536,7 +2530,7 @@ func TestAMoveTellsTheCauseOfItsSearch(t *testing.T) {
 		"up a tier": {[][]string{{"a", "b"}, {"w"}}, sim.Refuses(), false, sim.Answers(900 * ms), 0,
 			[]move{{"w", selector.ReasonFailover, ""}, {"b", selector.ReasonUp, selector.ReasonFailover}}},
 		"up a tier after a freeze": {[][]string{{"a", "b"}, {"w"}}, sim.Answers(40 * ms), true, sim.Answers(900 * ms), 0,
-			[]move{{"w", selector.ReasonStalls, ""}, {"b", selector.ReasonUp, selector.ReasonStalls}}},
+			[]move{{"b", selector.ReasonStalls, ""}}}, // no stopgap: the frozen one still answers its checks
 		"the user puts another tier first": {[][]string{{"a", "w"}, {"b"}}, sim.Refuses(), false, sim.Answers(80 * ms), 3 * sec,
 			[]move{{"w", selector.ReasonFailover, ""}, {"b", selector.ReasonUp, ""}}},
 	} {

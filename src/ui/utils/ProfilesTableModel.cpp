@@ -3,6 +3,8 @@
 #include "include/database/entities/Profile.h"
 #include "include/configs/common/Outbound.h"
 #include "include/ui/setting/ThemeManager.hpp"
+#include "include/ui/utils/LatencyGrade.h"
+#include "include/ui/utils/MotionPrefs.h"
 #include "include/ui/utils/ServiceCheckHtml.h"
 #include <QApplication>
 #include <QJsonArray>
@@ -25,12 +27,15 @@ namespace {
     }
 
     QColor latencyColor(int latency, const RowTextColors &text) {
-        if (latency == Configs::kLatencyConnectOnly) return text.info;
-        if (latency < 0) return text.muted; // failed or inconclusive
-        if (latency == 0) return {};
-        if (latency <= 100) return text.success;
-        if (latency <= 300) return text.warning;
-        return text.danger;
+        switch (latencyGradeOf(latency)) {
+            case LatencyGrade::ConnectOnly: return text.info;
+            case LatencyGrade::Failed:      return text.muted;
+            case LatencyGrade::None:        return {};
+            case LatencyGrade::Good:        return text.success;
+            case LatencyGrade::Fair:        return text.warning;
+            case LatencyGrade::Slow:        return text.danger;
+        }
+        return {};
     }
 }
 
@@ -130,9 +135,6 @@ QVariant ProfilesTableModel::data(const QModelIndex &index, int role) const {
     const int startedId = Engine::Lifecycle::ResumeTargetId();
     const bool isRunning = (profile->id == startedId);
     const ThemeTokens &tokens = themeManager()->tokens;
-    QColor linkColor = !isRunning                  ? QColor()
-                       : tokens.runningRow.isValid() ? tokens.onRunningRow
-                                                     : QApplication::palette().link().color();
 
     if (role == Qt::DisplayRole) {
         switch (index.column()) {
@@ -175,19 +177,21 @@ QVariant ProfilesTableModel::data(const QModelIndex &index, int role) const {
         }
         return {};
     }
-    if (role == Qt::ForegroundRole) {
+    if (role == Qt::ForegroundRole || role == IdleForegroundRole || role == RunningForegroundRole) {
+        const bool running = role == Qt::ForegroundRole ? isRunning : role == RunningForegroundRole;
         if (index.column() == ColLatency) {
-            const RowTextColors &text = isRunning && tokens.runningRow.isValid() ? tokens.runningRowText
-                                        : isPinnedRow(index.row())                ? tokens.pinnedRowText
-                                                                                  : tokens.rowText;
+            const RowTextColors &text = running && tokens.runningRow.isValid() ? tokens.runningRowText
+                                        : isPinnedRow(index.row())              ? tokens.pinnedRowText
+                                                                                : tokens.rowText;
             const QColor color = latencyColor(profile->latency, text);
             if (color.isValid()) return color;
         }
-        if (isRunning && linkColor.isValid()) return linkColor;
-        return {};
+        // Refined marks the running row with its own band instead.
+        if (!running || MotionPrefs::refinedTable()) return {};
+        return tokens.runningRow.isValid() ? tokens.onRunningRow : QApplication::palette().link().color();
     }
     if (role == Qt::BackgroundRole) {
-        if (isRunning && tokens.runningRow.isValid()) return tokens.runningRow;
+        if (isRunning && tokens.runningRow.isValid() && !MotionPrefs::refinedTable()) return tokens.runningRow;
         if (isPinnedRow(index.row())) return tokens.pinnedRow;
     }
     return {};
@@ -212,6 +216,9 @@ QVariant ProfilesTableModel::headerData(int section, Qt::Orientation orientation
 
 void ProfilesTableModel::setProfileIds(const QList<int> &ids, int pinnedCount) {
     const int oldPinned = m_pinnedCount;
+    const bool reorder = ids.size() == m_profileIds.size() && ids != m_profileIds
+                         && std::all_of(ids.cbegin(), ids.cend(), [this](int id) { return id2row.contains(id); });
+    if (reorder) emit aboutToReorder();
     beginResetModel();
     m_profileIds = ids;
     m_pinnedCount = std::clamp(pinnedCount, 0, static_cast<int>(ids.size()));
@@ -227,6 +234,7 @@ void ProfilesTableModel::setProfileIds(const QList<int> &ids, int pinnedCount) {
     m_filterIndexBuilt = false;
     endResetModel();
     if (m_pinnedCount != oldPinned) emit pinnedCountChanged();
+    if (reorder) emit reordered();
 }
 
 void ProfilesTableModel::setPinnedCount(int count) {
@@ -255,7 +263,7 @@ namespace {
             const auto category = check["cat"].toString();
             const auto status = check["status"].toString();
             ProfilesTableModel::ServiceFilterKey service;
-            service.state = status == "available" || status == "partial" ? 1 : status == "restricted" || status == "blocked" ? -1 : 0;
+            service.state = status == "available" ? 2 : status == "partial" ? 1 : status == "restricted" || status == "blocked" ? -1 : 0;
             service.region = check["region"].toString().toLower();
             for (const auto &name : {check["id"].toString(), check["name"].toString(), category, categoryNames.value(category)}) {
                 if (name.isEmpty()) continue;

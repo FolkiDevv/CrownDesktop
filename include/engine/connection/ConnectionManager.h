@@ -60,8 +60,8 @@ namespace Engine {
         // A remembered Tun the boot could not restore; cleared by a Tun disable or a successful enable.
         bool tunRestoreHeld() const { return m_tunRestoreHeld; }
 
-        // Main thread. Empty while Tun is requested here or the running config carries a tun inbound. Headless: Sys::HostTun::Conflict(vpn_tun_ipv4_cidr, idle ? core_dns_in_port
-        // : 0), cached for 5 s. GUI: a live headless instance from Sys::HostPresence::OtherHeadless() (translated text).
+        // Main thread. Empty while Tun is requested here or the running config carries a tun inbound. Headless: cache
+        // HostTun::Conflict for 5 s, probing DNS only for an idle profile that will listen. GUI: OtherHeadless().
         QString tunBlockedReason();
 
         // Any thread. The running config carries a tun inbound.

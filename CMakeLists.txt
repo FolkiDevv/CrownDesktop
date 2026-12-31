@@ -268,6 +268,10 @@ set(PROJECT_SOURCES
         src/ui/widget/ResolverSourceWidget.cpp
         include/ui/widget/ElidingLabel.hpp
         src/ui/widget/ElidingLabel.cpp
+        include/ui/widget/DataView.hpp
+        src/ui/widget/DataView.cpp
+        include/ui/widget/BusySpinner.hpp
+        src/ui/widget/BusySpinner.cpp
         include/ui/widget/DnsServerListEdit.h
         src/ui/widget/DnsServerListEdit.cpp
         include/ui/widget/json/JsonTree.h
@@ -283,8 +287,10 @@ set(PROJECT_SOURCES
         src/ui/widget/json/JsonIssueList.cpp
         include/ui/widget/json/JsonEditorDialog.h
         src/ui/widget/json/JsonEditorDialog.cpp
-        include/ui/utils/DataViewHtmlGenerator.h
-        src/ui/utils/DataViewHtmlGenerator.cpp
+        include/ui/utils/DataViewContent.h
+        include/ui/utils/DataViewGenerator.h
+        src/ui/utils/DataViewGenerator.cpp
+        include/ui/utils/LatencyGrade.h
         include/ui/utils/ProfilesTableModel.h
         src/ui/utils/ProfilesTableModel.cpp
         include/ui/utils/ProfilesFilterProxyModel.h
@@ -293,6 +299,10 @@ set(PROJECT_SOURCES
         src/ui/utils/ProfilesTableView.cpp
         include/ui/utils/ProfilesTableVerticalHeader.h
         src/ui/utils/ProfilesTableVerticalHeader.cpp
+        include/ui/utils/ProfilesTableMotion.h
+        src/ui/utils/ProfilesTableMotion.cpp
+        include/ui/utils/MotionPrefs.h
+        src/ui/utils/MotionPrefs.cpp
         include/ui/utils/ServiceCheckHtml.h
         src/ui/utils/ServiceCheckHtml.cpp
         include/ui/utils/ServiceIcons.h
@@ -416,6 +426,10 @@ set(PROJECT_SOURCES
         src/ui/profile/edit_masque.cpp
         include/ui/profile/edit_masque.ui
 
+        include/ui/profile/edit_masque_client.h
+        src/ui/profile/edit_masque_client.cpp
+        include/ui/profile/edit_masque_client.ui
+
         include/ui/profile/editor_table_utils.h
 
         include/ui/profile/edit_openvpn.h
@@ -429,6 +443,14 @@ set(PROJECT_SOURCES
         include/ui/profile/edit_openconnect_advanced.h
         src/ui/profile/edit_openconnect_advanced.cpp
         include/ui/profile/edit_openconnect_advanced.ui
+
+        include/ui/profile/edit_ikev2.h
+        src/ui/profile/edit_ikev2.cpp
+        include/ui/profile/edit_ikev2.ui
+
+        include/ui/profile/edit_ikev2_advanced.h
+        src/ui/profile/edit_ikev2_advanced.cpp
+        include/ui/profile/edit_ikev2_advanced.ui
 
         include/ui/profile/dialog_vpn_auth.h
         src/ui/profile/dialog_vpn_auth.cpp
@@ -639,10 +661,14 @@ set(PROJECT_SOURCES
         src/configs/outbounds/wireguard.cpp
         include/configs/outbounds/masque.h
         src/configs/outbounds/masque.cpp
+        include/configs/outbounds/masqueClient.h
+        src/configs/outbounds/masqueClient.cpp
         include/configs/outbounds/openvpn.h
         src/configs/outbounds/openvpn.cpp
         include/configs/outbounds/openconnect.h
         src/configs/outbounds/openconnect.cpp
+        include/configs/outbounds/ikev2.h
+        src/configs/outbounds/ikev2.cpp
         include/configs/outbounds/dnstt.h
         src/configs/outbounds/dnstt.cpp
         include/configs/outbounds/masterdns.h
@@ -933,6 +959,9 @@ if (WIN32 AND MSVC)
 endif ()
 set_property(SOURCE "3rdparty/SQLiteCpp/src/sqlite3.c" PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE "3rdparty/monocypher/monocypher.c" PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+# Listed mid-way, they would regroup every MSVC unity batch after them.
+set_property(SOURCE src/ui/utils/ProfilesTableMotion.cpp src/ui/utils/MotionPrefs.cpp src/ui/widget/DataView.cpp src/ui/widget/BusySpinner.cpp
+             PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 
 # Verified to link. OMIT_VIRTUALTABLE/VIEW/ANALYZE/CTE/WINDOWFUNC/DECLTYPE all break this build.
 target_compile_definitions(Throne PRIVATE

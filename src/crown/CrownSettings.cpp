@@ -63,6 +63,14 @@ namespace Crown {
 
     const QString CrownSettings::BackupEntry = QStringLiteral("crown.json");
 
+    QByteArray CrownSettings::forBackup(const QByteArray &bytes) {
+        const auto doc = QJsonDocument::fromJson(bytes);
+        if (!doc.isObject()) return {};
+        auto values = doc.object();
+        values.remove(QStringLiteral("connection_method"));
+        return QJsonDocument(values).toJson();
+    }
+
     bool CrownSettings::restoreBackup(const QByteArray &bytes) {
         QJsonParseError error{};
         const auto doc = QJsonDocument::fromJson(bytes, &error);
@@ -72,6 +80,8 @@ namespace Crown {
         }
         const QJsonObject old = m_values;
         m_values = doc.object();
+        // Inserting an undefined value also removes a key imported from an older backup.
+        m_values.insert(QStringLiteral("connection_method"), old.value(QStringLiteral("connection_method")));
         save();
         QStringList keys = old.keys() + m_values.keys();
         keys.removeDuplicates();

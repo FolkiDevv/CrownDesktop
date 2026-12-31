@@ -13,9 +13,10 @@
 #include <QStyleOptionToolButton>
 
 #include "include/sys/KillSwitch.hpp"
+#include "include/ui/utils/MotionPrefs.h"
 
 StartStopButton::StartStopButton(QWidget *parent) : QToolButton(parent) {
-    setFocusPolicy(Qt::NoFocus);
+    setFocusPolicy(Qt::TabFocus);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_ringColor = idleRingColor();
 
@@ -30,6 +31,10 @@ StartStopButton::StartStopButton(QWidget *parent) : QToolButton(parent) {
     m_spinAnim->setDuration(900);
     m_spinAnim->setLoopCount(-1);
     m_spinAnim->setEasingCurve(QEasingCurve::Linear);
+    // Animations can be turned off mid-spin; stop at the next lap.
+    connect(m_spinAnim, &QAbstractAnimation::currentLoopChanged, this, [this] {
+        if (!MotionPrefs::enabled()) updateLoops();
+    });
 
     connect(this, &QAbstractButton::pressed, this, [this] { animate(m_pressAnim, 1.0, 110); });
     connect(this, &QAbstractButton::released, this, [this] { animate(m_pressAnim, 0.0, 160); });
@@ -62,13 +67,14 @@ void StartStopButton::setLock(Lock l) {
 }
 
 void StartStopButton::updateToolTip() {
+    QString accessible;
     QString tip;
     switch (m_state) {
-        case State::Disabled: tip = tr("Select a profile to start"); break;
-        case State::Idle: tip = tr("Start"); break;
-        case State::Connecting: tip = tr("Connecting… click to stop"); break;
-        case State::Running: tip = tr("Stop"); break;
-        case State::Disconnecting: tip = tr("Stopping…"); break;
+        case State::Disabled: accessible = tr("Start"); tip = tr("Select a profile to start"); break;
+        case State::Idle: accessible = tip = tr("Start"); break;
+        case State::Connecting: accessible = tr("Connecting"); tip = tr("Connecting… click to stop"); break;
+        case State::Running: accessible = tip = tr("Stop"); break;
+        case State::Disconnecting: accessible = tr("Stopping"); tip = tr("Stopping…"); break;
     }
     switch (m_lock) {
         case Lock::Hidden: break;
@@ -80,6 +86,8 @@ void StartStopButton::updateToolTip() {
             break;
     }
     setToolTip(tip);
+    setAccessibleName(accessible);
+    setAccessibleDescription(tip);
 }
 
 void StartStopButton::applyState(bool animated) {
@@ -112,6 +120,10 @@ void StartStopButton::applyState(bool animated) {
 
 void StartStopButton::animate(QPropertyAnimation *anim, const QVariant &to, int duration) {
     anim->stop();
+    if (!MotionPrefs::enabled()) {
+        setProperty(anim->propertyName().constData(), to);
+        return;
+    }
     anim->setDuration(duration);
     anim->setEasingCurve(QEasingCurve::InOutCubic);
     anim->setStartValue(property(anim->propertyName().constData()));
@@ -131,7 +143,7 @@ void StartStopButton::setLoopRunning(QPropertyAnimation *anim, bool running) {
 
 
 void StartStopButton::updateLoops() {
-    const bool spinning = m_state == State::Connecting || m_state == State::Disconnecting;
+    const bool spinning = (m_state == State::Connecting || m_state == State::Disconnecting) && MotionPrefs::enabled();
     setLoopRunning(m_spinAnim, m_shown && spinning);
 }
 
@@ -268,7 +280,8 @@ void StartStopButton::paintEvent(QPaintEvent *) {
 
     p.setOpacity(m_dim);
 
-    if (m_state == State::Connecting || m_state == State::Disconnecting) {
+    // Without the spin loop, the working states draw the plain ring of the last branch.
+    if ((m_state == State::Connecting || m_state == State::Disconnecting) && m_spinAnim->state() == QAbstractAnimation::Running) {
         p.setBrush(Qt::NoBrush);
         QColor track = m_ringColor;
         track.setAlphaF(0.20);

@@ -185,7 +185,8 @@ namespace Configs {
             const auto &tun = ctx.prerequisites.tun;
             QJsonArray inbounds;
 
-            if (!settings.disable_mixed_inbound) {
+            ctx.result->mixedInboundOmitted = !settings.mixedInboundFor(ctx.tunEnabled, settings.spmode_system_proxy);
+            if (!ctx.result->mixedInboundOmitted) {
                 QJsonObject inboundObj;
                 inboundObj["tag"] = tags::mixedIn;
                 inboundObj["type"] = "mixed";
@@ -202,7 +203,7 @@ namespace Configs {
                 inbounds += inboundObj;
             }
 
-            if (settings.spmode_vpn) {
+            if (ctx.tunEnabled) {
                 QJsonObject inboundObj;
                 inboundObj["tag"] = tags::tunIn;
                 inboundObj["type"] = "tun";
@@ -251,12 +252,14 @@ namespace Configs {
                 inbounds += inboundObj;
             }
 
-            inbounds.prepend(QJsonObject{
-                {"tag", tags::dnsIn},
-                {"type", "direct"},
-                {"listen", settings.core_dns_in_lan ? "::" : "127.0.0.1"},
-                {"listen_port", settings.core_dns_in_port}
-            });
+            if (settings.dnsInboundEnabled(ctx.tunEnabled)) {
+                inbounds.prepend(QJsonObject{
+                    {"tag", tags::dnsIn},
+                    {"type", "direct"},
+                    {"listen", settings.core_dns_in_lan ? "::" : "127.0.0.1"},
+                    {"listen_port", settings.core_dns_in_port}
+                });
+            }
             if (systemDnsInbound(ctx)) {
                 inbounds.prepend(QJsonObject{
                     {"tag", tags::dnsSystem},
@@ -277,22 +280,35 @@ namespace Configs {
 
         // --------------------------------------------------------------- route
 
+        // Release packages ship the presets' built-in rule-sets (script/fetch_rulesets.sh); the core loads one only while it has no cached copy.
+        QString bundledRuleSet(const QString &tag) {
+            if (rule_set_list_url(tag).isEmpty()) return {};
+#ifdef Q_OS_MACOS
+            const QFileInfo file(QCoreApplication::applicationDirPath() + "/../Resources/rule-sets/" + tag + ".srs");
+#else
+            const QFileInfo file(QCoreApplication::applicationDirPath() + "/rule-sets/" + tag + ".srs");
+#endif
+            return file.isFile() ? file.absoluteFilePath() : QString();
+        }
+
         QJsonArray buildRuleSetArray(const BuildContext &ctx) {
             QJsonArray ruleSetArray;
             const auto remoteRuleSet = [](const QString &tag, const QString &url) {
                 const QString format = rule_set_url_format(url);
-                return QJsonObject{
+                QJsonObject ruleSet{
                     {"type", "remote"},
                     {"tag", tag},
                     {"format", format.isEmpty() ? QStringLiteral("binary") : format},
                     {"url", url},
                 };
+                if (const auto snapshot = bundledRuleSet(tag); !snapshot.isEmpty()) ruleSet["initial_path"] = snapshot;
+                return ruleSet;
             };
             const auto &sets = ctx.prerequisites.routing.ruleSets;
             for (const auto &[tag, url] : sets) ruleSetArray += remoteRuleSet(tag, url);
 
             const bool adblockDefined = std::any_of(sets.cbegin(), sets.cend(), [](const auto &set) { return set.first == tags::adblockRuleSet; });
-            if (dataManager->settingsRepo->adblock_enable && !adblockDefined) {
+            if (ctx.prerequisites.routing.adblock && !adblockDefined) {
                 ruleSetArray += remoteRuleSet(tags::adblockRuleSet, get_jsdelivr_link(adblockRuleSetUrl));
             }
 
@@ -379,7 +395,7 @@ namespace Configs {
                     {"action", "hijack-dns"},
                 };
             }
-            if (ctx.policy.listeners) {
+            if (ctx.policy.listeners && settings.dnsInboundEnabled(ctx.tunEnabled)) {
                 injected.dnsInReject = QJsonObject{
                     {"inbound", tags::dnsIn},
                     {"action", "reject"},

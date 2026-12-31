@@ -116,8 +116,15 @@ namespace Configs {
         bool allow_beta_update = false;
         bool use_custom_icons = false;
         bool follow_status_in_taskbar = true;
+#ifdef Q_OS_MACOS
+        bool monochrome_tray_icon = true;
+#else
+        bool monochrome_tray_icon = false;
+#endif
         bool skip_delete_confirmation = false;
         bool show_config_security = false;
+        bool ui_animations = true;
+        int profile_table_style = 0; // 0 = Classic, 1 = Refined
         // -1 until a filter column has been used.
         int last_filter_column = -1;
         // ProfilesTableModel::Column values in display order; empty keeps the model order.
@@ -153,6 +160,8 @@ namespace Configs {
         // Security
         bool skip_cert = false;
         QString utlsFingerprint = "";
+        // Configs::tlsEngineSystem, or empty for Go.
+        QString tls_engine = "";
         bool disable_run_admin = false; // windows only
         bool use_mozilla_certs = false;
         bool kill_switch = false;
@@ -219,6 +228,7 @@ namespace Configs {
 
         // Socks & HTTP Inbound
         bool disable_mixed_inbound = false;
+        bool tun_local_proxy = false;
         QString inbound_address = "127.0.0.1";
         int inbound_socks_port = 2080; // Mixed, actually
         bool random_inbound_port = false;
@@ -227,6 +237,17 @@ namespace Configs {
         bool inbound_auth = false;
         QString inbound_user = "";
         QString inbound_pass = "";
+
+        [[nodiscard]] bool hasProxyCredentials() const {
+            return inbound_auth && !inbound_user.trimmed().isEmpty() && !inbound_pass.trimmed().isEmpty();
+        }
+
+        // Proxy-only and the system proxy need this listener. An optional TUN proxy without a password stays local.
+        [[nodiscard]] bool mixedInboundFor(bool tun, bool systemProxy) const {
+            if (disable_mixed_inbound) return false;
+            if (!tun || systemProxy) return true;
+            return tun_local_proxy && (inbound_auth ? hasProxyCredentials() : inbound_address == QStringLiteral("127.0.0.1"));
+        }
 
         // Routing
         QString custom_route_global = "{\"rules\": []}";
@@ -304,8 +325,14 @@ namespace Configs {
         int core_box_api_port = -9091;
         QString core_box_api_secret = "";
         QString core_box_underlying_dns = "";
-        int core_dns_in_port = 5533;
+        static constexpr int defaultDnsInPort = 5533;
+        int core_dns_in_port = defaultDnsInPort;
         bool core_dns_in_lan = false;
+
+        // TUN handles DNS in the tunnel. Keep an explicitly shared or custom-port DNS service.
+        [[nodiscard]] bool dnsInboundEnabled(bool tun) const {
+            return !tun || core_dns_in_lan || core_dns_in_port != defaultDnsInPort;
+        }
 
         // Xray
         QString xray_log_level = "warning";

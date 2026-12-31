@@ -13,6 +13,7 @@
 #include "include/engine/services/StatsService.h"
 #include "include/engine/supervisor/CoreSupervisor.h"
 #include "include/engine/tests/TestRunner.h"
+#include "include/global/Configs.hpp"
 #include "include/stats/autoselector/AutoSelectorMonitor.hpp"
 #include "src/crown/managed/ManagedProfiles.h"
 #include "src/crown/servers/ServerChoice.h"
@@ -538,6 +539,10 @@ namespace Crown {
     }
 
     QString ConnectionModel::startErrorText(Engine::StartOutcome outcome, const QString &error) {
+        if (outcome == Engine::StartOutcome::TunFailed && Configs::KnownAdmin() == false &&
+            !Configs::dataManager->settingsRepo->disable_privilege_req) {
+            return tr("TUN needs administrator rights, and Crown's core does not have them now. Try again: Crown will ask for them.");
+        }
         if (!error.trimmed().isEmpty()) return error.trimmed();
         switch (outcome) {
             case Engine::StartOutcome::NotFound: return tr("The server was not found. Choose another one.");

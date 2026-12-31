@@ -47,6 +47,11 @@ namespace Configs {
         bool prepare_exit = false;
         bool spmode_vpn = false;
         bool spmode_system_proxy = false;
+        // Settings can change before the running profile has been restarted. Never dial an omitted listener.
+        std::atomic<bool> runningWithoutMixed{false};
+        [[nodiscard]] bool mixedInboundEnabled() const {
+            return !runningWithoutMixed && mixedInboundFor(spmode_vpn, spmode_system_proxy);
+        }
         QString appdataDir = "";
         QStringList ignoreConnTag = {};
         int imported_count = 0;

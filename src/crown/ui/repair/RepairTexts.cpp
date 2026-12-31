@@ -50,7 +50,7 @@ namespace Crown::Ui {
         if (finding == QLatin1String("other_client")) return tr("Another VPN program is running (Throne or a second Crown)");
         if (finding == QLatin1String("foreign_proxy")) return tr("Another program set the system proxy: browsers go through it, not through Crown");
         if (finding == QLatin1String("stale_proxy")) return tr("The system proxy points to a program that is no longer running: sites do not open");
-        if (finding == QLatin1String("service_missing")) return tr("The Crown TUN service is not installed");
+        if (finding == QLatin1String("service_missing")) return tr("The Crown TUN service is not installed or does not work");
         if (finding == QLatin1String("service_stopped")) return tr("The Crown TUN service is stopped");
         if (finding == QLatin1String("port_busy")) return tr("Another program took Crown's local port");
         if (finding == QLatin1String("firewall_block")) return tr("A firewall rule blocks Crown");

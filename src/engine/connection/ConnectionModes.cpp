@@ -82,7 +82,7 @@ namespace Engine {
         // Our own core's Tun may still be coming up or going down, and would read as another owner's.
         if (const auto state = connectionState(); state == ConnectionState::Connecting || state == ConnectionState::Stopping) return {};
         const qint64 now = MonotonicMs();
-        const int dnsProbePort = runningSnapshot() ? 0 : settings->core_dns_in_port;
+        const int dnsProbePort = !runningSnapshot() && settings->dnsInboundEnabled(true) ? settings->core_dns_in_port : 0;
         const auto key = QStringLiteral("%1|%2").arg(settings->vpn_tun_ipv4_cidr).arg(dnsProbePort);
         if (m_tunBlockedAtMs != 0 && key == m_tunBlockedKey && now - m_tunBlockedAtMs < kConnectionModesTunBlockedCacheMs) {
             return m_tunBlockedCache;
@@ -115,7 +115,7 @@ namespace Engine {
             QString error;
             if (!enable) {
                 error = SystemProxy_Clear();
-            } else if (Configs::dataManager->settingsRepo->spmode_system_proxy) {
+            } else if (Configs::dataManager->settingsRepo->spmode_system_proxy && !Configs::dataManager->settingsRepo->runningWithoutMixed) {
                 // Rechecked: a profile start can queue this after the box was unchecked.
                 error = SystemProxy_Apply(host, port, format);
             }
@@ -143,11 +143,14 @@ namespace Engine {
             emit statusChanged();
             return false;
         }
+        const bool hadInbound = settings->mixedInboundEnabled();
         settings->spmode_system_proxy = enable;
+        const bool listenerChanges = hadInbound != settings->mixedInboundFor(settings->spmode_vpn, enable);
         bool restarted = false;
         if (const auto running = runningSnapshot()) {
-            applySystemProxy(enable);
-            if (!enable && settings->reset_proxy_on_disable_sp && change.restart) {
+            // When enabling the listener, only a successful profile start may point the OS at that port.
+            if (!enable || !listenerChanges) applySystemProxy(enable);
+            if (change.restart && (listenerChanges || (!enable && settings->reset_proxy_on_disable_sp))) {
                 restarted = m_coordinator->restart(running->id, change.interactive, change.restartSerial);
             }
         }

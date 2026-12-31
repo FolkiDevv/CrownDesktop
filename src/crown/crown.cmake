@@ -83,6 +83,8 @@ set(CROWN_SOURCES_SETTINGS
         src/crown/ui/settings/ConnectionMethod.cpp
         src/crown/ui/settings/ProxyAddressRow.h
         src/crown/ui/settings/ProxyAddressRow.cpp
+        src/crown/ui/settings/ProxySettings.h
+        src/crown/ui/settings/ProxySettings.cpp
         src/crown/ui/settings/SettingsSections.h
         src/crown/ui/settings/SettingsSections.cpp
 )
@@ -558,7 +560,10 @@ if (CROWN_TESTS)
             src/crown/connection/LocalProxy.cpp
     )
     target_include_directories(crown_local_proxy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(crown_local_proxy_test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    if (WIN32)
+        target_sources(crown_local_proxy_test PRIVATE src/sys/windows/WinVersion.cpp)
+    endif ()
+    target_link_libraries(crown_local_proxy_test PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
     set_property(TARGET crown_local_proxy_test PROPERTY AUTOMOC ON)
     set_target_properties(crown_local_proxy_test PROPERTIES UNITY_BUILD OFF WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
     add_test(NAME crown_local_proxy_test COMMAND crown_local_proxy_test)

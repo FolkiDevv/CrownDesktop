@@ -153,7 +153,10 @@ project(Throne VERSION 0.2)
    | OpenSSL для Windows | `OPENSSL_WINDOWS_*` там же | `throneproj/env_windows_legacy`, тег `latest`: других релизов нет, закрепляет только хеш |
    | `srslist.h` | `SRSLIST_*` там же | коммит ветки `rule-set` в `throneproj/routeprofiles` |
    | `protoc` | `case` в `.github/actions/core-toolchain/action.yml` | `PROTOC_VERSION` в `crown-build.yml` |
+   | `cronet-go` для ядра Linux | `CRONET_GO_REF` в `crown-build.yml`, то же значение, что в `.github/workflows/build.yml` апстрима | коммит `throneproj/cronet-go`; хеша нет, закрепляет SHA коммита |
    | Qt для macOS | `jurplel/install-qt-action` по SHA коммита, `aqtversion` и `py7zrversion` — точные версии | хеши архивов Qt проверяет aqtinstall; зависимости aqtinstall с PyPI не закреплены |
+
+   Не закреплены только наборы правил, которые `script/fetch_rulesets.sh` кладёт в сборку (`rule-sets/`): их ветки обновляются каждый день с перезаписью истории. Это те же ссылки из закреплённого `srslist.h`, по которым приложение скачивает наборы само; ядро берёт копию из сборки, только пока не скачало свою.
 
    Когда апстрим поменял версию (`QT_VERSION` и URL Qt, `PROTOC_VERSION`) или нужен свежий `srslist.h`, скачать новый файл и взять хеш. У ассетов релизов GitHub он есть в `digest`; сверить его со своим `sha256sum`:
 

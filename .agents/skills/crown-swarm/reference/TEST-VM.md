@@ -136,7 +136,7 @@ ImageGrab.grab().save(r"C:\testvm\ui\out\shot.png")
 
 Ready actions in the classic interface (open it from the simple window, import a link, start a profile, the System
 proxy and Tun mode boxes, state): `examples/crown_classic.py`. A dump of the element tree: `examples/ui_dump.py`. The
-classic interface opens from the simple window: Settings › Advanced mode › Classic interface › Open anyway.
+classic interface opens from the simple window: Settings › Advanced tab › Classic interface › Open anyway.
 
 ## Hyper-V rights
 

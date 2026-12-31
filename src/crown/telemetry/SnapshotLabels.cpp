@@ -117,8 +117,11 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"allow_beta_update", snapSend()},
             {"use_custom_icons", snapSend()},
             {"follow_status_in_taskbar", snapSend()},
+            {"monochrome_tray_icon", snapSend()},
             {"skip_delete_confirmation", snapSend()},
             {"show_config_security", snapSend()},
+            {"ui_animations", snapSend()},
+            {"profile_table_style", snapSend()},
             {"last_filter_column", snapSkip(kSnapView)},
             {"profile_column_order", snapSkip(kSnapView)},
             {"url_scheme_mirror", snapSkip(kSnapState)},
@@ -143,6 +146,7 @@ namespace Crown::Telemetry::SnapshotLabels {
             // security
             {"skip_cert", snapSend()},
             {"utlsFingerprint", snapSend()},
+            {"tls_engine", snapSend()},
             {"disable_win_admin", snapSend()},
             {"use_mozilla_certs", snapSend()},
             {"kill_switch", snapSend()},
@@ -201,6 +205,7 @@ namespace Crown::Telemetry::SnapshotLabels {
             {"ruleset_mirror", snapSend()},
             // inbound
             {"disable_mixed_inbound", snapSend()},
+            {"tun_local_proxy", snapSend()},
             {"inbound_address", snapMask(SnapshotMask::Address, kSnapLocal)},
             {"inbound_socks_port", snapSend()},
             {"random_inbound_port", snapSend()},

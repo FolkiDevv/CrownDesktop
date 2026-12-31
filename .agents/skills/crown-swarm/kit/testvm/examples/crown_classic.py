@@ -1,5 +1,5 @@
 """Действия в классическом интерфейсе Crown через UIA (pywinauto). Запуск в VM: vm-ui crown_classic.py <действие> [...]
-    open                      — из простого окна: Settings › Advanced mode › Classic interface › Open anyway
+    open                      — из простого окна: Settings › вкладка Advanced › Classic interface › Open anyway
     import <ссылка>           — положить ссылку в буфер и вставить в список профилей (Ctrl+V)
     start                     — выбрать первый профиль и запустить (Enter)
     proxy on|off, tun on|off  — чекбоксы System proxy / Tun mode
@@ -75,11 +75,8 @@ if action == "open":
     s.set_focus()
     s.child_window(title="Settings", class_name="Crown::Ui::Pressable").click_input()
     time.sleep(1)
-    sw = s.child_window(title="Advanced mode", class_name="Crown::Ui::Switch")
-    row = s.child_window(title="Classic interface", class_name="Crown::Ui::SettingsRow")
-    if not (row.exists(timeout=1) and row.is_visible()):
-        sw.click_input()
-        row.wait("visible", timeout=10)
+    s.child_window(title="Advanced", class_name="QToolButton").click_input()
+    time.sleep(1)
     s.child_window(title="Classic interface", class_name="Crown::Ui::SettingsRow").click_input()
     s.child_window(title="Open anyway", class_name="Crown::Ui::TextButton").click_input()
     classic()

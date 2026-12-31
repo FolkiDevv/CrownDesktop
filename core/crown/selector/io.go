@@ -41,12 +41,47 @@ type ConnAnswered struct {
 
 // ConnStalled: traffic goes through Server and nothing has come back since Since, on any connection of the same kind
 // (TCP or UDP) of the server (the driver tells a silent server from a silent address). One stall brings the check
-// forward. Repeated independent stalls can redirect traffic even if checks pass. UDP: the silent traffic
-// is UDP, so the server's UDP is checked too. A zero Since means the time of the event.
+// forward. A TCP one also makes the server suspect of letting the traffic freeze while it passes its checks, which a
+// download tells (CheckDownload). Repeated independent UDP stalls move the UDP even if checks pass. UDP: the silent
+// traffic is UDP, so the server's UDP is checked too. A zero Since means the time of the event.
 type ConnStalled struct {
 	Server string
 	UDP    bool
 	Since  time.Time
+	// Brought is how many bytes came over the TCP connections of the server since the last download check of it: traffic
+	// that brings much pays for checks (suspicion).
+	Brought int64
+}
+
+// ConnRetried: an application connected to an address through Server again after its last connection there went silent
+// within its first kilobytes. Where the network freezes every connection after so many bytes that is all there is to
+// see: the application waits for the rest and sends nothing, so no ConnStalled comes.
+type ConnRetried struct {
+	Server  string
+	Brought int64 // as in ConnStalled
+}
+
+// SiteSilent: a connection of Policy to the site Host through Server asked for something at Since and never got a byte,
+// whatever else comes through the server: the site may be silent through this server alone (CheckSite). Only the servers of
+// Policy may learn its name.
+type SiteSilent struct {
+	Server, Policy, Host string
+	Since                time.Time
+}
+
+// SiteChecked is the result of a CheckSite, started at Started. Silent: Host did not answer. Answered: it did; a check
+// that broke off, or was refused, found neither.
+type SiteChecked struct {
+	Server, Policy, Host string
+	Silent, Answered     bool
+	Started              time.Time
+}
+
+// DownloadChecked is the result of a download check of Server (CheckDownload), started at Started.
+type DownloadChecked struct {
+	Server  string
+	Found   Download
+	Started time.Time
 }
 
 // UDPChecked is the result of a UDP check of Server (CheckUDP), started at Started (zero: the time of the event). It
@@ -93,20 +128,24 @@ type PreferTier struct {
 	Tier   int
 }
 
-func (Tick) event()           {}
-func (ProbeDone) event()      {}
-func (DialFailed) event()     {}
-func (ConnAnswered) event()   {}
-func (ConnStalled) event()    {}
-func (UDPChecked) event()     {}
-func (NetworkLost) event()    {}
-func (NetworkBack) event()    {}
-func (NetworkChanged) event() {}
-func (Recheck) event()        {}
-func (Woke) event()           {}
-func (Placed) event()         {}
-func (Returned) event()       {}
-func (PreferTier) event()     {}
+func (Tick) event()            {}
+func (ProbeDone) event()       {}
+func (DialFailed) event()      {}
+func (ConnAnswered) event()    {}
+func (ConnStalled) event()     {}
+func (UDPChecked) event()      {}
+func (ConnRetried) event()     {}
+func (DownloadChecked) event() {}
+func (SiteSilent) event()      {}
+func (SiteChecked) event()     {}
+func (NetworkLost) event()     {}
+func (NetworkBack) event()     {}
+func (NetworkChanged) event()  {}
+func (Recheck) event()         {}
+func (Woke) event()            {}
+func (Placed) event()          {}
+func (Returned) event()        {}
+func (PreferTier) event()      {}
 
 // Action is an output of the machine, for the driver to carry out in order.
 type Action interface {
@@ -131,6 +170,24 @@ type Probe struct {
 type CheckUDP struct {
 	Server  string
 	Timeout time.Duration
+}
+
+// CheckDownload: load more data through Server now than a frozen connection lets through, and with Host start a TLS
+// handshake with it too. Report as DownloadChecked within Timeout whether the data (and an answer of Host) came or
+// stopped on the way.
+// Again: the last download through Server froze, so this one takes another source first: two that freeze are no fault of a
+// source.
+type CheckDownload struct {
+	Server, Host string
+	Timeout      time.Duration
+	Again        bool
+}
+
+// CheckSite: start a TLS handshake with Host through Server now, and report as SiteChecked within Timeout whether anything
+// came back. Policy is whose connection got no answer from Host.
+type CheckSite struct {
+	Server, Policy, Host string
+	Timeout              time.Duration
 }
 
 // MoveUDP: the UDP of Server is broken while its TCP may work: the UDP flows of Policy through Server open again through
@@ -167,13 +224,15 @@ type Notify struct {
 	Tier int
 }
 
-func (Probe) action()      {}
-func (Cancel) action()     {}
-func (Select) action()     {}
-func (CloseConns) action() {}
-func (Notify) action()     {}
-func (CheckUDP) action()   {}
-func (MoveUDP) action()    {}
+func (Probe) action()         {}
+func (Cancel) action()        {}
+func (Select) action()        {}
+func (CloseConns) action()    {}
+func (Notify) action()        {}
+func (CheckUDP) action()      {}
+func (CheckDownload) action() {}
+func (CheckSite) action()     {}
+func (MoveUDP) action()       {}
 
 func (a Probe) String() string {
 	urgent := ""
@@ -182,9 +241,11 @@ func (a Probe) String() string {
 	}
 	return fmt.Sprintf("probe #%d %s%s", a.ID, a.Server, urgent)
 }
-func (a Cancel) String() string   { return fmt.Sprintf("cancel #%d", a.ID) }
-func (a CheckUDP) String() string { return fmt.Sprintf("check udp %s", a.Server) }
-func (a MoveUDP) String() string  { return fmt.Sprintf("move udp %s: %s", a.Policy, a.Server) }
+func (a Cancel) String() string        { return fmt.Sprintf("cancel #%d", a.ID) }
+func (a CheckUDP) String() string      { return fmt.Sprintf("check udp %s", a.Server) }
+func (a CheckDownload) String() string { return fmt.Sprintf("check download %s", a.Server) }
+func (a CheckSite) String() string     { return fmt.Sprintf("check a site through %s", a.Server) }
+func (a MoveUDP) String() string       { return fmt.Sprintf("move udp %s: %s", a.Policy, a.Server) }
 func (a Select) String() string {
 	return fmt.Sprintf("select %s: %s -> %s (%s)", a.Policy, a.From, a.Server, a.Reason)
 }
@@ -202,7 +263,7 @@ type Reason string
 const (
 	// ReasonFailover: the selected server failed, and Server answered after the failure.
 	ReasonFailover Reason = "failover"
-	// ReasonStalls: real traffic repeatedly stalled and a backup just answered.
+	// ReasonStalls: real traffic stalled, downloads through the server froze, and one through a backup came through.
 	ReasonStalls Reason = "stalls"
 	// ReasonUp: a server of a higher tier answered in the same wave as the failover, or after a change of the preferred
 	// tier.

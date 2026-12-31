@@ -1,4 +1,5 @@
 #include "include/ui/mainwindow.h"
+#include "include/ui/utils/SensitiveClipboard.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -21,6 +22,7 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -44,6 +46,7 @@
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/ui/profile/dialog_edit_profile.h"
 #include "include/ui/utils/ProfilesTableModel.h"
+#include "include/ui/utils/ProfilesTableMotion.h"
 #include "include/ui/widget/json/JsonCodeEdit.h"
 
 namespace {
@@ -210,7 +213,7 @@ void MainWindow::on_menu_copy_links_triggered() {
         links += link;
     }
     if (links.length() == 0) return;
-    QApplication::clipboard()->setText(links.join("\n"));
+    SensitiveClipboard::Copy(links.join("\n"));
     MW_show_log(tr("Copied %1 item(s)").arg(links.length()));
 }
 
@@ -222,7 +225,7 @@ void MainWindow::on_menu_copy_links_nkr_triggered() {
         if (!ent->outbound->invalid) links += ent->outbound->ExportJsonLink();
     }
     if (links.length() == 0) return;
-    QApplication::clipboard()->setText(links.join("\n"));
+    SensitiveClipboard::Copy(links.join("\n"));
     MW_show_log(tr("Copied %1 item(s)").arg(links.length()));
 }
 
@@ -270,7 +273,7 @@ void MainWindow::on_menu_export_config_triggered() {
 
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(copy, &QPushButton::clicked, &dialog, [=] {
-        QApplication::clipboard()->setText(static_cast<QPlainTextEdit *>(tabs->currentWidget())->toPlainText());
+        SensitiveClipboard::Copy(static_cast<QPlainTextEdit *>(tabs->currentWidget())->toPlainText());
         copy->setText(copiedText);
         QTimer::singleShot(1500, copy, [=] { copy->setText(copyText); });
     });
@@ -695,6 +698,41 @@ void MainWindow::focusProfilesTable(bool selectFirst) {
     if (!selectFirst || !profilesFilterModel || profilesFilterModel->rowCount() == 0) return;
     selectProfileRows({0});
     view->scrollToTop();
+}
+
+void MainWindow::show_running_profile() {
+    const auto running = runningSnapshot();
+    if (running == nullptr) return;
+    show_profile(running->id);
+}
+
+void MainWindow::show_profile(int profileId) {
+    const auto stored = Configs::dataManager->profilesRepo->GetProfile(profileId);
+    if (stored == nullptr) return;
+    const int gid = stored->gid;
+    if (!Configs::dataManager->groupsRepo->GetGroupsTabOrder().contains(gid)) return;
+    if (gid != Configs::dataManager->settingsRepo->current_group) ui->tabWidget->setCurrentIndex(groupId2TabIndex(gid));
+    // show_group() queues its scroll restore; this has to land after it.
+    QTimer::singleShot(0, this, [this, id = profileId] {
+        if (!profilesTableModel || !profilesFilterModel) return;
+        const int source = profilesTableModel->indexOfProfile(id);
+        if (source < 0) return;
+        if (profilesFilterModel->toProxyRow(source) < 0 && profileFilterButton != nullptr && profileFilterButton->isChecked()) {
+            profileFilterButton->setChecked(false);
+            m_filterRefreshDebounce->stop();
+            applyProfileFilters();
+        }
+        const int row = profilesFilterModel->toProxyRow(source);
+        if (row < 0) return;
+        auto *view = ui->profilesTableView;
+        selectProfileRows({row});
+        const int top = view->rowViewportPosition(row);
+        if (top < 0 || top + view->rowHeight(row) > view->viewport()->height()) {
+            view->scrollTo(profilesFilterModel->index(row, 0), QAbstractItemView::PositionAtCenter);
+        }
+        view->setFocus();
+        view->motion()->locate(id);
+    });
 }
 
 void MainWindow::clearUnavailableProfiles(bool confirm, QList<int> profileIDs) {

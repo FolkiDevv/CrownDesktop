@@ -36,6 +36,7 @@ namespace Crown::Ui {
         void updateStub();
         void refreshMethod();
         void openMethodSettings();
+        void openProxySettings();
         void showProxyMenu(QWidget *anchor);
         void refreshRuleCounts();
         void refreshRuleStatus();

@@ -8,9 +8,9 @@ import (
 	"ThroneCore/crown/selector/sim"
 )
 
-// Two five-second silences ten seconds apart, as on Android. The HTTP checks
-// and even a request in between answer. The faster server would normally win,
-// and existing connections on the evicted server close so HTTP/2 apps reconnect.
+// The traffic of a server freezes while its checks answer: one five-second silence is enough to ask with a download, and
+// that one freezes too. The faster server would normally win, and existing connections on the evicted server close so
+// HTTP/2 apps reconnect.
 func TestTrafficStallsDespiteGoodChecks(t *testing.T) {
 	s := newSim(t, auto(names("o", 2), nil), map[string]sim.Behavior{
 		"o1": sim.Answers(50 * ms), "o2": sim.Answers(250 * ms),
@@ -18,11 +18,9 @@ func TestTrafficStallsDespiteGoodChecks(t *testing.T) {
 	var existing *sim.Conn
 	s.Do(sec, func() { existing = s.Open("auto") })
 	s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)})
-	s.At(13*sec, S.ConnAnswered{Server: "o1"})
-	s.At(20*sec, S.ConnStalled{Server: "o1", Since: s.Time(15 * sec)})
-	s.Run(20*sec + 100*ms)
+	s.Run(10*sec + 100*ms)
 	require(t, s, s.M.Selected("auto") == "o1", "moved without a fresh answer")
-	s.Run(21 * sec)
+	s.Run(11 * sec)
 	require(t, s, s.Open("auto").Server == "o2", "new traffic still uses o1")
 	require(t, s, existing.Closed, "stalling server kept old connections open after eviction")
 	// Long past Settle: faster probe latency must not pull traffic back onto a server that stalled in this network.
@@ -64,6 +62,7 @@ func TestIndependentTrafficStallsOnly(t *testing.T) {
 		S.NetworkChanged{}, S.Woke{}, S.NetworkLost{},
 	} {
 		s := newSim(t, auto(names("o", 2), nil), nil)
+		s.SetDownload("o1", sim.Answers(300*ms))
 		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)})
 		s.At(12*sec, ev)
 		s.At(13*sec, S.NetworkBack{})
@@ -88,16 +87,17 @@ func TestLateDNSAnswerCannotUndoTrafficMove(t *testing.T) {
 	require(t, s, s.M.ForUDP("auto") == "o2", "late DNS reply reversed the move")
 }
 
-// The reports of three connections that froze one after another, as a Mac sent them: the last one, 5 s after the one
-// before it, came 1.5 ms early by the clock of the machine. No other report follows it while no new connection opens.
+// Three reports of requests that wait under load, none of them for the full wait, ask for a download, as a Mac sent them:
+// the last one, 5 s after the one before it, came 1.5 ms early by the clock of the machine. No other report follows it
+// while no new connection opens.
 func TestStallReportsATickEarly(t *testing.T) {
 	for _, c := range []struct {
 		last time.Duration
 		want string
-	}{{29867100 * time.Microsecond, "o2"}, {27 * sec, "o1"}} { // the second overlaps the wait before it
+	}{{24864600 * time.Microsecond, "o2"}, {22 * sec, "o1"}} { // the second overlaps the wait before it
 		s := newSim(t, auto(names("o", 2), nil), nil)
 		for _, r := range [][2]time.Duration{{11 * sec, 13868500 * time.Microsecond}, {17 * sec, 19866100 * time.Microsecond},
-			{17 * sec, 24868600 * time.Microsecond}, {21800 * ms, c.last}} {
+			{19865500 * time.Microsecond, c.last}} {
 			s.At(r[1], S.ConnStalled{Server: "o1", Since: s.Time(r[0])})
 		}
 		s.Run(40 * sec)
@@ -131,9 +131,8 @@ func TestStallWaveLooksPastStalledBackups(t *testing.T) {
 func TestStallsPreservePreferredTierSearch(t *testing.T) {
 	s := newSim(t, auto(names("o", 2), []string{"w1"}), map[string]sim.Behavior{"w1": sim.Answers(500 * ms)})
 	s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)})
-	s.At(15*sec-ms, S.PreferTier{Policy: "auto", Tier: 1})
-	s.At(15*sec, S.ConnStalled{Server: "o1", Since: s.Time(10 * sec)})
-	s.Run(16 * sec)
+	s.At(10*sec-ms, S.PreferTier{Policy: "auto", Tier: 1})
+	s.Run(11 * sec)
 	require(t, s, s.M.Selected("auto") == "w1" && len(s.Selections("auto")) == 1, "lost in-flight preferred tier check")
 }
 
@@ -152,10 +151,10 @@ func TestHardFailureCanReturnToStalledServer(t *testing.T) {
 
 func TestStallsIgnoreOutOfOrderReports(t *testing.T) {
 	s := newSim(t, auto(names("o", 2), nil), nil)
-	for _, since := range []time.Duration{5 * sec, 4 * sec, 10 * sec} {
+	for _, since := range []time.Duration{9 * sec, 8 * sec, 10 * sec} {
 		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(since)})
 	}
-	s.At(11*sec, S.ConnStalled{Server: "o1", Since: s.Time(3 * sec)})
+	s.At(11*sec, S.ConnStalled{Server: "o1", Since: s.Time(7 * sec)})
 	s.Run(12 * sec)
 	require(t, s, len(s.Selections("auto")) == 0, "counted duplicate or reordered reports")
 }
@@ -163,22 +162,22 @@ func TestStallsIgnoreOutOfOrderReports(t *testing.T) {
 // Repeated stall evictions back off exponentially so tier failback does not thrash every minute.
 func TestStallEvictionsBackOffOnFailback(t *testing.T) {
 	s := newSim(t, auto([]string{"o1"}, []string{"w1"}), nil)
-	for _, at := range []time.Duration{10 * sec, 20 * sec} {
-		s.At(at, S.ConnStalled{Server: "o1", Since: s.Time(at - 5*sec)})
-	}
+	s.At(20*sec, S.ConnStalled{Server: "o1", Since: s.Time(15 * sec)})
 	s.Run(21 * sec)
 	require(t, s, s.M.Selected("auto") == "w1", "did not leave o1 on first eviction")
+	s.SetDownload("o1", sim.Answers(50*ms)) // it lets the traffic through again
+	used(s, "w1", 240*sec)
 	s.Run(75 * sec)
 	require(t, s, s.M.Selected("auto") == "w1", "returned to o1 before first Settle")
 	s.Run(90 * sec)
 	require(t, s, s.M.Selected("auto") == "o1", "tier failback never retried o1 after first Settle")
 
 	// Second eviction on o1 backs off to 2*Settle (120s).
-	for _, at := range []time.Duration{96 * sec, 105 * sec} {
-		s.At(at, S.ConnStalled{Server: "o1", Since: s.Time(at - 5*sec)})
-	}
+	s.SetDownload("o1", nil)
+	s.At(105*sec, S.ConnStalled{Server: "o1", Since: s.Time(100 * sec)})
 	s.Run(106 * sec)
 	require(t, s, s.M.Selected("auto") == "w1", "did not leave o1 on second eviction")
+	s.SetDownload("o1", sim.Answers(50*ms))
 	s.Run(190 * sec)
 	require(t, s, s.M.Selected("auto") == "w1", "returned to o1 after only one Settle on second eviction")
 	s.Run(240 * sec)
@@ -216,32 +215,16 @@ func TestUDPSelectionSkipsStalledServerWhenCleanExists(t *testing.T) {
 	require(t, s, s.M.ForUDP("auto") == "o3", "UDP bounced back to stalled o1: %s", s.M.ForUDP("auto"))
 }
 
-// An early active-stall report (<5s) upgrades to a full 5s wait instead of being discarded,
-// and an overlapping connection still silent 5s after the previous report counts as continued silence.
+// An early active-stall report (<5s) says nothing yet; the full 5s wait it grows into asks for a download.
 func TestEarlyActiveStallUpgradeAndContinuedSilence(t *testing.T) {
-	t.Run("early upgrade then second wait", func(t *testing.T) {
+	t.Run("early upgrade", func(t *testing.T) {
 		s := newSim(t, auto(names("o", 2), nil), nil)
 		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(9 * sec)}) // 1s early
+		s.Run(14 * sec)
+		require(t, s, s.Downloads("", 0, 14*sec) == 0, "a one-second wait asked for a download")
 		s.At(15*sec, S.ConnStalled{Server: "o1", Since: s.Time(9 * sec)}) // upgraded to 6s full (same wait)
 		s.Run(16 * sec)
-		require(t, s, s.M.Selected("auto") == "o1", "single upgraded wait switched early")
-		s.At(21*sec, S.ConnStalled{Server: "o1", Since: s.Time(16 * sec)}) // 2nd full 5s wait
-		s.Run(22 * sec)
 		require(t, s, s.M.Selected("auto") == "o2", "upgraded full wait was discarded")
-	})
-	t.Run("parallel connection still silent after cooldown", func(t *testing.T) {
-		s := newSim(t, auto(names("o", 2), nil), nil)
-		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)}) // conn1 5s wait
-		s.At(16*sec, S.ConnStalled{Server: "o1", Since: s.Time(6 * sec)}) // conn2 10s wait, started 1s after conn1
-		s.Run(17 * sec)
-		require(t, s, s.M.Selected("auto") == "o2", "10s continued silence on second connection was discarded")
-	})
-	t.Run("stalls 31s apart still trigger within 60s window", func(t *testing.T) {
-		s := newSim(t, auto(names("o", 2), nil), nil)
-		s.At(10*sec, S.ConnStalled{Server: "o1", Since: s.Time(5 * sec)})
-		s.At(41*sec, S.ConnStalled{Server: "o1", Since: s.Time(36 * sec)})
-		s.Run(42 * sec)
-		require(t, s, s.M.Selected("auto") == "o2", "31s-spaced stalls missed eviction window")
 	})
 	t.Run("older flow full wait after newer early active stall", func(t *testing.T) {
 		s := newSim(t, auto(names("o", 2), nil), nil)
@@ -289,7 +272,6 @@ func TestNonSelectedStallingServerClosesZombieConnections(t *testing.T) {
 	require(t, s, s.M.Selected("auto") == "o2" && zombie.Server == "o1" && !zombie.Closed,
 		"setup failed: sel=%s zombie=%s closed=%v", s.M.Selected("auto"), zombie.Server, zombie.Closed)
 	// Now o1's lingering connection stalls repeatedly while o2 works cleanly.
-	s.At(100*sec, S.ConnStalled{Server: "o1", Since: s.Time(95 * sec)})
 	s.At(110*sec, S.ConnStalled{Server: "o1", Since: s.Time(105 * sec)})
 	s.Run(111 * sec)
 	require(t, s, zombie.Closed, "zombie connection on non-selected stalling server was never closed")

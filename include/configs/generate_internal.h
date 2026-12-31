@@ -115,6 +115,8 @@ namespace Configs {
             };
             QList<AuxEndpointGroup> auxEndpointGroups;
             QList<QString> endpointRuleTags;
+            // AdBlock is on and the route section defines its rule-set, so DNS rules may name it too.
+            bool adblock = false;
         };
 
         struct BuildPrerequisites {
@@ -172,12 +174,11 @@ namespace Configs {
 
         // What a chain's hops ask of DNS and route; merge() keeps the order the hops wrote them in.
         struct HopNeeds {
-            // Names whose HTTPS record a hop's ECH needs to fetch; they must not resolve over the proxy they unlock.
-            QStringList echQueryNames;               // append-unique
-            QMap<QString, QString> echResolvers;     // first insert wins
+            // dns-ech server tag -> the resolver a hop's ECH fetches its config list through.
+            QMap<QString, QString> echResolvers;     // insert; a tag always names one resolver
             // DNS tunnel domains; a loopback stub resolver forwarding them back through the Tun must not reach dns-remote.
             QStringList dnsTunnelDomains;            // append-unique
-            // tag -> "openvpn" | "openconnect".
+            // tag -> "openvpn" | "openconnect" | "ikev2", which is also its DNS server type.
             QMap<QString, QString> vpnEndpointTags;  // insert, last wins
             // The main-profile tunnel set to Strict tunnel DNS; its resolvers take every remote query.
             QString vpnStrictTag;                    // last non-empty writer wins
@@ -313,10 +314,17 @@ namespace Configs {
         bool isIPv6Literal(const QString &text, bool allowZone);
         QJsonArray extraCoreProcessPaths(const QString &corePath);
         QJsonObject directDomainResolver();
+        // The user's DNS object stands in for the whole section, so none of the servers hops name exist (run builds only).
+        bool customDnsObject(const BuildContext &ctx);
+        QJsonObject echResolverServer(BuildContext &ctx, const QString &tag, const QString &resolver);
+        // For a DNS section written before the chains: adds the dns-ech servers it lacks.
+        void addEchResolverServers(BuildContext &ctx, const HopNeeds &needs);
         void buildDNSSection(BuildContext &ctx, const HopNeeds &needs, const QList<QString> &vpnAuxTags, bool useDnsObj = true);
 
         QString missingHopError(const BuildContext &ctx, int id);
         bool resolvesHostnamesViaDnsRules(const Profile &hop);
+        QString echResolverTag(const QString &resolver);
+        // Records the dns-ech server the hop's ECH resolver needs, if it has one.
         void collectEchQueryName(HopNeeds &needs, const Profile &hop);
         ChainOutput buildOutboundChain(const BuildContext &ctx, const ChainBuildRequest &req);
         // Never touches traffic or xrayFullConfig: each caller decides about those.
