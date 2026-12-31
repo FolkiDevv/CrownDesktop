@@ -132,16 +132,22 @@ type Sim struct {
 	Journal []Entry
 	Conns   []*Conn
 
-	start     time.Time
-	now       time.Duration
-	servers   map[string]Behavior
-	udp       map[string]Behavior
+	start   time.Time
+	now     time.Duration
+	servers map[string]Behavior
+	udp     map[string]Behavior
+	// downloads are the replies of SetDownload; froze are the servers whose TCP traffic was reported silent.
+	downloads map[string]Behavior
+	froze     map[string]bool
 	networkUp bool
 	queue     []pending
 	seq       int
 	probes    map[selector.ProbeID]bool // the checks whose result is still to come
 	states    map[string]selector.State
 }
+
+// FreezeFound is how long a download check takes to find that the data stopped.
+const FreezeFound = 4 * time.Second
 
 // Start is the wall time of the simulation's zero.
 var Start = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
@@ -158,6 +164,7 @@ func New(cfg selector.Config, servers map[string]Behavior) (*Sim, error) {
 	}
 	s := &Sim{
 		M: m, start: Start, servers: servers, udp: map[string]Behavior{}, networkUp: true,
+		downloads: map[string]Behavior{}, froze: map[string]bool{},
 		probes: map[selector.ProbeID]bool{}, states: map[string]selector.State{},
 	}
 	for _, p := range cfg.Policies {
@@ -189,6 +196,22 @@ func (s *Sim) SetBehavior(server string, b Behavior) { s.servers[server] = b }
 
 // SetUDP sets how the UDP of server answers the UDP checks from now on; without it the UDP answers in 50 ms.
 func (s *Sim) SetUDP(server string, b Behavior) { s.udp[server] = b }
+
+// SetDownload sets how a download through server goes from now on: Answers lets it through, Hangs freezes it, Refuses
+// gives no verdict. Without it a download comes through in 50 ms until the traffic of server is reported silent
+// (ConnStalled over TCP), and freezes from then on: the tests of a frozen server say no more than that.
+func (s *Sim) SetDownload(server string, b Behavior) { s.downloads[server] = b }
+
+// Downloads counts the download checks of server started in [from, to); "" counts every server.
+func (s *Sim) Downloads(server string, from, to time.Duration) int {
+	n := 0
+	for _, e := range s.Journal {
+		if a, ok := e.Action.(selector.CheckDownload); ok && (server == "" || a.Server == server) && e.At >= from && e.At < to {
+			n++
+		}
+	}
+	return n
+}
 
 // Blip: the physical network drops at from and comes back at to; the Crown core reports each lag later. While it is
 // down, every check and dial fails at once.
@@ -254,6 +277,9 @@ func (s *Sim) handle(ev selector.Event) {
 	if _, tick := ev.(selector.Tick); !tick {
 		s.Journal = append(s.Journal, Entry{At: s.now, Event: ev})
 	}
+	if e, ok := ev.(selector.ConnStalled); ok && !e.UDP {
+		s.froze[e.Server] = true
+	}
 	for _, a := range s.M.Handle(s.Time(s.now), ev) {
 		s.Journal = append(s.Journal, Entry{At: s.now, Action: a})
 		s.apply(a)
@@ -309,6 +335,22 @@ func (s *Sim) apply(a selector.Action) {
 			after, done.Works = a.Timeout, false
 		} else if !r.OK {
 			after = time.Millisecond
+		}
+		s.Do(s.now+after, func() { s.handle(done) })
+	case selector.CheckDownload:
+		done := selector.DownloadChecked{Server: a.Server, Started: s.Time(s.now)}
+		after := 50 * time.Millisecond
+		if b := s.downloads[a.Server]; !s.networkUp {
+			after = time.Millisecond
+		} else if b == nil {
+			done.Found = selector.DownloadCame
+			if s.froze[a.Server] {
+				done.Found = selector.DownloadFroze
+			}
+		} else if r := b(s.now); r.Hang {
+			done.Found, after = selector.DownloadFroze, FreezeFound
+		} else if r.OK {
+			done.Found, after = selector.DownloadCame, r.Latency
 		}
 		s.Do(s.now+after, func() { s.handle(done) })
 	}
