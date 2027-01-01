@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // The Go runtime's own function table (pclntab), which a binary linked with -s -w keeps: the traceback needs it. The
@@ -181,7 +182,7 @@ func (t *goTable) function(i int, files *fileTable) (Func, error) {
 	if !ok {
 		return Func{}, fmt.Errorf("no name")
 	}
-	f := Func{Start: t.text + entry - t.b.Base, End: t.text + end - t.b.Base, Name: cutName(name)}
+	f := Func{Start: t.text + entry - t.b.Base, End: t.text + end - t.b.Base, Name: cutName(printedName(name))}
 	if f.Name == "" {
 		f.Name = "?"
 	}
@@ -305,4 +306,15 @@ func text(table []byte, offset uint64) (string, bool) {
 		return "", false
 	}
 	return string(table[offset : offset+uint64(end)]), true
+}
+
+// printedName is a function's name as the traceback of a crash has it: the type arguments of a generic function, whole
+// struct types with their tags in the table, are "[...]" (funcNameForPrint of the Go runtime).
+func printedName(name string) string {
+	from := strings.IndexByte(name, '[')
+	to := strings.LastIndexByte(name, ']')
+	if from < 0 || to <= from {
+		return name
+	}
+	return name[:from] + "[...]" + name[to+1:]
 }

@@ -38,4 +38,14 @@ func report() {
 	}
 }
 
-func main() { outer(3) }
+// generic calls outer from a closure: the runtime prints it as main.generic[...].func1.
+//
+//go:noinline
+func generic[T any](depth int, _ T) {
+	func() {
+		defer fmt.Print()
+		outer(depth)
+	}()
+}
+
+func main() { generic(3, struct{ name string }{}) }

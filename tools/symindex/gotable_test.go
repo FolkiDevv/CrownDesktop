@@ -54,7 +54,7 @@ func TestTheIndexAgreesWithTheRuntime(t *testing.T) {
 	for _, f := range x.Funcs {
 		starts[f.Name] = f.Start
 	}
-	outers := 0
+	outers, generics := 0, 0
 	for line := range strings.Lines(string(out)) {
 		var entry, pc uint64
 		var function, place string
@@ -68,9 +68,15 @@ func TestTheIndexAgreesWithTheRuntime(t *testing.T) {
 		if function == "main.outer" {
 			outers++
 		}
+		if function == "main.generic[...].func1" {
+			generics++
+		}
 	}
 	if outers != 4 {
 		t.Fatalf("%d frames of main.outer, want 4:\n%s", outers, out)
+	}
+	if generics != 1 {
+		t.Fatalf("no frame of the generic function:\n%s", out)
 	}
 }
 
