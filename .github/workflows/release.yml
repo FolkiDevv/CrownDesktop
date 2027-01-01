@@ -11,6 +11,8 @@ name: Release
 # manual run on main publishes too; a manual run with dry-run, or on any other branch, builds and assembles the release
 # (the assets, SHA256SUMS, the version file, the notes) into the artifact release-<tag> and publishes nothing. The telemetry build values
 # come from the release environment, which admits main alone: a run on any other branch builds without telemetry.
+# After the release is out its crash symbols go to the telemetry backend; a failure there turns the run red and leaves
+# the release as it is.
 on:
   push:
     branches:
@@ -122,6 +124,15 @@ jobs:
       telemetry-domains: ${{ needs.telemetry.outputs.domains }}
       telemetry-keys: ${{ needs.telemetry.outputs.keys }}
 
+  # What the telemetry backend needs to read the crashes of this release. Nothing that publishes waits for it.
+  symbols:
+    name: Crash symbols
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/symbols.yml
+    with:
+      keep: true
+
   # The release as it will be published: the three assets, SHA256SUMS, the version file and the notes, in the artifact
   # release-<tag>.
   assemble:
@@ -202,3 +213,35 @@ jobs:
           CHANNEL: ${{ needs.plan.outputs.channel }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: bash script/release_publish.sh "$CHANNEL" "$TAG" release/dist release/notes.md
+
+  # Its own job on its own runner: the upload token (environment telemetry, which admits main alone) is never next to
+  # the build or its tools, this runner only reads finished files and calls curl. After the release, never before: a
+  # failure is a red run, an error in its summary and nothing else. "Re-run failed jobs" repeats it while the artifact
+  # symbols lives (1 day); later rerun the job "Crash symbols" first, it works from the app artifacts (7 days).
+  upload-symbols:
+    name: Upload crash symbols
+    needs: [plan, telemetry, publish, symbols]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: telemetry
+      deployment: false
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Without the artifact the script still runs and says what is missing.
+      - name: Downloading the symbol indexes
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: symbols
+          path: symbols
+      - name: Uploading the symbol indexes
+        env:
+          VERSION: ${{ needs.plan.outputs.app-version }}
+          CROWN_TELEMETRY_URL: ${{ needs.telemetry.outputs.url }}
+          TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
+        run: bash script/upload_symbols.sh symbols "$VERSION"

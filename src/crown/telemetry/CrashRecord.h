@@ -8,7 +8,9 @@
 // crash event of it). The format, shared with #99:
 //   {"v":1,"id":"<uuid>","t":<unix ms>,"uptime_s":N,"vn":"<version>",
 //    "win_exception":"0xC0000005" (Windows) | "signal":11 (POSIX), "abort":true (qFatal, std::terminate, abort),
-//    "frames":[{"module":"Crown.exe","rel_pc":"0x1a2b"}, ...]}   at most 30 frames, at most 64 KiB, no paths, no text.
+//    "frames":[{"module":"Crown.exe","rel_pc":"0x1a2b","build_id":"<hex>"}, ...]}   at most 30 frames, at most 64 KiB,
+//   no paths, no text.
+// build_id is BuildId(), on the frames of the client's own binary only: the backend finds the binary's symbols by it.
 //
 // Everything the handlers run is async-signal-safe in practice: no Qt, no allocation, static buffers, plain OS calls.
 // The record is written once per process: aside as <name>.tmp, then renamed, so a reader never sees half a record.
@@ -22,6 +24,8 @@ namespace Crown::CrashRecord {
     struct Frame {
         const char *module;
         std::uintptr_t relPc;
+        // Of the client's own binary: the record names its build-id.
+        bool own = false;
     };
 
     // What a crash says; an empty winException and a signal of 0 are left out of the record.
@@ -35,6 +39,8 @@ namespace Crown::CrashRecord {
         bool abort;
         const Frame *frames;
         int frameCount;
+        // BuildId(); empty or null leaves it out.
+        const char *buildId = nullptr;
     };
 
     // Renders the record into out (cap bytes). Returns its length, 0 when it does not fit. No allocation.
@@ -49,6 +55,11 @@ namespace Crown::CrashRecord {
 
     // The id Prepare was given, "" before.
     const char *Id();
+
+    // The identity of this very binary, lower-case hex, read from its headers in memory by Prepare; "" before or when it
+    // has none: on Windows the GUID and the age of its PDB (as Breakpad writes them), on Linux its GNU build-id, on macOS
+    // its LC_UUID. The symbols of a release are stored under it (tools/symindex, docs/agents/release.md).
+    const char *BuildId();
 
 #ifdef _WIN32
     // From the exception filter of src/sys/windows/MiniDump.cpp, after the dump: writes the record into dir (the crash

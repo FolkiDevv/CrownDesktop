@@ -70,6 +70,10 @@
     {"file": "http/upload.401.json", "schema": "Error", "operation": "putSymbols", "status": "401"},
     {"file": "http/upload.409.json", "schema": "Error", "operation": "putSymbols", "status": "409"},
     {"file": "http/upload.413.json", "schema": "Error", "operation": "putSymbols", "status": "413"},
-    {"file": "http/upload.422.json", "schema": "Error", "operation": "putSymbols", "status": "422"}
+    {"file": "http/upload.422.json", "schema": "Error", "operation": "putSymbols", "status": "422"},
+    {"file": "http/upload.401.json", "schema": "Error", "operation": "putDesktopSymbols", "status": "401"},
+    {"file": "http/upload.404.json", "schema": "Error", "operation": "putDesktopSymbols", "status": "404"},
+    {"file": "http/upload.413.json", "schema": "Error", "operation": "putDesktopSymbols", "status": "413"},
+    {"file": "http/upload.422.json", "schema": "Error", "operation": "putDesktopSymbols", "status": "422"}
   ]
 }

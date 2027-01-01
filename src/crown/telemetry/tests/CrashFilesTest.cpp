@@ -167,10 +167,10 @@ namespace {
     void theRecordFollowsTheFormat() {
         static char out[Crown::CrashRecord::kMaxRecordBytes];
         std::vector<Crown::CrashRecord::Frame> frames;
-        for (int i = 0; i < 40; ++i) frames.push_back({i == 0 ? "/usr/lib/x86_64-linux-gnu/libQt6Core.so.6" : "Crown", 0x400u + i});
+        for (int i = 0; i < 40; ++i) frames.push_back({i == 0 ? "/usr/lib/x86_64-linux-gnu/libQt6Core.so.6" : "Crown", 0x400u + i, i != 0});
         frames.push_back({"C:\\Program Files\\Crown\\Crown.exe", 0x10});
         const Crown::CrashRecord::Facts posix{"3f2504e0-4f89-11d3-9a0c-0305e82c3301", kNow, 12, "1.0.0-pre.7 \"q\"", nullptr,
-                                              6, true, frames.data(), static_cast<int>(frames.size())};
+                                              6, true, frames.data(), static_cast<int>(frames.size()), "ee1786682dfd"};
         const auto size = Crown::CrashRecord::Render(posix, out, sizeof(out));
         QJsonParseError error{};
         const auto object = QJsonDocument::fromJson(QByteArray(out, static_cast<qsizetype>(size)), &error).object();
@@ -186,6 +186,9 @@ namespace {
         check(list.first().toObject().value("module").toString() == "libQt6Core.so.6" &&
                   list.first().toObject().value("rel_pc").toString() == "0x400",
               "record: a module is its file name without the path, rel_pc in hex");
+        check(!list.first().toObject().contains("build_id") &&
+                  list.at(1).toObject().value("build_id").toString() == "ee1786682dfd",
+              "record: the build-id on the client's own frames only");
 
         const Crown::CrashRecord::Frame one[] = {{"C:\\Program Files\\Crown\\Crown.exe", 0xabc}};
         const Crown::CrashRecord::Facts windows{"id", kNow, 0, "v", "0xC0000005", 0, false, one, 1};
@@ -194,6 +197,7 @@ namespace {
         check(win.value("win_exception").toString() == "0xC0000005" && !win.contains("signal") && !win.contains("abort") &&
                   win.value("frames").toArray().first().toObject().value("module").toString() == "Crown.exe",
               "record: Windows has win_exception, no signal, no abort when it was none");
+        check(!win.value("frames").toArray().first().toObject().contains("build_id"), "record: no build-id, no field");
         check(Crown::CrashRecord::Render(windows, out, 32) == 0, "record: a record that does not fit is not written");
     }
 

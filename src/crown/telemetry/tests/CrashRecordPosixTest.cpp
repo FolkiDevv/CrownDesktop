@@ -86,6 +86,9 @@ namespace {
         const std::string module = std::string("{\"module\":\"") + (base != nullptr ? base + 1 : self) + "\"";
         check(record.find(module) != std::string::npos, mode + ": frames of the crashing binary, by file name");
         check(record.find("\"module\":\"/") == std::string::npos, mode + ": no paths");
+        check(std::string(Crown::CrashRecord::BuildId()).size() >= 32 &&
+                  record.find(std::string("\"build_id\":\"") + Crown::CrashRecord::BuildId() + "\"") != std::string::npos,
+              mode + ": the build-id of this binary on its frames");
         check(countFiles(dir) == 1, mode + ": no half-written file left");
     }
 } // namespace
@@ -94,6 +97,8 @@ int main(int, char **argv) {
     char templ[] = "/tmp/crown-crash-XXXXXX";
     const char *root = mkdtemp(templ);
     if (root == nullptr) return 2;
+    Crown::CrashRecord::Prepare("parent", "");
+    std::printf("      build-id %s\n", Crown::CrashRecord::BuildId());
     scenario(root, "segv", SIGSEGV, argv[0]);
     scenario(root, "abort", SIGABRT, argv[0]);
     scenario(root, "fpe", SIGFPE, argv[0]);

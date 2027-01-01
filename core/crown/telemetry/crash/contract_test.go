@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// The rules of CrashEvent and ExitCommon in crown-telemetry contract/openapi.yaml 1.3.0 for the fields this package
+// The rules of CrashEvent and ExitCommon in crown-telemetry contract/openapi.yaml 1.5.0 for the fields this package
 // writes.
 var (
 	contractProperties = map[string]bool{
@@ -67,7 +67,8 @@ func checkContract(t *testing.T, f Fields) {
 	}
 	for _, frame := range f.Frames {
 		if frame.Module == "" || utf8.RuneCountInString(frame.Module) > 200 || !contractRelPC.MatchString(frame.RelPC) ||
-			utf8.RuneCountInString(frame.Function) > 300 || (frame.Function != "") != (frame.Offset != nil) {
+			utf8.RuneCountInString(frame.Function) > 300 || (frame.BuildID != "" && !frameBuildIDRe.MatchString(frame.BuildID)) ||
+			(frame.Function != "") != (frame.Offset != nil) {
 			bad("frames")
 		}
 	}

@@ -19,3 +19,11 @@ jobs:
     uses: ./.github/workflows/crown-build.yml
     with:
       macos-only: true
+
+  # The same check ci.yml makes for the other platforms.
+  symbols:
+    name: Crash symbols
+    needs: build
+    uses: ./.github/workflows/symbols.yml
+    with:
+      platforms: macos

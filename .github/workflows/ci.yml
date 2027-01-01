@@ -49,6 +49,16 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     uses: ./.github/workflows/crown-build.yml
 
+  # Every binary must give a full symbol index (script/make_symbols.sh), or the crashes of the next release cannot be
+  # read. Only the platforms the build job builds for this event (app-macos in crown-build.yml).
+  symbols:
+    name: Crash symbols
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/symbols.yml
+    with:
+      platforms: ${{ ((github.event_name == 'pull_request' && github.base_ref != 'main') || github.event_name == 'push') && 'windows linux' || 'windows linux macos' }}
+
   # What merging into main publishes (script/release_plan.sh) and the changelog entry of the pull request
   # (script/changelog_check.sh). Into main only dev and hotfix/* are merged, and the plan must be publishable; into dev
   # the plan only warns, and a change to the app needs an entry under "Unreleased" in CROWN_CHANGELOG.md.
