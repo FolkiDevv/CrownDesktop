@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crown telemetry ingest API
-  version: 1.4.0
+  version: 1.5.0
   description: |
     Контракт публичного API **Backend телеметрии** (поддомен приёма). Источник правды — этот файл в
     репозитории `crown-telemetry` вместе с эталонными JSON в `contract/fixtures/` (перечень и схема каждого —
@@ -31,7 +31,7 @@ tags:
   - name: client
     description: Запросы приложения Crown.
   - name: ci
-    description: Загрузки из `release.yml` по токену загрузки.
+    description: Загрузки из `release.yml` Crown и CrownDesktop по токену загрузки.
 paths:
   /v1/events:
     post:
@@ -381,6 +381,83 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/upload/desktop-symbols/{build_id}:
+    parameters:
+      - name: build_id
+        in: path
+        required: true
+        description: |
+          Идентификатор точного бинаря десктопа (с версии 1.5.0), hex: клиент на Windows — GUID и age его PDB в виде
+          Breakpad, на Linux — GNU build-id, на macOS — LC_UUID; ядро на всех трёх — SHA-256 строки его Go build ID.
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{32,64}$'
+    put:
+      tags: [ci]
+      operationId: putDesktopSymbols
+      summary: Индекс символов бинаря десктопа
+      description: |
+        Индекс клиента (`Crown`) или ядра (`ThroneCore`) одной платформы. Один бинарь может выйти в нескольких
+        выпусках (ядро без изменений), поэтому CI присылает индекс с каждым выпуском: повтор только добавляет
+        версию, сохранённый индекс не меняется. Падения, ждавшие этот индекс, группируются заново.
+      security:
+        - uploadToken: []
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
+        - name: Crown-Version-Code
+          in: header
+          required: true
+          description: versionCode выпуска с этим бинарём. Только для срока хранения; номера десктопа и Android совпадают.
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        description: |
+          Индекс `tools/symindex` CrownDesktop в gzip, до 16 МиБ (128 МиБ распакованного). Формат (`Index.Write` в
+          `tools/symindex/index.go`) — строки, каждая с `\n` на конце:
+          - `crownsym 1 build-id=<hex> os=<windows|linux|macos> arch=<amd64|arm64> module=<имя файла>`;
+          - `<start> <end> <функция>` — функции по возрастанию, без пересечений, `end` не входит; имя — остаток строки;
+          - `+<смещение> <строка> <номер файла>` — позиции функции сразу после неё: смещение от прошлой позиции, у первой —
+            от начала функции; позиция действует до следующей; строка `0` — неизвестна; для встроенного кода — место
+            вызова в самой функции;
+          - `@<путь>` — файлы с номера 0, после всех функций.
+          Адреса и смещения — hex в нижнем регистре без `0x`, от базы модуля (те же, что `rel_pc`); строка длиной до 4 КиБ.
+        content:
+          text/plain:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Индекс этого бинаря уже есть (каким бы ни было тело), версия добавлена.
+        '201':
+          description: Индекс сохранён.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Неверный вид `build_id`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Больше 16 МиБ или 128 МиБ распакованного.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Нет `Crown-Version-Code`, не разбирается gzip или формат, индекс другого `build_id`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     uploadToken:
@@ -693,6 +770,7 @@ components:
         build_id:
           type: string
           pattern: '^[0-9a-f]{16,64}$'
+          description: 'Build-id модуля. Десктоп (с версии 1.5.0): идентификатор клиента у кадров `Crown`, тот же, что в `/v1/upload/desktop-symbols/{build_id}`.'
         function:
           type: string
           maxLength: 300

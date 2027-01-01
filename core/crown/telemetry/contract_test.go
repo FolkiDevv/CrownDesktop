@@ -19,7 +19,7 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.4.0
+// The envelope and the header against the contract: testdata/contract is a copy of crown-telemetry's openapi.yaml 1.5.0
 // and fixtures (testdata/contract/README.md); testdata/batch.desktop.json is the batch this package builds.
 
 const contractDir = "testdata/contract"
@@ -45,7 +45,7 @@ func loadSchemas(t *testing.T) map[string]any {
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Info.Version != "1.4.0" {
+	if spec.Info.Version != "1.5.0" {
 		t.Fatalf("the copy is contract %s; check the tests below against the new copy", spec.Info.Version)
 	}
 	return spec.Components.Schemas

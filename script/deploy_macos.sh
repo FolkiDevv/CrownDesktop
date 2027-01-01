@@ -9,6 +9,10 @@ source "$(dirname "$0")/extract_core_artifact.sh"
 
 mv deployment/$DEST_SUFFIX/* $GITHUB_WORKSPACE/build/Crown.app/Contents/MacOS
 
+# Before macdeployqt: it strips the executable, and dsymutil needs the map of the object files the linker left there.
+# Outside the bundle: pack_release.sh leaves it out of the zip, which must not break the seal.
+dsymutil "$GITHUB_WORKSPACE/build/Crown.app/Contents/MacOS/Crown" -o "$DEST/Crown.dSYM"
+
 #### deploy qt & Dylib runtime => .app ####
 pushd $GITHUB_WORKSPACE/build
 macdeployqt Crown.app -verbose=3
@@ -26,8 +30,6 @@ find "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" -type f | while read -r 
     mv "$f.thin" "$f"
 done
 
-# Outside the bundle: pack_release.sh leaves it out of the zip, which must not break the seal.
-dsymutil "$APP/Contents/MacOS/Crown" -o "$DEST/Crown.dSYM"
 strip -S "$APP/Contents/MacOS/Crown"
 
 # Last: rewriting any binary after this invalidates its signature.

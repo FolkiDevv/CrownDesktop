@@ -1,0 +1,52 @@
+name: Crash symbols
+# The symbol indexes of the apps crown-build.yml built in the same run (script/make_symbols.sh): the telemetry backend
+# names the addresses of crashes by them (docs/agents/release.md, «Символы падений»). ci.yml and macos.yml only check
+# that every binary gives a full one; release.yml also keeps them as the artifact symbols and uploads them after the
+# release is out. A job of its own: it fails without stopping a release.
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: "The platforms the run built: windows, linux, macos, with spaces between"
+        type: string
+        default: windows linux macos
+      keep:
+        description: Upload the indexes as the artifact symbols
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  symbols:
+    name: Symbol indexes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      - name: Installing Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: tools/symindex/go.mod
+          cache: false
+      - name: Downloading the apps
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: app-*
+          path: apps
+      - name: Making the symbol indexes
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          read -ra platforms <<< "$PLATFORMS"
+          bash script/make_symbols.sh apps symbols "${platforms[@]}"
+      # After a failure too: one broken platform does not take the symbols of the others with it.
+      - name: Uploading the symbol indexes
+        if: ${{ !cancelled() && inputs.keep }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: symbols
+          path: symbols/*.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

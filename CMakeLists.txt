@@ -26,6 +26,8 @@ else ()
         add_link_options(-Wl,-dead_strip)
     else ()
         add_link_options(-Wl,--gc-sections)
+        # Not every toolchain adds it by default; the symbols of a release are found by it (docs/agents/release.md).
+        add_link_options(-Wl,--build-id=sha1)
     endif ()
 endif ()
 

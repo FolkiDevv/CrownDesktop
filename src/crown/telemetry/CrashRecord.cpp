@@ -14,12 +14,18 @@
 #include <cstdio>
 #include <ctime>
 #include <dlfcn.h>
+#ifdef __linux__
+#include <elf.h>
+#include <link.h>
+#endif
 #include <execinfo.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <pthread.h>
 // <ucontext.h> is the deprecated API there and wants _XOPEN_SOURCE; ucontext_t itself lives here.
 #include <sys/ucontext.h>
@@ -34,6 +40,8 @@ namespace Crown::CrashRecord {
     namespace {
         constexpr std::size_t kIdCap = 40;
         constexpr std::size_t kVersionCap = 64;
+        // 32 bytes in hex, the contract's longest build-id.
+        constexpr std::size_t kBuildIdCap = 65;
         // A module's file name, UTF-8; longer names are cut.
         constexpr std::size_t kModuleCap = 256;
         // Raw pcs walked before the record's frames are picked: a POSIX handler's own frames come first.
@@ -41,6 +49,9 @@ namespace Crown::CrashRecord {
 
         char g_id[kIdCap] = "";
         char g_version[kVersionCap] = "";
+        char g_buildId[kBuildIdCap] = "";
+        // The client's own binary: its frames carry g_buildId.
+        std::uintptr_t g_ownBase = 0;
         std::atomic<bool> g_prepared{false};
         std::atomic<bool> g_room{false};
         std::atomic<bool> g_written{false};
@@ -85,6 +96,10 @@ namespace Crown::CrashRecord {
                 }
             }
             void hex(std::uint64_t v) {
+                put("0x");
+                hexDigits(v);
+            }
+            void hexDigits(std::uint64_t v) {
                 static const char digits[] = "0123456789abcdef";
                 char buf[20];
                 int n = 0;
@@ -92,7 +107,6 @@ namespace Crown::CrashRecord {
                     buf[n++] = digits[v & 0xF];
                     v >>= 4;
                 } while (v != 0);
-                put("0x");
                 while (n > 0) put(buf[--n]);
             }
             // A JSON string: quotes, backslashes and control characters escaped; other bytes as they are (UTF-8).
@@ -122,6 +136,17 @@ namespace Crown::CrashRecord {
             dst[i] = '\0';
         }
 
+        // Appends bytes as lower-case hex to g_buildId, as far as it has room.
+        void addBuildId(const unsigned char *bytes, std::size_t count) {
+            static const char digits[] = "0123456789abcdef";
+            std::size_t n = std::strlen(g_buildId);
+            for (std::size_t i = 0; i < count && n + 2 < kBuildIdCap; ++i) {
+                g_buildId[n++] = digits[bytes[i] >> 4];
+                g_buildId[n++] = digits[bytes[i] & 0xF];
+            }
+            g_buildId[n] = '\0';
+        }
+
         // The file name after the last separator: a record carries no paths.
         const char *baseName(const char *path) {
             const char *base = path;
@@ -149,6 +174,44 @@ namespace Crown::CrashRecord {
             const ULONGLONG ticks = (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
             // 100 ns ticks since 1601-01-01.
             return static_cast<std::int64_t>((ticks - 116444736000000000ULL) / 10000ULL);
+        }
+
+        // The PDB 7.0 record of the binary's debug directory: GUID and age, in the form Breakpad names symbols by.
+        void readBuildId() {
+            const auto *base = reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+            g_ownBase = reinterpret_cast<std::uintptr_t>(base);
+            const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+            if (base == nullptr || dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+            const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+            if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+            const auto &debug = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+            const auto *entries = reinterpret_cast<const IMAGE_DEBUG_DIRECTORY *>(base + debug.VirtualAddress);
+            const std::size_t count = debug.VirtualAddress == 0 ? 0 : debug.Size / sizeof(IMAGE_DEBUG_DIRECTORY);
+            for (std::size_t i = 0; i < count; ++i) {
+                struct {
+                    char magic[4];
+                    GUID guid;
+                    DWORD age;
+                } pdb;
+                if (entries[i].Type != IMAGE_DEBUG_TYPE_CODEVIEW || entries[i].SizeOfData < sizeof(pdb) ||
+                    entries[i].AddressOfRawData == 0) {
+                    continue;
+                }
+                std::memcpy(&pdb, base + entries[i].AddressOfRawData, sizeof(pdb));
+                if (std::memcmp(pdb.magic, "RSDS", sizeof(pdb.magic)) != 0) continue;
+                // The GUID's numbers read as numbers, its last eight bytes as they are, the age without leading zeros.
+                const unsigned char numbers[] = {
+                    static_cast<unsigned char>(pdb.guid.Data1 >> 24), static_cast<unsigned char>(pdb.guid.Data1 >> 16),
+                    static_cast<unsigned char>(pdb.guid.Data1 >> 8),  static_cast<unsigned char>(pdb.guid.Data1),
+                    static_cast<unsigned char>(pdb.guid.Data2 >> 8),  static_cast<unsigned char>(pdb.guid.Data2),
+                    static_cast<unsigned char>(pdb.guid.Data3 >> 8),  static_cast<unsigned char>(pdb.guid.Data3)};
+                addBuildId(numbers, sizeof(numbers));
+                addBuildId(pdb.guid.Data4, sizeof(pdb.guid.Data4));
+                Out out{g_buildId, sizeof(g_buildId), std::strlen(g_buildId)};
+                out.hexDigits(pdb.age);
+                g_buildId[out.len] = '\0';
+                return;
+            }
         }
 
         // The frames walk has stored so far: a fault inside the walk keeps them.
@@ -254,7 +317,7 @@ namespace Crown::CrashRecord {
                 }
                 if (g_modules[n][0] == '\0') copyCut(g_modules[n], kModuleCap, "?");
                 // A pc in no module carries no offset: its raw value could be stack data of a corrupt walk.
-                g_frames[n] = Frame{g_modules[n], base != 0 ? pc - base : 0};
+                g_frames[n] = Frame{g_modules[n], base != 0 ? pc - base : 0, base != 0 && base == g_ownBase};
                 ++n;
             }
             return n;
@@ -309,7 +372,7 @@ namespace Crown::CrashRecord {
             hex8(exception, code);
             const Facts facts{g_id,     unixMsNow(), static_cast<std::int64_t>((GetTickCount64() - g_startTick) / 1000),
                               g_version, exception,  0,
-                              abort,    g_frames,    frames};
+                              abort,    g_frames,    frames, g_buildId};
             const std::size_t size = Render(facts, g_record, sizeof(g_record));
             if (size > 0) writeFile(dir, g_record, size);
         }
@@ -319,6 +382,57 @@ namespace Crown::CrashRecord {
         constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
         // The alternate stack: a stack overflow leaves nothing of the thread's own.
         constexpr std::size_t kAltStackBytes = 128 * 1024;
+
+#ifdef __linux__
+        // The first object is the program itself. Its load address is the lowest page it maps, dladdr's dli_fbase.
+        int onObject(dl_phdr_info *info, std::size_t, void *) {
+            std::uintptr_t base = UINTPTR_MAX;
+            const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
+            for (int i = 0; i < info->dlpi_phnum; ++i) {
+                const auto &header = info->dlpi_phdr[i];
+                const std::uintptr_t start = info->dlpi_addr + header.p_vaddr;
+                if (header.p_type == PT_LOAD && (start & ~(page - 1)) < base) base = start & ~(page - 1);
+                if (header.p_type != PT_NOTE || g_buildId[0] != '\0') continue;
+                const auto *note = reinterpret_cast<const unsigned char *>(start);
+                const unsigned char *end = note + header.p_memsz;
+                while (static_cast<std::size_t>(end - note) >= sizeof(ElfW(Nhdr))) {
+                    ElfW(Nhdr) head;
+                    std::memcpy(&head, note, sizeof(head));
+                    const unsigned char *name = note + sizeof(head);
+                    const std::size_t nameSize = (static_cast<std::size_t>(head.n_namesz) + 3) & ~std::size_t{3};
+                    const std::size_t descSize = (static_cast<std::size_t>(head.n_descsz) + 3) & ~std::size_t{3};
+                    if (static_cast<std::size_t>(end - name) < nameSize + descSize) break;
+                    if (head.n_type == NT_GNU_BUILD_ID && head.n_namesz == 4 && std::memcmp(name, "GNU", 4) == 0) {
+                        addBuildId(name + nameSize, head.n_descsz);
+                        break;
+                    }
+                    note = name + nameSize + descSize;
+                }
+            }
+            g_ownBase = base;
+            return 1;
+        }
+
+        void readBuildId() { dl_iterate_phdr(onObject, nullptr); }
+#elif defined(__APPLE__)
+        // The first image is the program itself.
+        void readBuildId() {
+            const auto *header = reinterpret_cast<const mach_header_64 *>(_dyld_get_image_header(0));
+            g_ownBase = reinterpret_cast<std::uintptr_t>(header);
+            if (header == nullptr || header->magic != MH_MAGIC_64) return;
+            const auto *command = reinterpret_cast<const unsigned char *>(header + 1);
+            for (std::uint32_t i = 0; i < header->ncmds; ++i) {
+                const auto *load = reinterpret_cast<const load_command *>(command);
+                if (load->cmd == LC_UUID) {
+                    addBuildId(reinterpret_cast<const uuid_command *>(command)->uuid, 16);
+                    return;
+                }
+                command += load->cmdsize;
+            }
+        }
+#else
+        void readBuildId() {}
+#endif
 
         std::int64_t clockMs(clockid_t clock) {
             timespec ts{};
@@ -374,7 +488,7 @@ namespace Crown::CrashRecord {
                 }
                 if (g_modules[n][0] == '\0') copyCut(g_modules[n], kModuleCap, "?");
                 const auto pc = reinterpret_cast<std::uintptr_t>(pcs[i]);
-                g_frames[n] = Frame{g_modules[n], base != 0 && pc >= base ? pc - base : 0};
+                g_frames[n] = Frame{g_modules[n], base != 0 && pc >= base ? pc - base : 0, base != 0 && base == g_ownBase};
                 ++n;
             }
             return n;
@@ -484,7 +598,7 @@ namespace Crown::CrashRecord {
                 const int frames = resolve(g_raw + from, raw - from);
                 const Facts facts{g_id,    clockMs(CLOCK_REALTIME), (clockMs(CLOCK_MONOTONIC) / 1000) - g_startMonoS,
                                   g_version, nullptr,               signal,
-                                  signal == SIGABRT, g_frames,      frames};
+                                  signal == SIGABRT, g_frames,      frames, g_buildId};
                 const std::size_t size = Render(facts, g_record, sizeof(g_record));
                 if (size > 0) writeFile(g_record, size);
             }
@@ -522,7 +636,12 @@ namespace Crown::CrashRecord {
             o.str(baseName(facts.frames[i].module));
             o.put(",\"rel_pc\":\"");
             o.hex(facts.frames[i].relPc);
-            o.put("\"}");
+            o.put('"');
+            if (facts.frames[i].own && facts.buildId != nullptr && *facts.buildId != '\0') {
+                o.put(",\"build_id\":");
+                o.str(facts.buildId);
+            }
+            o.put('}');
         }
         o.put("]}");
         if (o.overflow) return 0;
@@ -533,6 +652,8 @@ namespace Crown::CrashRecord {
     void Prepare(const char *id, const char *version) {
         copyCut(g_id, kIdCap, id);
         copyCut(g_version, kVersionCap, version);
+        g_buildId[0] = '\0';
+        readBuildId();
 #ifdef _WIN32
         g_startTick = GetTickCount64();
 #else
@@ -544,6 +665,8 @@ namespace Crown::CrashRecord {
     void SetRoom(bool room) { g_room.store(room); }
 
     const char *Id() { return g_id; }
+
+    const char *BuildId() { return g_buildId; }
 
 #ifdef _WIN32
     void WriteWindows(const wchar_t *dir, _EXCEPTION_POINTERS *exception, bool abort) {

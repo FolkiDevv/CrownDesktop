@@ -92,6 +92,14 @@ jobs:
         run: |
           unformatted=$(gofmt -l core/crown)
           [ -z "$unformatted" ] || { echo "::error::gofmt -l core/crown: $unformatted"; exit 1; }
+      # The tool that makes the symbol indexes of crashes (script/make_symbols.sh), a module of its own.
+      - name: gofmt, go vet, go test tools/symindex
+        working-directory: tools/symindex
+        run: |
+          unformatted=$(gofmt -l .)
+          [ -z "$unformatted" ] || { echo "::error::gofmt -l tools/symindex: $unformatted"; exit 1; }
+          go vet .
+          go test .
       # ./... is the ThroneCore module only: Go skips core/.sing-box, the patched sing-box, as a dot directory.
       - name: go vet
         working-directory: core

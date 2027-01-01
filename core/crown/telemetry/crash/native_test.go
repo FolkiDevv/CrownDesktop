@@ -48,7 +48,7 @@ func TestANativeRecordIsANativeCrashOfTheContract(t *testing.T) {
 	  "frames": [
 	    {"module": "ntdll.dll", "rel_pc": "0x9f2a4"},
 	    {"module": "Qt6Core.dll", "rel_pc": "0x1a2b3c"},
-	    {"module": "Crown.exe", "rel_pc": "0x4d5e6f"}
+	    {"module": "Crown.exe", "rel_pc": "0x4d5e6f", "build_id": "0c0871ff8f8d4745be11eb19fd931f421"}
 	  ]
 	}`), &want); err != nil {
 		t.Fatal(err)
@@ -110,6 +110,7 @@ func TestABrokenOrTooBigRecordIsRejected(t *testing.T) {
 		frames(1, `{"module":"Crown.exe","rel_pc":"4d5e6f"}`),
 		frames(1, `{"module":"Crown.exe","rel_pc":"0x"}`),
 		frames(1, `{"module":"Crown.exe"}`),
+		frames(1, `{"module":"Crown.exe","rel_pc":"0x1","build_id":"alice"}`),
 		frames(1, `"Crown.exe+0x1"`),
 	} {
 		if c, err := FromNativeRecord([]byte(record)); !errors.Is(err, ErrBadRecord) {

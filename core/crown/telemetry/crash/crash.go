@@ -35,11 +35,13 @@ const (
 	maxModule     = 200
 )
 
-// Frame is a NativeFrame of the contract: the module's file name, the pc relative to the module's base and, for a Go
-// frame, the function and the offset in it.
+// Frame is a NativeFrame of the contract: the module's file name, the pc relative to the module's base, for a frame of
+// the client its binary's identity and, for a Go frame, the function and the offset in it (the core's build ID is the
+// event's).
 type Frame struct {
 	Module   string `json:"module"`
 	RelPC    string `json:"rel_pc"`
+	BuildID  string `json:"build_id,omitempty"`
 	Function string `json:"function,omitempty"`
 	Offset   *int64 `json:"offset,omitempty"`
 }
