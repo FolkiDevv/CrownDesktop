@@ -6,13 +6,62 @@
   "x-crown": {
     "version": 2,
     "compatible": [1],
-    "maxLineBytes": 16384
+    "maxLineBytes": 16384,
+    "catalogImportPages": {
+      "description": "Однократный результат в последнем пакете потока 4 без ошибки состояния. Успех при ready. При неудачной первой загрузке новой подписки сохраняются empty или ready и прежняя ревизия. generation совпадает с pages.experience.revision и не даёт прав на команды. При повторной отрисовке, устаревании, отмене, обновлении или нехватке места результат отсутствует. Отсутствие результата не означает успех.",
+      "type": "object",
+      "not": {
+        "anyOf": [
+          { "required": ["subscription_added", "personal_added"] },
+          { "required": ["subscription_add_failed", "personal_added"] },
+          { "required": ["subscription_add_failed", "subscription_added"] }
+        ]
+      },
+      "properties": {
+        "subscription_add_failed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["generation", "attempt"],
+          "properties": {
+            "generation": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Неизменённая ревизия от 1 до 9223372036854775807." },
+            "attempt": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Номер от 1 до 9223372036854775807 строго возрастает в рамках соединения, даже при повторе ссылки. Новая попытка требует нового подтверждения." }
+          }
+        },
+        "personal_added": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["generation", "servers"],
+          "properties": {
+            "generation": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Положительное число до 9223372036854775807." },
+            "servers": { "type": "integer", "minimum": 1, "maximum": 32768, "description": "Новые записи без повторов." }
+          }
+        },
+        "subscription_added": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["generation", "sole", "servers"],
+          "dependentRequired": { "used": ["total"], "total": ["used"] },
+          "properties": {
+            "generation": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Положительное число до 9223372036854775807." },
+            "sole": { "type": "boolean", "description": "Единственная активная подписка. Личные серверы и служебная группа не учитываются." },
+            "servers": { "type": "integer", "minimum": 1, "maximum": 32768, "description": "Серверы этой подписки, включая серверы белых списков." },
+            "countries": { "type": "integer", "minimum": 1, "maximum": 676, "description": "Известные страны без белых списков, не больше servers." },
+            "host": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[!-~]+$", "not": { "pattern": "[/?#@]" }, "description": "Проверенное имя хоста из подтверждения." },
+            "used": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "description": "Использовано байт." },
+            "total": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "description": "Лимит байт, ноль означает отсутствие указанного лимита." },
+            "expires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$", "description": "Дата и время в UTC." },
+            "auto": { "const": true },
+            "refresh_hours": { "type": "integer", "minimum": 1, "maximum": 8784 }
+          }
+        }
+      }
+    }
   },
   "$defs": {
     "Action": {
-      "description": "Команда CrownUI. hello только первой строкой. import требует url, select требует server. Остальные без полей. select появилась в версии 2.",
+      "description": "Команда CrownUI. hello только первой строкой. import требует url, select требует server. select появилась в версии 2. Только поток 4 отдельной библиотеки принимает manual, system, diagnose и sources. Для fixport, stoprepair и report обязателен номер проверки в question. Для closesources, prevsource, nextsource, refreshsource и cancelrefresh нужен номер показанной страницы подписки в question.",
       "type": "string",
-      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select"]
+      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select", "manual", "system", "diagnose", "fixport", "stoprepair", "report", "sources", "closesources", "prevsource", "nextsource", "refreshsource", "cancelrefresh", "language", "theme", "onboarded", "game", "pages", "routing", "protection", "startup", "telemetryrefresh", "telemetrysend", "telemetryhistory", "telemetrynext", "telemetryprev", "leaderboard", "gamename"]
     },
     "Phase": {
       "description": "Фаза, которую определяет Go. CrownUI не угадывает её по нажатию.",
@@ -20,14 +69,14 @@
       "enum": ["empty", "ready", "importing", "connecting", "connected", "stopping", "failed"]
     },
     "Availability": {
-      "description": "Можно ли подключиться через сервер. available: да. unsupported: протокол, шифр или формат Crown не поддерживает. unreachable: адрес никуда не ведёт (заглушка панели, сеть документации). restricted: сервер не из локального тестового стенда, а в этой сборке разрешён только он. invalid: строка подписки не разобрана.",
+      "description": "Можно ли подключиться через сервер. available: да. auto и country: управляемые варианты выбора в частной библиотеке. unsupported: протокол, шифр или формат Crown не поддерживает. unreachable: адрес никуда не ведёт (заглушка панели, сеть документации). restricted: сервер не из локального тестового стенда, а в этой сборке разрешён только он. invalid: строка подписки не разобрана.",
       "type": "string",
-      "enum": ["available", "unsupported", "unreachable", "restricted", "invalid"]
+      "enum": ["auto", "country", "available", "unsupported", "unreachable", "restricted", "invalid"]
     },
     "Scope": {
-      "description": "Что идёт через Crown. proxy: только приложения, настроенные на локальный прокси listen:port. Системный прокси и TUN не меняются, прямого выхода в обход сервера нет.",
+      "description": "В отдельной библиотеке manual означает настройку программ вручную, system меняет системный прокси до отключения, tun использует виртуальный адаптер. proxy: только приложения, настроенные на локальный прокси listen:port. Системный прокси и TUN не меняются, прямого выхода в обход сервера нет.",
       "type": "string",
-      "enum": ["proxy"]
+      "enum": ["proxy", "manual", "system", "tun"]
     },
     "Server": {
       "description": "Строка списка серверов. Адрес, порт, шифр и пароль в UI не передаются.",
@@ -50,10 +99,76 @@
         "id": { "type": "integer", "minimum": 1, "description": "Возрастает с каждой строкой, hello имеет id 1." },
         "action": { "$ref": "#/$defs/Action" },
         "url": { "type": "string", "description": "Только для import: ссылка в том виде, как её ввёл пользователь." },
+        "question": { "type": "integer", "minimum": 1, "description": "Номер видимого вопроса для confirm и cancel или номер проверки для fixport, stoprepair и report, либо номер страницы подписки." },
         "server": { "type": "string", "description": "Только для select: id строки из State.servers." },
+        "value": { "type": ["object", "string"], "description": "Только поток 4. Для game, pages, routing, protection и startup объект, для language, theme и gamename строка." },
         "version": { "type": "integer", "minimum": 1, "description": "Только для hello: версия протокола." }
       },
       "allOf": [
+        {
+          "if": { "properties": { "action": { "enum": ["language", "theme", "gamename", "game", "pages", "routing", "protection", "startup"] } } },
+          "then": { "required": ["value"] },
+          "else": { "not": { "required": ["value"] } }
+        },
+        {
+          "if": { "properties": { "action": { "enum": ["game", "pages", "routing", "protection", "startup"] } } },
+          "then": { "properties": { "value": { "type": "object" } } },
+          "else": { "properties": { "value": { "type": "string" } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "pages" } } },
+          "then": { "properties": { "value": {
+            "description": "Поток 4. Только при pages.can_remove_source=true. Запрос содержит текущий pages.source_id. Подтверждение или отмена возвращает одноразовый pages.remove_source_token для той же подписки.",
+            "if": { "anyOf": [ { "required": ["request_remove_source"] }, { "required": ["confirm_remove_source"] }, { "required": ["cancel_remove_source"] } ] },
+            "then": {
+              "maxProperties": 1,
+              "properties": {
+                "request_remove_source": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+                "confirm_remove_source": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 },
+                "cancel_remove_source": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 }
+              }
+            }
+          } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "pages" }, "value": { "required": ["save_source_parameters"] } } },
+          "then": { "properties": { "value": {
+            "description": "Поток 4. Только явное сохранение для текущего предложения pages.source_parameters. Хранимый User-Agent не передаётся в окно. Ноль наследует интервал провайдера или общий интервал. Нулевой общий интервал отключает фоновое обновление.",
+            "maxProperties": 1,
+            "properties": {
+              "save_source_parameters": {
+                "type": "object", "additionalProperties": false,
+                "required": ["token", "agent_mode", "agent", "interval_hours"],
+                "properties": {
+                  "token": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 },
+                  "agent_mode": { "enum": ["keep", "inherit", "set"] },
+                  "agent": { "type": "string" },
+                  "interval_hours": { "type": "integer", "minimum": 0, "maximum": 8760 }
+                },
+                "if": { "properties": { "agent_mode": { "const": "set" } } },
+                "then": { "properties": { "agent": { "maxLength": 999, "pattern": "^[!-~]([ -~]*[!-~])?$", "not": { "pattern": "[^ -~]" } } } },
+                "else": { "properties": { "agent": { "const": "" } } }
+              }
+            }
+          } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "pages" }, "value": { "required": ["welcome"] } } },
+          "then": { "properties": { "value": {
+            "description": "Поток 4. Одноразовое предложение на первом экране. Новый токен на каждом шаге. Подтверждение связано с номером вопроса.",
+            "maxProperties": 1,
+            "properties": { "welcome": {
+              "type": "object", "additionalProperties": false, "required": ["token"],
+              "minProperties": 2, "maxProperties": 2,
+              "properties": {
+                "token": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 },
+                "ready": { "const": true }, "dismiss": { "const": true },
+                "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                "confirm": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 }
+              }
+            } }
+          } } }
+        },
         {
           "if": { "properties": { "action": { "const": "import" } } },
           "then": { "required": ["url"] },

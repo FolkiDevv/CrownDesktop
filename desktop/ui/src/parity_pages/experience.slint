@@ -1,0 +1,77 @@
+import { Skin, Press, Strong, Sub, Box, Action, Glyph } from "controls.slint";
+import { PagesBridge } from "bridge.slint";
+
+export component ExperienceSettings inherits VerticalLayout {
+    private property <string> confirming;
+    private property <bool> confirm: root.confirming != "" && root.confirming == PagesBridge.experience-revision && PagesBridge.experience-editable;
+    spacing: 8px;
+    Strong { text: Skin.ru ? "Выбор сервера" : "Choosing a server"; }
+    Box {
+        VerticalLayout {
+            toggle := Press {
+                label: Skin.ru ? "«Авто» учится на опыте" : "«Auto» learns from experience";
+                accessible-role: checkbox;
+                accessible-description: detail.text;
+                choice: true;
+                checked: PagesBridge.experience-enabled;
+                enabled: PagesBridge.experience-editable && !root.confirm;
+                clicked => { PagesBridge.experience(self.checked ? "off" : "on", PagesBridge.experience-revision); }
+                HorizontalLayout {
+                    padding: 9px; padding-left: 16px; padding-right: 14px; spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 1px;
+                        Strong { text: toggle.label; accessible-role: none; }
+                        detail := Sub {
+                            accessible-role: none;
+                            text: !PagesBridge.experience-available ?
+                                (Skin.ru ? "В этой версии обучение недоступно." : "Learning is unavailable in this build.") :
+                                (Skin.ru ? "Помнит, какой сервер работал в каждой сети, а какие зависали. Всё, что он запомнил, остаётся на этом устройстве." :
+                                           "Remembers the server that worked in each network and the ones that froze. What it remembers stays on this device.");
+                        }
+                        if PagesBridge.experience-available && !PagesBridge.experience-editable: Sub {
+                            text: Skin.ru ? "Настройку можно изменить после отключения." : "You can change this setting while disconnected.";
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 20px; height: 20px; border-radius: 4px;
+                            background: toggle.checked ? Skin.primary : Skin.raised;
+                            border-color: toggle.checked ? Skin.primary : Skin.outline;
+                            border-width: 1px;
+                            opacity: toggle.enabled ? 1 : 0.55;
+                            if toggle.checked: Glyph {
+                                width: 18px; height: 18px;
+                                source: @image-url("../icons/check.svg");
+                                colorize: Skin.on-primary;
+                            }
+                        }
+                    }
+                }
+            }
+            if PagesBridge.experience-saved && PagesBridge.experience-editable: VerticalLayout {
+                Rectangle { height: 1px; background: Skin.line; }
+                if root.confirm: Sub {
+                    text: Skin.ru ? "Удалить опыт «Авто» для всех сетей на этом устройстве?" : "Forget what «Auto» learned on all networks on this device?";
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    if root.confirm: Action {
+                        text: Skin.ru ? "Отмена" : "Cancel";
+                        clicked => { root.confirming = ""; }
+                    }
+                    Action {
+                        text: root.confirm ? (Skin.ru ? "Удалить" : "Forget") : (Skin.ru ? "Сбросить опыт" : "Reset experience");
+                        clicked => {
+                            if root.confirm {
+                                PagesBridge.experience("reset", root.confirming);
+                                root.confirming = "";
+                            } else { root.confirming = PagesBridge.experience-revision; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

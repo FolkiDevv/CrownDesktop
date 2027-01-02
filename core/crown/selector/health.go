@@ -112,6 +112,7 @@ type server struct {
 	silentSince time.Time
 	// A small check can keep succeeding while real requests repeatedly time out.
 	tcpStalls, udpStalls stallHistory
+	suspicion            suspicion
 	// The UDP check: udpCheck is when the one in flight started (zero for none), udpAt when the last one started,
 	// udpGood when the last one that found the UDP working started. udpWanted: a UDP flow went silent, so the UDP is to
 	// be checked now.

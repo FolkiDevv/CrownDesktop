@@ -1,0 +1,158 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { PagesBridge as Bridge } from "bridge.slint";
+import { Action, Body, Box, Choice, Skin, Strong, Sub, Title } from "controls.slint";
+
+struct EditorLayout { viewport: length, content: length, agent-end: length, agent: bool, valid: bool, cancel: bool, save: bool }
+
+// Only this mounted editor owns the draft. No stored header text crosses the bridge.
+export component Parameters inherits ScrollView {
+    content-width: self.visible-width;
+    private property <string> session;
+    private property <string> mode: "keep";
+    private property <string> agent;
+    private property <string> hours;
+    private property <int> interval: Bridge.parse-interval(root.hours);
+    private property <bool> valid-agent: root.mode != "set" || Bridge.valid-agent(root.agent);
+    private property <bool> current: root.session != "" && root.session == Bridge.parameter-session;
+    private property <bool> dirty: root.mode != "keep" || root.interval != Bridge.parameter-hours;
+    private property <string> interval-label: Skin.ru ? "Интервал обновления, ч" : "Refresh interval (hours)";
+    private property <string> agent-label: Skin.ru ? "Новый User-Agent" : "New User-Agent";
+    init => {
+        root.session = Bridge.parameter-session;
+        root.hours = "" + Bridge.parameter-hours;
+        interval-input.focus();
+        interval-input.select-all();
+    }
+    function clear-draft() {
+        root.agent = "";
+        root.hours = "";
+        root.mode = "keep";
+    }
+    changed current => { if !root.current { root.clear-draft(); } }
+    // The field and its optional warning end the User-Agent section.
+    // Recheck on focus and reflow, without tracking scroll position or each keystroke.
+    private property <bool> agent-focused;
+    private property <EditorLayout> editor-layout: {
+        viewport: root.visible-height, content: root.content-height,
+        agent-end: agent-section.y + agent-section.height,
+        agent: root.mode == "set" && root.agent-focused, valid: root.valid-agent,
+        cancel: cancel-button.action-focused, save: save-button.action-focused
+    };
+    changed editor-layout => {
+        if root.current {
+            let bottom = min(0px, root.visible-height - root.content-height);
+            if root.editor-layout.cancel || root.editor-layout.save {
+                root.content-y = bottom;
+            } else if root.editor-layout.agent {
+                let limit = root.visible-height - root.editor-layout.agent-end - 6px;
+                root.content-y = clamp(min(root.content-y, limit), bottom, 0px);
+            } else if root.content-y < bottom || root.content-y > 0px {
+                root.content-y = clamp(root.content-y, bottom, 0px);
+            }
+        }
+    }
+    function reveal(top: length, size: length) {
+        let offset = top - root.absolute-position.y;
+        let delta = min(0px, offset - 6px) + max(0px, offset + size + 6px - root.visible-height);
+        root.content-y = clamp(root.content-y - delta, min(0px, root.visible-height - root.content-height), 0px);
+    }
+    VerticalLayout {
+        width: root.visible-width; alignment: start; spacing: 12px; padding-right: 10px;
+        Title {
+            text: Skin.ru ? "Параметры подписки" : "Subscription parameters";
+            accessible-live-region: polite;
+        }
+        Box {
+            VerticalLayout {
+                padding: 14px; spacing: 8px;
+                Strong { text: root.interval-label; }
+                interval-input := LineEdit {
+                    min-width: 0px; min-height: 40px;
+                    accessible-label: root.interval-label;
+                    accessible-description: interval-help.text;
+                    text <=> root.hours;
+                    changed has-focus => {
+                        if self.has-focus { root.reveal(self.absolute-position.y, self.height); }
+                    }
+                }
+                interval-help := Sub {
+                    text: root.interval < 0 ?
+                        (Skin.ru ? "Введите целое число от 0 до 8760." : "Enter a whole number from 0 to 8760.") :
+                        Bridge.parameter-provider > 0 ?
+                        (Skin.ru ? "0 — интервал провайдера, " : "0 uses the provider interval of ") +
+                            Bridge.parameter-provider + (Skin.ru ? " ч." : " h.") :
+                        Bridge.parameter-inherited == 0 ? (Skin.ru ? "0 — как в общих настройках." : "0 uses the global setting.") :
+                        (Skin.ru ? "0 — общий интервал, " : "0 uses the global interval of ") +
+                            Bridge.parameter-inherited + (Skin.ru ? " ч." : " h.");
+                    color: root.interval < 0 ? Skin.warn : Skin.sub;
+                    accessible-live-region: polite;
+                }
+                if Bridge.parameter-inherited == 0: Body {
+                    text: Skin.ru ? "Фоновое обновление выключено в настройках. Интервал начнёт действовать после включения." :
+                        "Background refresh is off in Settings. This interval applies when you turn it on.";
+                    accessible-live-region: polite;
+                }
+            }
+        }
+        agent-section := VerticalLayout {
+            spacing: 6px;
+            Strong { text: "User-Agent"; }
+            VerticalLayout {
+                Choice {
+                    first: true; checked: root.mode == "keep";
+                    title: Skin.ru ? "Оставить как есть" : "Keep current";
+                    detail: Bridge.parameter-custom ?
+                        (Skin.ru ? "Для подписки задан свой User-Agent." : "This subscription has its own User-Agent.") :
+                        (Skin.ru ? "Используются общие настройки." : "Uses the global setting.");
+                    clicked => { root.agent = ""; root.mode = "keep"; }
+                    changed action-focused => { if self.action-focused { root.reveal(self.absolute-position.y, self.height); } }
+                }
+                if Bridge.parameter-custom: Choice {
+                    checked: root.mode == "inherit";
+                    title: Skin.ru ? "Использовать общие настройки" : "Use global setting";
+                    detail: Skin.ru ? "Сбросить User-Agent этой подписки." : "Clear this subscription’s User-Agent.";
+                    clicked => { root.agent = ""; root.mode = "inherit"; }
+                    changed action-focused => { if self.action-focused { root.reveal(self.absolute-position.y, self.height); } }
+                }
+                Choice {
+                    last: true; checked: root.mode == "set";
+                    title: Skin.ru ? "Задать свой User-Agent" : "Set a custom User-Agent";
+                    detail: Skin.ru ? "Только для этой подписки." : "Only for this subscription.";
+                    clicked => { root.mode = "set"; }
+                    changed action-focused => { if self.action-focused { root.reveal(self.absolute-position.y, self.height); } }
+                }
+            }
+            if root.mode == "set": Strong { text: root.agent-label; }
+            if root.mode == "set": LineEdit {
+                init => {
+                    self.focus();
+                    root.agent-focused = self.has-focus;
+                }
+                min-width: 0px; min-height: 40px;
+                accessible-label: root.agent-label;
+                text <=> root.agent;
+                changed has-focus => { root.agent-focused = self.has-focus; }
+            }
+            if !root.valid-agent: Sub {
+                color: Skin.warn; accessible-live-region: polite;
+                text: Skin.ru ? "Введите от 1 до 999 печатных символов ASCII без пробелов по краям." :
+                    "Enter 1–999 printable ASCII characters without leading or trailing spaces.";
+            }
+        }
+        FlexboxLayout {
+            spacing: 8px; alignment: end;
+            cancel-button := Action {
+                text: Skin.ru ? "Отмена" : "Cancel"; outlined: true;
+                clicked => { root.clear-draft(); Bridge.cancel-parameters(root.session); }
+            }
+            save-button := Action {
+                text: Skin.ru ? "Сохранить" : "Save"; filled: true;
+                enabled: root.current && root.valid-agent && root.interval >= 0 && root.dirty;
+                clicked => {
+                    Bridge.save-parameters(root.session, root.mode, root.agent, root.hours);
+                    root.clear-draft();
+                }
+            }
+        }
+    }
+}

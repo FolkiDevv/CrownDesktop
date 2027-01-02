@@ -1,0 +1,141 @@
+export struct PageRow {
+    kind: string, item: int, key: string, code: string, title: string, russian: string,
+    description: string, usage: string, notice: string, updated: string, updated-unix: string,
+    expires: string, remaining: float,
+    subscription-connect: bool,
+    personal: bool, failed-update: bool, expanded: bool, count: int, countries: int, whitelist: int,
+}
+
+export global PagesBridge {
+    in-out property <string> update-current;
+    in-out property <bool> update-preview-build;
+    in-out property <bool> update-supported;
+    in-out property <bool> update-automatic;
+    in-out property <bool> update-wifi;
+    in-out property <bool> update-preview;
+    in-out property <string> update-status;
+    in-out property <string> update-offer;
+    in-out property <string> check-request;
+    in-out property <string> automatic-request;
+    in-out property <string> wifi-request;
+    in-out property <string> preview-request;
+
+    in-out property <string> hotkey-revision;
+    in-out property <bool> hotkey-supported;
+    in-out property <bool> hotkey-saving;
+    in-out property <string> hotkey-error;
+    in-out property <bool> hotkey-show-disable-pending;
+    in-out property <bool> hotkey-toggle-disable-pending;
+    in-out property <string> hotkey-show;
+    in-out property <string> hotkey-toggle;
+    in-out property <bool> hotkey-show-active;
+    in-out property <bool> hotkey-toggle-active;
+    in-out property <bool> hotkey-mac;
+    pure callback hotkey-valid-text(string) -> bool;
+    callback hotkey(string, string, string);
+    in-out property <string> experience-revision;
+    in-out property <bool> experience-enabled;
+    in-out property <bool> experience-editable;
+    in-out property <bool> experience-available;
+    in-out property <bool> experience-saved;
+    callback experience(string, string);
+    in-out property <string> batch-status;
+    in-out property <string> batch-counts;
+    in-out property <string> batch-total;
+    in-out property <string> batch-skipped;
+    in-out property <string> batch-start;
+    in-out property <string> batch-cancel;
+    in-out property <bool> batch-running;
+    in-out property <bool> batch-missing;
+    in-out property <int> batch-epoch;
+    callback batch(string, string, string, string, int);
+    in-out property <string> card-revision;
+    in-out property <string> home-card;
+    in-out property <string> problem-card;
+    in-out property <string> problem-source;
+    in-out property <string> plan-source;
+    in-out property <bool> card-browse;
+    in-out property <bool> card-refresh;
+    in-out property <bool> card-edit;
+    in-out property <bool> card-prepare;
+    in-out property <bool> flat-connect;
+    in-out property <[string]> flat-personal;
+    in-out property <string> card-connect;
+    in-out property <string> card-method;
+    in-out property <bool> card-remove;
+    in-out property <bool> card-remove-selected;
+    in-out property <string> card-undo;
+    in-out property <bool> card-sources;
+    in-out property <string> card-source;
+    in-out property <string> card-label;
+    in-out property <bool> card-account;
+    in-out property <bool> card-support;
+    in-out property <bool> card-link-failed;
+    in-out property <string> ping-id;
+    in-out property <string> ping-state;
+    in-out property <string> ping-value;
+    pure callback valid-name(string) -> bool;
+    callback card(string, string, string, string);
+    in-out property <[string]> repair-lines;
+    in-out property <string> repair-summary;
+    in-out property <bool> repair-enabled;
+    in-out property <int> routing-tab;
+    in-out property <int> settings-tab;
+    in-out property <string> theme;
+    in-out property <string> language;
+    in-out property <string> auto-id;
+    in-out property <int> running-selector: -1;
+    in-out property <int> running-member: -1;
+    in-out property <bool> legacy-auto;
+    in-out property <bool> default-route;
+    in-out property <bool> editable;
+    in-out property <int> port;
+    in-out property <int> hours: -1;
+    in-out property <[PageRow]> rows;
+    // Decimal Unix seconds stay exact beyond 2038 and across the Slint boundary.
+    in-out property <string> update-clock;
+    in-out property <int> update-delay;
+    callback tick-updates();
+    pure callback updated-label(string, string, string, bool) -> string;
+    // String preserves all 63 nonce bits across the Slint boundary.
+    in-out property <string> source-id;
+    in-out property <bool> disabled;
+    in-out property <bool> can-toggle;
+    callback confirm-source(string, bool);
+    in-out property <bool> can-edit-parameters;
+    in-out property <bool> parameter-custom;
+    in-out property <int> parameter-hours;
+    in-out property <int> parameter-provider;
+    in-out property <int> parameter-inherited;
+    in-out property <string> parameter-session;
+    in-out property <string> parameter-status;
+    in-out property <bool> parameter-return;
+    pure callback parse-interval(string) -> int;
+    pure callback valid-agent(string) -> bool;
+    callback edit-parameters();
+    callback cancel-parameters(string);
+    callback dismiss-parameters();
+    callback save-parameters(string, string, string, string);
+    in-out property <bool> can-remove-source;
+    in-out property <bool> removal-waiting;
+    in-out property <bool> removal-armed;
+    in-out property <bool> removal-guard;
+    in-out property <string> removal-session;
+    callback request-removal();
+    callback prompt-mounted(string);
+    callback decide-removal(string, bool);
+    callback dismiss-removal();
+    in-out property <bool> saving;
+    in-out property <string> saved;
+    in-out property <string> stage;
+    in-out property <string> vpn;
+    in-out property <string> proxy;
+    in-out property <string> firewall;
+    in-out property <string> support-saved;
+    callback save-report();
+    callback save-log();
+    callback observe();
+    callback toggle(int);
+    callback server-target(int, int) -> int;
+    callback setting(string, int);
+}

@@ -67,3 +67,45 @@ func TestARecordedEventNeedsItsIDAndProcess(t *testing.T) {
 		t.Fatal(tm.Status())
 	}
 }
+
+// A lost acknowledgement can leave an earlier raw-form report in the
+// folder while its event is already durable in the core's saved queue.
+func TestRecordedCoreMigration(t *testing.T) {
+	raw := []byte("panic: original value")
+	old, ok := crash.FromCoreStderr(raw, 2, time.Minute)
+	next, valid := crash.FromCoreStderr(crash.SafeCoreTail(raw, 2, 60), 2, time.Minute)
+	if !ok || !valid || old.ID != next.Fields.LegacyID() || old.ID == next.ID {
+		t.Fatal("old and new identity")
+	}
+	tm, _ := testTelemetry(true)
+	reconcile(tm, own1)
+	if inserted, err := tm.EmitRecorded(old.ID, old.Process, "crash", old.Fields, time.Time{}); err != nil || !inserted {
+		t.Fatal("legacy insert")
+	}
+	_, blob, err := tm.ExportState(t.Context(), -1, 0)
+	if err != nil || len(blob) == 0 {
+		t.Fatal("legacy export")
+	}
+	fresh, _ := testTelemetry(true)
+	if fresh.RestoreState(blob) != nil {
+		t.Fatal("restore")
+	}
+	reconcile(fresh, own1)
+	if inserted, err := fresh.EmitRecorded(next.ID, next.Process, "crash", next.Fields, time.Time{}); err != nil || inserted {
+		t.Fatal("migration duplicated crash")
+	}
+	other, ok := crash.FromCoreStderr(crash.SafeCoreTail([]byte("panic: different value"), 2, 60), 2, time.Minute)
+	if !ok || other.ID == next.ID || other.Fields.Panic != next.Fields.Panic {
+		t.Fatal("projection collision")
+	}
+	if inserted, err := fresh.EmitRecorded(other.ID, other.Process, "crash", &other.Fields, time.Time{}); err != nil || !inserted {
+		t.Fatal("new crash suppressed")
+	}
+	if again, err := fresh.EmitRecorded(other.ID, other.Process, "crash", other.Fields, time.Time{}); err != nil || again {
+		t.Fatal("replayed projected crash")
+	}
+	queued := fresh.Pending(10, 1<<20)
+	if len(queued) != 2 || queued[0].ID != old.ID || queued[1].ID != other.ID {
+		t.Fatal("unexpected events")
+	}
+}

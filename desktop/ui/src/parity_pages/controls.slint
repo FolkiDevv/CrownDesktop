@@ -1,0 +1,220 @@
+// SimpleTheme.cpp colours. All dimensions below are logical pixels.
+import { Simple } from "../simple.slint";
+export global Skin {
+    in-out property <bool> dark;
+    in-out property <bool> ru;
+    out property <color> ink: Simple.ink;
+    out property <color> sub: Simple.muted;
+    out property <color> surface: Simple.surface;
+    out property <color> card: Simple.card;
+    out property <color> child: Simple.rail;
+    out property <color> line: Simple.line;
+    out property <color> outline: Simple.outline;
+    out property <color> raised: dark ? #261d20 : #f3f1f7;
+    out property <color> hover: Simple.hover;
+    out property <color> primary: Simple.primary;
+    out property <color> on-primary: Simple.on-primary;
+    out property <color> tonal: Simple.selected;
+    out property <color> on-tonal: Simple.on-selected;
+    out property <color> warn: Simple.warning;
+    out property <color> warning-bg: dark ? #4a3800 : #ffe6a6;
+    out property <color> warning-fg: dark ? #ffe08f : #3a2a00;
+}
+export component Body inherits Text {
+    font-size: 15px; color: Skin.ink; wrap: word-wrap; accessible-role: text;
+}
+export component Title inherits Body { font-size: 25px; font-weight: 600; }
+export component Strong inherits Body { font-weight: 600; }
+export component Sub inherits Body { font-size: 14px; color: Skin.sub; }
+export component Box inherits Rectangle {
+    background: Skin.card; border-width: 1px; border-color: Skin.line;
+    border-radius: 9px; vertical-stretch: 0;
+}
+export component Glyph inherits Image {
+    width: 22px; height: 22px; colorize: Skin.primary; accessible-role: none;
+}
+export component Radio inherits Rectangle {
+    in property <bool> checked;
+    width: 20px; height: 20px;
+    border-width: 2px; border-radius: 10px;
+    border-color: root.checked ? Skin.primary : Skin.outline;
+    if root.checked: Rectangle {
+        width: 10px; height: 10px; border-radius: 5px; background: Skin.primary;
+    }
+}
+
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    in property <bool> choice;
+    // A pointer selection can retain focus for arrow keys without drawing
+    // the keyboard ring over the active tab underline.
+    in property <bool> keyboard-ring-only;
+    private property <bool> pointer-focus;
+    out property <bool> action-focused: keys.has-focus;
+    out property <bool> ring: keys.has-focus && !root.pointer-focus;
+    in property <color> fill: transparent;
+    in property <color> edge: transparent;
+    out property <bool> hovered: pointer.has-hover && root.enabled;
+    callback clicked();
+    callback focus-entered(bool);
+    callback handle-key(KeyEvent) -> bool;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.choice;
+    accessible-checked: root.checked;
+    accessible-action-default => { if root.enabled {root.clicked();} }
+    vertical-stretch: 0;
+    border-radius: 9px;
+    background: root.hovered ? Skin.hover : root.fill;
+    border-width: root.ring ? 2px : 1px;
+    border-color: root.ring ? Skin.primary : root.edge;
+    @children
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.focus-entered(reason == FocusReason.tab-navigation); }
+        focus-lost => { root.pointer-focus = false; }
+        key-pressed(ev) => {
+            root.pointer-focus = false;
+            if root.handle-key(ev) {
+                return accept;
+            }
+            if !ev.modifiers.control && !ev.modifiers.alt && (ev.text == Key.Return || ev.text == Key.Space) {
+                if !ev.repeat { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // TouchArea gets the first press. A foreground FocusScope consumes it
+    // just to focus the control, requiring a second click to activate.
+    pointer := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            keys.focus();
+            root.pointer-focus = root.keyboard-ring-only;
+            root.clicked();
+        }
+    }
+}
+
+export component Action inherits Press {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> filled;
+    in property <bool> tonal;
+    in property <bool> tab;
+    in property <bool> outlined;
+    label: root.text;
+    min-height: 36px;
+    border-radius: root.tab ? 5px : 18px;
+    fill: root.filled ? Skin.primary : root.tonal ? Skin.tonal : transparent;
+    edge: root.outlined ? Skin.line : transparent;
+    opacity: root.enabled ? 1 : 0.6;
+    private property <color> foreground: root.hovered ? Skin.primary : root.filled ? Skin.on-primary :
+        root.tonal ? Skin.on-tonal : root.tab && !root.checked ? Skin.sub : Skin.primary;
+    HorizontalLayout {
+        padding-left: root.tab ? 12px : 11px; padding-right: self.padding-left;
+        padding-top: 6px; padding-bottom: 6px;
+        spacing: 6px; alignment: center;
+        if root.icon.width > 0: VerticalLayout { alignment: center; Glyph { source: root.icon; colorize: root.foreground; width: 19px; height: 19px; } }
+        if root.text != "": Strong {
+            text: root.text; color: root.foreground; font-size: root.tab ? 14px : 15px;
+            vertical-alignment: center; horizontal-alignment: center; accessible-role: none;
+        }
+    }
+    // The outer primary border already contrasts with hover, but not with a primary fill.
+    if root.filled && root.enabled && root.ring && !root.hovered: Rectangle {
+        x: 3px; y: 3px; width: root.width - 6px; height: root.height - 6px;
+        border-width: 2px; border-radius: root.border-radius - 3px; border-color: Skin.on-primary;
+    }
+    if root.tab && root.checked: Rectangle {
+        y: parent.height - 2px; height: 2px; background: Skin.primary;
+    }
+}
+
+export component Choice inherits Press {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> method;
+    in property <bool> first;
+    in property <bool> last;
+    accessible-role: radio-button;
+    label: root.title;
+    accessible-description: root.detail;
+    choice: true;
+    fill: root.checked && !root.method ? Skin.raised : Skin.card;
+    edge: Skin.line;
+    border-radius: 0px;
+    border-top-left-radius: root.first ? 9px : 0px;
+    border-top-right-radius: self.border-top-left-radius;
+    border-bottom-left-radius: root.last ? 9px : 0px;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    // Keep SettingsRow's 48px minimum without overriding height-for-width.
+    // The title and description may each wrap to multiple lines.
+    min-height: max(48px, body.preferred-height);
+    body := HorizontalLayout {
+        padding: 9px; padding-left: root.method ? 16px : 14px; padding-right: 14px; spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.method ? 30px : 20px; height: 20px;
+                Radio { checked: root.checked; opacity: root.enabled || root.checked ? 1 : 0.55; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 1px; alignment: center;
+            Strong { text: root.title; accessible-role: none; }
+            Sub { text: root.detail; accessible-role: none; }
+        }
+    }
+}
+
+export component Tile inherits Press {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> emphasis;
+    in property <bool> settings-row;
+    in property <bool> chevron: true;
+    label: root.title;
+    accessible-description: root.detail;
+    edge: Skin.line; fill: root.emphasis ? Skin.raised : Skin.card;
+    background: root.hovered && root.settings-row ? Skin.raised : root.hovered ? Skin.hover : root.fill;
+    HorizontalLayout {
+        spacing: 14px;
+        padding: root.settings-row ? 9px : root.emphasis ? 16px : 14px;
+        padding-left: root.settings-row || root.emphasis ? 16px : 14px; padding-right: 14px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Glyph { source: root.icon; colorize: root.enabled ? Skin.primary : Skin.outline; width: 24px; height: 24px; }
+        }
+        VerticalLayout {
+            spacing: 1px; horizontal-stretch: 1; alignment: center;
+            Strong { text: root.title; color: root.enabled ? Skin.ink : Skin.sub; accessible-role: none; }
+            if root.detail != "": Sub { text: root.detail; accessible-role: none; }
+        }
+        if root.chevron && root.enabled: VerticalLayout {
+            alignment: center;
+            Glyph {
+                source: @image-url("../icons/chevR.svg");
+                width: root.settings-row ? 20px : 22px; height: self.width;
+                colorize: root.settings-row ? Skin.ink : Skin.sub;
+            }
+        }
+    }
+}
+
+export component Pair inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 10px;
+    accessible-role: text;
+    accessible-label: root.label + ": " + root.value;
+    Sub { width: 39%; text: root.label; accessible-role: none; }
+    Body { horizontal-stretch: 1; text: root.value; accessible-role: none; }
+}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"time"
+
+	"ThroneCore/crown/telemetry/crash"
 )
 
 // recordedIDRe is the id of an event built from a record: 128 bits in 32 lowercase hex digits, as NewID.
@@ -24,7 +26,18 @@ func (t *Telemetry) EmitRecorded(id, process, eventType string, fields any, happ
 	if err != nil {
 		return false, err
 	}
-	return t.enqueue(id, eventType, raw, process, happened)
+	var previous string
+	if process == ProcessCore && eventType == "crash" {
+		switch f := fields.(type) {
+		case crash.Fields:
+			previous = f.LegacyID()
+		case *crash.Fields:
+			if f != nil {
+				previous = f.LegacyID()
+			}
+		}
+	}
+	return t.enqueueRecorded(id, eventType, raw, process, happened, false, previous)
 }
 
 // New is a process's telemetry with the given build values on the system clocks, for a test of another package; the

@@ -1,0 +1,22 @@
+export global ProtectionBridge {
+    in-out property <string> revision;
+    in-out property <bool> editable;
+    in-out property <bool> tun;
+    in-out property <bool> tun-available;
+    in-out property <bool> kill;
+    in-out property <bool> kill-available;
+    in-out property <string> grant;
+    in-out property <bool> can-request;
+    in-out property <int> mtu;
+    in-out property <bool> ipv6;
+    in-out property <bool> strict;
+    in-out property <bool> dns-available;
+    in-out property <string> dns-source;
+    in-out property <string> remote;
+    in-out property <string> direct;
+    in-out property <bool> cache;
+    in-out property <string> error;
+    in-out property <string> confirm;
+    callback change(string,string);
+    callback decide(bool);
+}

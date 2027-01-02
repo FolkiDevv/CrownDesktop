@@ -86,12 +86,19 @@ type proxySession struct {
 func (s *proxySession) Done() <-chan error { return s.done }
 
 func (s *proxySession) Stop(ctx context.Context) error {
+	if s.child != nil && s.child.child != nil {
+		s.child.watch.stop()
+	}
 	// A refused Stop still requires termination. Only report success
 	// after Wait confirms that our child can no longer own the port.
 	interrupt := context.AfterFunc(ctx, func() { _ = s.conn.Close() })
 	defer interrupt()
 	_ = s.request("Stop", &gen.EmptyReq{}, &gen.ErrorResp{})
-	s.child.close()
+	if s.child != nil && s.child.child != nil {
+		s.child.close()
+	} else {
+		_ = s.conn.Close()
+	}
 	return nil
 }
 

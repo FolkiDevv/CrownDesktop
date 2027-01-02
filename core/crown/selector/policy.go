@@ -72,6 +72,9 @@ type policy struct {
 	watchAt time.Time
 	// ep is the wave in progress: the checks of Checking, Searching, a Silent round, or a change of the preferred tier.
 	ep *episode
+	// held is the search for a server that lets a download through (episode.stalls) while the selected one is doubtful: the
+	// doubt has an episode of its own, and the search goes on after it with what it found.
+	held *episode
 	// silent: NoAnswer was sent and no server answered since. silentAt is the next round, silentPause the pause after it.
 	silent      bool
 	silentAt    time.Time
@@ -89,6 +92,13 @@ type policy struct {
 	named bool
 	picks []string
 	due   *server
+	// left is when the search began after which the selection last left a server because its traffic froze in this network,
+	// zero for never, and leftFor the host it froze for (episode.host). prove is the server that is to let a download
+	// through before the selection moves on to it (trustworthy).
+	left    time.Time
+	leftFor string
+	prove   *server
+	site    siteQuestion
 }
 
 // episode is one run of waves.
@@ -111,8 +121,12 @@ type episode struct {
 	failover bool
 	// cause is why it did: ReasonFailover or ReasonStalls.
 	cause Reason
-	// stalls: waves to find a fresh backup despite passing checks.
+	// stalls: waves to find a server that lets a download through instead of the selected one, which passes its checks and
+	// lets none (download.go). host is asked with each (CheckDownload.Host) when it is only that one that does not answer.
+	// again: a download through the selected server counts only when it started since (downloadChecked).
 	stalls bool
+	host   string
+	again  time.Time
 	// round: a round of Silent; its checks skip the pauses of the failed servers.
 	round bool
 	// extras are the servers unlike the failed ones checked for the next wave so far: a wave that waits for slots, or for
@@ -125,9 +139,10 @@ func newEpisode(at time.Time) *episode { return &episode{at: at, tried: map[*ser
 // start puts the policy in Start: the selection is checked again before it counts.
 func (p *policy) start() {
 	p.state = Start
-	p.ep = nil
+	p.ep, p.held = nil, nil
 	p.kick = true
 	p.watchAt = time.Time{}
+	p.left, p.leftFor, p.prove, p.site = time.Time{}, "", nil, siteQuestion{}
 }
 
 // changed tells the policy that the state of s changed.
@@ -155,6 +170,7 @@ func (p *policy) prefer(tier int) {
 		return
 	}
 	if p.state == Running || p.state == Start {
+		p.interrupted()
 		p.ep = newEpisode(p.m.now)
 		p.ep.upgrade = true
 	}
@@ -176,7 +192,9 @@ func (p *policy) evaluate() bool {
 	case Working, Recovering:
 		p.answers()
 		p.state = Running
-		if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
+		if p.held != nil {
+			p.ep, p.held = p.held, nil
+		} else if p.ep != nil && !p.ep.failover && !p.ep.upgrade && !p.ep.stalls {
 			p.ep = nil
 		}
 		if s, why := p.better(); s != nil {
@@ -184,10 +202,19 @@ func (p *policy) evaluate() bool {
 		}
 	case Doubtful:
 		p.state = Checking
+		if p.ep != nil && p.ep.stalls {
+			// Without an answer of another server the whole network may be away, which froze the downloads too.
+			if m.quickSince(sel, p.ep.at) {
+				p.held = p.ep
+			} else {
+				p.interrupted()
+			}
+		}
 		if p.ep == nil || p.ep.upgrade || p.ep.failover || p.ep.stalls || p.ep.round || p.ep.at.Before(sel.failedAt) {
 			p.ep = newEpisode(sel.failedAt)
 		}
 	case Down:
+		p.interrupted()
 		// Back from «Никто не отвечает»: the first answer of another server does not move the selection there and back.
 		// The selected server is checked again first (plan), and the selection moves only when that check fails too.
 		fresh := p.freshBackup()
@@ -232,7 +259,11 @@ func (p *policy) evaluate() bool {
 		}
 	}
 	// Done once its checks are in; in Start it waits for the selected server's first result.
-	if p.ep != nil && (p.ep.failover || p.ep.upgrade || (p.ep.stalls && len(p.wave(false)) == 0)) && p.ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
+	if ep := p.ep; ep != nil && ep.stalls {
+		if p.vain() {
+			p.giveUp()
+		}
+	} else if ep != nil && (ep.failover || ep.upgrade) && ep.waves > 0 && p.outstanding() == 0 && p.state != Start {
 		p.ep = nil
 	}
 	if p.state != Silent {
@@ -292,8 +323,19 @@ func (p *policy) choose(s *server, why Reason) {
 		p.failoverAt = from.failedAt
 	} else if why == ReasonStalls {
 		p.failoverAt = p.ep.at
-		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
+		p.left, p.leftFor, p.prove = p.ep.at, p.ep.host, nil
+		p.site.answered(p.ep.host)
 		p.m.evicted(p, from)
+		from.evict(p.m.now)
+		if !slices.ContainsFunc(p.m.policies, func(x *policy) bool { return x != p && x.selected == from }) {
+			from.suspicion.at = time.Time{} // asked while the search ran, which has the answer
+		}
+		for x := range p.ep.tried {
+			if found, ok := p.verdict(x); ok && found == DownloadFroze {
+				x.evict(p.m.now)
+			}
+		}
+		p.ep.stalls, p.ep.failover, p.ep.deep = false, true, false
 	}
 	var cause Reason
 	if ep := p.ep; ep != nil {
@@ -316,7 +358,7 @@ func (p *policy) choose(s *server, why Reason) {
 	} else if !returned {
 		p.formers = nil
 	}
-	p.selected = s
+	p.selected, p.site.host = s, ""
 	if p.m.experience != nil && s.state == Working { // it answered here, and not only the last time
 		p.m.experience.Picked(p.tag, s.tag, p.m.now)
 	}
@@ -455,12 +497,9 @@ func (p *policy) freshBackup() *server {
 
 // better is a server to move the selection to while the selected one works or recovers.
 func (p *policy) better() (*server, Reason) {
-	m, sel := p.m, p.selected
-	// Only switch on fresh evidence from a backup.
+	sel := p.selected
 	if ep := p.ep; ep != nil && ep.stalls {
-		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] != nil && !p.avoiding(s) && s.state == Working && s.lastGood.After(ep.at)
-		}, p.choiceOrder); s != nil {
+		if s := p.relief(); s != nil {
 			return s, ReasonStalls
 		}
 		return nil, ""
@@ -479,23 +518,29 @@ func (p *policy) better() (*server, Reason) {
 	if sel.state != Working {
 		return nil, ""
 	}
+	return p.trustworthy(p.wish)
+}
+
+// wish is a server to move the selection to from a selected one that works, of those that may take it.
+func (p *policy) wish(may func(*server) bool) (*server, Reason) {
+	m, sel := p.m, p.selected
 	rank := p.rank(sel)
 	if ep := p.ep; ep != nil && (ep.failover || ep.upgrade) {
 		if s := p.best(p.members, func(s *server) bool {
-			return ep.tried[s] != nil && s.state == Working && !p.avoiding(s) && p.rank(s) < rank &&
+			return may(s) && ep.tried[s] != nil && s.state == Working && !p.avoiding(s) && p.rank(s) < rank &&
 				s.lastGood.After(p.failoverAt) && !s.lastGood.Before(ep.at) && s.lastBad.Before(ep.at)
 		}, p.order); s != nil {
 			return s, ReasonUp
 		}
 	}
-	if s := p.best(p.members, func(s *server) bool { return p.rank(s) < rank && p.steady(s) }, p.order); s != nil {
+	if s := p.best(p.members, func(s *server) bool { return may(s) && p.rank(s) < rank && p.steady(s) }, p.order); s != nil {
 		return s, ReasonFailback
 	}
 	// Only latencies measured in this network count: the ones from before only order the servers.
 	// Never voluntarily switch for probe latency back onto a server that already stalled real traffic in this network.
 	if sel.measured {
 		if s := p.best(p.members, func(s *server) bool {
-			return s != sel && p.rank(s) == rank && p.steady(s) && s.measured &&
+			return may(s) && s != sel && p.rank(s) == rank && p.steady(s) && s.measured &&
 				s.tcpStalls.evictions == 0 && score(s)+m.p.Tolerance < score(sel) &&
 				(p.trusted(s) || s.latency+m.p.Tolerance < sel.latency)
 		}, p.order); s != nil {
@@ -505,7 +550,7 @@ func (p *policy) better() (*server, Reason) {
 			return s, ReasonSteadier
 		}
 		if s := p.best(p.rivals(), func(s *server) bool {
-			return p.trusted(s) && p.rank(s) <= rank && p.steady(s) && s.measured && s.tcpStalls.evictions == 0 &&
+			return may(s) && p.trusted(s) && p.rank(s) <= rank && p.steady(s) && s.measured && s.tcpStalls.evictions == 0 &&
 				s.latency+min(guessTolerance, m.p.Tolerance) <= sel.latency && score(s) < score(sel)
 		}, p.order); s != nil {
 			return s, ReasonFaster
@@ -576,6 +621,11 @@ func (p *policy) wave(anyPause bool) []*server {
 	for i, tier := range p.ordered() {
 		if ep != nil && ep.upgrade && i >= p.rank(sel) {
 			break
+		}
+		if ep != nil && ep.stalls {
+			// The ones whose last download did not come through go last, the longest ago first: a search has a few waves, and
+			// the next one is to get further down.
+			slices.SortStableFunc(tier, func(a, b *server) int { return a.suspicion.missed(ep.host).Compare(b.suspicion.missed(ep.host)) })
 		}
 		taken := 0
 		for _, s := range tier {
@@ -667,6 +717,9 @@ func (p *policy) plan(wants []want) []want {
 	}
 	if ep := p.ep; ep != nil && !ep.round {
 		due := ep.waves == 0 || (ep.deep && (p.waiting() == 0 || !now.Before(ep.waveAt.Add(m.p.WaveGap))))
+		if ep.stalls && ep.waves > 0 {
+			due = due && ep.waves < stallWaves && !p.comparing() && !p.relieved()
+		}
 		if due {
 			if wave := p.wave(false); len(wave) > 0 {
 				for _, s := range wave {
@@ -675,9 +728,8 @@ func (p *policy) plan(wants []want) []want {
 				for _, s := range p.unlike(wave) {
 					wants = append(wants, want{server: s, class: urgent, episode: ep, extra: true})
 				}
-			} else if (ep.upgrade || ep.stalls) && p.outstanding() == 0 {
-				// No eligible backup. Leave the working selection in place.
-				p.ep = nil
+			} else if ep.upgrade && p.outstanding() == 0 {
+				p.ep = nil // nothing to check
 			}
 		}
 	}

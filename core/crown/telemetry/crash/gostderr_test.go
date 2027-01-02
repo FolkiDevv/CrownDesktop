@@ -296,6 +296,11 @@ func TestPanicText(t *testing.T) {
 	for line, want := range map[string]string{
 		"panic: runtime error: index out of range [3] with length 2":                       "runtime error: index out of range [3] with length 2",
 		"panic: runtime error: slice bounds out of range [recovered]":                      "runtime error: slice bounds out of range",
+		"panic: runtime error: get https://sub.example.com/a?token=1 failed":               "runtime error: get <url> failed",
+		"panic: runtime error: password=hunter2 apiKey=abc":                                "runtime error: password <redacted> apiKey <redacted>",
+		"panic: runtime error: open /home/alice/.config/crown/x.json":                      "runtime error: open <path>",
+		`panic: runtime error: open C:\Users\alice\config.json`:                            "runtime error: open <path>",
+		"panic: runtime error: bad id a1b2c3d4e5f6g7h8i9":                                  "runtime error: bad id <token>",
 		"panic: boom [recovered, repanicked]":                                              "boom",
 		"panic: seq.Inc: unknown refnum: -2000000000":                                      "<host>: unknown refnum: -2000000000",
 		"panic: open /home/alice/.config/crown/x.json: denied":                             "open <path>: denied",
@@ -309,9 +314,30 @@ func TestPanicText(t *testing.T) {
 			t.Fatalf("%q: %q, want %q", line, got, want)
 		}
 	}
-	long := "panic: runtime error: " + strings.Repeat("y", 400)
+	long := "panic: runtime error: " + strings.Repeat("out of range ", 32)
 	if got := PanicText(long); utf8.RuneCountInString(got) != 300 {
 		t.Fatalf("a runtime error of %d characters", utf8.RuneCountInString(got))
+	}
+	// Cutting first would leave only nine characters of this token,
+	// too short for the redactor to recognize it.
+	prefix := "runtime error: " + strings.Repeat("ok ", 92)
+	if got := PanicText("panic: " + prefix + "a1b2c3d4e5f6g7h8i9"); got != prefix+"<token>" {
+		t.Fatal("runtime panic was cut before redaction")
+	}
+}
+
+func TestRuntimeErrorPanicRedactedInCoreTraceback(t *testing.T) {
+	useImage(t, generatorImage)
+	trace := readTestdata(t, "windows_nil.stderr")
+	end := bytes.IndexByte(trace, '\n')
+	if end < 0 {
+		t.Fatal("missing traceback")
+	}
+	line := "panic: runtime error: https://sub.example.com/a?token=1 password=hunter2 /home/alice/config.json a1b2c3d4e5f6g7h8i9 [recovered]\r"
+	c, ok := FromCoreStderr(append([]byte(line), trace[end:]...), 2, time.Second)
+	if !ok || c.Fields.Kind != KindGoPanic || len(c.Fields.Frames) == 0 ||
+		c.Fields.Panic != "runtime error: <url> password <redacted> <path> <token>" {
+		t.Fatal("runtime panic lost its traceback or retained private text")
 	}
 }
 

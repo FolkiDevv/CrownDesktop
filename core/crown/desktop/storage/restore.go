@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"ThroneCore/crown/launchplan"
 )
 
 // RestoreArchive applies parts of a THRN archive to crown.db as Database::restoreSelective does: the archive's
@@ -262,15 +264,20 @@ func restoreSelections(tx *sql.Tx, main *DBReport, profileStale, groupStale, rou
 // profile may adopt the other database's OTP entry. Refuse the whole change
 // instead of rewriting credentials or leaving a link for a future ID to fill.
 func checkPartialOTP(tx *sql.Tx) error {
-	rows, err := tx.Query(`SELECT outbound_json FROM main.profiles WHERE type IN ('openvpn','openvpn-client','openconnect')`)
+	// A SQLite text predicate would miss a Qt protocol stored as a BLOB.
+	rows, err := tx.Query(`SELECT type, outbound_json FROM main.profiles`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var typ sql.NullString
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&typ, &raw); err != nil {
 			return err
+		}
+		if id, _ := launchplan.Canonical(typ.String); id != "openvpn" && id != "openconnect" {
+			continue
 		}
 		var profile struct {
 			ID int32 `json:"otp_profile_id"`

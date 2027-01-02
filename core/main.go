@@ -88,9 +88,23 @@ func writeHeapProfile() (string, error) {
 	return f.Name(), f.Sync()
 }
 
+// The deadline includes a Start holding lifecycleMu, a stuck box close and even a blocked log write.
+func exitCore(reason ...any) {
+	if runtime.GOOS == "linux" {
+		time.AfterFunc(5*time.Second, func() { os.Exit(1) })
+		<-rpc.StopForExit()
+	} else {
+		sysdns.ReleaseForExit()
+	}
+	log.Fatalln(reason...)
+}
+
 func watchParent(pid int, name string) {
 	parent, err := os.FindProcess(pid)
 	if err != nil {
+		if runtime.GOOS == "linux" {
+			exitCore("find "+name+":", err)
+		}
 		log.Fatalln("find "+name+":", err)
 	}
 	if runtime.GOOS == "windows" {
@@ -101,8 +115,7 @@ func watchParent(pid int, name string) {
 			time.Sleep(time.Second * 10)
 			err = parent.Signal(syscall.Signal(0))
 			if err != nil {
-				sysdns.ReleaseForExit()
-				log.Fatalln(name+" exited:", err)
+				exitCore(name+" exited:", err)
 			}
 		}
 	}
@@ -136,6 +149,11 @@ func RunCore(attached *elevation.Attached) {
 	sysdns.RestoreStale()
 	if runtime.GOOS == "darwin" {
 		go releaseOnSignal()
+	} else if runtime.GOOS == "linux" {
+		// Register synchronously before Serve can accept a Start.
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, syscall.SIGTERM)
+		go func() { exitCore("received", <-signals) }()
 	}
 
 	go watchParent(parentcheck.ParentPID, "parent")
@@ -169,8 +187,7 @@ func RunCore(attached *elevation.Attached) {
 	// Crown: the telemetry build values; the state lives in the client (CrownTelemetryExportState).
 	telemetry.Setup()
 	rpc.Serve(conn, debug)
-	sysdns.ReleaseForExit()
-	log.Fatal("IPC connection dropped, exiting")
+	exitCore("IPC connection dropped, exiting")
 }
 
 func printVersions() {

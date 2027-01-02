@@ -67,12 +67,47 @@ done
 # The only folder it ever deletes is its own rollback copy in %TEMP%.
 deltree="$(grep -iE 'DelTree\(' <<< "$code" | grep -vE 'DelTree\(BackupDir, True, True, True\)' || true)"
 [ -z "$deltree" ] && ok || bad "DelTree of something other than the rollback copy: $deltree"
-# The coordinator's data folder is only read (its owner record), never written or removed.
-stand="$(grep -iE 'crown-simple-stand' <<< "$code" | grep -viE "LoadStringFromLockedFile\(ExpandConstant\('\{localappdata\}\\\\crown-simple-stand\\\\owner'\)|Leaf = 'crown-simple-stand'" || true)"
-[ -z "$stand" ] && ok || bad "crown-simple-stand used beyond reading its owner record: $stand"
-# "-quit" goes to whichever coordinator owns the stand: only after the owner check.
-grep -qE "if \(Owner <> 0\) and ListContains\(Coordinators, Owner\) then" <<< "$code" && ok || bad "-quit is not guarded by the owner check"
-[ "$(grep -c "'-quit'" <<< "$code")" = 1 ] && ok || bad "-quit must be sent from StopOurApp only"
+# Only the client reads the owner record. CheckTarget reserves the stand folder name.
+other="$(sed -E "s/Leaf = 'crown-simple-stand'//g; s/--quit-owner//g" <<< "$code")"
+if grep -qiE 'crown-simple-stand|owner|LoadStrings?FromLockedFile' <<< "$other"; then bad "installer accesses owner data"; else ok; fi
+if has '(^|[^-])--?quit([^[:alnum:]_-]|$)'; then bad "untargeted quit"; else ok; fi
+
+# Match facts in order within one routine, ignoring formatting and standalone log messages.
+routine() {
+    awk -v name="$1" '
+        $1 == "function" || $1 == "procedure" { active = ($2 ~ ("^" name "[(;:]")) }
+        active && NF && $1 !~ /^Log\(/ { $1 = $1; printf "%s ", $0 }
+    ' <<< "$code"
+}
+ordered() {
+    local body="$1" fact
+    shift
+    for fact in "$@"; do
+        [[ "$body" == *"$fact"* ]] || { bad "missing or out of order: $fact"; return; }
+        body=${body#*"$fact"}
+    done
+    ok
+}
+
+ordered "$(routine AppPrefix)" 'Result := Lowercase(AddBackslash(AppDir));'
+ordered "$(routine IsOurs)" 'Result := Lowercase(ExtractFilePath(ExePath)) = AppPrefix;'
+snapshot="$(routine FindOurProcesses)"
+[ "$(grep -oiE 'Result := True' <<< "$snapshot")" = 'Result := True' ] && ok || bad "ambiguous WMI success"
+ordered "$snapshot" 'Result := False;' 'ExecQuery(' 'ProcessId, Name, ExecutablePath FROM Win32_Process' \
+    'if VarIsNull(Process.ExecutablePath) then RaiseException(' 'ExePath := Process.ExecutablePath;' \
+    "if ExePath = '' then RaiseException(" 'if not IsOurs(ExePath) then Continue;' 'Name := Process.Name;' \
+    'if CompareText(ExePath, AddBackslash(AppDir) + Name) <> 0 then RaiseException(' \
+    'All[N] := Process.ProcessId;' 'if All[N] = 0 then RaiseException(' "if CompareText(Name, 'Crown.exe') = 0 then" \
+    'Coordinators[N] := All[GetArrayLength(All) - 1];' 'Result := True; except'
+
+stop="$(routine StopOurApp)"
+[ "$(grep -oiw 'Exec' <<< "$stop")" = Exec ] && ok || bad "expected one Exec in StopOurApp"
+[ "$(grep -oiE 'QuitSent[[:space:]]*:=' <<< "$code")" = 'QuitSent :=' ] && ok || bad "expected one QuitSent assignment"
+scan='if not FindOurProcesses(All, Coordinators, Names) then Exit;'
+ordered "$stop" 'Result := False;' "$scan" 'if GetArrayLength(Coordinators) <> 1 then begin Exit; end;' \
+    "if not Exec(AddBackslash(AppDir) + 'Crown.exe', '--quit-owner ' + IntToStr(Coordinators[0])," \
+    'AppDir, SW_HIDE, ewWaitUntilTerminated, Code) then begin Exit; end;' \
+    'if Code <> 0 then begin Exit; end;' 'QuitSent := True;' 'WaitForExit(All, QuitWaitMs);' "$scan" 'Result := GetArrayLength(All) = 0;'
 
 # Nothing outside the new files changes: Qt's installer and the workflows stay as they are.
 for keep in script/windows_installer.iss script/build_windows_installer.sh; do

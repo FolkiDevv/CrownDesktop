@@ -1,0 +1,117 @@
+import { Simple, Pressable } from "../simple.slint";
+import { Skin, Strong, Body, Sub } from "../parity_pages/controls.slint";
+
+export global StartupBridge {
+    in-out property <bool> login;
+    in-out property <bool> connect;
+    in-out property <string> login-request;
+    in-out property <string> connect-request;
+    in-out property <string> login-note;
+    in-out property <string> connect-note;
+    in-out property <string> error;
+    in-out property <bool> saving;
+}
+
+// SettingsRow owns the hit target and keyboard focus. The switch reflects
+// committed startup state and never toggles independently of the bridge.
+export component SettingsSwitch inherits Pressable {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> checked;
+    in property <bool> first;
+    in property <bool> last: !root.first;
+    label: root.title;
+    accessible-description: root.detail;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    background: root.hovered || root.pressed ? Skin.raised : Skin.card;
+    border-width: 1px; border-color: Skin.line;
+    border-top-left-radius: root.first ? 9px : 0px;
+    border-top-right-radius: self.border-top-left-radius;
+    border-bottom-left-radius: root.last ? 9px : 0px;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    vertical-stretch: 0;
+    min-height: max(48px, body.preferred-height);
+    body := HorizontalLayout {
+        padding: 9px; padding-left: 16px; padding-right: 14px; spacing: 14px;
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 1px; alignment: center;
+            Strong { text: root.title; accessible-role: none; }
+            Sub { text: root.detail; accessible-role: none; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px; height: 32px;
+                opacity: root.enabled ? 1 : 0.38;
+                track := Rectangle {
+                    width: 36px; height: 21px; border-radius: 10px;
+                    background: root.checked ? Skin.primary : Skin.dark ? #3c3235 : #e4e4ee;
+                    border-color: root.checked ? Skin.primary : Skin.outline;
+                    border-width: 1px;
+                    animate background, border-color { duration: Simple.reduced-motion ? 0ms : 150ms; easing: cubic-bezier(0.333,1,0.667,1); }
+                    if root.hovered || root.pressed: Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px;
+                        x: thumb.x + thumb.width / 2 - self.width / 2;
+                        background: root.checked ? Skin.primary : Skin.ink;
+                        opacity: 0.08;
+                    }
+                    thumb := Rectangle {
+                        width: root.pressed ? 17px : 15px; height: self.width;
+                        x: (root.checked ? 25.5px : 10.5px) - self.width / 2;
+                        border-radius: self.width / 2;
+                        background: root.checked ? Skin.on-primary : Skin.outline;
+                        animate x, background { duration: Simple.reduced-motion ? 0ms : 150ms; easing: cubic-bezier(0.333,1,0.667,1); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component StartupSettings inherits VerticalLayout {
+    callback command(string);
+    spacing: 8px;
+    Strong { text: Skin.ru ? "При запуске" : "At startup"; }
+    VerticalLayout {
+        SettingsSwitch {
+            first: true;
+            title: Skin.ru ? "Запускать Crown при входе в систему" : "Start Crown when you sign in";
+            detail: StartupBridge.login-note == "tray" ?
+                (Skin.ru ? "Трей недоступен. Crown откроет окно." : "The tray is unavailable. Crown will open its window.") :
+                StartupBridge.login-note == "conflict" ?
+                (Skin.ru ? "Проверьте запись Crown Simple в настройках автозапуска системы." : "Check the Crown Simple entry in your system’s startup settings.") :
+                StartupBridge.login-note != "" ?
+                (Skin.ru ? "В этой установке автозапуск недоступен." : "Starting at sign-in is unavailable in this installation.") :
+                (Skin.ru ? "Окно не откроется: Crown появится в трее" : "The window will not open: Crown appears in the tray");
+            checked: StartupBridge.login;
+            enabled: StartupBridge.login-request != "";
+            clicked => { root.command(StartupBridge.login-request); }
+        }
+        SettingsSwitch {
+            title: Skin.ru ? "Подключаться при запуске Crown" : "Connect when Crown starts";
+            detail: StartupBridge.connect-note == "profile" ?
+                (Skin.ru ? "Завершите настройку и выберите доступный сервер." : "Finish setup and select an available server.") :
+                StartupBridge.connect-note == "protection" ?
+                (Skin.ru ? "Проверьте права и настройки защиты." : "Check permissions and protection settings.") :
+                StartupBridge.connect-note != "" ?
+                (Skin.ru ? "Автоподключение недоступно." : "Automatic connection is unavailable.") :
+                (Skin.ru ? "VPN включится сам, как только Crown запустится" : "The VPN turns on by itself as soon as Crown starts");
+            checked: StartupBridge.connect;
+            enabled: StartupBridge.connect-request != "";
+            clicked => { root.command(StartupBridge.connect-request); }
+        }
+    }
+    if StartupBridge.saving: Sub { text: Skin.ru ? "Сохранение…" : "Saving…"; }
+    if StartupBridge.error != "": Body {
+        color: Skin.warn;
+        text: StartupBridge.error == "login" ?
+            (Skin.ru ? "Не удалось изменить автозапуск. Проверьте настройки системы." : "Could not change startup at sign-in. Check your system settings.") :
+            StartupBridge.error == "changed" ?
+            (Skin.ru ? "Настройки изменились. Проверьте их и повторите попытку." : "Settings changed. Check them and try again.") :
+            StartupBridge.error == "skipped" ?
+            (Skin.ru ? "Автоподключение пропущено. Проверьте сервер и настройки подключения." : "Automatic connection skipped. Check your server and connection settings.") :
+            (Skin.ru ? "Не удалось подтвердить настройки запуска." : "Could not confirm startup settings.");
+    }
+}

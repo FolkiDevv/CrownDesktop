@@ -11,15 +11,18 @@ import (
 	"time"
 )
 
-// The crash record of the Qt/C++ client (#102 writes it, the format is #99's): JSON of at most 64 KiB,
+// The desktop client crash record (#102 writes it, the format is #99's): JSON of at most 64 KiB,
 //
 //	{"v": 1, "id": "<UUID of the process>", "t": <unix ms>, "uptime_s": 3600, "vn": "1.0.0-pre.3",
 //	 "win_exception": "0xC0000005", "signal": 11, "abort": true,
-//	 "frames": [{"module": "Crown.exe", "rel_pc": "0x4d5e6f"}]}
+//	 "frames": [{"module": "Crown.exe", "rel_pc": "0x4d5e6f", "build_id": "0c0871ff8f8d4745be11eb19fd931f421"}]}
 //
 // win_exception on Windows only, signal on POSIX only, abort for qFatal, std::terminate and abort; at most 30 frames,
-// the module a file name without its path. The record carries no exception text and no path. Fields it does not know
+// the module a file name without its path, build_id the identity of the client's binary on its own frames (contract
+// 1.5.0). The record carries no exception text and no path. Fields it does not know
 // are dropped; a record against the format is rejected whole.
+// The Go desktop event loop can mark a panic with coordinator_panic:true.
+// That record carries only the common metadata and no native evidence.
 
 // MaxRecordBytes is the record's size limit.
 const MaxRecordBytes = 64 << 10
@@ -38,30 +41,34 @@ var (
 	uuidRe         = regexp.MustCompile(`^(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$`)
 	winExceptionRe = regexp.MustCompile(`^0x[0-9A-F]{8}$`)
 	relPCRe        = regexp.MustCompile(`^0x[0-9a-f]{1,16}$`)
+	// frameBuildIDRe is NativeFrame.build_id.
+	frameBuildIDRe = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
 	// moduleRe and versionRe keep free text out of the event: a file name, a version such as 1.0.0-pre.3.
 	moduleRe  = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 	versionRe = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,64}$`)
 )
 
 type nativeRecord struct {
-	V            *int           `json:"v"`
-	ID           *string        `json:"id"`
-	T            *int64         `json:"t"`
-	UptimeS      *int64         `json:"uptime_s"`
-	VN           *string        `json:"vn"`
-	WinException *string        `json:"win_exception"`
-	Signal       *int           `json:"signal"`
-	Abort        *bool          `json:"abort"`
-	Frames       *[]nativeFrame `json:"frames"`
+	V                *int           `json:"v"`
+	ID               *string        `json:"id"`
+	T                *int64         `json:"t"`
+	UptimeS          *int64         `json:"uptime_s"`
+	VN               *string        `json:"vn"`
+	WinException     *string        `json:"win_exception"`
+	Signal           *int           `json:"signal"`
+	Abort            *bool          `json:"abort"`
+	Frames           *[]nativeFrame `json:"frames"`
+	CoordinatorPanic bool           `json:"coordinator_panic"`
 }
 
 type nativeFrame struct {
-	Module *string `json:"module"`
-	RelPC  *string `json:"rel_pc"`
+	Module  *string `json:"module"`
+	RelPC   *string `json:"rel_pc"`
+	BuildID *string `json:"build_id,omitempty"`
 }
 
-// FromNativeRecord is the native crash event of the client's crash record: process ui, the record's frames, its
-// exception code or signal and the abort mark. Its id is a hash of the record's process id and time.
+// FromNativeRecord builds the client's UI crash event. Its id depends only
+// on the recorded process id and time, including for a coordinator panic.
 func FromNativeRecord(record []byte) (Crash, error) {
 	if len(record) > MaxRecordBytes {
 		return Crash{}, ErrRecordTooBig
@@ -79,6 +86,12 @@ func FromNativeRecord(record []byte) (Crash, error) {
 		ExitT:       *r.T,
 		ABI:         abi(),
 		Kind:        KindNative,
+	}
+	if r.CoordinatorPanic {
+		if r.Frames != nil || r.Signal != nil || r.WinException != nil || r.Abort != nil {
+			return Crash{}, ErrBadRecord
+		}
+		fields.Kind = KindGoPanic
 	}
 	if r.UptimeS != nil {
 		fields.UptimeS = *r.UptimeS
@@ -117,7 +130,16 @@ func FromNativeRecord(record []byte) (Crash, error) {
 			if !relPCRe.MatchString(pc) {
 				return Crash{}, ErrBadRecord
 			}
-			fields.Frames = append(fields.Frames, Frame{Module: module, RelPC: canonicalPC(pc)})
+			frame := Frame{Module: module, RelPC: canonicalPC(pc)}
+			if f.BuildID != nil {
+				if !frameBuildIDRe.MatchString(*f.BuildID) {
+					return Crash{}, ErrBadRecord
+				}
+				if clientModule(module) {
+					frame.BuildID = *f.BuildID
+				}
+			}
+			fields.Frames = append(fields.Frames, frame)
 		}
 	}
 	happened := time.UnixMilli(*r.T)
@@ -132,6 +154,15 @@ func decodeObject(data []byte, into any) error {
 		return ErrBadRecord
 	}
 	return json.Unmarshal(trimmed, into)
+}
+
+// Only the desktop client's own frames carry an image identity.
+func clientModule(name string) bool {
+	switch strings.ToLower(name) {
+	case "crown", "crown.exe", "crownui", "crownui.exe", "crowndesktop", "crowndesktop.exe":
+		return true
+	}
+	return false
 }
 
 // moduleName: a file name without a path, as the record has it.

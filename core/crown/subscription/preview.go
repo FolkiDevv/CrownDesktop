@@ -245,7 +245,7 @@ func Classify(text string, source Source) Plan {
 			return plan
 		}
 	}
-	plan.Entries = ParseBody([]byte(content))
+	plan.Entries = parseBody([]byte(content), true)
 	if len(plan.Entries) == 0 {
 		plan.Kind = PlanNotRecognized
 		return plan

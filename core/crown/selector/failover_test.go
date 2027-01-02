@@ -634,6 +634,7 @@ func TestStalledUploadOnALateServerClosesNothing(t *testing.T) {
 		// Reported while o1 is down: after its second missed check (at most a watch interval and two deadlines after
 		// the onset), before its retry.
 		stall := onset + params.WatchInterval + params.ProbeTimeoutMin + params.ConfirmTimeoutMin + 100*ms
+		s.SetDownload("o1", sim.Answers(3*sec))
 		s.At(stall, S.ConnStalled{Server: "o1", Since: s.Time(onset - time.Second)})
 		s.Run(onset + time.Minute)
 

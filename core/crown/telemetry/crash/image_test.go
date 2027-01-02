@@ -52,7 +52,7 @@ func TestTheCoreReadsItsOwnCrash(t *testing.T) {
 	checkContract(t, c.Fields)
 	base, ok := moduleBase()
 	if !ok {
-		if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 			t.Fatal("no module base")
 		}
 		if c.Fields.Frames != nil {

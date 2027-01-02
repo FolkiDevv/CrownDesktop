@@ -134,8 +134,10 @@ func TestCausesAndTheRetryPause(t *testing.T) {
 // No cause cuts a Retry-After pause short: the next attempt goes when it ends.
 func TestRetryAfterHoldsOverCauses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		ready := make(chan struct{})
 		var s *Sender
 		waitTen := func() report {
+			<-ready
 			s.access.Lock()
 			s.st.NotBefore = time.Now().Add(10 * time.Minute).UnixMilli()
 			s.access.Unlock()
@@ -143,6 +145,7 @@ func TestRetryAfterHoldsOverCauses(t *testing.T) {
 		}
 		sc, cancel := newScheduled(t, waitTen, sent)
 		s = sc.s
+		close(ready)
 		defer cancel()
 		time.Sleep(2 * time.Minute)
 		for _, reason := range []string{ReasonForeground, ReasonSubscription} {
@@ -169,8 +172,10 @@ func TestRetryAfterHoldsOverCauses(t *testing.T) {
 // Foreground starts an attempt only over a minute after the last one.
 func TestForegroundAtMostOnceAMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		ready := make(chan struct{})
 		var s *Sender
 		attempted := func() report {
+			<-ready
 			s.access.Lock()
 			s.st.LastAttemptT = time.Now().UnixMilli()
 			s.access.Unlock()
@@ -178,6 +183,7 @@ func TestForegroundAtMostOnceAMinute(t *testing.T) {
 		}
 		sc, cancel := newScheduled(t, attempted)
 		s = sc.s
+		close(ready)
 		defer cancel()
 		time.Sleep(time.Minute + 30*time.Second) // the first attempt went at 1 min
 		s.Trigger(context.Background(), ReasonForeground)

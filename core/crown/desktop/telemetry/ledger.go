@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"encoding/json"
+	"maps"
 	"sort"
 	"sync"
 
@@ -28,7 +29,7 @@ type entry struct {
 	Answer *sender.RemoteResult `json:"answer,omitempty"`
 }
 
-// maxLedger bounds the ledger: the core keeps at most 100 rows of history (remote.MaxRows).
+// maxLedger bounds the client ledger independently of the core history.
 const maxLedger = 200
 
 // ledger is the client's record of the changes it applies, kept in Files.
@@ -70,29 +71,35 @@ func (l *ledger) get(id string) (entry, bool) {
 	return clone(*e), true
 }
 
-// put stores e for id and writes the ledger; an error leaves the stored file as it was.
+// Publish both the new entry and any evictions only after the write succeeds.
+// Stored entries are immutable: get and put clone the entry being changed.
 func (l *ledger) put(id string, e entry) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	next := maps.Clone(l.entries)
 	c := clone(e)
-	l.entries[id] = &c
-	if len(l.entries) > maxLedger {
-		ids := make([]string, 0, len(l.entries))
-		for k := range l.entries {
-			ids = append(ids, k)
-		}
-		sort.Slice(ids, func(i, j int) bool { return l.entries[ids[i]].At > l.entries[ids[j]].At })
-		for _, k := range ids[maxLedger:] {
+	next[id] = &c
+	if len(next) > maxLedger {
+		ids := make([]string, 0, len(next)-1)
+		for k := range next {
 			if k != id {
-				delete(l.entries, k)
+				ids = append(ids, k)
 			}
 		}
+		sort.Slice(ids, func(i, j int) bool { return next[ids[i]].At > next[ids[j]].At })
+		for _, k := range ids[maxLedger-1:] {
+			delete(next, k)
+		}
 	}
-	data, err := json.Marshal(l.entries)
+	data, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
-	return l.files.Save(LedgerFile, data)
+	if err := l.files.Save(LedgerFile, data); err != nil {
+		return err
+	}
+	l.entries = next
+	return nil
 }
 
 func clone(e entry) entry {

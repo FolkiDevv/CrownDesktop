@@ -14,9 +14,11 @@ type Report struct {
 	Applied bool
 	Notice  string
 	Failure FailureKind
-	Added   []string
-	Updated []string
-	Removed []string
+	// Aggregate HTTP and parser results, without the provider address or response.
+	Status, Received int `json:"-"`
+	Added            []string
+	Updated          []string
+	Removed          []string
 	// SelectionLost: the chosen server is gone. The choice is cleared, never moved to another server silently.
 	SelectionLost bool
 }
@@ -134,10 +136,13 @@ func (u *Updater) Update(ctx context.Context, groupID int64) (Report, error) {
 		report.Failure = FailNetwork
 	}
 	if answer != nil {
-		// What the headers say is news even when the list stays: expiry, traffic, an announcement.
-		group.Info = answer.Info
-		if group.Name == group.Host && answer.Info.Title != "" {
-			group.Name = answer.Info.Title
+		report.Status, report.Received = answer.Status, len(answer.Entries)
+		// A device refusal must not replace the previous provider metadata.
+		if decision.Notice != NoticeDeviceBlocked && decision.Notice != NoticeDeviceRequired {
+			group.Info = answer.Info
+			if group.Name == group.Host && answer.Info.Title != "" {
+				group.Name = answer.Info.Title
+			}
 		}
 	}
 	group.Notice, group.Failure = decision.Notice, report.Failure

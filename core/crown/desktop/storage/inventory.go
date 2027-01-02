@@ -1,12 +1,21 @@
 package storage
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Class says what an entry of the config directory is for a transfer between clients.
@@ -177,4 +186,265 @@ func classify(rel string, d fs.DirEntry) (Class, string) {
 func exists(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode().IsRegular()
+}
+
+// Reference identifies exactly one Begin result under this config directory.
+// Save it independently while the point is trusted. A checksum supplied with
+// a backup is not proof of its origin or freshness.
+func (rp *ReturnPoint) Reference() string {
+	if rp == nil || rp.reference == "" {
+		return ""
+	}
+	data, err := json.MarshalIndent(rp, "", " ")
+	if err != nil || returnReference(rp.Dir, data) != rp.reference {
+		return ""
+	}
+	return rp.reference
+}
+
+const pointTime = "20060102T150405.000000000Z"
+
+func returnReference(dir string, manifest []byte) string {
+	return fmt.Sprintf("%s:%x:%x", filepath.Base(dir), sha256.Sum256([]byte(dir)), sha256.Sum256(manifest))
+}
+
+// Pin the directory below the current lock. Check the directory entries as
+// well as the opened objects: a session's path alone cannot prove ownership.
+func (s *Session) openReturnRoot(dir string) (*os.Root, error) {
+	if s == nil || RequireHeld(s.Lock, s.ConfigDir) != nil || s.ConfigDir != s.Lock.ConfigDir() {
+		return nil, ErrConflict
+	}
+	name := filepath.Base(dir)
+	stamp, err := time.Parse(pointTime, name)
+	if err != nil || stamp.Format(pointTime) != name || filepath.Join(s.ConfigDir, "crown", returnDirName, name) != dir {
+		return nil, ErrConflict
+	}
+	conf, err := os.Lstat(s.ConfigDir)
+	if err != nil || conf.Mode().Type() != fs.ModeDir {
+		return nil, ErrLinkEscape
+	}
+	root, err := os.OpenRoot(s.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, conf) {
+		return nil, ErrConflict
+	}
+	held, err := s.Lock.file.Stat()
+	if err != nil || !singleReturnFile(s.Lock.file) {
+		return nil, ErrConflict
+	}
+	lock, err := root.Lstat(LockFileName)
+	if err != nil || !lock.Mode().IsRegular() || !os.SameFile(lock, held) {
+		return nil, ErrConflict
+	}
+	var rel string
+	for _, part := range []string{"crown", returnDirName, name} {
+		rel = filepath.Join(rel, part)
+		info, err = root.Lstat(rel)
+		if err != nil || info.Mode().Type() != fs.ModeDir {
+			return nil, ErrLinkEscape
+		}
+	}
+	point, err := root.OpenRoot(rel)
+	if err != nil {
+		return nil, err
+	}
+	got, err := point.Stat(".")
+	if err != nil || !os.SameFile(got, info) {
+		point.Close()
+		return nil, ErrConflict
+	}
+	return point, nil
+}
+
+// Hash the same open, single-link file from which the caller gets bytes.
+// Never let SQLite open a path inside the preserved snapshot.
+func copyReturnFile(root *os.Root, rel string, dst io.Writer) error {
+	return copyPinnedFile(root, rel, dst, nil)
+}
+
+func copyPinnedFile(root *os.Root, rel string, dst io.Writer, expected os.FileInfo) error {
+	var path string
+	parts := strings.Split(rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		path = filepath.Join(path, part)
+		st, err := root.Lstat(path)
+		if err != nil || st.Mode().Type() != fs.ModeDir {
+			return ErrLinkEscape
+		}
+	}
+	path = filepath.FromSlash(rel)
+	st, err := root.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return ErrLinkEscape
+	}
+	if rel == "manifest.json" && st.Size() > 16<<20 {
+		return ErrConflict
+	}
+	f, err := root.OpenFile(path, returnReadFlags, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(st, opened) || !singleReturnFile(f) {
+		return ErrLinkEscape
+	}
+	if expected != nil && (!os.SameFile(expected, opened) || expected.Size() != opened.Size()) {
+		return ErrConflict
+	}
+	n, err := io.Copy(dst, io.LimitReader(f, st.Size()+1))
+	if err != nil {
+		return err
+	}
+	after, err := root.Lstat(path)
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(opened, after) ||
+		n != st.Size() || n != after.Size() || !st.ModTime().Equal(after.ModTime()) || !singleReturnFile(f) {
+		return ErrConflict
+	}
+	return nil
+}
+
+// Check the complete closed inventory, including device files that restore
+// will deliberately leave alone. Empty extra directories and sidecars are
+// unexpected too. No current SQLite connection or live files are consulted.
+func (rp *ReturnPoint) checkCopies(root *os.Root) error {
+	dirs := map[string]bool{".": true}
+	for rel := range rp.Files {
+		if !fs.ValidPath(rel) || checkRelative(rel) != nil || sqliteSide(strings.ToLower(rel)) ||
+			strings.HasPrefix(strings.ToLower(rel)+"/", "crown/"+returnDirName+"/") {
+			return ErrConflict
+		}
+		for dir := path.Dir("files/" + rel); !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	var seen int
+	err := fs.WalkDir(root.FS(), ".", func(name string, item fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if item.Type() == fs.ModeDir && dirs[name] {
+			return nil
+		}
+		if !item.Type().IsRegular() {
+			return ErrLinkEscape
+		}
+		if name == "manifest.json" {
+			return nil
+		}
+		rel, ok := strings.CutPrefix(name, "files/")
+		sum, recorded := rp.Files[rel]
+		if !ok || !recorded {
+			return ErrConflict
+		}
+		h := sha256.New()
+		if err := copyReturnFile(root, name, h); err != nil {
+			return err
+		}
+		if hex.EncodeToString(h.Sum(nil)) != sum {
+			return ErrConflict
+		}
+		seen++
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if seen != len(rp.Files) {
+		return ErrConflict
+	}
+	return nil
+}
+
+// LoadReturnPoint reopens only the point named by an independently retained
+// Reference. There is deliberately no directory scan or latest-point fallback.
+func (s *Session) LoadReturnPoint(reference string) (*ReturnPoint, error) {
+	if s == nil || len(reference) != len(pointTime)+2+4*sha256.Size {
+		return nil, ErrConflict
+	}
+	name, _, ok := strings.Cut(reference, ":")
+	if !ok || len(name) != len(pointTime) || !filepath.IsLocal(name) || filepath.Base(name) != name {
+		return nil, ErrConflict
+	}
+	dir := filepath.Join(s.ConfigDir, "crown", returnDirName, name)
+	root, err := s.openReturnRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	const manifest = "manifest.json"
+	var raw bytes.Buffer
+	if err := copyReturnFile(root, manifest, &raw); err != nil {
+		return nil, err
+	}
+	if returnReference(dir, raw.Bytes()) != reference {
+		return nil, ErrConflict
+	}
+	rp := &ReturnPoint{Dir: dir, reference: reference}
+	if json.Unmarshal(raw.Bytes(), rp) != nil || rp.Created <= 0 || rp.Files == nil ||
+		!sort.StringsAreSorted(rp.Tables) || rp.Reference() != reference {
+		return nil, ErrConflict
+	}
+	if err := rp.checkCopies(root); err != nil {
+		return nil, err
+	}
+	// An open directory handle survives rename. Reject a switched directory
+	// or lock, and check the selected manifest again after the full walk.
+	current, err := s.openReturnRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer current.Close()
+	first, err := root.Stat(".")
+	if err != nil {
+		return nil, err
+	}
+	last, err := current.Stat(".")
+	if err != nil || !os.SameFile(first, last) {
+		return nil, ErrConflict
+	}
+	raw.Reset()
+	if err := copyReturnFile(current, manifest, &raw); err != nil {
+		return nil, err
+	}
+	if returnReference(dir, raw.Bytes()) != reference {
+		return nil, ErrConflict
+	}
+	return rp, nil
+}
+
+func (s *Session) verifyReturnPoint(rp *ReturnPoint) error {
+	loaded, err := s.LoadReturnPoint(rp.Reference())
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(rp, loaded) {
+		return ErrConflict
+	}
+	return nil
+}
+
+// Call only after verifyReturnPoint. Check the recorded digest again on
+// consumption so a changed file can never provide different restore bytes.
+func (s *Session) readReturnFile(rp *ReturnPoint, rel string) ([]byte, error) {
+	if rp == nil || rp.reference == "" || checkRelative(rel) != nil || rp.Files[rel] == "" {
+		return nil, ErrConflict
+	}
+	root, err := s.openReturnRoot(rp.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var out bytes.Buffer
+	if err := copyReturnFile(root, "files/"+rel, &out); err != nil {
+		return nil, err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(out.Bytes())) != rp.Files[rel] {
+		return nil, ErrConflict
+	}
+	return out.Bytes(), nil
 }

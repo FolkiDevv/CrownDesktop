@@ -7,6 +7,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +21,8 @@ type ui struct {
 	closed        chan struct{}
 	heartbeat     time.Time
 	confirmed     bool
+	exitReport    bool
+	stderr        *rendererStderr
 }
 
 func startUI(dir, mode string, s *state) (*ui, error) {
@@ -30,7 +35,51 @@ func startUI(dir, mode string, s *state) (*ui, error) {
 	return u, nil
 }
 
+func rendererEnvironment(env []string) []string {
+	return rendererEnvironmentWithLanguage(env, "")
+}
+
+func catalogStreamMode(args []string) bool {
+	return len(args) == 1 && args[0] == "--catalog-stream"
+}
+
+func rendererEnvironmentWithLanguage(env []string, lang string, args ...string) []string {
+	// The renderer needs its display, accessibility and desktop bus, but
+	// inherits neither network proxy settings nor core credentials.
+	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_MESSAGES", "LC_ALL", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(key, "CROWN_UI_LANG") || strings.EqualFold(key, "CROWN_UI_ACTIVATE")
+	})
+	if catalogStreamMode(args) {
+		env = append(env, "CROWN_UI_ACTIVATE=1")
+	}
+	if lang != "ru" && lang != "en" {
+		lang = os.Getenv("CROWN_UI_LANG")
+	}
+	if lang == "ru" || lang == "en" {
+		env = append(env, "CROWN_UI_LANG="+lang)
+	}
+	return env
+}
+
 func launchUI(dir string, args ...string) (*ui, error) {
+	return launchGuardedUI(dir, nil, args...)
+}
+
+func launchGuardedUI(dir string, guard *os.File, args ...string) (*ui, error) {
+	return launchProfileUI(dir, guard, false, args...)
+}
+
+func launchProfileUI(dir string, guard *os.File, report bool, args ...string) (*ui, error) {
+	return launchRenderer(dir, guard, report, "", args...)
+}
+
+func launchRenderer(dir string, guard *os.File, report bool, lang string, args ...string) (*ui, error) {
 	stdin, output, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -43,24 +92,71 @@ func launchUI(dir string, args ...string) (*ui, error) {
 	}
 	defer stdout.Close()
 	cmd := sibling(dir, "CrownUI")
-	cmd.Args = append(cmd.Args, args...)
-	// The renderer needs its display, accessibility and desktop bus, but
-	// inherits neither network proxy settings nor core credentials.
-	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
-		if v, ok := os.LookupEnv(k); ok {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
-	}
+	cmd.Env = rendererEnvironmentWithLanguage(cmd.Env, lang, args...)
+	report = configureRenderer(cmd, guard, report, args)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, os.Stderr
+	var stderr *rendererStderr
+	var before os.FileInfo
+	if report {
+		stderr, before = captureRendererStderr(cmd)
+	}
 	ch, err := start(cmd)
 	if err != nil {
 		input.Close()
 		output.Close()
 		return nil, err
 	}
-	u := &ui{child: ch, input: input, output: output,
+	if stderr != nil && !sameRendererImage(cmd.Path, before) {
+		stderr = nil
+	}
+	u := &ui{child: ch, exitReport: report, stderr: stderr, input: input, output: output,
 		frames: make(chan string, 8), closed: make(chan struct{}), heartbeat: time.Now()}
 	return u, nil
+}
+
+// A caller-supplied guard flag or additional mode cannot opt into the
+// catalog renderer's exit contract. Only the owner adds the guard.
+func configureRenderer(cmd *exec.Cmd, guard *os.File, report bool, args []string) bool {
+	report = report && catalogStreamMode(args)
+	if guard != nil {
+		// A read-only, empty pipe. EOF revokes permission even if the
+		// renderer still has old owner frames queued for presentation.
+		cmd.ExtraFiles = []*os.File{guard}
+		args = append(args, "--welcome-guard")
+	}
+	cmd.Args = append(cmd.Args, args...)
+	// Never trust an inherited opt-in, including a Windows case variant.
+	env := make([]string, 0, len(cmd.Env)+1)
+	for _, entry := range cmd.Env {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(key, "CROWN_UI_EXIT_REPORT") {
+			env = append(env, entry)
+		}
+	}
+	if report {
+		env = append(env, "CROWN_UI_EXIT_REPORT=1")
+	}
+	cmd.Env = env
+	return report
+}
+
+// Wait is the sole publisher of exitCode. A missing process state, an
+// open stream or an ordinary UI exit never supplies a panic report.
+func (u *ui) rendererPanicked() bool {
+	if u == nil || u.child == nil || !u.exitReport {
+		return false
+	}
+	select {
+	case <-u.closed:
+	default:
+		return false
+	}
+	select {
+	case <-u.done:
+		return u.exitCode == 86
+	default:
+		return false
+	}
 }
 
 func (u *ui) read(limit int, readFrame func(*bufio.Reader) (string, error)) {

@@ -1,6 +1,9 @@
 package storage
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,8 +20,10 @@ const (
 	previousSuffix  = ".crown-old"
 )
 
-// Journal states. "prepared" rolls back on recovery; "committed" (the commit point) rolls forward.
+// Staging and prepared both roll back. Only staging can have partial
+// payloads. Committed is the point at which recovery must roll forward.
 const (
+	stateStaging   = "staging"
 	statePrepared  = "prepared"
 	stateCommitted = "committed"
 )
@@ -31,7 +36,32 @@ type journalChange struct {
 type journalRecord struct {
 	Version int             `json:"version"`
 	State   string          `json:"state"`
+	ID      string          `json:"id,omitempty"`
 	Changes []journalChange `json:"changes"`
+}
+
+// Version 1 used fixed auxiliary names. Without a journal we cannot tell
+// a leftover .crown-new from a user's file. Leave it alone and give each
+// new transaction its own names, even on a retry of the same contents.
+func (r journalRecord) suffix(ext string) string {
+	if r.Version == 1 {
+		return ext
+	}
+	return "." + r.ID + ext
+}
+
+func (r journalRecord) valid() bool {
+	if r.State != statePrepared && r.State != stateCommitted && !(r.Version == 2 && r.State == stateStaging) {
+		return false
+	}
+	if r.Version == 1 {
+		return r.ID == ""
+	}
+	if r.Version != 2 || len(r.ID) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(r.ID)
+	return err == nil
 }
 
 // failpoint lets tests stop a commit after any step, as a crash or a full disk would.
@@ -44,9 +74,9 @@ func journalPath(configDir string) string {
 	return filepath.Join(configDir, "crown", journalDirName, journalFileName)
 }
 
-// CommitFiles replaces several files of the config directory as one change. New contents are staged next to their
-// targets and fsynced, the journal is written "prepared", then "committed" (the commit point), and only then are
-// targets swapped. A crash before the commit point leaves the old files; after it, Recover finishes the swap.
+// CommitFiles publishes the staging journal before writing any payload.
+// Only the committed journal authorizes target swaps. Earlier interruptions
+// leave the original targets intact.
 func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 	if err := RequireHeld(l, configDir); err != nil {
 		return err
@@ -59,7 +89,10 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	rec := journalRecord{Version: 1, State: statePrepared}
+	var id [16]byte
+	rand.Read(id[:])
+	rec := journalRecord{Version: 2, State: stateStaging, ID: hex.EncodeToString(id[:])}
+	var need int64
 	for _, rel := range sortedKeys(files) {
 		if err := checkRelative(rel); err != nil {
 			return err
@@ -67,7 +100,12 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 		if err := checkNoLinks(configDir, rel); err != nil {
 			return err
 		}
-		for _, suffix := range []string{stagedSuffix, previousSuffix} {
+		// A legacy backup may still hold the only copy of an original.
+		// Refuse to proceed over it or over a link at either old path.
+		if err := checkNoLinks(configDir, rel+stagedSuffix); err != nil {
+			return err
+		}
+		for _, suffix := range []string{previousSuffix, rec.suffix(stagedSuffix), rec.suffix(previousSuffix)} {
 			if _, err := os.Lstat(abs(configDir, rel) + suffix); !errors.Is(err, os.ErrNotExist) {
 				if err != nil {
 					return err
@@ -75,46 +113,35 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 				return fmt.Errorf("storage: auxiliary path for %s is occupied", rel)
 			}
 		}
-		rec.Changes = append(rec.Changes, journalChange{Target: rel})
-	}
-	var need int64
-	for _, data := range files {
+		data := files[rel]
 		need += int64(len(data))
+		sum := sha256.Sum256(data)
+		rec.Changes = append(rec.Changes, journalChange{Target: rel, SHA256: hex.EncodeToString(sum[:])})
 	}
 	if err := ensureSpace(configDir, need*2+1<<20); err != nil {
 		return err
 	}
-	stagedCount := 0
-	cleanup := func() {
-		for _, c := range rec.Changes[:stagedCount] {
-			os.Remove(abs(configDir, c.Target) + stagedSuffix)
-		}
-	}
-	for i, c := range rec.Changes {
-		target := abs(configDir, c.Target)
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			cleanup()
-			return err
-		}
-		if err := writeSynced(target+stagedSuffix, files[c.Target]); err != nil {
-			cleanup()
-			return err
-		}
-		stagedCount++
-		sum, err := fileSHA256(target + stagedSuffix)
-		if err != nil {
-			cleanup()
-			return err
-		}
-		rec.Changes[i].SHA256 = sum
-		if err := failpoint("stage:" + c.Target); err != nil {
-			cleanup()
-			return err
-		}
-	}
+	crown := filepath.Join(configDir, "crown")
+	_, statErr := os.Lstat(crown)
 	if err := writeJournal(configDir, rec); err != nil {
-		cleanup()
-		os.Remove(journalPath(configDir))
+		return err
+	}
+	// Sync newly created ancestors before a stage can survive a power loss.
+	if err := syncDir(crown); err != nil {
+		return err
+	}
+	if err := syncDir(configDir); err != nil {
+		return err
+	}
+	if err := stageFiles(configDir, rec, files); err != nil {
+		_, rollbackErr := Recover(l, configDir)
+		if errors.Is(statErr, os.ErrNotExist) && rollbackErr == nil {
+			_ = os.Remove(crown) // only if empty
+		}
+		return errors.Join(err, rollbackErr)
+	}
+	rec.State = statePrepared
+	if err := writeJournal(configDir, rec); err != nil {
 		return err
 	}
 	if err := failpoint("prepared"); err != nil {
@@ -128,6 +155,32 @@ func CommitFiles(l *Lock, configDir string, files map[string][]byte) error {
 		return err
 	}
 	return finish(configDir, rec)
+}
+
+func stageFiles(configDir string, rec journalRecord, files map[string][]byte) error {
+	for _, c := range rec.Changes {
+		path := abs(configDir, c.Target) + rec.suffix(stagedSuffix)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		if err := writeSynced(path, files[c.Target]); err != nil {
+			return err
+		}
+		sum, err := fileSHA256(path)
+		if err != nil {
+			return err
+		}
+		if sum != c.SHA256 {
+			return ErrConflict
+		}
+		if err := syncDir(filepath.Dir(path)); err != nil {
+			return err
+		}
+		if err := failpoint("stage:" + c.Target); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RecoverResult says what Recover did.
@@ -154,7 +207,7 @@ func Recover(l *Lock, configDir string) (RecoverResult, error) {
 		return RecoverResult{}, err
 	}
 	var rec journalRecord
-	if json.Unmarshal(data, &rec) != nil || rec.Version != 1 || rec.State != statePrepared && rec.State != stateCommitted {
+	if json.Unmarshal(data, &rec) != nil || !rec.valid() {
 		// A torn journal was never the commit point: the commit record is written by an atomic rename.
 		return RecoverResult{Found: true}, fmt.Errorf("storage: the change journal is unreadable; it is kept for a manual check")
 	}
@@ -162,15 +215,20 @@ func Recover(l *Lock, configDir string) (RecoverResult, error) {
 		if err := checkRelative(c.Target); err != nil {
 			return RecoverResult{Found: true}, err
 		}
-		if err := checkNoLinks(configDir, c.Target+stagedSuffix); err != nil {
+		if err := checkNoLinks(configDir, c.Target+rec.suffix(stagedSuffix)); err != nil {
 			return RecoverResult{Found: true}, err
 		}
 	}
 	if rec.State != stateCommitted {
 		for _, c := range rec.Changes {
-			staged := abs(configDir, c.Target) + stagedSuffix
+			staged := abs(configDir, c.Target) + rec.suffix(stagedSuffix)
 			sum, err := fileSHA256(staged)
 			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			// A crash mid-write can leave a short file. Preserve bytes we
+			// cannot verify. The next transaction uses a fresh name.
+			if err == nil && sum != c.SHA256 && rec.State == stateStaging {
 				continue
 			}
 			if err != nil || sum != c.SHA256 {
@@ -194,13 +252,13 @@ func checkJournalPath(dir string) error {
 // transaction before replacing any more targets or discarding a backup.
 func finish(configDir string, rec journalRecord) error {
 	for _, c := range rec.Changes {
-		for _, suffix := range []string{"", stagedSuffix, previousSuffix} {
+		for _, suffix := range []string{"", rec.suffix(stagedSuffix), rec.suffix(previousSuffix)} {
 			if err := checkNoLinks(configDir, c.Target+suffix); err != nil {
 				return err
 			}
 		}
 		target := abs(configDir, c.Target)
-		sum, err := fileSHA256(target + stagedSuffix)
+		sum, err := fileSHA256(target + rec.suffix(stagedSuffix))
 		if errors.Is(err, os.ErrNotExist) {
 			sum, err = fileSHA256(target)
 		}
@@ -210,7 +268,7 @@ func finish(configDir string, rec journalRecord) error {
 	}
 	for _, c := range rec.Changes {
 		target := abs(configDir, c.Target)
-		staged := target + stagedSuffix
+		staged := target + rec.suffix(stagedSuffix)
 		if _, err := os.Lstat(staged); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -219,14 +277,14 @@ func finish(configDir string, rec journalRecord) error {
 		if err := checkNoLinks(configDir, c.Target); err != nil {
 			return err
 		}
-		if err := checkNoLinks(configDir, c.Target+stagedSuffix); err != nil {
+		if err := checkNoLinks(configDir, c.Target+rec.suffix(stagedSuffix)); err != nil {
 			return err
 		}
 		if exists(target) {
-			if exists(target + previousSuffix) {
+			if exists(target + rec.suffix(previousSuffix)) {
 				return ErrConflict
 			}
-			if err := os.Rename(target, target+previousSuffix); err != nil {
+			if err := os.Rename(target, target+rec.suffix(previousSuffix)); err != nil {
 				return err
 			}
 		}
@@ -249,7 +307,7 @@ func finish(configDir string, rec journalRecord) error {
 		}
 	}
 	for _, c := range rec.Changes {
-		if err := os.Remove(abs(configDir, c.Target) + previousSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(abs(configDir, c.Target) + rec.suffix(previousSuffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

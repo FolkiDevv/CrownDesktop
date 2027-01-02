@@ -586,19 +586,27 @@ func (b *blockingCore) Start(ctx context.Context, _ uint64, _ *Request) (Session
 }
 
 type fakeWindows struct {
-	task  bool
-	files map[string][]byte
-	stamp map[string]FileStamp
+	task    bool
+	taskErr error
+	readErr error
+	files   map[string][]byte
+	stamp   map[string]FileStamp
 }
 
-func (f *fakeWindows) TaskExists(string) (bool, error) { return f.task, nil }
+func (f *fakeWindows) TaskExists(string) (bool, error) { return f.task, f.taskErr }
 func (f *fakeWindows) ReadFile(p string) ([]byte, error) {
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
 	if b, ok := f.files[p]; ok {
 		return b, nil
 	}
 	return nil, fs.ErrNotExist
 }
 func (f *fakeWindows) Stamp(p string) (FileStamp, bool) { s, ok := f.stamp[p]; return s, ok }
+func (f *fakeWindows) verifyGrant(context.Context, WindowsInstall) (GrantStatus, error) {
+	return GrantGranted, nil
+}
 func (f *fakeWindows) Elevate(context.Context, string, ...string) error {
 	return ErrGrantDenied
 }
@@ -609,18 +617,75 @@ func TestWindowsGrant(t *testing.T) {
 	sys := &fakeWindows{files: map[string][]byte{}, stamp: map[string]FileStamp{install.Core: {100, 5}}}
 	g := &WindowsGrant{Install: install, System: sys}
 	ctx := context.Background()
-	if s, _ := g.Check(ctx); s != GrantMissing {
-		t.Fatalf("no task, no record: %s", s)
+	if s, err := g.Check(ctx); s != GrantMissing || err != nil {
+		t.Fatalf("no task, no record: %s %v", s, err)
 	}
+	sys.taskErr = fs.ErrPermission
+	if s, err := g.Check(ctx); s != GrantUnsupported || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("task unreadable: %s %v", s, err)
+	}
+	sys.taskErr, sys.readErr = nil, fs.ErrPermission
+	if s, err := g.Check(ctx); s != GrantUnsupported || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("record unreadable: %s %v", s, err)
+	}
+	sys.readErr = nil
 	sys.task = true
 	if s, _ := g.Check(ctx); s != GrantStale {
 		t.Fatalf("task without record: %s", s)
 	}
-	sys.files[filepath.Join(dir, "grant.json")] = []byte(`{"core":"C:\\Apps\\Crown\\ThroneCore.exe","size":100,"mtime":5}`)
+	path := filepath.Join(dir, "grant.json")
+	const record = `{"gui":"C:\\Apps\\Crown\\Crown.exe","sid":"S-1-5-21-1","core":"C:\\Apps\\Crown\\ThroneCore.exe","size":100,"mtime":5}`
+	sys.files[path] = []byte(record)
+	sys.task = false
+	if s, err := g.Check(ctx); s != GrantStale || err != nil {
+		t.Fatalf("record without task: %s %v", s, err)
+	}
+	sys.task = true
+	if s, err := g.Check(ctx); s != GrantStale || err != nil {
+		t.Fatalf("missing copy: %s %v", s, err)
+	}
 	sys.stamp[filepath.Join(dir, "ThroneCore.exe")] = FileStamp{100, 5}
+	g.System = struct{ WindowsSystem }{sys} // expose only the name and stamps
+	if s, err := g.Check(ctx); s != GrantUnsupported || !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("unverified task: %s %v", s, err)
+	}
+	g.System = sys
 	if s, _ := g.Check(ctx); s != GrantGranted {
 		t.Fatalf("current grant: %s", s)
 	}
+	for _, invalid := range []string{
+		"{", record + strings.Repeat(" ", grantRecordLimit),
+		strings.Replace(record, "S-1-5-21-1", "S-1-5-21-2", 1),
+		strings.Replace(record, "Crown.exe", "CrownUI.exe", 1),
+		strings.Replace(record, "ThroneCore.exe", "other.exe", 1),
+		strings.Replace(record, `"mtime":5`, `"mtime":6`, 1),
+	} {
+		sys.files[path] = []byte(invalid)
+		if s, err := g.Check(ctx); s != GrantStale || err != nil {
+			t.Fatalf("invalid record: %s %v", s, err)
+		}
+	}
+	dll := filepath.Join(filepath.Dir(install.Core), "libcronet.dll")
+	copyDLL := filepath.Join(dir, "libcronet.dll")
+	sys.files[path] = []byte(strings.TrimSuffix(record, "}") + `,"cronet_size":40,"cronet_mtime":7}`)
+	sys.stamp[dll] = FileStamp{40, 7}
+	if s, _ := g.Check(ctx); s != GrantStale {
+		t.Fatalf("missing DLL copy: %s", s)
+	}
+	sys.stamp[copyDLL] = FileStamp{40, 10}
+	if s, err := g.Check(ctx); s != GrantGranted || err != nil {
+		t.Fatalf("current DLL with independent copy timestamp: %s %v", s, err)
+	}
+	sys.stamp[dll] = FileStamp{40, 8}
+	if s, _ := g.Check(ctx); s != GrantStale {
+		t.Fatalf("updated DLL: %s", s)
+	}
+	delete(sys.stamp, dll)
+	sys.files[path] = []byte(record)
+	if s, _ := g.Check(ctx); s != GrantStale {
+		t.Fatalf("orphaned DLL copy: %s", s)
+	}
+	delete(sys.stamp, copyDLL)
 	sys.stamp[install.Core] = FileStamp{101, 6} // an update replaced the core
 	if s, _ := g.Check(ctx); s != GrantStale {
 		t.Fatalf("updated core: %s", s)
@@ -644,9 +709,9 @@ func TestUnixGrant(t *testing.T) {
 		check capcheck.Check
 		want  GrantStatus
 	}{
-		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &yes, NetAdmin: &yes}}, GrantGranted},
-		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &yes, NetAdmin: &no}, Euid: 1000}, GrantMissing},
-		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &no, NetAdmin: &yes}, Euid: 0, Setuid: true}, GrantUnsupported},
+		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &yes, NetAdmin: &yes, TunPrivilege: &yes}}, GrantGranted},
+		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &yes, NetAdmin: &no, TunPrivilege: &no}, Euid: 1000}, GrantMissing},
+		{"linux", capcheck.Check{Result: capcheck.Result{TunDevice: &no, NetAdmin: &yes, TunPrivilege: &yes}, Euid: 0, Setuid: true}, GrantUnsupported},
 		{"darwin", capcheck.Check{Euid: 0}, GrantGranted},
 		{"darwin", capcheck.Check{Euid: 501}, GrantMissing},
 		{"windows", capcheck.Check{}, GrantUnsupported},
@@ -663,6 +728,30 @@ func TestUnixGrant(t *testing.T) {
 	}
 	if err := (&UnixGrant{GOOS: "linux", Core: "relative/ThroneCore", Runner: denied}).Request(ctx); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("relative core path: %v", err)
+	}
+}
+
+func TestLinuxTunGrantReport(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line string
+		want GrantStatus
+	}{
+		{"legacy", `{"euid":1000,"tun_device":true,"net_admin":true}`, GrantUnsupported},
+		{"legacy root", `{"euid":0,"tun_device":true,"net_admin":true}`, GrantUnsupported},
+		{"unknown", `{"euid":1000,"tun_device":true,"net_admin":true,"tun_privilege":null}`, GrantUnsupported},
+		{"partial", `{"euid":1000,"tun_device":true,"net_admin":true,"tun_privilege":false}`, GrantMissing},
+		{"full", `{"euid":1000,"tun_device":true,"net_admin":true,"tun_privilege":true,"kill_switch_privilege":false}`, GrantGranted},
+		{"no device", `{"euid":1000,"tun_device":false,"net_admin":true,"tun_privilege":true}`, GrantUnsupported},
+		{"no admin", `{"euid":0,"tun_device":true,"net_admin":false,"tun_privilege":true}`, GrantUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{out: map[string]string{"ThroneCore --check": tc.line}}
+			grant := UnixGrant{GOOS: "linux", Report: RunCoreCheck(runner, "ThroneCore")}
+			if got, err := grant.Check(t.Context()); err != nil || got != tc.want {
+				t.Fatalf("got %s, %v, want %s", got, err, tc.want)
+			}
+		})
 	}
 }
 

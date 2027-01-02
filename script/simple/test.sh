@@ -81,6 +81,18 @@ for target in $SIMPLE_TARGETS; do
     fake "$target" "$d" && printf '#!/bin/sh\n' > "$d/$BIN/Crown$EXE"
     check fail "$target: Crown is no $target program" bash "$VALIDATE" "$target" "$d"
 
+    # Each file or empty directory must be rejected on its own, even below Resources.
+    for data in library.sqlite db.SQLITE-wal db.sqlite-shm db.sqlite-journal db.sqlite-other; do
+        fake "$target" "$d" && : > "$d/$RES/licenses/$data"
+        check fail "$target: $data inside" bash "$VALIDATE" "$target" "$d"
+    done
+    for library in CrownSimplePreview CrownSimplePreviewVM; do
+        for data in "$library" "$library-ipc" "$library-ipc-1000" "$library-transition"; do
+            fake "$target" "$d" && mkdir "$d/$RES/licenses/$data"
+            check fail "$target: $data inside" bash "$VALIDATE" "$target" "$d"
+        done
+    done
+
     fake "$target" "$d" && mkdir "$d/$ROOT/config"
     check fail "$target: user config inside" bash "$VALIDATE" "$target" "$d"
 

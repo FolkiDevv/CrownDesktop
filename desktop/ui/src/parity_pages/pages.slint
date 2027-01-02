@@ -1,0 +1,267 @@
+import { ProtectionBridge } from "protection-bridge.slint";
+import { RoutingBridge } from "routes-bridge.slint";
+import { Parameters } from "parameters.slint";
+import { RepairPage } from "repair.slint";
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { ServerRow, Labels, Screen, Fact, SourcePanel, RepairPanel, Settings } from "../types.slint";
+import { Tile as ImportTile } from "../simple.slint";
+import { Skin, Action, Title, Body, Sub } from "controls.slint";
+import { ServerBrowser, Subscriptions, RemovalPrompt } from "servers.slint";
+import { SettingsPage, RoutingPage } from "preferences.slint";
+import { PagesBridge } from "bridge.slint";
+export { PagesBridge, PageRow } from "bridge.slint";
+
+export component ParityPages inherits Rectangle {
+    in property <Labels> t;
+    in property <Screen> s;
+    in property <[ServerRow]> servers;
+    in property <string> servers-hint;
+    in property <string> servers-summary;
+    in property <SourcePanel> source;
+    in property <string> sources-label;
+    in property <bool> has-stream;
+    in property <Settings> settings;
+    in property <string> switch-method;
+    in property <bool> tun;
+    in property <string> switch-action;
+    in property <string> switch-note;
+    in property <[Fact]> facts;
+    in property <int> language-index;
+    in property <RepairPanel> repair;
+    in property <bool> dark;
+    in property <bool> russian;
+    in property <bool> compact;
+    in property <bool> dialog-open;
+    in property <int> previous-page;
+    in-out property <int> page;
+    in-out property <bool> adding;
+    callback command(string);
+    callback select-server(string);
+    callback set-language(int);
+    callback focus-page();
+    callback open-history();
+    in-out property <bool> restore-history;
+    init => { Skin.dark = root.dark; Skin.ru = root.russian; }
+    changed dark => { Skin.dark = root.dark; }
+    changed russian => { Skin.ru = root.russian; }
+    // A second click must not land on Refresh or Delete after the form closes.
+    private property <bool> editing: PagesBridge.parameter-session != "";
+    private property <bool> returning;
+    changed editing => {
+        if !root.editing { root.returning = true; release.restart(); }
+    }
+    release := Timer {
+        interval: 550ms; running: root.returning;
+        triggered => { root.returning = false; }
+    }
+    background: Skin.surface;
+    clip: true;
+    Rectangle {
+        x: root.compact ? 12px : 22px;
+        y: root.compact ? 12px : 20px;
+        width: min(960px, root.width - self.x * 2);
+        height: root.height - self.y * 2;
+        if root.page == 1 && root.source.title == "": ServerBrowser {
+            init => {root.focus-page();}
+            t: root.t; s: root.s; servers: root.servers;
+            hint: root.servers-hint; summary: root.servers-summary;
+            dialog-open: root.dialog-open;
+            subscriptions: root.has-stream && (root.tun || root.switch-method != "") ? root.sources-label : "";
+            sources => { root.command("sources"); }
+            add => { root.adding = false; root.page = 3; }
+            select(id) => {root.select-server(id);}
+        }
+        if root.page == 1 && root.source.title != "" && (PagesBridge.removal-waiting || PagesBridge.removal-session != ""): RemovalPrompt {
+            source: root.source; cancel: root.t.cancel;
+        }
+        if root.page == 1 && root.source.title != "" && !PagesBridge.removal-waiting && PagesBridge.removal-session == ""
+                && PagesBridge.parameter-session != "": Parameters { }
+        if root.page == 1 && root.source.title != "" && !PagesBridge.removal-waiting && PagesBridge.removal-session == ""
+                && PagesBridge.parameter-session == "": Subscriptions {
+            init => { if !PagesBridge.parameter-return {root.focus-page();} }
+            source: root.source; t: root.t;
+            command(cmd) => {root.command(cmd);}
+            focus-page => {root.focus-page();}
+        }
+        if root.page == 1 && (PagesBridge.removal-guard || root.returning): TouchArea {
+            clicked => { }
+        }
+        if root.page == 2: SettingsPage {
+            restore-history <=> root.restore-history;
+            dialog-open: root.dialog-open;
+            focus-page => { root.focus-page(); }
+            open-history => { root.open-history(); }
+            t: root.t; settings: root.settings; editable: root.s.can-add;
+            switch-action: root.switch-action; switch-note: root.switch-note; language-index: root.language-index;
+            navigate(i) => {root.page = i;}
+            command(cmd) => {root.command(cmd);}
+            set-language(i) => {root.set-language(i);}
+        }
+        if root.page == 3: add-scroll := ScrollView {
+            content-width: self.visible-width;
+            property <string> last-input;
+            private property <bool> blocked: root.dialog-open || root.adding;
+            init => {
+                if root.adding { self.last-input = "link"; }
+                else { root.focus-page(); }
+            }
+            // Keep the initiating control across the editor and a later owner reply.
+            private property <bool> editing-link: root.adding;
+            changed editing-link => { if self.editing-link { self.last-input = "link"; } }
+            changed blocked => {
+                if self.blocked || root.page != 3 { return; }
+                if self.last-input == "link" && manual.enabled { manual.focus(); }
+                else if self.last-input == "paste" && paste.enabled { paste.focus(); }
+                else if self.last-input == "scanqr" && qr.enabled { qr.focus(); }
+                else if self.last-input == "openfile" && file.enabled { file.focus(); }
+                else { root.focus-page(); }
+            }
+            VerticalLayout {
+                x: 0px; y: 0px; width: add-scroll.visible-width;
+                alignment: start; spacing: 8px; padding-right: 10px;
+                VerticalLayout {
+                    spacing: 12px;
+                    Title { text: Skin.ru ? "Добавить сервер" : "Add a server"; }
+                    Sub {
+                        text: Skin.ru ? "Формат определится сам: подписка, ссылка на сервер или конфигурация." :
+                            "The format is detected by itself: a subscription, a server link or a config.";
+                    }
+                    VerticalLayout {
+                        spacing: 8px; padding-top: 6px; padding-bottom: 6px;
+                        paste := ImportTile {
+                            glyph: @image-url("../icons/clip.svg"); emphasized: true; arrow: false;
+                            title: Skin.ru ? "Вставить из буфера обмена" : "Paste from the clipboard";
+                            detail: Skin.ru ? "Скопированная ссылка на подписку или сервер" : "A copied subscription or server link";
+                            enabled: root.s.can-add && !root.dialog-open && !root.adding;
+                            clicked => { add-scroll.last-input = "paste"; root.command("paste"); }
+                        }
+                        qr := ImportTile {
+                            glyph: @image-url("../icons/qr.svg"); arrow: false;
+                            title: Skin.ru ? "QR-код с экрана" : "QR code on the screen";
+                            detail: Skin.ru ? "Найдём QR-код на экране или на картинке" : "Finds a QR code on the screen or in a picture";
+                            enabled: root.s.can-add && !root.dialog-open && !root.adding;
+                            clicked => { add-scroll.last-input = "scanqr"; root.command("scanqr"); }
+                        }
+                        manual := ImportTile {
+                            glyph: @image-url("../icons/link.svg"); arrow: false;
+                            title: Skin.ru ? "Ввести ссылку" : "Enter a link";
+                            detail: Skin.ru ? "Набрать или вставить самому" : "Type or paste it yourself";
+                            enabled: root.s.can-add && !root.dialog-open && !root.adding;
+                            clicked => { add-scroll.last-input = "link"; root.adding = true; }
+                        }
+                        file := ImportTile {
+                            glyph: @image-url("../icons/file.svg"); arrow: false;
+                            title: Skin.ru ? "Открыть файл" : "Open a file";
+                            detail: Skin.ru ? "Конфигурация, WireGuard .conf или картинка с QR-кодом" :
+                                "A config, a WireGuard .conf or a picture with a QR code";
+                            enabled: root.s.can-add && !root.dialog-open && !root.adding;
+                            clicked => { add-scroll.last-input = "openfile"; root.command("openfile"); }
+                        }
+                    }
+                    Sub {
+                        text: Skin.ru ? "Можно просто перетащить файл или картинку с QR-кодом в это окно." :
+                            "You can also drag a file or a picture with a QR code into this window.";
+                    }
+                }
+                if root.s.error != "": Body { text: root.s.error; color: Skin.warn; accessible-live-region: polite; }
+            }
+        }
+        if root.page == 5: RepairPage {
+            init => {
+                root.focus-page();
+                if root.repair.title != "" && !root.repair.running && PagesBridge.repair-enabled &&
+                    !root.dialog-open && !PagesBridge.saving {root.command("diagnose");}
+            }
+            repair: root.repair; back-label: root.t.back;
+            dialog-open: root.dialog-open; can-add: root.s.can-add;
+            command(cmd) => {root.command(cmd);}
+            back => {root.page = root.previous-page == 5 ? 0 : root.previous-page;}
+        }
+    }
+
+    if root.page == 4: RoutingPage {
+        init => { root.focus-page(); }
+        compact: root.compact; settings: root.settings; live: root.s.stats;
+    }
+
+    changed page => {
+        if root.page != 5 && root.repair.running && root.repair.status != "stopping" {root.command("stoprepair");}
+        if root.page != 4 {RoutingBridge.decide(false);}
+        if root.page != 2 {ProtectionBridge.decide(false);}
+    }
+}
+
+export struct LinkCheck {
+    ready: bool,
+    error: string,
+}
+
+export component ManualInput inherits FocusScope {
+    in property <length> available-height;
+    in-out property <string> draft;
+    in property <bool> russian;
+    in property <bool> can-add;
+    in property <LinkCheck> check;
+    callback cancel();
+    callback submit(string);
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    height: min(max(50px, root.available-height), dialog-body.preferred-height + 4px);
+    // Qt's InWindowDialog keeps Tab in the card, skipping disabled actions.
+    capture-key-pressed(ev) => {
+        if ev.text == Key.Tab {
+            if ev.modifiers.shift {
+                if editor.has-focus && add.enabled { add.focus(); }
+                else if editor.has-focus || add.action-focused { cancel.focus(); }
+                else { editor.focus(); }
+            } else {
+                if editor.has-focus { cancel.focus(); }
+                else if cancel.action-focused && add.enabled { add.focus(); }
+                else { editor.focus(); }
+            }
+            return accept;
+        }
+        if ev.text == Key.Escape {
+            if !ev.repeat { root.cancel(); }
+            return accept;
+        }
+        return reject;
+    }
+    dialog-scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: dialog-body.preferred-height;
+        dialog-body := VerticalLayout {
+            x: 0px; y: 0px; width: dialog-scroll.visible-width; height: self.preferred-height;
+            spacing: 9px;
+            Title { font-size: 22px; text: root.russian ? "Ввести ссылку" : "Enter a link"; }
+            Sub {
+                text: root.russian ? "Ссылка на подписку или на сервер от вашего VPN-сервиса." :
+                    "A subscription or server link from your VPN service.";
+            }
+            Sub { text: root.russian ? "Ссылка" : "Link"; }
+            editor := LineEdit {
+                min-height: 40px;
+                text <=> root.draft; accessible-label: root.russian ? "Ссылка" : "Link";
+                placeholder-text: root.russian ? "https://… или vless://…" : "https://… or vless://…";
+                init => { self.focus(); }
+                accepted => { if add.enabled { root.submit(root.draft); } }
+            }
+            if root.check.error != "": Sub {
+                color: Skin.warn;
+                text: root.check.error;
+                accessible-live-region: polite;
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 6px; padding-top: 6px;
+                cancel := Action { text: root.russian ? "Отмена" : "Cancel"; clicked => { root.cancel(); } }
+                add := Action {
+                    text: root.russian ? "Добавить" : "Add"; filled: true;
+                    enabled: root.can-add && root.check.ready;
+                    clicked => { root.submit(root.draft); }
+                }
+            }
+        }
+    }
+}
+export { RouteItem, SavedRouteRow, RoutingBridge } from "routes-bridge.slint";
+export { ProtectionBridge } from "protection-bridge.slint";

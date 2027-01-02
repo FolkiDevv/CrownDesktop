@@ -12,16 +12,35 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-func openBackend() (backend, error) {
+func desktopBackend() string {
 	// As in Qt, do not claim a session-wide shortcut via XWayland.
 	kind := os.Getenv("XDG_SESSION_TYPE")
 	if kind == "wayland" || kind == "" && os.Getenv("WAYLAND_DISPLAY") != "" {
 		if slices.Contains(strings.Split(os.Getenv("XDG_CURRENT_DESKTOP"), ":"), "KDE") {
-			return openKDE()
+			address := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+			if strings.HasPrefix(address, "unix:") && !strings.Contains(address, ";") {
+				return "kde"
+			}
 		}
-		return nil, ErrUnsupported
+		return ""
 	}
 	if kind == "" || kind == "x11" {
+		display := os.Getenv("DISPLAY")
+		if strings.HasPrefix(display, ":") || strings.HasPrefix(display, "unix:") {
+			return "x11"
+		}
+	}
+	return ""
+}
+
+// Supported checks session prerequisites without opening a display or bus.
+func Supported() bool { return desktopBackend() != "" }
+
+func openBackend() (backend, error) {
+	switch desktopBackend() {
+	case "kde":
+		return openKDE()
+	case "x11":
 		return openX11()
 	}
 	return nil, ErrUnsupported

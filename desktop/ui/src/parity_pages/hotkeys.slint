@@ -1,0 +1,107 @@
+import { LineEdit } from "std-widgets.slint";
+import { PagesBridge as Keys } from "bridge.slint";
+import { Skin, Action, Strong, Sub, Box } from "controls.slint";
+
+component DisableNotice inherits Sub {
+    in property <string> action-title;
+    color: Skin.warn;
+    accessible-label: self.text;
+    accessible-live-region: polite;
+    text: root.action-title + (Skin.ru ?
+        " · Не удалось сохранить отключение. После перезапуска сохранённое сочетание может снова действовать." :
+        " · Could not save the change. The saved shortcut may work again after restart.");
+}
+
+component HotkeyRow inherits VerticalLayout {
+    in property <bool> disable-pending;
+    in property <string> title;
+    in property <string> action-id;
+    in property <string> saved;
+    in property <bool> active;
+    private property <string> revision: Keys.hotkey-revision;
+    private property <string> draft;
+    private property <bool> valid: Keys.hotkey-valid-text(root.draft);
+    init => { root.draft = root.saved; }
+    changed saved => { root.draft = root.saved; }
+    spacing: 6px;
+    Strong { text: root.title; }
+    Sub {
+        accessible-live-region: polite;
+        text: root.saved == "" ? (Skin.ru ? "Не назначено" : "Unassigned") :
+            (root.active ? (Skin.ru ? "Действует · " : "Active · ") :
+                (Skin.ru ? "Не действует · " : "Inactive · ")) + root.saved;
+    }
+    if Keys.hotkey-supported: LineEdit {
+        accessible-label: root.title;
+        enabled: !Keys.hotkey-saving;
+        text <=> root.draft;
+    }
+    if !root.valid: Sub {
+        accessible-live-region: polite; color: Skin.warn;
+        text: Skin.ru ? "Введите одно короткое сочетание." : "Enter one short key combination.";
+    }
+    FlexboxLayout {
+        spacing: 6px; alignment: start;
+        if Keys.hotkey-supported: Action {
+            text: root.draft == root.saved && !root.active && root.saved != "" ?
+                (root.disable-pending ? (Skin.ru ? "Включить снова" : "Re-enable") :
+                    (Skin.ru ? "Повторить" : "Retry")) : (Skin.ru ? "Назначить" : "Assign");
+            label: self.text + " · " + root.title;
+            enabled: !Keys.hotkey-saving && root.valid && root.draft != "" && (!root.active || root.draft != root.saved);
+            filled: true;
+            clicked => { Keys.hotkey(root.action-id,root.revision,root.draft); }
+        }
+        if root.saved != "": Action {
+            text: root.disable-pending ? (Skin.ru ? "Повторить отключение" : "Retry disable") :
+                (Skin.ru ? "Отключить" : "Disable");
+            label: self.text + " · " + root.title;
+            enabled: !Keys.hotkey-saving;
+            clicked => { Keys.hotkey(root.action-id,root.revision,""); }
+        }
+    }
+}
+
+export component HotkeySettings inherits VerticalLayout {
+    private property <string> show-title: Skin.ru ? "Показать главное окно" : "Show main window";
+    private property <string> toggle-title: Skin.ru ? "Переключить подключение" : "Toggle connection";
+    spacing: 8px;
+    Strong { text: Skin.ru ? "Глобальные горячие клавиши" : "Global hotkeys"; }
+    Box {
+        VerticalLayout {
+            padding: 14px; spacing: 10px;
+            Sub {
+                text: !Keys.hotkey-supported ?
+                    (Skin.ru ? "Глобальные горячие клавиши недоступны в этом сеансе." : "Global hotkeys are unavailable in this session.") :
+                    (Skin.ru ? "Сочетания работают и в других приложениях. Введите название, например Ctrl+Shift+F9." :
+                        "Hotkeys also work in other apps. Type a combination such as Ctrl+Shift+F9.") +
+                    (Keys.hotkey-mac ? (Skin.ru ? " Ctrl означает Command, Meta означает Control." :
+                        " Ctrl means Command and Meta means Control.") : "");
+            }
+            if Keys.hotkey-saving || Keys.hotkey-error != "": Sub {
+                accessible-live-region: polite;
+                color: Keys.hotkey-saving ? Skin.sub : Skin.warn;
+                text: Keys.hotkey-saving ? (Skin.ru ? "Сохранение…" : "Saving…") :
+                    Keys.hotkey-error == "invalid" ? (Skin.ru ? "Для обычной клавиши добавьте Ctrl, Alt или Meta. Допустимо одно сочетание." :
+                        "Use one combination. Add Ctrl, Alt or Meta to a regular key.") :
+                    Keys.hotkey-error == "conflict" ? (Skin.ru ? "Сочетание уже занято. Выберите другое." : "That hotkey is in use. Choose another.") :
+                    Keys.hotkey-error == "changed" ? (Skin.ru ? "Настройки изменились. Проверьте назначения." : "Settings changed. Check the current assignments.") :
+                    Keys.hotkey-error == "disable" ? (Skin.ru ? "Отключено до выхода. Сохранить изменение не удалось. Повторите отключение перед выходом." :
+                        "Disabled for this session. Could not save the change. Try disabling again before quitting.") :
+                    Keys.hotkey-error == "save" ? (Skin.ru ? "Не удалось сохранить сочетание. Проверьте действующие назначения." :
+                        "Could not save the hotkey. Check the active assignments.") :
+                    Keys.hotkey-error == "read" ? (Skin.ru ? "Не удалось прочитать настройки горячих клавиш." : "Could not read hotkey settings.") :
+                    (Skin.ru ? "Не удалось назначить сочетание. Выберите другое или откройте Трей." : "Could not assign the hotkey. Choose another or open the tray.");
+            }
+            if Keys.hotkey-show-disable-pending: DisableNotice { action-title: root.show-title; }
+            if Keys.hotkey-error != "read" && (Keys.hotkey-supported || Keys.hotkey-show != ""): HotkeyRow {
+                title: root.show-title; disable-pending: Keys.hotkey-show-disable-pending;
+                action-id: "show-main-window"; saved: Keys.hotkey-show; active: Keys.hotkey-show-active;
+            }
+            if Keys.hotkey-toggle-disable-pending: DisableNotice { action-title: root.toggle-title; }
+            if Keys.hotkey-error != "read" && (Keys.hotkey-supported || Keys.hotkey-toggle != ""): HotkeyRow {
+                title: root.toggle-title; disable-pending: Keys.hotkey-toggle-disable-pending;
+                action-id: "toggle-connection"; saved: Keys.hotkey-toggle; active: Keys.hotkey-toggle-active;
+            }
+        }
+    }
+}

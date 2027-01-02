@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"ThroneCore/crown/desktop/catalog"
 	"ThroneCore/crown/desktop/otp"
+	"ThroneCore/crown/desktop/routing"
 	"ThroneCore/crown/launchplan"
 	"ThroneCore/crown/subscription"
 )
@@ -85,6 +87,9 @@ type Support struct {
 	Chains bool
 	// Routes: Go applies structured routing profiles (rules, group overrides, endpoint profiles).
 	Routes bool
+	// Only the detached picker can supply this exact Auto preference file.
+	// Never expose this exception to archive restore or database replacement.
+	qtAuto []byte
 	// TUN and KillSwitch: Go reproduces the TUN mode and the kill switch.
 	TUN, KillSwitch, SystemProxy bool
 }
@@ -265,7 +270,7 @@ type profileRow struct {
 func checkBindings(db *sql.DB, profiles map[int64]profileRow) error {
 	var tx *sql.Tx
 	for id, p := range profiles {
-		if p.typ != "openvpn" {
+		if typ, _ := launchplan.Canonical(p.typ); typ != "openvpn" {
 			continue
 		}
 		if tx == nil {
@@ -426,6 +431,9 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 	if routeID >= 0 && !routes[routeID] && (active >= 0 || len(routes) > 0 || r.Settings["current_route_id"] != "") {
 		r.add(Blocker, "active_route", "the active routing profile %d does not exist", routeID)
 	}
+	if support.qtAuto != nil && !validQtAuto(context.Background(), db, support.qtAuto, routeID) {
+		r.add(Blocker, "active_route_auto", "the managed Auto route or fixed server cannot be reproduced")
+	}
 	if routeID >= 0 && routes[routeID] {
 		if err := r.checkActiveRoute(db, profiles, support, routeID); err != nil {
 			return err
@@ -435,8 +443,24 @@ func (r *DBReport) checkReferences(db *sql.DB, support Support) error {
 	return nil
 }
 
-// checkActiveRoute: the routing profile in use must behave the same under Go. Without route support only a profile
-// that sends everything through the proxy passes; with it, every outbound and endpoint it names must run.
+// Use the very same catalog and plan checks as the edit, including on a
+// read-only preflight where there may be no remembered profile.
+func validQtAuto(ctx context.Context, db *sql.DB, prefs []byte, routeID int64) bool {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback()
+	v, err := catalog.FromQt(ctx, tx, prefs, nil)
+	if err != nil || v.Mode != routing.ModeAuto || v.Routes.Effective() != routeID {
+		return false
+	}
+	port, err := v.QtChoicePort(ctx, tx, prefs)
+	return err == nil && port != 0
+}
+
+// Without route support only a plain proxy final passes. The detached
+// picker separately proves every rule of the managed Auto profile.
 func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, support Support, id int64) error {
 	if !r.has("route_profiles", "default_outbound_id") {
 		r.add(Blocker, "active_route", "the active routing profile %d cannot be read", id)
@@ -482,7 +506,7 @@ func (r *DBReport) checkActiveRoute(db *sql.DB, profiles map[int64]profileRow, s
 		r.add(Blocker, "active_route_update", "the active routing profile %d updates itself from a remote source", id)
 	}
 	if !support.Routes {
-		if len(rules) > 0 || def != -1 || customDNS != 0 || !emptyIDs(endpoints.String) || !emptyIDs(inner.String) {
+		if (len(rules) > 0 && support.qtAuto == nil) || def != -1 || customDNS != 0 || !emptyIDs(endpoints.String) || !emptyIDs(inner.String) {
 			r.add(Blocker, "active_route_unsupported", "the active routing profile %d has rules Go does not apply yet", id)
 		}
 		return nil
@@ -528,7 +552,11 @@ func (r *DBReport) checkActiveSettings(db *sql.DB, support Support) {
 	flag("tun_mode_enabled", "tun", "the TUN mode is on and Go does not reproduce it yet", support.TUN)
 	flag("system_proxy_enabled", "system_proxy", "the system proxy is enabled", support.SystemProxy)
 	flag("core_dns_in_lan", "lan_dns", "DNS is shared with the LAN", false)
-	if strings.EqualFold(strings.TrimSpace(r.Settings["exit_through"]), "warp") {
+	// Qt upgrades enable_warp only if exit_through is absent. Even an
+	// explicitly empty exit takes precedence over the retired switch.
+	exit, explicit := r.Settings["exit_through"]
+	legacy := r.Settings["enable_warp"]
+	if exit == "warp" || !explicit && (legacy == "true" || legacy == "1") {
 		r.add(Blocker, "exit_through", "the WARP exit is not supported")
 	}
 	if v := strings.TrimSpace(r.Settings["custom_inbound"]); v != "" {

@@ -1,0 +1,163 @@
+import { LineEdit, ComboBox } from "std-widgets.slint";
+import { ProtectionBridge as Protection } from "protection-bridge.slint";
+import { Skin, Action, Box, Strong, Body, Sub } from "controls.slint";
+
+component SettingToggle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> key;
+    in property <bool> current;
+    in property <bool> available;
+    spacing: 8px;
+    Body { text: root.title; horizontal-stretch: 1; vertical-alignment: center; }
+    Action {
+        enabled: root.available && Protection.editable;
+        label: root.title; choice: true; checked: root.current;
+        text: root.current ? (Skin.ru ? "Вкл." : "On") : (Skin.ru ? "Выкл." : "Off");
+        tonal: root.current; outlined: !root.current;
+        clicked => { Protection.change(root.key,root.current ? "false" : "true"); }
+    }
+}
+
+component DnsPreset inherits ComboBox {
+    in property <bool> remote;
+    private property <string> current: root.remote ? Protection.remote : Protection.direct;
+    private property <int> confirmed: root.current == self.model[0] ? 0 : root.current == self.model[1] ? 1 :
+        root.current == self.model[2] ? 2 : !root.remote && root.current == "9.9.9.9" ? 3 : -1;
+    model: root.remote ? ["https://8.8.8.8/dns-query","https://1.1.1.1/dns-query","https://9.9.9.9/dns-query"] :
+        ["localhost","8.8.8.8","1.1.1.1","9.9.9.9"];
+    accessible-label: root.remote ? (Skin.ru ? "DNS через VPN" : "DNS through VPN") : (Skin.ru ? "DNS напрямую" : "Direct DNS");
+    enabled: Protection.editable && Protection.dns-available;
+    init => {self.current-index = self.confirmed;}
+    changed confirmed => {self.current-index = self.confirmed;}
+    selected(value) => {
+        if self.current-index != self.confirmed {Protection.change(root.remote ? "remote_dns" : "direct_dns",value);}
+        self.current-index = self.confirmed;
+    }
+}
+
+export component ProtectionNotice inherits Body {
+    color: Skin.warn;
+    accessible-live-region: assertive;
+    text: Protection.error == "blocked" ?
+        (Skin.ru ? "После сбоя трафик заблокирован. Чтобы снять блокировку, отключитесь на Главной." :
+            "Traffic is blocked after a failure. Disconnect on Home to release the block.") :
+        Protection.error == "guard_lost" ?
+        (Skin.ru ? "Защита от утечек остановилась. Туннель продолжает работать, но при обрыве трафик может пойти напрямую." :
+            "The kill switch stopped. The tunnel is still running, but traffic may go direct if the tunnel drops.") :
+        Protection.error == "restore" ? (Skin.ru ? "Не удалось восстановить настройки сети." : "Could not restore network settings.") :
+        Protection.error == "denied" ? (Skin.ru ? "Нет разрешения на настройку TUN." : "Permission to set up TUN was denied.") :
+        Protection.error == "changed" ? (Skin.ru ? "Настройки изменились. Проверьте их ещё раз." : "Settings changed. Review them again.") :
+        Protection.error == "invalid" ? (Skin.ru ? "Проверьте выбранное значение." : "Check the selected value.") :
+        Protection.error == "unsupported" ? (Skin.ru ? "Этот вариант сейчас недоступен." : "This option is currently unavailable.") :
+        (Skin.ru ? "Не удалось сохранить настройки защиты." : "Could not save protection settings.");
+}
+
+export component ProtectionConfirm inherits Box {
+    VerticalLayout {
+        padding: 14px; spacing: 12px;
+        Strong { text: Skin.ru ? "Изменить настройки подключения?" : "Change connection settings?"; }
+        Body {
+            accessible-live-region: assertive;
+            text: Protection.confirm == "manual" ?
+                (Skin.ru ? "TUN отключится. VPN смогут использовать только программы, в которых вы вручную укажете адрес прокси." :
+                    "TUN will turn off. Only apps you configure to use the proxy will use the VPN.") :
+                Protection.confirm == "tun" ?
+                (Skin.ru ? "Правила будут действовать для всего компьютера. Локальный прокси останется включённым." :
+                    "Routing rules will apply to the whole computer. The local proxy will stay on.") :
+                Protection.confirm == "grant" ?
+                (Skin.ru ? "Для настройки TUN Crown запросит права администратора." : "Crown will request administrator rights to set up TUN.") :
+                Protection.confirm == "block" ?
+                (Skin.ru ? "При обрыве VPN доступ в интернет будет заблокирован, пока вы не отключитесь вручную." :
+                    "If the VPN drops, internet access will be blocked until you disconnect manually.") :
+                Protection.confirm == "unblock" ?
+                (Skin.ru ? "Если VPN прервётся, программы смогут выйти в интернет напрямую." :
+                    "If the VPN drops, apps will be able to access the internet directly.") :
+                (Skin.ru ? "Выбранные серверы DNS будут заменены настройками по умолчанию." : "The default DNS settings will replace your choices.");
+        }
+        Action { init => {self.focus();} text: Skin.ru ? "Отмена" : "Cancel"; outlined: true; clicked => {Protection.decide(false);} }
+        Action {
+            text: Protection.confirm == "grant" ? (Skin.ru ? "Запросить права" : "Request permission") :
+                Protection.confirm == "unblock" ? (Skin.ru ? "Отключить защиту" : "Turn off protection") :
+                (Skin.ru ? "Применить" : "Apply");
+            filled: true; clicked => {Protection.decide(true);}
+        }
+    }
+}
+
+export component ProtectionSettings inherits VerticalLayout {
+    spacing: 8px;
+    if Protection.can-request || Protection.tun || Protection.grant == "missing": Box {
+        VerticalLayout {
+            padding: 14px; spacing: 8px;
+            Strong { text: Skin.ru ? "Права для TUN" : "TUN permission"; }
+            Sub {
+                text: Protection.grant == "granted" ? (Skin.ru ? "Разрешение получено" : "Permission granted") :
+                    Protection.grant == "stale" ? (Skin.ru ? "Нужно снова предоставить права" : "Grant permission again") :
+                    Protection.grant == "missing" && !Protection.can-request ?
+                    (Skin.ru ? "Недостаточно прав для настройки TUN. Crown не может их запросить." :
+                        "Crown lacks permission to set up TUN and cannot request it.") :
+                    Protection.grant == "missing" ? (Skin.ru ? "Нужны права администратора" : "Administrator rights are required") :
+                    (Skin.ru ? "Не удалось подтвердить разрешение" : "Permission could not be verified");
+            }
+            if Protection.can-request: Action {
+                text: Skin.ru ? "Запросить права" : "Request permission"; enabled: Protection.editable; tonal: true;
+                clicked => {Protection.change("grant","true");}
+            }
+        }
+    }
+    if Protection.kill-available || Protection.kill || Protection.tun: Box {
+        VerticalLayout {
+            padding: 14px; spacing: 8px;
+            SettingToggle {
+                title: Skin.ru ? "Блокировка при обрыве VPN" : "Kill switch"; key: "kill_switch";
+                available: Protection.kill-available; current: Protection.kill;
+            }
+            if !Protection.kill-available: Sub {
+                text: Skin.ru ? "Блокировка сейчас недоступна." : "The kill switch is currently unavailable.";
+            }
+            if Protection.tun: VerticalLayout {
+                spacing: 8px;
+                SettingToggle { title: "IPv6"; key: "ipv6"; current: Protection.ipv6; available: Protection.tun-available; }
+                SettingToggle { title: Skin.ru ? "Строгая маршрутизация" : "Strict routing"; key: "strict_route"; current: Protection.strict; available: Protection.tun-available; }
+                Strong { text: "MTU · 1280–9000"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    mtu := LineEdit {
+                        accessible-label: "MTU"; text: "" + Protection.mtu;
+                        horizontal-stretch: 1; enabled: Protection.editable && Protection.tun-available;
+                        accepted => { Protection.change("mtu",self.text); }
+                    }
+                    Action {
+                        text: Skin.ru ? "Применить" : "Apply"; enabled: mtu.enabled && mtu.text != "" + Protection.mtu;
+                        clicked => {Protection.change("mtu",mtu.text);}
+                    }
+                }
+            }
+        }
+    }
+    if Protection.dns-available || Protection.dns-source != "": VerticalLayout {
+        spacing: 8px;
+        Strong { text: "DNS"; }
+        Box {
+            VerticalLayout {
+                padding: 14px; spacing: 8px;
+                if !Protection.dns-available: Sub {
+                    text: Protection.dns-source == "route" ? (Skin.ru ? "DNS задан маршрутом." : "DNS is set by the route.") :
+                        (Skin.ru ? "Настройки DNS для этого подключения недоступны." : "DNS settings are unavailable for this connection.");
+                }
+                if Protection.dns-available: VerticalLayout {
+                    spacing: 8px;
+                    Sub { text: Skin.ru ? "DNS через VPN" : "DNS through VPN"; }
+                    DnsPreset { remote: true; }
+                    Sub { text: Skin.ru ? "DNS напрямую" : "Direct DNS"; }
+                    DnsPreset {}
+                    SettingToggle { title: Skin.ru ? "Кэш DNS" : "DNS cache"; key: "dns_cache"; current: Protection.cache; available: Protection.dns-available; }
+                    if Protection.dns-source == "custom": Action {
+                        text: Skin.ru ? "Восстановить настройки DNS" : "Reset DNS settings";
+                        enabled: Protection.editable; outlined: true; clicked => {Protection.change("reset_dns","true");}
+                    }
+                }
+            }
+        }
+    }
+}

@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const returnReadFlags = os.O_RDONLY
+
 // fileAddFile is FILE_ADD_FILE: the right to create a file in a directory.
 const fileAddFile = 0x0002
 
@@ -40,3 +42,9 @@ func FreeSpace(dir string) (uint64, error) {
 }
 
 func syncDir(string) error { return nil }
+
+func singleReturnFile(f *os.File) bool {
+	var info windows.ByHandleFileInformation
+	return windows.GetFileInformationByHandle(windows.Handle(f.Fd()), &info) == nil &&
+		info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 && info.NumberOfLinks == 1
+}

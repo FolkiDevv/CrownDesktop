@@ -1,0 +1,36 @@
+export struct Labels {
+    add: string, add-title: string, url-label: string, import: string, back: string,
+    server: string, group: string, elapsed: string, down: string, up: string, proxy: string,
+    confirm-title: string, confirm-body: string, confirm-trust: string, confirm: string, cancel: string,
+    language: string, language-switch: string, quit: string, no-tray: string,
+    nav: string, home: string, servers: string, settings: string, choose: string,
+    language-title: string, connection: string, method: string, address: string,
+    permissions: string, about: string, current: string,
+    welcome-title: string, welcome-body: string, stand-note: string, where-title: string, where-body: string,
+    change-server: string, added-title: string, updated-title: string, added-next: string, updated-body: string,
+    next: string, done: string, step-method: string, step-traffic: string,
+    method-title: string, method-body: string, plus: string, minus: string,
+    traffic-title: string, traffic-body: string,
+}
+
+export struct ServerRow { id: string, name: string, note: string, fixed: bool, selected: bool, selectable: bool }
+export struct TrayServer { id: string, title: string, enabled: bool }
+export struct Fact { label: string, value: string }
+export struct SourcePanel {
+    title: string, provider: string, host: string, count-label: string, entries: string,
+    traffic: string, usage: string, expiry: string, until: string, last: string, time: string,
+    message: string, button: string, prev: string, next: string, can-refresh: bool, can-stop: bool,
+    prev-to-first: bool, next-to-last: bool,
+}
+
+export struct RepairPanel { status: string, conflict: bool, firewall: bool, proxy: bool, title: string, hint: string, check: string, fix: string, running: bool, show-report: string, report: string }
+export struct Settings { method: string, address: string, scope: string, routing-scope: string, permissions: string }
+export struct Method { title: string, summary: string, pros: [string], cons: [string] }
+
+export struct Screen {
+    heading: string, detail: string, error: string,
+    cta-label: string, cta-enabled: bool,
+    server: string, group: string,
+    stats: bool, proxy: string,
+    can-add: bool, welcome: bool, pending: string,
+}

@@ -11,8 +11,70 @@ import (
 	"time"
 )
 
+const coordinatorRecord = `{"v":1,"id":"3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b","t":1796212790000,"uptime_s":12,"vn":"1.0.0-pre.3"`
+
+func TestCoordinatorPanicEvent(t *testing.T) {
+	record := coordinatorRecord + `,"coordinator_panic":true,"panic":"CANARY","trace":"/home/synthetic","process":"core","exit_process":"core","kind":"native"}`
+	got, err := FromNativeRecord([]byte(record))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Process != ProcessUI || got.Version != "1.0.0-pre.3" || !got.Happened.Equal(time.UnixMilli(1796212790000)) || !idRe.MatchString(got.ID) {
+		t.Fatal("wrong coordinator identity")
+	}
+	want := Fields{ExitProcess: ProcessUI, ExitT: 1796212790000, UptimeS: 12, ABI: runtime.GOARCH, Kind: KindGoPanic}
+	if !reflect.DeepEqual(got.Fields, want) {
+		t.Fatal("unexpected coordinator fields")
+	}
+	got.Fields.VC, got.Fields.Core = 10000003, got.Version
+	checkContract(t, got.Fields)
+	raw, err := json.Marshal(got.Fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"CANARY", "/home", "coordinator_panic", `"panic":`, `"trace":`, `"frames":`} {
+		if strings.Contains(string(raw), key) {
+			t.Fatal("coordinator data reached event")
+		}
+	}
+	replay, err := FromNativeRecord([]byte(coordinatorRecord + `,"coordinator_panic":true}`))
+	if err != nil || replay.ID != got.ID {
+		t.Fatal("unstable coordinator identity")
+	}
+}
+
+func TestCoordinatorPanicRejectsNativeEvidence(t *testing.T) {
+	for _, extra := range []string{
+		`"frames":[{"module":"Crown.exe","rel_pc":"0x1"}]`, `"frames":[]`, `"signal":11`, `"win_exception":"0xC0000005"`, `"abort":true`, `"abort":false`,
+	} {
+		record := coordinatorRecord + `,"coordinator_panic":true,` + extra + "}"
+		if _, err := FromNativeRecord([]byte(record)); !errors.Is(err, ErrBadRecord) {
+			t.Errorf("accepted mixed evidence %s", extra)
+		}
+	}
+	if _, err := FromNativeRecord([]byte(coordinatorRecord + `,"coordinator_panic":"true"}`)); !errors.Is(err, ErrBadRecord) {
+		t.Fatal("accepted non-boolean marker")
+	}
+}
+
+func TestCoordinatorPanicLegacy(t *testing.T) {
+	const suffix = `,"signal":11,"abort":true,"frames":[{"module":"Crown.exe","rel_pc":"0x1"}]}`
+	old, err := FromNativeRecord([]byte(coordinatorRecord + suffix))
+	if err != nil || old.Process != ProcessUI || old.Fields.Kind != KindNative || old.Fields.Signal != "SIGSEGV" || old.Fields.Abort != "abort" || len(old.Fields.Frames) != 1 {
+		t.Fatal("legacy event changed")
+	}
+	explicit, err := FromNativeRecord([]byte(coordinatorRecord + `,"coordinator_panic":false` + suffix))
+	if err != nil || !reflect.DeepEqual(old, explicit) {
+		t.Fatal("disabled marker changed legacy event")
+	}
+	marked, err := FromNativeRecord([]byte(coordinatorRecord + `,"coordinator_panic":true}`))
+	if err != nil || marked.ID != old.ID {
+		t.Fatal("marker changed the existing deduplication key")
+	}
+}
+
 // testdata/native_record.windows.json is the record the client writes for the contract's fixture
-// events/crash.native.windows.json (contract 1.3.0), with a field the format does not know.
+// events/crash.native.windows.json (contract 1.5.0), with a field the format does not know.
 func TestANativeRecordIsANativeCrashOfTheContract(t *testing.T) {
 	record, err := os.ReadFile("testdata/native_record.windows.json")
 	if err != nil {
@@ -48,7 +110,7 @@ func TestANativeRecordIsANativeCrashOfTheContract(t *testing.T) {
 	  "frames": [
 	    {"module": "ntdll.dll", "rel_pc": "0x9f2a4"},
 	    {"module": "Qt6Core.dll", "rel_pc": "0x1a2b3c"},
-	    {"module": "Crown.exe", "rel_pc": "0x4d5e6f"}
+	    {"module": "Crown.exe", "rel_pc": "0x4d5e6f", "build_id": "0c0871ff8f8d4745be11eb19fd931f421"}
 	  ]
 	}`), &want); err != nil {
 		t.Fatal(err)
@@ -110,6 +172,7 @@ func TestABrokenOrTooBigRecordIsRejected(t *testing.T) {
 		frames(1, `{"module":"Crown.exe","rel_pc":"4d5e6f"}`),
 		frames(1, `{"module":"Crown.exe","rel_pc":"0x"}`),
 		frames(1, `{"module":"Crown.exe"}`),
+		frames(1, `{"module":"Crown.exe","rel_pc":"0x1","build_id":"alice"}`),
 		frames(1, `"Crown.exe+0x1"`),
 	} {
 		if c, err := FromNativeRecord([]byte(record)); !errors.Is(err, ErrBadRecord) {

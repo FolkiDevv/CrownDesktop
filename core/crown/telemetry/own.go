@@ -84,10 +84,10 @@ func ShortUUID(rawURL string) string {
 // SubHash is sha256("crown-telemetry:" + shortUuid), 64 lowercase hex digits.
 func SubHash(shortUUID string) string { return sha256Hex(subHashPrefix + shortUUID) }
 
-// usableHeaderValue: a HWID the backend takes in a pair, the contract's Identity.hwid. Stricter than Crown's
+// ValidHWID reports whether the value is a HWID the backend takes in a pair, the contract's Identity.hwid. Stricter than Crown's
 // RequestIdentity.usableHeaderValue: the desktop lets the user set any HWID of a group, and a pair the contract refuses
 // would fail every batch (422).
-func usableHeaderValue(value string) bool { return hwidRe.MatchString(value) }
+func ValidHWID(value string) bool { return hwidRe.MatchString(value) }
 
 var hwidRe = regexp.MustCompile(`^[a-zA-Z0-9=-]{10,64}$`)
 
@@ -100,7 +100,7 @@ func Identities(subs []Subscription, hashes []string) []Identity {
 			continue
 		}
 		shortUUID := ShortUUID(sub.URL)
-		if shortUUID == "" || !usableHeaderValue(sub.HWID) {
+		if shortUUID == "" || !ValidHWID(sub.HWID) {
 			continue
 		}
 		identity := Identity{Sub: SubHash(shortUUID), HWID: sub.HWID}

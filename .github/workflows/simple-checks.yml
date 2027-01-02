@@ -1,6 +1,6 @@
 name: Simple test build
 # The checks and test builds of the simple interface (FolkiDevv/CrownDesktop#300, #309): the Go coordinator Crown
-# (core/cmd/crown-simple), the Rust and Slint window CrownUI (desktop/ui) and the production core ThroneCore, staged by
+# (core/cmd/crown-library), the Rust and Slint window CrownUI (desktop/ui) and the production core ThroneCore, staged by
 # script/build_simple.sh and checked by script/simple/validate.sh. ci.yml runs it after crown-build.yml, whose core
 # artifacts of the same run it reuses on Windows and Linux; macOS builds its own core, as crown-build.yml's macOS job.
 # Nothing here is a release: no version, channel, version file or release asset, and the test builds stay a few days
@@ -57,7 +57,8 @@ jobs:
       - name: shellcheck
         run: shellcheck -x -S warning script/build_simple.sh script/simple/*.sh script/simple/windows/*.sh
 
-  # Crown, the coordinator, is pure Go: one Linux job builds it for every target.
+  # Package crown-library as Crown for every target. Build crown-simple in the runner's temporary directory
+  # as a compile check only.
   coordinator:
     name: "Simple: coordinator"
     runs-on: ubuntu-24.04
@@ -69,12 +70,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           protoc-version: ${{ env.PROTOC_VERSION }}
-      - name: Building Crown for each target
+      - name: Building crown-library and checking the crown-simple build for each target
         run: |
           set -euo pipefail
           for target in windows-x64 linux-x64 macos-arm64; do
             exe=; [ "$target" != windows-x64 ] || exe=.exe
-            bash script/simple/build_coordinator.sh "$target" "coordinator/$target/Crown$exe"
+            CROWN_SIMPLE_LIBRARY=1 bash script/simple/build_coordinator.sh "$target" "coordinator/$target/Crown$exe"
+            CROWN_SIMPLE_LIBRARY=0 bash script/simple/build_coordinator.sh "$target" "$RUNNER_TEMP/crown-simple/$target/Crown$exe"
           done
       - name: Uploading the coordinator
         uses: actions/upload-artifact@v7.0.2

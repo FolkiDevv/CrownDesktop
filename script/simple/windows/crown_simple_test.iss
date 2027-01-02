@@ -8,7 +8,7 @@
 ;   - it registers no crown:// link, no file association, no autostart, no scheduled task, no service, no firewall rule,
 ;     no TUN grant and touches no network setting: the only registry key it writes is its own uninstall entry in HKCU;
 ;   - it installs only into a new or empty folder, or into a folder its own earlier install marked; it never replaces
-;     anything else and never deletes user data (the coordinator keeps its data in %LOCALAPPDATA%\crown-simple-stand);
+;     anything else and never deletes user data (the coordinator keeps its data in %LOCALAPPDATA%\CrownSimplePreviewVM when CROWN_LIBRARY_TEST_VM=1);
 ;   - it closes only the Crown.exe, CrownUI.exe and ThroneCore.exe that run from its own folder, and only by asking the
 ;     coordinator to quit; it never terminates a process, and refuses to go on while one of them still runs;
 ;   - an update that fails or is cancelled puts the earlier files back from a copy taken before anything changed.
@@ -135,7 +135,7 @@ type
   TPidList = array of DWORD;
 
 var
-  // Set when this Setup asked the coordinator of {app} to quit: it is started again afterwards, whatever the outcome.
+  // Restart only after the installed client confirmed the targeted quit request.
   QuitSent: Boolean;
   InstallFinished: Boolean;
   BackupDir: String;
@@ -288,27 +288,14 @@ begin
   Result := Lowercase(ExtractFilePath(ExePath)) = AppPrefix;
 end;
 
-function ListContains(const Pids: TPidList; Pid: DWORD): Boolean;
-var
-  I: Integer;
-begin
-  Result := False;
-  for I := 0 to GetArrayLength(Pids) - 1 do
-    if Pids[I] = Pid then
-    begin
-      Result := True;
-      Exit;
-    end;
-end;
-
-// Crown.exe, CrownUI.exe and ThroneCore.exe started from this install's folder: the production Crown and Throne ship
-// executables of the same names. Coordinators lists the Crown.exe among them, Names describes all for a message.
+// Only a complete WMI snapshot is usable. A missing path could hide another coordinator of this install.
 function FindOurProcesses(var All, Coordinators: TPidList; var Names: String): Boolean;
 var
   Locator, Service, Processes, Process: Variant;
   ExePath, Name: String;
   I, N: Integer;
 begin
+  Result := False;
   SetArrayLength(All, 0);
   SetArrayLength(Coordinators, 0);
   Names := '';
@@ -320,51 +307,35 @@ begin
     for I := 0 to Processes.Count - 1 do
     begin
       Process := Processes.ItemIndex(I);
-      if not VarIsNull(Process.ExecutablePath) then
+      if VarIsNull(Process.ExecutablePath) then
+        RaiseException('Missing executable path');
+      // Pascal Script converts a Variant to String on assignment, not when it is passed as a String parameter.
+      ExePath := Process.ExecutablePath;
+      if ExePath = '' then
+        RaiseException('Empty executable path');
+      if not IsOurs(ExePath) then
+        Continue;
+      Name := Process.Name;
+      if CompareText(ExePath, AddBackslash(AppDir) + Name) <> 0 then
+        RaiseException('Inconsistent executable name');
+      N := GetArrayLength(All);
+      SetArrayLength(All, N + 1);
+      All[N] := Process.ProcessId;
+      if All[N] = 0 then
+        RaiseException('Missing process ID');
+      Names := Names + Name + ' (' + IntToStr(All[N]) + ')' + #13#10;
+      if CompareText(Name, 'Crown.exe') = 0 then
       begin
-        // Pascal Script converts a Variant to String on assignment, not when it is passed as a String parameter.
-        ExePath := Process.ExecutablePath;
-        if IsOurs(ExePath) then
-        begin
-          Name := Process.Name;
-          N := GetArrayLength(All);
-          SetArrayLength(All, N + 1);
-          All[N] := Process.ProcessId;
-          Names := Names + Name + ' (' + IntToStr(All[N]) + ')' + #13#10;
-          if CompareText(Name, 'Crown.exe') = 0 then
-          begin
-            N := GetArrayLength(Coordinators);
-            SetArrayLength(Coordinators, N + 1);
-            Coordinators[N] := All[GetArrayLength(All) - 1];
-          end;
-        end;
+        N := GetArrayLength(Coordinators);
+        SetArrayLength(Coordinators, N + 1);
+        Coordinators[N] := All[GetArrayLength(All) - 1];
       end;
     end;
+    Result := True;
   except
     Log('Could not list processes: ' + GetExceptionMessage);
-    // Unknown is treated as running: nothing is replaced under a program that may be using it.
     Names := 'unknown' + #13#10;
-    SetArrayLength(All, 1);
-    All[0] := 0;
   end;
-  Result := GetArrayLength(All) > 0;
-end;
-
-// The PID of the coordinator that owns the stand: core/crown/desktop writes "<pid> <token>" to
-// %LOCALAPPDATA%\crown-simple-stand\owner and keeps it open and locked while it runs. 0 when unknown.
-function StandOwnerPid: DWORD;
-var
-  S: AnsiString;
-  Line: String;
-  P: Integer;
-begin
-  Result := 0;
-  if not LoadStringFromLockedFile(ExpandConstant('{localappdata}\crown-simple-stand\owner'), S) then
-    Exit;
-  Line := Trim(String(S));
-  P := Pos(' ', Line);
-  if P > 1 then
-    Result := StrToIntDef(Copy(Line, 1, P - 1), 0);
 end;
 
 procedure WaitForExit(const Pids: TPidList; TimeoutMs: Integer);
@@ -394,31 +365,43 @@ begin
   end;
 end;
 
-// True when nothing of this install runs (any more). Asks the coordinator to quit only when it is the stand's owner, so
-// "-quit", which goes to whichever coordinator owns the stand, never reaches a coordinator of another folder.
+// Only the installed client can verify the owner's PID and executable path before forwarding the request.
+// Older clients reject the two arguments. Leave shutdown to the user on any refusal.
 function StopOurApp(var Names: String): Boolean;
 var
   All, Coordinators: TPidList;
-  Owner: DWORD;
   Code: Integer;
 begin
-  Result := not FindOurProcesses(All, Coordinators, Names);
-  if Result then
+  Result := False;
+  if not FindOurProcesses(All, Coordinators, Names) then
     Exit;
-  Owner := StandOwnerPid;
-  if (Owner <> 0) and ListContains(Coordinators, Owner) then
+  if GetArrayLength(All) = 0 then
   begin
-    Log('Asking the coordinator ' + IntToStr(Owner) + ' of ' + AppDir + ' to quit');
-    QuitSent := True;
-    if not Exec(AddBackslash(AppDir) + 'Crown.exe', '-quit', AppDir, SW_HIDE, ewWaitUntilTerminated, Code) then
-      Log('Could not run Crown.exe -quit')
-    else
-      Log('Crown.exe -quit exited with ' + IntToStr(Code));
-    WaitForExit(All, QuitWaitMs);
-  end
-  else
-    Log('The stand owner (' + IntToStr(Owner) + ') is not a coordinator of ' + AppDir + '; not asking it to quit');
-  Result := not FindOurProcesses(All, Coordinators, Names);
+    Result := True;
+    Exit;
+  end;
+  if GetArrayLength(Coordinators) <> 1 then
+  begin
+    Log('Expected exactly one coordinator in ' + AppDir + ':' + #13#10 + Names);
+    Exit;
+  end;
+  Log('Asking the coordinator ' + IntToStr(Coordinators[0]) + ' of ' + AppDir + ' to quit');
+  if not Exec(AddBackslash(AppDir) + 'Crown.exe', '--quit-owner ' + IntToStr(Coordinators[0]),
+      AppDir, SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    Log('Could not run Crown.exe --quit-owner: ' + IntToStr(Code));
+    Exit;
+  end;
+  if Code <> 0 then
+  begin
+    Log('Crown.exe --quit-owner exited with ' + IntToStr(Code));
+    Exit;
+  end;
+  QuitSent := True;
+  WaitForExit(All, QuitWaitMs);
+  if not FindOurProcesses(All, Coordinators, Names) then
+    Exit;
+  Result := GetArrayLength(All) = 0;
   if not Result then
     Log('Still running from ' + AppDir + ':' + #13#10 + Names);
 end;
@@ -574,7 +557,7 @@ end;
 // ---- Uninstall ----
 
 // Removes only what [Files], [Icons] and the marker put there; the coordinator's data in
-// %LOCALAPPDATA%\crown-simple-stand and any other file in the folder stay.
+// %LOCALAPPDATA%\CrownSimplePreviewVM when CROWN_LIBRARY_TEST_VM=1 and any other file in the folder stay.
 function InitializeUninstall: Boolean;
 var
   Names: String;

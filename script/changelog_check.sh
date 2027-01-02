@@ -14,8 +14,8 @@ USAGE="usage: changelog_check.sh <base> <head>"
 BASE="${1:?$USAGE}"
 HEAD="${2:?$USAGE}"
 CHANGELOG=CROWN_CHANGELOG.md
-APP_FILES='^(src|include|core|core-patches|res|3rdparty|cmake|desktop)/|^CMakeLists\.txt$|^script/(build_go\.sh|build_simple\.sh|deploy_[^/]*\.sh|windows_installer\.iss|simple/[^/]*)$'
-NOT_APP_FILES='_test\.go$|/testdata/|\.md$|^script/simple/test\.sh$'
+APP_FILES='^(src|include|core|core-patches|res|3rdparty|cmake|desktop)/|^CMakeLists\.txt$|^script/(build_go\.sh|build_simple\.sh|deploy_[^/]*\.sh|windows_installer\.iss|simple/.*)$'
+NOT_APP_FILES='_test\.go$|/testdata/|\.md$|^script/simple/(test\.sh|windows/(test_installer\.sh|vm_check\.ps1))$'
 
 summary() {
     printf '%s\n' "$*"

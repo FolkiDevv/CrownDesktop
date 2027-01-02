@@ -38,6 +38,8 @@ impl Command {
             action: Action::Hello,
             url: None,
             server: None,
+            question: None,
+            value: None,
             version: Some(PROTOCOL_VERSION),
         }
     }
@@ -51,6 +53,8 @@ impl Command {
             action,
             url: None,
             server: None,
+            question: None,
+            value: None,
             version: None,
         }
     }
@@ -60,6 +64,8 @@ impl Command {
             action: Action::Import,
             url: Some(url),
             server: None,
+            question: None,
+            value: None,
             version: None,
         }
     }
@@ -70,13 +76,15 @@ impl Command {
             action: Action::Select,
             url: None,
             server: Some(server),
+            question: None,
+            value: None,
             version: None,
         }
     }
 }
 
 /// Строка для записи вместе с LF.
-pub fn encode(command: &Command) -> Result<Vec<u8>, ProtocolError> {
+pub fn encode(command: &impl serde::Serialize) -> Result<Vec<u8>, ProtocolError> {
     let mut line = serde_json::to_vec(command).map_err(|e| ProtocolError::Json(e.to_string()))?;
     line.push(b'\n');
     if line.len() > MAX_LINE_BYTES {
@@ -112,12 +120,35 @@ pub fn read_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> Result<bool, P
     Ok(true)
 }
 
+// v4 uses the same inner State structure, but its private connection
+// methods and selector rows are available only inside catalog::Packet.
+fn legacy_state(state: State) -> Result<State, ProtocolError> {
+    if state.scope != Scope::Proxy
+        || state
+            .servers
+            .iter()
+            .any(|row| matches!(row.availability, Availability::Auto | Availability::Country))
+    {
+        return Err(ProtocolError::Json(
+            "private catalog value on the v2 stream".into(),
+        ));
+    }
+    Ok(state)
+}
+
 pub fn decode_state(line: &[u8]) -> Result<State, ProtocolError> {
     if line.starts_with(BOM) {
         return Err(ProtocolError::Bom);
     }
     let text = std::str::from_utf8(line).map_err(|_| ProtocolError::Utf8)?;
-    // Проверить версию до остальных полей: новая версия может изменить их состав.
+    // Обычный снимок читаем сразу в State, без дерева Value для каждой строки серверов.
+    if text.trim_start().starts_with('{')
+        && let Ok(state) = serde_json::from_str::<State>(text)
+        && state.version == PROTOCOL_VERSION
+    {
+        return legacy_state(state);
+    }
+    // Для других версий и ошибок сохраняем прежний порядок диагностики.
     let probe: serde_json::Value =
         serde_json::from_str(text).map_err(|e| ProtocolError::Json(e.to_string()))?;
     match probe.get("version").and_then(serde_json::Value::as_u64) {
@@ -125,7 +156,7 @@ pub fn decode_state(line: &[u8]) -> Result<State, ProtocolError> {
         Some(other) => return Err(ProtocolError::Version(other)),
         None => return Err(ProtocolError::Json("missing version".into())),
     }
-    serde_json::from_value(probe).map_err(|e| ProtocolError::Json(e.to_string()))
+    legacy_state(serde_json::from_value(probe).map_err(|e| ProtocolError::Json(e.to_string()))?)
 }
 
 /// Пропускает устаревшие снимки.
@@ -198,6 +229,18 @@ mod tests {
         assert_eq!(s.phase, Phase::Empty);
         assert_eq!(s.port, 2081);
         assert!(s.visible);
+    }
+
+    #[test]
+    fn plain_v2_never_accepts_private_connection_methods() {
+        for method in ["manual", "system", "tun"] {
+            let frame = SAMPLE.replace("\"proxy\"", &format!("\"{method}\""));
+            assert!(matches!(
+                decode_state(frame.as_bytes()),
+                Err(ProtocolError::Json(_))
+            ));
+        }
+        assert_eq!(decode_state(SAMPLE.as_bytes()).unwrap().scope, Scope::Proxy);
     }
 
     #[test]

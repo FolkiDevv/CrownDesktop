@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,12 @@ func contentKey(e Entry) string {
 	if e.Server != nil {
 		s := e.Server
 		return "ss|" + s.Method + "|" + s.Password + "|" + s.Host + "|" + strconv.Itoa(int(s.Port)) + "|" + linkQuery(e.Raw)
+	}
+	// Only links have a name fragment. A '#' inside a document field
+	// (password, CONNECT header, unknown option) is part of the content.
+	switch e.Scheme {
+	case "sing-box", "clash", "document":
+		return e.Scheme + "|" + e.Raw
 	}
 	raw := e.Raw
 	if hash := strings.LastIndexByte(raw, '#'); hash >= 0 {
@@ -169,17 +176,29 @@ type Decision struct {
 
 // Notices of a decision.
 const (
-	NoticeFetchFailed  = "fetch-failed"
-	NoticeDeviceLimit  = "device-limit"
-	NoticeEmpty        = "empty"
-	NoticePlaceholders = "placeholders"
-	NoticeUnsupported  = "unsupported"
+	NoticeFetchFailed    = "fetch-failed"
+	NoticeDeviceBlocked  = "device-blocked"
+	NoticeDeviceRequired = "device-required"
+	NoticeDeviceLimit    = "device-limit"
+	NoticeEmpty          = "empty"
+	NoticePlaceholders   = "placeholders"
+	NoticeUnsupported    = "unsupported"
 )
 
 // Decide keeps a group's working servers whenever the answer cannot replace them: a network error, an HTTP error, a
 // device limit, an empty list, only placeholders, or nothing Crown can run. A group with nothing usable yet (a first
 // import) takes what came, so the placeholders' messages show.
 func Decide(old []Record, answer *Answer, err error) Decision {
+	// Never import a refusal, even into an empty group.
+	var fe *FetchError
+	if errors.As(err, &fe) {
+		switch {
+		case fe.Kind == FailDeviceBlocked || fe.cause == errDeviceBlocked:
+			return Decision{Notice: NoticeDeviceBlocked}
+		case fe.Kind == FailDeviceRequired || fe.cause == errDeviceRequired:
+			return Decision{Notice: NoticeDeviceRequired}
+		}
+	}
 	hasWorking := false
 	for _, r := range old {
 		if r.Check().Available() {

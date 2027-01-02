@@ -284,6 +284,17 @@ func (p StandServer) local() bool {
 	return false
 }
 
+func unavailableReason(reason string) string {
+	switch reason {
+	case subscription.ReasonPlaceholder, subscription.ReasonUnroutable:
+		return "unreachable"
+	case subscription.ReasonMalformed, subscription.ReasonBadLink:
+		return "invalid"
+	default:
+		return "unsupported"
+	}
+}
+
 // classify turns a fetched subscription into the stored list. Only a server
 // of the local stand (this machine, the stand's ports and cipher) is
 // available; every other line stays visible with its reason. The previous
@@ -307,8 +318,7 @@ func classify(list subscription.StandList, previous standRecord) (standRecord, e
 		entry := standEntry{ID: serverID(name, seen[label]), Name: label}
 		name = label
 		seen[name]++
-		switch {
-		case e.Usable():
+		if e.Usable() {
 			p := StandServer(*e.Server)
 			p.Name, p.Group = name, r.Group
 			if p.valid() && p.local() {
@@ -316,12 +326,8 @@ func classify(list subscription.StandList, previous standRecord) (standRecord, e
 			} else {
 				entry.Availability = "restricted"
 			}
-		case e.Reason == subscription.ReasonPlaceholder || e.Reason == subscription.ReasonUnroutable:
-			entry.Availability = "unreachable"
-		case e.Reason == subscription.ReasonMalformed || e.Reason == subscription.ReasonBadLink:
-			entry.Availability = "invalid"
-		default:
-			entry.Availability = "unsupported"
+		} else {
+			entry.Availability = unavailableReason(e.Reason)
 		}
 		r.Servers = append(r.Servers, entry)
 	}

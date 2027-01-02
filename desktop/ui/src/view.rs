@@ -9,21 +9,26 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// `--lang=en|ru`, затем CROWN_UI_LANG, LC_ALL, LC_MESSAGES, LANG. По умолчанию русский.
+    /// Qt uses the source language on an unrecognized system locale.
+    /// The original stand renderer retains its own Russian fallback.
     pub fn detect(args: &[String], env: impl Fn(&str) -> Option<String>) -> Self {
         let pick = |v: &str| match v.get(..2).map(str::to_ascii_lowercase).as_deref() {
             Some("en") => Some(Lang::En),
             Some("ru") => Some(Lang::Ru),
             _ => None,
         };
+        let catalog = args
+            .iter()
+            .any(|a| a == "--catalog-stream" || a == "--qt-return" || a == "--qt-wizard");
+        let fallback = if catalog { Lang::En } else { Lang::Ru };
         if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--lang=")) {
-            return pick(v).unwrap_or(Lang::Ru);
+            return pick(v).unwrap_or(fallback);
         }
         ["CROWN_UI_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
             .filter_map(|k| env(k).filter(|v| !v.is_empty()))
-            .find_map(|v| pick(&v))
-            .unwrap_or(Lang::Ru)
+            .find_map(|v| pick(&v).or(catalog.then_some(fallback)))
+            .unwrap_or(fallback)
     }
     pub fn toggled(self) -> Self {
         match self {
@@ -31,7 +36,7 @@ impl Lang {
             Lang::En => Lang::Ru,
         }
     }
-    fn tr(self, ru: &'static str, en: &'static str) -> &'static str {
+    pub(crate) fn tr(self, ru: &'static str, en: &'static str) -> &'static str {
         match self {
             Lang::Ru => ru,
             Lang::En => en,
@@ -70,9 +75,18 @@ pub enum Cta {
     None,
 }
 
+impl Cta {
+    pub fn enabled(&self, ended: bool, repairing: bool) -> bool {
+        !ended
+            && *self != Self::None
+            && (!repairing || matches!(self, Self::Send(Action::Disconnect)))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub heading: String,
+    pub warning: bool,
     pub detail: String,
     pub error: String,
     pub cta_label: String,
@@ -103,6 +117,7 @@ pub fn waiting(lang: Lang) -> Screen {
     Screen {
         tooltip: format!("Crown — {heading}"),
         status: heading.clone(),
+        warning: false,
         heading,
         detail: String::new(),
         error: String::new(),
@@ -123,9 +138,169 @@ pub fn waiting(lang: Lang) -> Screen {
     }
 }
 
-pub fn screen(s: &State, lang: Lang) -> Screen {
+/// Потеря связи со службой не подтверждает отключение VPN.
+pub fn lost(lang: Lang) -> Screen {
+    let heading = lang.tr("Состояние VPN неизвестно", "VPN state is unknown");
+    Screen {
+        heading: heading.into(),
+        status: heading.into(),
+        tooltip: format!("Crown — {heading}"),
+        warning: true,
+        cta_label: lang.tr("Недоступно", "Unavailable").into(),
+        ..waiting(lang)
+    }
+}
+
+pub fn invalid_source(error: &str) -> bool {
+    matches!(
+        error,
+        "invalid_source" | "Не удалось проверить источник подписки."
+    )
+}
+
+// A repeated owner snapshot must not reopen an acknowledged dialog.
+// An explicit retry can return the very same failure.
+pub fn opens_invalid_import(previous: Option<&State>, next: &State, submitted: bool) -> bool {
+    next.phase == Phase::Failed
+        && invalid_source(&next.error)
+        && (submitted
+            || previous.is_none_or(|old| old.phase != Phase::Failed || !invalid_source(&old.error)))
+}
+
+// Only these exact owner notices describe subscription refresh outcomes.
+// A generic failed phase can also mean that Connect itself failed.
+fn refresh_notice(message: &str) -> Option<&'static str> {
+    match message {
+        "Не удалось обновить подписку. Список серверов сохранён." => {
+            Some("Could not refresh the subscription. Your server list was kept.")
+        }
+        "Время ожидания ответа истекло. Список серверов сохранён." => {
+            Some("The request timed out. Your server list was kept.")
+        }
+        "Получен неполный ответ. Список серверов сохранён." => {
+            Some("The response was incomplete. Your server list was kept.")
+        }
+        "Достигнут лимит устройств подписки." => {
+            Some("Subscription device limit reached.")
+        }
+        "Поставщик заблокировал это устройство." => {
+            Some(crate::catalog::ResultLabel::DeviceBlocked.plan_message(Lang::En))
+        }
+        "Поставщик требует идентификатор устройства (HWID)." => {
+            Some(crate::catalog::ResultLabel::DeviceRequired.plan_message(Lang::En))
+        }
+        "Провайдер прислал сообщение вместо рабочих серверов." => {
+            Some(crate::catalog::ResultLabel::Placeholders.plan_message(Lang::En))
+        }
+        "В ответе нет серверов с поддерживаемыми настройками." => {
+            Some(crate::catalog::ResultLabel::Unsupported.plan_message(Lang::En))
+        }
+        "В ответе подписки нет доступных серверов." => {
+            Some("The subscription returned no usable servers.")
+        }
+        "Выбранный сервер больше недоступен. Выберите другой сервер." => {
+            Some("The selected server is no longer available. Choose another server.")
+        }
+        _ => None,
+    }
+}
+
+pub fn refresh_failed(s: &State) -> bool {
+    s.phase == Phase::Failed && refresh_notice(&s.error).is_some()
+}
+
+const PROXY_ONLY_SERVER: &str = "Выберите доступный сервер в режиме «Только прокси».";
+
+// Go also uses the retired-route refusal on the command line. Translate
+// the fixed owner messages at paint time so a language change needs no new import.
+fn import_notice(message: &str, lang: Lang) -> &str {
+    if invalid_source(message) {
+        return lang.tr(
+            "Не удалось проверить источник подписки.",
+            "Could not verify the subscription source.",
+        );
+    }
+    if lang == Lang::En
+        && let Some(text) = refresh_notice(message)
+    {
+        return text;
+    }
+    match (lang, message) {
+        (Lang::En, "Сервер не ответил вовремя. Повторите подключение.") => {
+            "The server timed out. Try connecting again."
+        }
+        (Lang::En, "Локальный порт занят. Освободите его и повторите подключение.") => {
+            "The local port is in use. Free the port and try connecting again."
+        }
+        (Lang::En, "Соединение недоступно. Проверьте сервер и повторите подключение.") => {
+            "Could not connect. Check the server and try again."
+        }
+        (Lang::En, "Не удалось сохранить выбор. Прежние настройки сохранены.") => {
+            "Could not save your selection. Your previous settings are unchanged."
+        }
+        (Lang::En, "В открытой копии профилей добавление подписок недоступно.") => {
+            "You cannot add subscriptions to this copy of the profiles."
+        }
+        (Lang::En, "Не удалось зарегистрировать горячие клавиши.") => {
+            "Could not register keyboard shortcuts."
+        }
+        (Lang::En, "Не удалось назначить сочетание. Выберите другое или откройте Трей.") => {
+            "Could not assign the shortcut. Choose another or open the tray menu."
+        }
+        (Lang::En, "Не удалось сохранить выбор сервера. Прежний выбор сохранён.") => {
+            "Could not save the selected server. Your previous selection is unchanged."
+        }
+        (Lang::En, "Адрес тестового сервера изменился. Обновите подписку.") => {
+            "The test server address has changed. Refresh the subscription."
+        }
+        (Lang::En, "Не удалось загрузить тестовую подписку. Предыдущий выбор сохранён.") => {
+            "Could not download the test subscription. Your previous selection is unchanged."
+        }
+        (Lang::En, "Нет ответа через прокси. Проверьте тестовый сервер и порт 2081.") => {
+            "No response through the proxy. Check the test server and port 2081."
+        }
+        (Lang::En, PROXY_ONLY_SERVER) => "Proxy only mode requires an available server.",
+        (Lang::En, "Профиль или настройки изменились. Обновите список серверов.") => {
+            "The profile or settings have changed. Refresh the server list."
+        }
+        (
+            Lang::En,
+            "Импорт маршрутных профилей недоступен. Настройте „Маршрутизацию“ или откройте ссылку в совместимой версии.",
+        ) => {
+            "Routing profile import is unavailable. Set up Routing or open the link in a compatible version of Crown."
+        }
+        (Lang::En, "Для проверки используйте локальную тестовую подписку.") => {
+            "Use the local test subscription for this check."
+        }
+        (Lang::En, "Не удалось проверить адрес подписки.") => {
+            "Could not verify the subscription address."
+        }
+        _ => message,
+    }
+}
+
+/// A stored profile can be listed even when none of the profiles can
+/// create a listener. Never turn this case into a synthetic selection.
+pub fn saved_only(s: &State) -> bool {
+    s.phase == Phase::Failed
+        && s.port == 0
+        && s.server.is_empty()
+        && s.servers
+            .iter()
+            .any(|row| !matches!(row.availability, Availability::Country | Availability::Auto))
+        && !s
+            .servers
+            .iter()
+            .any(|row| row.availability == Availability::Available)
+}
+
+// Project the owner snapshot together with the local import dialog. Keep
+// the last error for Support, even after its modal has been acknowledged.
+pub fn project(s: &State, lang: Lang, invalid_import_open: bool) -> Screen {
+    let dismissed = !invalid_import_open && s.phase == Phase::Failed && invalid_source(&s.error);
     let t = |ru, en| lang.tr(ru, en).to_owned();
     let has_server = !s.server.is_empty();
+    let unconfirmed = s.phase == Phase::Connected && s.error == "path_unconfirmed";
     let (heading, cta_label, cta) = match s.phase {
         Phase::Empty => (
             t("Нет подписки", "No subscription"),
@@ -138,7 +313,7 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
             Cta::Send(Action::Connect),
         ),
         Phase::Importing => (
-            t("Загрузка подписки…", "Loading subscription…"),
+            t("Загрузка серверов…", "Loading servers…"),
             t("Отменить", "Cancel"),
             Cta::Send(Action::Cancel),
         ),
@@ -148,7 +323,11 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
             Cta::Send(Action::Cancel),
         ),
         Phase::Connected => (
-            t("Подключено", "Connected"),
+            if unconfirmed {
+                t("Нет ответа", "No response")
+            } else {
+                t("Подключено", "Connected")
+            },
             t("Отключить", "Disconnect"),
             Cta::Send(Action::Disconnect),
         ),
@@ -156,6 +335,32 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
             t("Отключение…", "Disconnecting…"),
             t("Отключение…", "Disconnecting…"),
             Cta::None,
+        ),
+        Phase::Failed if refresh_failed(s) => (
+            t("Ошибка подписки", "Subscription error"),
+            if has_server {
+                t("Подключить", "Connect")
+            } else {
+                t("Добавить подписку", "Add subscription")
+            },
+            if has_server {
+                Cta::Send(Action::Connect)
+            } else {
+                Cta::OpenImport
+            },
+        ),
+        Phase::Failed if dismissed => (
+            t("Отключено", "Disconnected"),
+            if has_server {
+                t("Подключить", "Connect")
+            } else {
+                t("Добавить подписку", "Add subscription")
+            },
+            if has_server {
+                Cta::Send(Action::Connect)
+            } else {
+                Cta::OpenImport
+            },
         ),
         Phase::Failed if has_server => (
             t("Ошибка", "Error"),
@@ -185,17 +390,56 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
     } else {
         (Action::Show, t("Открыть Crown", "Show Crown"))
     };
-    let status = if has_server && s.phase == Phase::Connected {
+    let status = if has_server && s.phase == Phase::Connected && s.scope == Scope::System {
+        format!(
+            "{heading} · {} · {}",
+            t("Системный прокси", "System proxy"),
+            server_label(&s.server)
+        )
+    } else if has_server && s.phase == Phase::Connected {
         format!("{heading} · {}", server_label(&s.server))
     } else {
         heading.clone()
     };
     let tooltip = format!("Crown — {status}");
-    let welcome = cta == Cta::OpenImport;
+    let welcome = cta == Cta::OpenImport && s.servers.is_empty();
     Screen {
         heading,
+        warning: s.error == "path_unconfirmed" || (s.phase == Phase::Failed && !dismissed),
         detail,
-        error: s.error.clone(),
+        error: if saved_only(s) && matches!(s.error.as_str(), "storage_only" | PROXY_ONLY_SERVER) {
+            t(
+                "Серверы сохранены. Эта сборка не поддерживает подключение к ним.",
+                "Servers saved. This build cannot connect to them.",
+            )
+        } else if unconfirmed {
+            t(
+                "Проверка соединения не прошла. Прокси включён. Повторим проверку автоматически.",
+                "Connection check failed. The proxy is still on. We’ll check again automatically.",
+            )
+        } else if s.error == "saved_unavailable" {
+            t(
+                "Сервер недоступен. Временно выбран режим «Авто». Ваш выбор сохранён.",
+                "The saved server is unavailable. Auto is active until it returns.",
+            )
+        } else if s.error == "country_empty" {
+            t(
+                "В этой стране не осталось серверов. Выберите другую страну или сервер.",
+                "This country has no servers left. Choose another country or server.",
+            )
+        } else if s.error == "system_unavailable" {
+            t(
+                "Системный прокси недоступен. Проверьте права и настройки сети.",
+                "System proxy unavailable. Check your permissions and network settings.",
+            )
+        } else if s.error == "restore_required" {
+            t(
+                "Не удалось вернуть системный прокси. Проверьте настройки системы и перезапустите Crown.",
+                "Could not restore the system proxy. Check system settings and restart Crown.",
+            )
+        } else {
+            import_notice(&s.error, lang).to_owned()
+        },
         cta_label,
         cta,
         server: server_label(&s.server),
@@ -230,6 +474,93 @@ pub fn screen(s: &State, lang: Lang) -> Screen {
         window_action,
         window_label,
     }
+}
+
+/// Home labels follow the effective selection in the committed catalog.
+/// The tray retains its short phase and server text.
+pub fn home_server(s: &State, lang: Lang, latency: u64) -> (String, String) {
+    if s.server.is_empty() && !s.servers.is_empty() {
+        return (
+            lang.tr("Сервер не выбран", "No server selected").into(),
+            lang.tr("Открыть список серверов", "View servers").into(),
+        );
+    }
+    let choice = s
+        .servers
+        .iter()
+        .find(|row| row.selected)
+        .map(|row| row.availability);
+    let mut name = server_label(&s.server);
+    let detail = match choice {
+        Some(Availability::Auto) if s.phase == Phase::Connecting => {
+            return (
+                lang.tr("Авто · проверяем серверы", "Auto · checking the servers")
+                    .into(),
+                lang.tr("Выбираем самый быстрый", "Picking the fastest one")
+                    .into(),
+            );
+        }
+        Some(Availability::Auto) if matches!(s.phase, Phase::Ready | Phase::Failed) => {
+            let count = s
+                .servers
+                .iter()
+                .filter(|row| row.availability == Availability::Available)
+                .count();
+            return (
+                format!("{} {count}", lang.tr("Авто · лучший из", "Auto · best of")),
+                lang.tr(
+                    "Выберем самый быстрый при подключении",
+                    "We pick the fastest one when connecting",
+                )
+                .into(),
+            );
+        }
+        Some(Availability::Auto) => {
+            if lang == Lang::Ru {
+                name = name.replacen("Auto", "Авто", 1);
+            }
+            lang.tr("Лучший работающий сервер", "The best working server")
+        }
+        Some(Availability::Country) => {
+            lang.tr("Лучший сервер страны", "Best server of the country")
+        }
+        _ if s.error == "path_unconfirmed" => lang.tr("Нет ответа", "No answer"),
+        _ => lang.tr("Задержка ещё не измерена", "Ping not measured yet"),
+    };
+    (
+        name,
+        if latency > 0 && s.phase == Phase::Connected && s.error != "path_unconfirmed" {
+            format!("{latency} {}", lang.tr("мс", "ms"))
+        } else {
+            detail.into()
+        },
+    )
+}
+
+/// Let the loopback address wrap as one word after the method separator.
+/// Keep Qt's extra break points for long hosts only, leaving the port intact.
+pub fn address_for_card(address: &str) -> String {
+    if !address.is_ascii() {
+        return address.to_owned();
+    }
+    let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+    let mut display = String::with_capacity(address.len());
+    for (i, c) in address.chars().enumerate() {
+        if i >= 10 && i < host.len() {
+            display.push('\u{200b}');
+        }
+        display.push(c);
+    }
+    display
+}
+
+pub fn home_clock(seconds: u64) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
 }
 
 pub fn elapsed(seconds: u64) -> String {
@@ -373,8 +704,8 @@ pub fn labels(lang: Lang) -> Labels {
         ),
         welcome_title: t("Добро пожаловать", "Welcome"),
         welcome_body: t(
-            "Чтобы подключиться, добавьте подписку по ссылке. Crown спросит подтверждение, прежде чем что-либо загрузить.",
-            "To connect, add a subscription link. Crown asks you to confirm before it downloads anything.",
+            "Чтобы подключиться, добавьте сервер. Быстрее всего — по ссылке от вашего VPN-сервиса.",
+            "To connect, add a server. The quickest way is a link from your VPN service.",
         ),
         stand_note: t(
             "Это тестовая сборка: она принимает только ссылку локального тестового стенда.",
@@ -382,8 +713,8 @@ pub fn labels(lang: Lang) -> Labels {
         ),
         where_title: t("Где взять ссылку?", "Where do I get a link?"),
         where_body: t(
-            "Её даёт VPN-сервис: в личном кабинете на сайте, в Telegram-боте или в письме.",
-            "Your VPN service provides it: in your account on its website, in a Telegram bot or by email.",
+            "Её даёт ваш VPN-сервис после регистрации или оплаты: в личном кабинете на сайте, в Telegram-боте или в письме. Скопируйте её и нажмите «Вставить из буфера обмена». Файл или картинку с QR-кодом можно перетащить в это окно.",
+            "Your VPN service gives it after you sign up or pay: in your account on its website, in a Telegram bot or in an email. Copy it and choose “Paste from the clipboard”. You can also drag a file or a picture with a QR code into this window.",
         ),
         change_server: t("Сменить сервер", "Change server"),
         added_title: t("Подписка добавлена", "Subscription added"),
@@ -407,7 +738,7 @@ pub fn labels(lang: Lang) -> Labels {
         ),
         plus: t("Плюс", "Pro"),
         minus: t("Минус", "Con"),
-        traffic_title: t("Что идёт через Crown", "What goes through Crown"),
+        traffic_title: t("Что идёт через VPN", "What goes through the VPN"),
         traffic_body: t(
             "Укажите этот адрес как прокси HTTP или SOCKS5 в браузере или другой программе:",
             "Set this address as the HTTP or SOCKS5 proxy in your browser or another app:",
@@ -426,6 +757,7 @@ pub struct ServerRow {
     pub id: String,
     pub name: String,
     pub note: String,
+    pub fixed: bool,
     pub selected: bool,
     pub selectable: bool,
 }
@@ -438,8 +770,20 @@ pub struct Servers {
     pub summary: String,
 }
 
+// Only the coordinator can prepend managed choices. Keep them out of
+// the subscription totals, including in the screen reader summary.
+fn server_count(s: &State) -> usize {
+    s.servers.len()
+        - s.servers
+            .iter()
+            .take_while(|v| matches!(v.availability, Availability::Country | Availability::Auto))
+            .count()
+}
+
 fn availability_note(a: Availability, lang: Lang) -> &'static str {
     match a {
+        Availability::Auto => lang.tr("Лучший доступный сервер", "Best available server"),
+        Availability::Country => lang.tr("Лучшая связь в стране", "Best in this country"),
         Availability::Available => "",
         Availability::Unsupported => lang.tr(
             "Не поддерживается: протокол или шифр",
@@ -461,6 +805,32 @@ fn availability_note(a: Availability, lang: Lang) -> &'static str {
 }
 
 pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
+    server_list(s, lang, usize::MAX)
+}
+
+pub struct ServerUpdate {
+    // None keeps the current model. An empty vector clears it.
+    pub rows: Option<Vec<ServerRow>>,
+    pub hint: String,
+    pub summary: String,
+}
+
+pub fn server_update(s: Option<&State>, lang: Lang, retained_lang: Option<Lang>) -> ServerUpdate {
+    let reuse = retained_lang == Some(lang) && s.is_some_and(|s| !s.servers.is_empty());
+    // A reference can change pending even when it preserves every row.
+    let list = if reuse {
+        server_list(s, lang, 0)
+    } else {
+        servers(s, lang)
+    };
+    ServerUpdate {
+        rows: (!reuse).then_some(list.rows),
+        hint: list.hint,
+        summary: list.summary,
+    }
+}
+
+fn server_list(s: Option<&State>, lang: Lang, limit: usize) -> Servers {
     let Some(s) = s else {
         return Servers {
             rows: Vec::new(),
@@ -471,9 +841,18 @@ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
     let rows: Vec<ServerRow> = s
         .servers
         .iter()
+        .take(limit)
         .map(|v| ServerRow {
             id: v.id.clone(),
-            name: if v.name.is_empty() {
+            name: if v.availability == Availability::Auto {
+                lang.tr("Авто", "Auto").to_owned()
+            } else if v.availability == Availability::Country {
+                format!(
+                    "{} · {}",
+                    lang.tr("Страна", "Country"),
+                    server_label(&v.name)
+                )
+            } else if v.name.is_empty() {
                 lang.tr("Без имени", "Unnamed").to_owned()
             } else {
                 server_label(&v.name)
@@ -483,6 +862,7 @@ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
             } else {
                 availability_note(v.availability, lang).to_owned()
             },
+            fixed: v.availability == Availability::Available,
             selected: v.selected,
             selectable: v.selectable,
         })
@@ -493,11 +873,14 @@ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
         .filter(|v| v.availability == Availability::Available)
         .count();
     // Go не дал выбрать доступный сервер: объяснить почему, по фазе Go.
-    let locked = s
-        .servers
-        .iter()
-        .any(|v| v.availability == Availability::Available && !v.selected && !v.selectable);
-    let hint = if rows.is_empty() {
+    let locked = s.servers.iter().any(|v| {
+        matches!(
+            v.availability,
+            Availability::Available | Availability::Auto | Availability::Country
+        ) && !v.selected
+            && !v.selectable
+    });
+    let hint = if s.servers.is_empty() {
         lang.tr(
             "Серверов нет. Добавьте подписку на Главной.",
             "No servers yet. Add a subscription on Home.",
@@ -516,8 +899,8 @@ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
         ""
     };
     let summary = match lang {
-        Lang::Ru => format!("Серверов: {}, доступно: {usable}", rows.len()),
-        Lang::En => format!("{} servers, {usable} available", rows.len()),
+        Lang::Ru => format!("Серверов: {}, доступно: {usable}", server_count(s)),
+        Lang::En => format!("{} servers, {usable} available", server_count(s)),
     };
     Servers {
         rows,
@@ -536,11 +919,59 @@ pub struct Settings {
     pub facts: Vec<(String, String)>,
 }
 
-pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> Settings {
+/// Only the owner can distinguish the built-in group from a subscription
+/// or an alias that happens to have exactly the same display name.
+pub fn group_label(name: &str, lang: Lang, builtin_own: bool) -> &str {
+    if builtin_own && !name.is_empty() {
+        lang.tr("Мои серверы", "My servers")
+    } else {
+        name
+    }
+}
+
+pub fn settings(
+    s: Option<&State>,
+    lang: Lang,
+    tray_ok: bool,
+    status: &str,
+    group: &str,
+) -> Settings {
     let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
     let (method, address, scope, permissions) = match s {
         Some(s) => match s.scope {
-            Scope::Proxy => (
+            Scope::Tun => (
+                t("Весь компьютер · TUN", "Whole computer · TUN"),
+                if s.port != 0 && !s.listen.is_empty() {
+                    format!("{}:{}", s.listen, s.port)
+                } else {
+                    String::new()
+                },
+                t(
+                    "Правила маршрутизации действуют для всех программ.",
+                    "Routing rules apply to all programs.",
+                ),
+                t(
+                    "Для виртуального адаптера нужны дополнительные права. Изменить способ можно после отключения.",
+                    "The virtual adapter requires additional permissions. Disconnect to change the method.",
+                ),
+            ),
+            Scope::System => (
+                t("Системный прокси", "System proxy"),
+                if s.port != 0 {
+                    format!("{}:{}", s.listen, s.port)
+                } else {
+                    String::new()
+                },
+                t(
+                    "При подключении Crown изменит системный прокси. Программы, которые игнорируют настройки системы, могут выходить напрямую.",
+                    "When you connect, Crown will change the system proxy. Apps that ignore system settings may connect directly.",
+                ),
+                t(
+                    "При отключении Crown вернёт прежние значения. Изменения других программ сохранятся.",
+                    "Disconnecting restores previous values and keeps changes made by other apps.",
+                ),
+            ),
+            Scope::Manual | Scope::Proxy => (
                 t("Только прокси", "Proxy only"),
                 if s.port != 0 && !s.listen.is_empty() {
                     if s.listen.contains(':') {
@@ -592,17 +1023,17 @@ pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> S
             .count();
         facts.push((
             t("Подписка", "Subscription"),
-            if s.group.is_empty() {
+            if group.is_empty() {
                 none()
             } else {
-                s.group.clone()
+                group.to_owned()
             },
         ));
         facts.push((
             t("Серверы", "Servers"),
             match lang {
-                Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
-                Lang::En => format!("{}, {usable} available", s.servers.len()),
+                Lang::Ru => format!("{}, доступно {usable}", server_count(s)),
+                Lang::En => format!("{}, {usable} available", server_count(s)),
             },
         ));
         facts.push((
@@ -610,7 +1041,7 @@ pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> S
             if s.error.is_empty() {
                 none()
             } else {
-                s.error.clone()
+                import_notice(&s.error, lang).to_owned()
             },
         ));
     }
@@ -628,6 +1059,8 @@ pub fn settings(s: Option<&State>, lang: Lang, tray_ok: bool, status: &str) -> S
 pub enum Step {
     #[default]
     None,
+    /// Local acknowledgement only. Never advances setup.
+    DownloadFailed,
     /// Сводка загруженной подписки поверх окна.
     Summary,
     /// «Как подключаться?» на всё окно.
@@ -636,18 +1069,47 @@ pub enum Step {
     Traffic,
 }
 
-/// Знакомство открывает только успешная загрузка подписки, которую закончил Go:
-/// снимок `importing` сменился на `ready` без ошибки и со списком серверов.
-/// Если до этого серверов не было, после сводки идут два шага, иначе только сводка.
-#[derive(Debug, Default)]
+impl Step {
+    /// Returns true only for a local acknowledgement. Never let a stale click
+    /// start a connection or let an old acknowledgement answer a new question.
+    #[must_use]
+    pub fn dispatch_window(self, name: &str, question: bool, send: impl FnOnce(&str)) -> bool {
+        if name == "acknowledge-failure" {
+            return self == Self::DownloadFailed && !question;
+        }
+        if self != Self::DownloadFailed
+            || name == "quit"
+            || (question && matches!(name, "confirm" | "cancel"))
+        {
+            send(name);
+        }
+        false
+    }
+}
+
+/// A committed addition that needs only a transient notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdditionNotice {
+    Personal(u32),
+    Subscription(u32),
+}
+
+/// The private catalog pipe reports successful additions at commit. A phase
+/// transition alone can also mean a scheduled refresh, cancellation or retry.
+#[derive(Default)]
 pub struct Onboarding {
     step: Step,
     first: bool,
     had_servers: bool,
     last: Option<Phase>,
+    generation: i64,
+    last_failed_attempt: i64,
+    pending: Option<(crate::catalog::Addition, bool)>,
+    displayed: Option<crate::catalog::Addition>,
 }
 
 impl Onboarding {
+    /// The original v2 stand has neither library revisions nor page events.
     pub fn observe(&mut self, s: &State) {
         let loaded = self.last == Some(Phase::Importing)
             && s.phase == Phase::Ready
@@ -660,6 +1122,148 @@ impl Onboarding {
         self.had_servers |= !s.servers.is_empty();
         self.last = Some(s.phase);
     }
+
+    /// Called once per complete v4 state, after the reader's list has been
+    /// restored. Advance even without a result so a late replay cannot win.
+    pub fn observe_catalog(&mut self, s: &State, inbox: &mut crate::catalog::Inbox) {
+        use crate::catalog::Addition;
+        let generation = inbox.library_generation();
+        let addition = inbox.take_addition();
+        let had_servers = self.had_servers;
+        self.had_servers |= !s.servers.is_empty();
+        let fresh = generation.is_some_and(|g| g > self.generation);
+        let current = generation == Some(self.generation);
+        let idle = inbox.home.is_some()
+            && s.error.is_empty()
+            && match s.phase {
+                Phase::Ready => !s.servers.is_empty(),
+                Phase::Empty => s.servers.is_empty(),
+                _ => false,
+            };
+        let ready = idle && s.phase == Phase::Ready;
+        // A repaint or queued question may follow the event at the same
+        // revision. A different library or another operation expires it.
+        let recovering = self.step == Step::DownloadFailed
+            || matches!(self.pending, Some((Addition::DownloadFailed { .. }, _)));
+        if !current || !(ready || recovering && idle) {
+            self.pending = None;
+            if matches!(self.step, Step::Summary | Step::DownloadFailed) {
+                self.close();
+            }
+        }
+        // An owner question takes precedence even after we have shown the
+        // acknowledgement. Resume through the same visibility/focus gate.
+        if self.step == Step::DownloadFailed && (!s.pending.is_empty() || !s.visible) {
+            self.step = Step::None;
+            self.pending = self.displayed.take().map(|failure| (failure, false));
+        }
+        if let Some(g) = generation {
+            self.generation = self.generation.max(g);
+        }
+        let onboarded = inbox.home.as_ref().is_some_and(|h| h.onboarded);
+        if onboarded {
+            if let Some((_, setup)) = &mut self.pending {
+                *setup = false;
+            }
+            self.had_servers = true;
+            self.first = false;
+            if matches!(self.step, Step::Method | Step::Traffic) {
+                self.close();
+            }
+        }
+        let Some(result) = addition else { return };
+        let setup = match &result {
+            // The owner can coalesce the loading frame. Use its one-shot
+            // attempt, never a phase transition or a provider identifier.
+            Addition::DownloadFailed { attempt, .. } if *attempt > self.last_failed_attempt => {
+                self.last_failed_attempt = *attempt;
+                if !current || !idle {
+                    return;
+                }
+                self.close();
+                false
+            }
+            Addition::Personal { .. } if ready && fresh => !onboarded && !had_servers,
+            Addition::Subscription(summary) if ready && fresh => !onboarded && summary.sole,
+            _ => return,
+        };
+        self.pending = Some((result, setup));
+    }
+
+    /// Presentation can be delayed by a queued question, hidden window or
+    /// local dialog. A wakeup is only a request to check current state again.
+    pub fn present(&mut self, s: &State, available: bool) -> Option<AdditionNotice> {
+        if !available || !s.visible || !s.pending.is_empty() || self.step != Step::None {
+            return None;
+        }
+        let (addition, setup) = self.pending.take()?;
+        match addition {
+            failure @ crate::catalog::Addition::DownloadFailed { .. } => {
+                self.displayed = Some(failure);
+                self.step = Step::DownloadFailed;
+                return None;
+            }
+            crate::catalog::Addition::Subscription(summary)
+                if summary.generation != self.generation =>
+            {
+                return None;
+            }
+            crate::catalog::Addition::Subscription(summary) if !summary.sole => {
+                return Some(AdditionNotice::Subscription(summary.servers));
+            }
+            crate::catalog::Addition::Personal { servers } if !setup => {
+                return Some(AdditionNotice::Personal(servers));
+            }
+            result => self.displayed = Some(result),
+        }
+        self.first = setup;
+        self.step = Step::Summary;
+        None
+    }
+
+    pub fn download_error(&self, lang: Lang) -> &'static str {
+        use crate::catalog::{Addition, DownloadFailure};
+        let Some(Addition::DownloadFailed {
+            reason: Some(reason),
+            ..
+        }) = &self.displayed
+        else {
+            return "";
+        };
+        match reason {
+            DownloadFailure::Limit => lang.tr(
+                "Достигнут лимит устройств. Ничего не добавлено. Уточните у провайдера, как освободить место для этого устройства.",
+                "Device limit reached. Nothing was added. Ask your provider how to make room for this device.",
+            ),
+            DownloadFailure::Forbidden => lang.tr(
+                "Провайдер отказал в доступе. Ничего не добавлено. Проверьте ссылку и статус подписки у провайдера.",
+                "The provider denied access. Nothing was added. Check the link and your subscription status with your provider.",
+            ),
+            DownloadFailure::Timeout => lang.tr(
+                "Время ожидания ответа истекло. Ничего не добавлено. Проверьте подключение к интернету и попробуйте ещё раз.",
+                "The request timed out. Nothing was added. Check your internet connection and try again.",
+            ),
+            DownloadFailure::Incomplete => lang.tr(
+                "Получен неполный ответ. Ничего не добавлено. Попробуйте ещё раз. Если ошибка повторится, обратитесь к провайдеру.",
+                "The response was incomplete. Nothing was added. Try again. If the problem persists, contact your provider.",
+            ),
+        }
+    }
+
+    pub fn subscription(&self) -> Option<&crate::catalog::SubscriptionSummary> {
+        match &self.displayed {
+            Some(crate::catalog::Addition::Subscription(summary)) => Some(summary),
+            _ => None,
+        }
+    }
+
+    pub fn personal_servers(&self) -> Option<u32> {
+        match &self.displayed {
+            Some(crate::catalog::Addition::Personal { servers }) => Some(*servers),
+            _ => None,
+        }
+    }
+
     pub fn step(&self) -> Step {
         self.step
     }
@@ -667,12 +1271,29 @@ impl Onboarding {
     pub fn first(&self) -> bool {
         self.first
     }
+    /// Только завершение шага «Что идёт через Crown» отмечает знакомство пройденным.
+    #[must_use]
+    pub fn handle_action(&mut self, action: &str) -> bool {
+        let completed =
+            self.first && self.step == Step::Traffic && matches!(action, "next" | "routing");
+        match action {
+            "next" => self.next(),
+            "back" => self.back(),
+            _ => self.close(),
+        }
+        completed
+    }
+
     pub fn next(&mut self) {
+        self.displayed = None;
         self.step = match self.step {
             Step::Summary if self.first => Step::Method,
             Step::Method => Step::Traffic,
             _ => Step::None,
         };
+        if self.step == Step::None {
+            self.first = false;
+        }
     }
     pub fn back(&mut self) {
         if self.step == Step::Traffic {
@@ -680,12 +1301,15 @@ impl Onboarding {
         }
     }
     pub fn close(&mut self) {
+        self.pending = None;
+        self.first = false;
+        self.displayed = None;
         self.step = Step::None;
     }
 }
 
 /// Сводка загруженной подписки: только поля из снимка Go.
-pub fn summary(s: &State, lang: Lang) -> Vec<(String, String)> {
+pub fn summary(s: &State, lang: Lang, group: &str) -> Vec<(String, String)> {
     let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
     let usable = s
         .servers
@@ -693,14 +1317,14 @@ pub fn summary(s: &State, lang: Lang) -> Vec<(String, String)> {
         .filter(|v| v.availability == Availability::Available)
         .count();
     let mut facts = Vec::new();
-    if !s.group.is_empty() {
-        facts.push((t("Подписка", "Subscription"), s.group.clone()));
+    if !group.is_empty() {
+        facts.push((t("Подписка", "Subscription"), group.to_owned()));
     }
     facts.push((
         t("Серверы", "Servers"),
         match lang {
-            Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
-            Lang::En => format!("{}, {usable} available", s.servers.len()),
+            Lang::Ru => format!("{}, доступно {usable}", server_count(s)),
+            Lang::En => format!("{}, {usable} available", server_count(s)),
         },
     ));
     if !s.server.is_empty() {
@@ -721,7 +1345,37 @@ pub struct Method {
 pub fn method(scope: Scope, lang: Lang) -> Method {
     let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
     match scope {
-        Scope::Proxy => Method {
+        Scope::Tun => Method {
+            title: t("Весь компьютер (TUN)", "Whole computer (TUN)"),
+            summary: t(
+                "Правила действуют для всех программ.",
+                "Rules apply to all programs.",
+            ),
+            pros: vec![t(
+                "Не нужно настраивать программы по отдельности",
+                "No per-app setup",
+            )],
+            cons: vec![t(
+                "Нужны дополнительные права и локальный прокси",
+                "Requires additional permissions and the local proxy",
+            )],
+        },
+        Scope::System => Method {
+            title: t("Системный прокси", "System proxy"),
+            summary: t(
+                "Crown меняет системный прокси на время подключения.",
+                "Crown changes the system proxy while connected.",
+            ),
+            pros: vec![t(
+                "Совместимые приложения используют Crown автоматически",
+                "Compatible apps use Crown automatically",
+            )],
+            cons: vec![t(
+                "Другие программы могут выходить напрямую",
+                "Other apps may connect directly",
+            )],
+        },
+        Scope::Manual | Scope::Proxy => Method {
             title: t("Только прокси", "Proxy only"),
             summary: t(
                 "Через Crown идут программы, в которых указан его адрес как прокси.",
@@ -776,7 +1430,7 @@ pub struct TrayServers {
 
 pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
     let label = lang.tr("Сервер", "Server");
-    let list = servers(s, lang);
+    let list = server_list(s, lang, TRAY_SERVERS + 1);
     let selected = s.map(|s| s.server.as_str()).unwrap_or_default();
     let title = if selected.is_empty() {
         label.to_owned()
@@ -812,6 +1466,11 @@ pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
 }
 
 #[cfg(test)]
+pub fn screen(s: &State, lang: Lang) -> Screen {
+    project(s, lang, true)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::Server;
@@ -822,6 +1481,26 @@ mod tests {
         assert_eq!(server_label("VPN 🇫🇮🇳🇱"), "VPN [FI][NL]");
         assert_eq!(server_label("A 🇮 B"), "A 🇮 B");
         assert_eq!(server_label("DE-3 Frankfurt"), "DE-3 Frankfurt");
+    }
+
+    #[test]
+    fn managed_choices_are_shared_by_the_window_and_tray() {
+        let mut s = state(Phase::Ready);
+        s.servers
+            .insert(0, row("g", "DE · A", Availability::Country, false, true));
+        s.servers
+            .insert(0, row("m", "Auto", Availability::Auto, false, true));
+        let menu = tray_servers(Some(&s), Lang::Ru);
+        let list = server_list(Some(&s), Lang::Ru, 100);
+        assert_eq!(list.rows[0].name, "Авто");
+        assert_eq!(list.rows[1].name, "Страна · DE · A");
+        assert_eq!(menu.rows[1].id, list.rows[1].id);
+        assert!(menu.rows[1].enabled);
+        assert_eq!(list.summary, "Серверов: 4, доступно: 2");
+        assert_eq!(
+            server_list(Some(&s), Lang::En, 100).rows[1].name,
+            "Country · DE · A"
+        );
     }
 
     fn state(phase: Phase) -> State {
@@ -860,6 +1539,60 @@ mod tests {
     }
 
     #[test]
+    fn retained_rows_keep_current_labels_and_refresh_the_hint() {
+        let mut s = state(Phase::Connected);
+        s.servers[1].selectable = false;
+        let before = server_update(Some(&s), Lang::En, Some(Lang::En));
+        assert!(before.rows.is_none());
+        assert_eq!(before.hint, "Disconnect to change the server.");
+        s.pending = "question".into();
+        let after = server_update(Some(&s), Lang::En, Some(Lang::En));
+        assert!(after.rows.is_none());
+        assert_eq!(after.hint, "Answer the subscription request first.");
+        assert_eq!(after.summary, "4 servers, 2 available");
+        assert_eq!(after.hint, tray_servers(Some(&s), Lang::En).hint);
+    }
+
+    #[test]
+    fn changed_or_absent_rows_and_language_switches_replace_the_model() {
+        let mut s = state(Phase::Ready);
+        for lang in [Lang::En, Lang::Ru] {
+            for previous in [None, Some(lang.toggled())] {
+                let update = server_update(Some(&s), lang, previous);
+                assert_eq!(update.rows.unwrap(), servers(Some(&s), lang).rows);
+            }
+            let clear = server_update(None, lang, Some(lang));
+            assert!(clear.rows.unwrap().is_empty());
+            assert!(clear.hint.is_empty() && clear.summary.is_empty());
+        }
+        s.servers.clear();
+        let clear = server_update(Some(&s), Lang::Ru, Some(Lang::Ru));
+        assert!(clear.rows.unwrap().is_empty());
+        assert!(clear.hint.contains("Добавьте"));
+    }
+
+    #[test]
+    fn fixed_server_rows_use_availability_instead_of_localized_labels() {
+        let mut s = state(Phase::Ready);
+        for kind in [
+            Availability::Auto,
+            Availability::Country,
+            Availability::Unsupported,
+            Availability::Unreachable,
+            Availability::Restricted,
+            Availability::Invalid,
+            Availability::Available,
+        ] {
+            s.servers[0].availability = kind;
+            for lang in [Lang::En, Lang::Ru] {
+                let v = servers(Some(&s), lang);
+                assert_eq!(v.rows[0].fixed, kind == Availability::Available);
+                assert!(v.rows[1].fixed);
+            }
+        }
+    }
+
+    #[test]
     fn server_rows_follow_go() {
         let s = state(Phase::Ready);
         let v = servers(Some(&s), Lang::Ru);
@@ -885,9 +1618,34 @@ mod tests {
     }
 
     #[test]
+    fn tun_scope_has_distinct_permissions_and_no_manual_proxy_claims() {
+        let mut s = state(Phase::Ready);
+        s.scope = Scope::Tun;
+        let v = settings(Some(&s), Lang::En, true, "Disconnected", &s.group);
+        assert!(v.method.contains("TUN") && v.permissions.contains("permissions"));
+        assert_ne!(
+            method(Scope::Tun, Lang::Ru),
+            method(Scope::Manual, Lang::Ru)
+        );
+    }
+
+    #[test]
+    fn system_mode_is_explicit() {
+        let mut s = state(Phase::Connected);
+        s.scope = Scope::System;
+        assert!(screen(&s, Lang::En).tooltip.contains("System proxy"));
+        for lang in [Lang::Ru, Lang::En] {
+            let prefs = settings(Some(&s), lang, true, "", &s.group);
+            assert_eq!(prefs.method, method(Scope::System, lang).title);
+            assert_ne!(prefs.method, method(Scope::Manual, lang).title);
+            assert_eq!(method(Scope::Manual, lang), method(Scope::Proxy, lang));
+        }
+    }
+
+    #[test]
     fn settings_show_real_scope() {
         let s = state(Phase::Connected);
-        let v = settings(Some(&s), Lang::Ru, false, "Подключено");
+        let v = settings(Some(&s), Lang::Ru, false, "Подключено", &s.group);
         assert_eq!(v.method, "Только прокси");
         assert_eq!(v.address, "127.0.0.1:2081");
         assert!(v.permissions.contains("администратора"));
@@ -899,14 +1657,61 @@ mod tests {
         let mut v6 = s.clone();
         v6.listen = "::1".into();
         assert_eq!(
-            settings(Some(&v6), Lang::En, true, "").address,
+            settings(Some(&v6), Lang::En, true, "", &v6.group).address,
             "[::1]:2081"
         );
         let mut off = s;
         off.port = 0;
-        assert!(settings(Some(&off), Lang::En, true, "").address.is_empty());
-        let waiting = settings(None, Lang::En, true, "");
+        assert!(
+            settings(Some(&off), Lang::En, true, "", &off.group)
+                .address
+                .is_empty()
+        );
+        let waiting = settings(None, Lang::En, true, "", "");
         assert!(waiting.method.is_empty() && waiting.facts.len() == 3);
+    }
+
+    #[test]
+    fn wrapping_the_home_address_leaves_the_copy_target_intact() {
+        let mut s = state(Phase::Ready);
+        s.scope = Scope::Manual;
+        s.port = 2080;
+        let raw = settings(Some(&s), Lang::En, true, "", &s.group).address;
+        let display = address_for_card(&raw);
+        assert_eq!(raw, "127.0.0.1:2080");
+        assert_eq!(display, raw);
+        for port in [1, 80, 443, 2080, 12080, 65535] {
+            let address = format!("127.0.0.1:{port}");
+            assert_eq!(address_for_card(&address), address);
+        }
+        let long = "[2001:db8::1]:12080";
+        let wrapped = address_for_card(long);
+        assert!(wrapped.contains('\u{200b}'));
+        assert!(wrapped.ends_with("]:12080"));
+        assert_eq!(wrapped.replace('\u{200b}', ""), long);
+        for value in ["", "[::1]:2080", "прокси:2080"] {
+            assert_eq!(address_for_card(value), value);
+        }
+    }
+
+    #[test]
+    fn home_keeps_managed_selectors_out_of_counts_and_discards_stale_latency() {
+        let mut s = state(Phase::Ready);
+        s.servers[0].selected = false;
+        s.servers
+            .insert(0, row("auto", "Auto", Availability::Auto, true, false));
+        s.servers
+            .insert(1, row("country", "DE", Availability::Country, false, true));
+        assert_eq!(home_server(&s, Lang::Ru, 34).0, "Авто · лучший из 2");
+        assert_eq!(home_clock(65), "00:01:05");
+        s.phase = Phase::Connected;
+        s.server = "Auto · Berlin".into();
+        assert_eq!(
+            home_server(&s, Lang::Ru, 34),
+            ("Авто · Berlin".into(), "34 мс".into())
+        );
+        s.error = "path_unconfirmed".into();
+        assert!(!home_server(&s, Lang::En, 34).1.contains("34"));
     }
 
     #[test]
@@ -935,6 +1740,71 @@ mod tests {
         assert_eq!(on.proxy, "127.0.0.1:2081");
         let off = screen(&state(Phase::Connecting), Lang::Ru);
         assert!(!off.stats && off.elapsed.is_empty() && off.proxy.is_empty());
+    }
+
+    #[test]
+    fn failed_path_keeps_disconnect_and_updates_the_tray() {
+        let mut s = state(Phase::Connected);
+        s.error = "path_unconfirmed".into();
+        let screen_en = screen(&s, Lang::En);
+        assert_eq!(screen_en.heading, "No response");
+        assert!(screen_en.tooltip.starts_with("Crown — No response"));
+        assert!(screen_en.error.contains("still on"));
+        assert_eq!(screen_en.cta, Cta::Send(Action::Disconnect));
+        assert!(screen_en.stats);
+        assert_eq!(screen(&s, Lang::Ru).heading, "Нет ответа");
+        s.error.clear();
+        assert_eq!(screen(&s, Lang::En).heading, "Connected");
+    }
+
+    #[test]
+    fn retired_route_notice_follows_language_without_an_import_prompt() {
+        let mut s = fresh(Phase::Failed);
+        const RETIRED: &str = "Импорт маршрутных профилей недоступен. Настройте „Маршрутизацию“ или откройте ссылку в совместимой версии.";
+        s.error = RETIRED.into();
+        assert!(!invalid_source(&s.error));
+        for lang in [Lang::En, Lang::Ru, Lang::En] {
+            let v = screen(&s, lang);
+            assert!(v.welcome && v.can_add && v.pending.is_empty());
+            assert_eq!(v.cta, Cta::OpenImport);
+            assert_eq!(v.error, lang.tr(
+                RETIRED,
+                "Routing profile import is unavailable. Set up Routing or open the link in a compatible version of Crown.",
+            ));
+            let info = settings(Some(&s), lang, false, "", "");
+            assert!(info.facts.iter().any(|(_, value)| *value == v.error));
+        }
+    }
+
+    #[test]
+    fn invalid_import_notice_keeps_the_existing_dialog_and_localizes_last_error() {
+        let mut s = fresh(Phase::Failed);
+        for message in ["invalid_source", "Не удалось проверить источник подписки."]
+        {
+            s.error = message.into();
+            assert!(invalid_source(&s.error));
+            for lang in [Lang::Ru, Lang::En] {
+                let v = screen(&s, lang);
+                assert_eq!(
+                    v.error,
+                    lang.tr(
+                        "Не удалось проверить источник подписки.",
+                        "Could not verify the subscription source.",
+                    )
+                );
+                let info = settings(Some(&s), lang, false, "", "");
+                assert!(info.facts.iter().any(|(_, value)| *value == v.error));
+            }
+        }
+        for message in [
+            "Для проверки используйте локальную тестовую подписку.",
+            "Не удалось проверить адрес подписки.",
+        ] {
+            s.error = message.into();
+            assert!(!invalid_source(message));
+            assert_eq!(screen(&s, Lang::Ru).error, message);
+            assert!(screen(&s, Lang::En).error.is_ascii());
+        }
     }
 
     #[test]
@@ -967,6 +1837,28 @@ mod tests {
     }
 
     #[test]
+    fn private_system_language_uses_qt_source_fallback() {
+        let args = ["--catalog-stream".to_owned()];
+        assert_eq!(Lang::detect(&args, |_| None), Lang::En);
+        assert_eq!(
+            Lang::detect(&args, |k| match k {
+                "LC_ALL" => Some("C.UTF-8".into()),
+                "LANG" => Some("ru_RU".into()),
+                _ => None,
+            }),
+            Lang::En
+        );
+        assert_eq!(
+            Lang::detect(&args, |k| (k == "LANG").then(|| "ru_KZ.UTF-8".into())),
+            Lang::Ru
+        );
+        assert_eq!(
+            Lang::detect(&args, |k| (k == "CROWN_UI_LANG").then(|| "ru".into())),
+            Lang::Ru
+        );
+    }
+
+    #[test]
     fn language_detection() {
         let none = |_: &str| None;
         assert_eq!(Lang::detect(&[], none), Lang::Ru);
@@ -982,12 +1874,287 @@ mod tests {
         assert_eq!(Lang::En.toggled(), Lang::Ru);
     }
 
+    #[test]
+    fn tray_follows_invalid_dialog_across_refresh_and_reveal() {
+        for error in ["invalid_source", "Не удалось проверить источник подписки."]
+        {
+            let mut s = fresh(Phase::Failed);
+            s.port = 0;
+            s.error = error.into();
+            for lang in [Lang::En, Lang::Ru] {
+                let mut open = opens_invalid_import(None, &s, false);
+                assert!(open);
+                for (visible, dismiss) in [
+                    (true, false),
+                    (false, false),
+                    (true, true),
+                    (false, false),
+                    (true, false),
+                ] {
+                    let previous = s.clone();
+                    s.visible = visible;
+                    s.revision += 1;
+                    assert!(!opens_invalid_import(Some(&previous), &s, false));
+                    if dismiss {
+                        open = false;
+                    }
+                    let v = project(&s, lang, open);
+                    let status = if open {
+                        lang.tr("Ошибка", "Error")
+                    } else {
+                        lang.tr("Отключено", "Disconnected")
+                    };
+                    assert_eq!(v.status, status);
+                    assert_eq!(v.tooltip, format!("Crown — {status}"));
+                    assert_eq!(
+                        v.window_action,
+                        if visible { Action::Hide } else { Action::Show }
+                    );
+                    assert_eq!(v.cta, Cta::OpenImport);
+                    assert!(v.welcome && !v.error.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dismiss_before_refresh_keeps_last_error_and_rearms_for_a_new_import() {
+        let mut s = state(Phase::Failed);
+        s.error = "invalid_source".into();
+        for lang in [Lang::En, Lang::Ru] {
+            let open = project(&s, lang, true);
+            assert!(open.warning);
+            let dismissed = project(&s, lang, false);
+            assert!(!dismissed.warning);
+            assert_eq!(dismissed.status, lang.tr("Отключено", "Disconnected"));
+            assert_eq!(dismissed.cta_label, lang.tr("Подключить", "Connect"));
+            assert_eq!(dismissed.cta, Cta::Send(Action::Connect));
+            assert_eq!(dismissed.error, open.error);
+            let previous = s.clone();
+            s.revision += 1;
+            let refresh = opens_invalid_import(Some(&previous), &s, false);
+            assert_eq!(project(&s, lang, refresh), dismissed);
+            let retry = opens_invalid_import(Some(&previous), &s, true);
+            assert_eq!(project(&s, lang, retry), open);
+        }
+    }
+
+    #[test]
+    fn dismiss_cannot_mask_a_new_connection_or_protection_failure() {
+        for lang in [Lang::Ru, Lang::En] {
+            for error in [
+                "restore_required",
+                "system_unavailable",
+                "Connection lost",
+                "Импорт маршрутных профилей недоступен. Настройте „Маршрутизацию“ или откройте ссылку в совместимой версии.",
+                "Не удалось проверить адрес подписки.",
+            ] {
+                let mut s = state(Phase::Failed);
+                s.error = error.into();
+                assert!(!opens_invalid_import(None, &s, true));
+                let after = project(&s, lang, false);
+                assert_eq!(after, project(&s, lang, true));
+                assert!(after.warning && !after.error.is_empty());
+                assert_eq!(after.status, lang.tr("Ошибка", "Error"));
+            }
+            let mut s = state(Phase::Connected);
+            s.error = "path_unconfirmed".into();
+            let after = project(&s, lang, false);
+            assert!(after.warning);
+            assert_eq!(after.cta, Cta::Send(Action::Disconnect));
+            assert_eq!(after, project(&s, lang, true));
+        }
+    }
+
     fn fresh(phase: Phase) -> State {
         let mut s = state(phase);
         s.servers.clear();
         s.server.clear();
         s.group.clear();
         s
+    }
+
+    #[test]
+    fn refresh_failure_never_labels_connect_as_retry() {
+        for message in [
+            "Не удалось обновить подписку. Список серверов сохранён.",
+            "Время ожидания ответа истекло. Список серверов сохранён.",
+            "Получен неполный ответ. Список серверов сохранён.",
+            "Достигнут лимит устройств подписки.",
+            "Поставщик заблокировал это устройство.",
+            "Поставщик требует идентификатор устройства (HWID).",
+            "Провайдер прислал сообщение вместо рабочих серверов.",
+            "В ответе нет серверов с поддерживаемыми настройками.",
+            "В ответе подписки нет доступных серверов.",
+            "Выбранный сервер больше недоступен. Выберите другой сервер.",
+        ] {
+            for mut s in [state(Phase::Failed), fresh(Phase::Failed)] {
+                s.error = message.into();
+                assert!(refresh_failed(&s));
+                for lang in [Lang::En, Lang::Ru] {
+                    let v = project(&s, lang, false);
+                    assert!(v.warning && !v.error.is_empty());
+                    assert_eq!(v.status, lang.tr("Ошибка подписки", "Subscription error"));
+                    if s.server.is_empty() {
+                        assert!(v.welcome);
+                        assert_eq!(v.cta, Cta::OpenImport);
+                    } else {
+                        assert_eq!(v.cta_label, lang.tr("Подключить", "Connect"));
+                        assert_eq!(v.cta, Cta::Send(Action::Connect));
+                    }
+                    if lang == Lang::En {
+                        assert!(v.error.is_ascii());
+                    } else {
+                        assert_eq!(v.error, message);
+                    }
+                    let info = settings(Some(&s), lang, true, "", "");
+                    assert!(info.facts.iter().any(|(_, value)| *value == v.error));
+                }
+                s.phase = Phase::Ready;
+                assert!(!refresh_failed(&s));
+            }
+        }
+        let mut s = state(Phase::Failed);
+        s.error = "Соединение недоступно. Проверьте сервер и повторите подключение.".into();
+        assert_eq!(
+            project(&s, Lang::En, false).error,
+            "Could not connect. Check the server and try again."
+        );
+        assert_eq!(project(&s, Lang::Ru, false).error, s.error);
+        assert!(!refresh_failed(&s));
+        assert_eq!(project(&s, Lang::En, false).cta_label, "Retry");
+    }
+
+    #[test]
+    fn device_refusals_match_exact_owner_errors_only() {
+        for (ru, en) in [
+            (
+                "Поставщик заблокировал это устройство.",
+                "The provider blocked this device.",
+            ),
+            (
+                "Поставщик требует идентификатор устройства (HWID).",
+                "The provider requires a device ID (HWID).",
+            ),
+        ] {
+            let mut s = state(Phase::Failed);
+            s.error = ru.into();
+            assert_eq!(project(&s, Lang::En, false).error, en);
+            assert_eq!(project(&s, Lang::Ru, false).error, ru);
+            assert!(!opens_invalid_import(None, &s, true));
+            for other in [
+                format!("{ru}\n"),
+                format!("telemetry: {ru}"),
+                en.into(),
+                "deviceblocked".into(),
+                "devicerequired".into(),
+            ] {
+                s.error = other;
+                assert!(!refresh_failed(&s));
+                assert_eq!(project(&s, Lang::En, false).cta_label, "Retry");
+            }
+        }
+    }
+
+    #[test]
+    fn response_notices_require_exact_owner_errors() {
+        use crate::catalog::ResultLabel;
+        for (code, label) in [
+            ("placeholders", ResultLabel::Placeholders),
+            ("unsupported", ResultLabel::Unsupported),
+            ("timeout", ResultLabel::Timeout),
+            ("incomplete", ResultLabel::Incomplete),
+        ] {
+            let ru = label.plan_message(Lang::Ru);
+            let mut s = state(Phase::Failed);
+            for other in [
+                format!("{ru}\n"),
+                format!("telemetry: {ru}"),
+                format!("{ru} Список серверов сохранён.\n"),
+                label.plan_message(Lang::En).into(),
+                code.into(),
+            ] {
+                s.error = other;
+                assert!(!refresh_failed(&s));
+                assert_eq!(project(&s, Lang::En, false).cta_label, "Retry");
+            }
+        }
+    }
+
+    #[test]
+    fn repair_keeps_only_live_disconnect_available() {
+        for phase in [
+            Phase::Empty,
+            Phase::Ready,
+            Phase::Importing,
+            Phase::Connecting,
+            Phase::Connected,
+            Phase::Stopping,
+            Phase::Failed,
+        ] {
+            let action = screen(&state(phase), Lang::En).cta;
+            assert_eq!(action.enabled(false, true), phase == Phase::Connected);
+            assert!(!action.enabled(true, true));
+            assert_eq!(action.enabled(false, false), action != Cta::None);
+        }
+    }
+
+    #[test]
+    fn zero_port_notices_keep_the_selected_server_and_owner_error() {
+        let mut s = fresh(Phase::Failed);
+        s.port = 0;
+        s.scope = Scope::Manual;
+        s.server = "West".into();
+        s.servers
+            .push(row("1", "West", Availability::Available, true, false));
+        for (ru, en) in [
+            (
+                "Выберите доступный сервер в режиме «Только прокси».",
+                "Proxy only mode requires an available server.",
+            ),
+            (
+                "Профиль или настройки изменились. Обновите список серверов.",
+                "The profile or settings have changed. Refresh the server list.",
+            ),
+        ] {
+            s.error = ru.into();
+            let v = screen(&s, Lang::En);
+            assert!(!saved_only(&s) && !v.welcome && v.warning);
+            assert_eq!(v.server, "West");
+            assert_eq!(v.cta, Cta::Send(Action::Connect));
+            assert_eq!(v.error, en);
+            assert_eq!(s.error, ru);
+            assert_eq!(screen(&s, Lang::Ru).error, ru);
+            let info = settings(Some(&s), Lang::En, true, "", "");
+            assert!(info.facts.iter().any(|(_, value)| value == en));
+        }
+    }
+
+    #[test]
+    fn stored_only_catalog_is_reachable_without_a_fake_selection() {
+        let mut s = fresh(Phase::Failed);
+        s.port = 0;
+        s.error = "storage_only".into();
+        s.servers
+            .push(row("1", "West", Availability::Unsupported, false, false));
+        let v = screen(&s, Lang::En);
+        assert!(saved_only(&s) && !v.welcome && v.error.contains("cannot connect"));
+        s.error = PROXY_ONLY_SERVER.into();
+        assert_eq!(screen(&s, Lang::En), v);
+        assert_eq!(
+            screen(&s, Lang::Ru).error,
+            "Серверы сохранены. Эта сборка не поддерживает подключение к ним."
+        );
+        assert_eq!(v.cta, Cta::OpenImport);
+        assert_eq!(home_server(&s, Lang::En, 0).0, "No server selected");
+        let list = servers(Some(&s), Lang::En);
+        assert_eq!(list.rows.len(), 1);
+        assert!(!list.rows[0].selectable && !list.rows[0].selected);
+        s.error = "restore_required".into();
+        assert_eq!(
+            screen(&s, Lang::En).error,
+            "Could not restore the system proxy. Check system settings and restart Crown."
+        );
     }
 
     #[test]
@@ -998,6 +2165,40 @@ mod tests {
         assert!(!screen(&state(Phase::Ready), Lang::Ru).welcome);
         assert!(!screen(&state(Phase::Failed), Lang::Ru).welcome);
         assert!(!waiting(Lang::Ru).welcome);
+    }
+
+    #[test]
+    fn lost_service_is_distinct_from_startup_in_window_and_tray() {
+        for lang in [Lang::Ru, Lang::En] {
+            let initial = waiting(lang);
+            let expected = lang.tr("Состояние VPN неизвестно", "VPN state is unknown");
+            let screen = lost(lang);
+            assert!(screen.warning && !initial.warning);
+            assert_ne!(screen.heading, initial.heading);
+            assert_eq!(screen.heading, expected);
+            assert_eq!(screen.status, expected);
+            assert_eq!(screen.tooltip, format!("Crown — {expected}"));
+            assert_eq!(screen.cta_label, lang.tr("Недоступно", "Unavailable"));
+            assert_eq!(screen.cta, Cta::None);
+            assert!(!screen.cta.enabled(false, false));
+            assert_eq!(screen.window_action, Action::Show);
+            assert_eq!(initial.cta_label, lang.tr("Подключить", "Connect"));
+        }
+    }
+
+    #[test]
+    fn lost_service_has_no_server_address_counters_or_prompt() {
+        for lang in [Lang::Ru, Lang::En] {
+            let v = lost(lang);
+            assert!(!v.stats && !v.can_add && !v.welcome);
+            assert!(v.server.is_empty() && v.group.is_empty() && v.proxy.is_empty());
+            assert!(v.elapsed.is_empty() && v.down.is_empty() && v.up.is_empty());
+            assert!(v.detail.is_empty() && v.error.is_empty() && v.pending.is_empty());
+            let details = settings(None, lang, true, &v.heading, &v.group);
+            assert!(details.address.is_empty() && details.method.is_empty());
+            let menu = tray_servers(None, lang);
+            assert!(!menu.enabled && menu.rows.is_empty() && !menu.more);
+        }
     }
 
     #[test]
@@ -1044,6 +2245,46 @@ mod tests {
         assert_eq!(o.step(), Step::None);
     }
 
+    fn first_method_step() -> Onboarding {
+        let mut o = Onboarding::default();
+        o.observe(&fresh(Phase::Importing));
+        o.observe(&state(Phase::Ready));
+        assert!(!o.handle_action("next"));
+        assert_eq!(o.step(), Step::Method);
+        o
+    }
+
+    #[test]
+    fn onboarding_settings_and_close_never_complete_setup() {
+        for action in ["settings", "close"] {
+            let mut o = first_method_step();
+            assert!(!o.handle_action(action));
+            assert_eq!(o.step(), Step::None);
+            assert!(!o.handle_action("next"));
+
+            let mut o = first_method_step();
+            assert!(!o.handle_action("next"));
+            assert_eq!(o.step(), Step::Traffic);
+            assert!(!o.handle_action(action));
+            assert_eq!(o.step(), Step::None);
+        }
+    }
+
+    #[test]
+    fn onboarding_only_finishes_once_from_traffic() {
+        for action in ["next", "routing"] {
+            let mut o = first_method_step();
+            assert!(!o.handle_action("next"));
+            assert!(!o.handle_action("back"));
+            assert_eq!(o.step(), Step::Method);
+            assert!(!o.handle_action("next"));
+            assert_eq!(o.step(), Step::Traffic);
+            assert!(o.handle_action(action));
+            assert_eq!(o.step(), Step::None);
+            assert!(!o.handle_action(action));
+        }
+    }
+
     #[test]
     fn no_onboarding_without_successful_import() {
         let mut o = Onboarding::default();
@@ -1072,8 +2313,31 @@ mod tests {
     }
 
     #[test]
+    fn built_in_group_is_localized_without_translating_matching_customer_names() {
+        let mut s = state(Phase::Ready);
+        s.group = "Мои серверы".into();
+        s.server = s.group.clone();
+        let label = group_label(&s.group, Lang::En, true);
+        assert_eq!(label, "My servers");
+        let facts = summary(&s, Lang::En, label);
+        assert_eq!(facts[0].1, label);
+        assert_eq!(facts.last().unwrap().1, s.server);
+        assert!(
+            settings(Some(&s), Lang::En, true, "", label)
+                .facts
+                .iter()
+                .any(|(key, value)| key == "Subscription" && value == label)
+        );
+        assert_eq!(group_label(&s.group, Lang::Ru, true), s.group);
+        assert_eq!(group_label(&s.group, Lang::En, false), s.group);
+        assert_eq!(group_label("My servers", Lang::Ru, false), "My servers");
+        assert_eq!(group_label("", Lang::En, true), "");
+    }
+
+    #[test]
     fn summary_uses_go_fields_only() {
-        let v = summary(&state(Phase::Ready), Lang::Ru);
+        let s = state(Phase::Ready);
+        let v = summary(&s, Lang::Ru, &s.group);
         assert_eq!(
             v,
             vec![
@@ -1085,7 +2349,7 @@ mod tests {
         let mut bare = state(Phase::Ready);
         bare.group.clear();
         bare.server.clear();
-        assert_eq!(summary(&bare, Lang::En).len(), 1);
+        assert_eq!(summary(&bare, Lang::En, &bare.group).len(), 1);
     }
 
     #[test]

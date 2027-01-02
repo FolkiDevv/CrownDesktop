@@ -18,7 +18,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/macos/reopen.m");
         println!("cargo:rustc-link-lib=framework=Foundation");
+        println!("cargo:rerun-if-changed=src/import_input/screen.m");
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
         cc::Build::new()
+            .file("src/import_input/screen.m")
             .file("src/macos/reopen.m")
             .flag("-fobjc-arc")
             .compile("crown_reopen");
@@ -100,6 +105,9 @@ fn enumeration(out: &mut String, name: &str, values: &[Value]) {
 fn field_type(prop: &Value) -> String {
     if let Some(reference) = prop.get("$ref").and_then(Value::as_str) {
         return reference.rsplit('/').next().expect("ref name").to_owned();
+    }
+    if prop["type"] == serde_json::json!(["object", "string"]) {
+        return "serde_json::Value".into();
     }
     match prop["type"].as_str().expect("property type") {
         "string" => "String".into(),

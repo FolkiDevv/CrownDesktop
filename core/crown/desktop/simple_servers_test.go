@@ -312,7 +312,15 @@ func TestSchemaParity(t *testing.T) {
 	if schema.Crown.Version != protocolVersion || !slices.Equal(schema.Crown.Compatible, compatibleVersions) || schema.Crown.MaxLineBytes != jsonLimit {
 		t.Fatalf("x-crown: %+v", schema.Crown)
 	}
-	for name, values := range map[string][]string{"Action": protocolActions, "Phase": protocolPhases, "Availability": availabilities, "Scope": scopes} {
+	// The schema describes both the stand and the negotiated catalog.
+	// Keep catalog-only values out of the stand record validator.
+	actions := append(slices.Clone(protocolActions),
+		"manual", "system", "diagnose", "fixport", "stoprepair", "report", "sources",
+		"closesources", "prevsource", "nextsource", "refreshsource", "cancelrefresh",
+		"language", "theme", "onboarded", "game", "pages", "routing", "protection", "startup", "telemetryrefresh",
+		"telemetrysend", "telemetryhistory", "telemetrynext", "telemetryprev", "leaderboard", "gamename")
+	for name, values := range map[string][]string{"Action": actions, "Phase": protocolPhases,
+		"Availability": append([]string{"auto", "country"}, availabilities...), "Scope": append(slices.Clone(scopes), "manual", "system", "tun")} {
 		if !slices.Equal(schema.Defs[name].Enum, values) {
 			t.Fatalf("%s: schema %v, Go %v", name, schema.Defs[name].Enum, values)
 		}
@@ -343,7 +351,10 @@ func TestSchemaParity(t *testing.T) {
 	if got := fields(serverView{}); !slices.Equal(got, sorted(schema.Defs["Server"].Required)) || !slices.Equal(got, keys(schema.Defs["Server"].Properties)) {
 		t.Fatalf("Server: Go %v", got)
 	}
-	if got := fields(command{ID: 1, Action: "x", Version: 1, URL: "u", Server: "s"}); !slices.Equal(got, keys(schema.Defs["Command"].Properties)) {
+	got := fields(command{ID: 1, Action: "x", Version: 1, URL: "u", Server: "s"})
+	got = append(got, fields(profileWireCommand{Question: json.RawMessage("1"), Value: json.RawMessage("{}")})...)
+	sort.Strings(got)
+	if !slices.Equal(slices.Compact(got), keys(schema.Defs["Command"].Properties)) {
 		t.Fatalf("Command: Go %v", got)
 	}
 

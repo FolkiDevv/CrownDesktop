@@ -1,0 +1,26 @@
+{
+  "pages": {
+    "disabled": false,
+    "refresh_hours": 0,
+    "source_id": 3,
+    "source_parameters": {
+      "token": "dcf3c023d5b30984c95bcd8893c92e84",
+      "custom_agent": true,
+      "interval_hours": 6,
+      "provider_hours": 0
+    },
+    "source_parameters_result": {
+      "token": "55c1d3443b9fb460d3ca67183d9e7818",
+      "status": "saved"
+    }
+  },
+  "source": {
+    "host": "127.0.0.1",
+    "records": 1,
+    "updated": "2026-12-28 10:41",
+    "id": 3,
+    "position": 1,
+    "count": 1,
+    "action": "refresh"
+  }
+}

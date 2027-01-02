@@ -75,15 +75,22 @@ func (a *Archive) Parts() Parts {
 	if a.Version < 2 || !ok {
 		return Parts{Profiles: hasDB, Routes: hasDB, Settings: hasDB, Icons: hasIcons}
 	}
-	var p Parts
-	json.Unmarshal(raw, &p)
-	p.Profiles = p.Profiles && hasDB
-	p.Routes = p.Routes && hasDB
-	p.Settings = p.Settings && hasDB
-	p.OTP = p.OTP && hasDB
-	p.IPLists = p.IPLists && hasDB
-	p.Icons = p.Icons && hasIcons
-	return p
+	// QJsonObject uses exact keys and keeps the last value. In particular,
+	// a later null or string cancels an earlier true, even when another
+	// part is valid. Struct decoding would fold case and retain stale flags.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Parts{}
+	}
+	enabled := func(key string) bool { return string(fields[key]) == "true" }
+	return Parts{
+		Profiles: hasDB && enabled("profiles"),
+		Routes:   hasDB && enabled("routes"),
+		Settings: hasDB && enabled("settings"),
+		OTP:      hasDB && enabled("otp"),
+		IPLists:  hasDB && enabled("ipLists"),
+		Icons:    hasIcons && enabled("icons"),
+	}
 }
 
 // ReadArchive decodes a THRN v1 or v2 stream of at most MaxArchiveSize bytes.
@@ -125,8 +132,7 @@ func ReadArchive(r io.Reader) (*Archive, error) {
 		a.Files[k] = v
 	}
 	if metaJSON != "" {
-		dec := json.NewDecoder(strings.NewReader(metaJSON))
-		if err := dec.Decode(&a.Meta); err != nil || a.Meta == nil {
+		if err := json.Unmarshal([]byte(metaJSON), &a.Meta); err != nil || a.Meta == nil {
 			return nil, ErrThrnDamaged
 		}
 	}

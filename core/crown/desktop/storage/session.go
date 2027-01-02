@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ type PreflightReport struct {
 	Owner     *Owner
 	DB        *DBReport
 	Findings  []Finding
+	qt        *qtSource
 }
 
 // Blocked reports whether the transfer must stop before any change.
@@ -53,7 +55,9 @@ func Preflight(configDir, workDir string, support Support) (*PreflightReport, er
 	db := filepath.Join(configDir, "crown.db")
 	info, statErr := os.Lstat(db)
 	hasDB := statErr == nil && (info.Size() > 0 || exists(db+"-wal"))
-	if data, err := readCrownSettings(configDir); err != nil {
+	source := identifyQtSource(inv)
+	data, settingsErr := readCrownSettings(configDir)
+	if settingsErr != nil {
 		rep.Findings = append(rep.Findings, Finding{Blocker, "crown_settings", "the Crown settings cannot be read"})
 	} else if finding := support.settingsBlocker(data, hasDB); finding != nil {
 		rep.Findings = append(rep.Findings, *finding)
@@ -98,6 +102,13 @@ func Preflight(configDir, workDir string, support Support) (*PreflightReport, er
 		return rep, nil
 	}
 	rep.DB, err = ValidateDatabase(snap.Path, support)
+	if err == nil && source != nil && !rep.Blocked() {
+		source.sums = snap.Sources
+		if data != nil {
+			source.sums[crownSettings] = fmt.Sprintf("%x", sha256.Sum256(data))
+		}
+		rep.qt = source
+	}
 	return rep, err
 }
 
@@ -132,10 +143,11 @@ func (s *Session) Close() error { return s.Lock.Release() }
 // ReturnPoint is the reversal backup made before Go's first change: every file as Qt left it, device data
 // included, kept inside the config directory and never exported.
 type ReturnPoint struct {
-	Dir     string            `json:"-"`
-	Created int64             `json:"created"`
-	Files   map[string]string `json:"files"`  // path -> SHA-256 of the copy
-	Tables  []string          `json:"tables"` // crown.db tables at the time
+	reference string            // set only after saving or loading the pinned manifest
+	Dir       string            `json:"-"`
+	Created   int64             `json:"created"`
+	Files     map[string]string `json:"files"`  // path -> SHA-256 of the copy
+	Tables    []string          `json:"tables"` // crown.db tables at the time
 }
 
 // Begin runs the preflight under the lock, stops on a blocker, and makes the return point.
@@ -149,6 +161,12 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 		return nil, nil, err
 	}
 	defer os.RemoveAll(work)
+	return s.beginLocked(support, work)
+}
+
+// The caller holds the config lock and owns work until verification finishes.
+// A pending removal on Windows must not leave scratch entries in the point.
+func (s *Session) beginLocked(support Support, work string) (*ReturnPoint, *PreflightReport, error) {
 	rep, err := Preflight(s.ConfigDir, work, support)
 	if err != nil {
 		return nil, nil, err
@@ -164,7 +182,7 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 		return nil, rep, err
 	}
 	rp := &ReturnPoint{Created: time.Now().Unix(), Files: map[string]string{}}
-	rp.Dir = filepath.Join(root, time.Now().UTC().Format("20060102T150405.000000000Z"))
+	rp.Dir = filepath.Join(root, time.Now().UTC().Format(pointTime))
 	if err := os.Mkdir(rp.Dir, 0o700); err != nil {
 		return nil, rep, err
 	}
@@ -173,7 +191,7 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 		return nil, rep, err
 	}
 	for _, e := range rep.Inventory.Entries {
-		if e.Dir || e.Class == ClassControl || e.Kind == "link" || strings.HasPrefix(e.Path, "crown/"+returnDirName) {
+		if e.Dir || e.Class == ClassControl || e.Kind == "link" || strings.HasPrefix(e.Path, "crown/"+returnDirName+"/") {
 			continue
 		}
 		dst := filepath.Join(rp.Dir, "files", filepath.FromSlash(e.Path))
@@ -182,7 +200,7 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 		}
 		src := filepath.Join(s.ConfigDir, filepath.FromSlash(e.Path))
 		if e.Kind == "database" && e.Size > 0 {
-			if _, err := SnapshotDatabase(src, dst); err != nil {
+			if _, err := snapshotDatabase(src, dst, work); err != nil {
 				return fail(err)
 			}
 		} else if _, err := copyFile(src, dst); err != nil {
@@ -203,6 +221,10 @@ func (s *Session) Begin(support Support) (*ReturnPoint, *PreflightReport, error)
 	}
 	data, _ := json.MarshalIndent(rp, "", " ")
 	if err := writeAtomic(filepath.Join(rp.Dir, "manifest.json"), data); err != nil {
+		return fail(err)
+	}
+	rp.reference = returnReference(rp.Dir, data)
+	if err := s.verifyReturnPoint(rp); err != nil {
 		return fail(err)
 	}
 	return rp, rep, nil
@@ -255,18 +277,8 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 		}
 	}
 	live := filepath.Join(s.ConfigDir, "crown.db")
-	for name, sum := range base.Sources {
-		got, _ := fileSHA256(filepath.Join(s.ConfigDir, name))
-		if got != sum {
-			return ErrConflict
-		}
-	}
-	for _, side := range []string{"-wal", "-journal"} {
-		if exists(live + side) {
-			if base.Sources["crown.db"+side] == "" {
-				return ErrConflict
-			}
-		}
+	if err := s.checkSources(base); err != nil {
+		return err
 	}
 	// A caller may still have the working copy open in WAL mode. Fold
 	// its committed pages into a private image and validate the same
@@ -322,6 +334,25 @@ func (s *Session) replaceDatabase(base *Snapshot, changed string, other map[stri
 	return CommitFiles(s.Lock, s.ConfigDir, files)
 }
 
+// Include appearances and disappearances of SQLite side files in the comparison.
+func (s *Session) checkSources(base *Snapshot) error {
+	for _, name := range []string{"crown.db", "crown.db-wal", "crown.db-journal"} {
+		path := filepath.Join(s.ConfigDir, name)
+		want, known := base.Sources[name]
+		info, err := os.Lstat(path)
+		if !known && name != "crown.db" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !known || !info.Mode().IsRegular() {
+			return ErrConflict
+		}
+		if got, err := fileSHA256(path); err != nil || got != want {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
 // checkpointLive folds Qt's WAL into crown.db and removes it, as Qt does on a clean close. Only under the lock.
 func checkpointLive(path string) error {
 	if !exists(path+"-wal") && !exists(path+"-journal") {
@@ -359,6 +390,8 @@ func checkpointLive(path string) error {
 type ReturnPlan struct {
 	// Compatible: Qt reads the current data; returning is releasing the lock.
 	Compatible bool
+	// DeviceChanged cannot be resolved by restoring portable data.
+	DeviceChanged bool
 	// Incompatible lists what Go added that Qt does not know (tables outside Qt's schema and the return point).
 	Incompatible []string
 	// Choices are offered when not compatible. Nothing is chosen automatically: no silent roll back to the older
@@ -368,6 +401,16 @@ type ReturnPlan struct {
 
 // PlanReturn compares the current data with Qt's schema and the return point.
 func (s *Session) PlanReturn(rp *ReturnPoint, workDir string) (*ReturnPlan, error) {
+	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
+		return nil, err
+	}
+	if rp == nil {
+		return nil, ErrConflict
+	}
+	// A damaged point must not authorize a handover or offer a restore.
+	if err := s.verifyReturnPoint(rp); err != nil || rp.Files["crown.db"] == "" {
+		return &ReturnPlan{Incompatible: []string{"the return point could not be verified"}, Choices: []string{"export", "keep-go"}}, nil
+	}
 	tmp, err := os.MkdirTemp(workDir, "crown-return-")
 	if err != nil {
 		return nil, err
@@ -378,11 +421,14 @@ func (s *Session) PlanReturn(rp *ReturnPoint, workDir string) (*ReturnPlan, erro
 	if err != nil {
 		return nil, err
 	}
+	plan := &ReturnPlan{}
 	before := map[string]bool{}
 	for _, t := range rp.Tables {
 		before[t] = true
+		if _, ok := rep.Tables[t]; !ok {
+			plan.Incompatible = append(plan.Incompatible, "missing table "+t)
+		}
 	}
-	plan := &ReturnPlan{}
 	for _, t := range rep.UnknownTables {
 		if !before[t] {
 			plan.Incompatible = append(plan.Incompatible, "table "+t)
@@ -391,17 +437,17 @@ func (s *Session) PlanReturn(rp *ReturnPoint, workDir string) (*ReturnPlan, erro
 	if rep.Integrity != "ok" {
 		plan.Incompatible = append(plan.Incompatible, "integrity: "+rep.Integrity)
 	}
-	// Values matter as well as tables: a return point without its database copy cannot vouch for anything.
-	rpDB := filepath.Join(rp.Dir, "files", "crown.db")
-	if sum, ok := rp.Files["crown.db"]; !ok || !exists(rpDB) {
-		plan.Incompatible = append(plan.Incompatible, "the return point holds no copy of crown.db")
-	} else if got, _ := fileSHA256(rpDB); got != sum {
-		plan.Incompatible = append(plan.Incompatible, "the return point copy of crown.db is damaged")
-	} else if rep.Integrity == "ok" {
-		changes, err := returnValueChanges(rpDB, rep, snap.Path)
+	if rep.Integrity == "ok" {
+		// SQLite must never open the original return point or any neighbours of it.
+		rpDB, err := s.copyReturnDB(rp, tmp)
 		if err != nil {
 			return nil, err
 		}
+		changes, changed, err := returnValueChanges(rpDB, rep, snap.Path)
+		if err != nil {
+			return nil, err
+		}
+		plan.DeviceChanged = changed
 		plan.Incompatible = append(plan.Incompatible, changes...)
 	}
 	plan.Compatible = len(plan.Incompatible) == 0
@@ -416,10 +462,39 @@ type ReturnChoice struct {
 	// ExportPath is where the current data was exported first; required, so nothing new is lost silently.
 	ExportPath string
 	Confirmed  bool
+	// Only the interactive flow requires the exact new archive it displayed.
+	exportDigest string
 }
 
-// RestoreReturnPoint puts the return point's files back. It runs only on an explicit, confirmed choice made after
-// an export of the current data.
+// ExportIntact checks the archive produced by this dialog, independent of
+// the portable data comparison that RestoreReturnPoint must still perform.
+func (c ReturnChoice) ExportIntact() bool {
+	if c.exportDigest == "" {
+		return false
+	}
+	info, err := os.Lstat(c.ExportPath)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxArchiveSize {
+		return false
+	}
+	digest, err := fileSHA256(c.ExportPath)
+	return err == nil && digest == c.exportDigest
+}
+
+func (s *Session) copyReturnDB(rp *ReturnPoint, tmp string) (string, error) {
+	data, err := s.readReturnFile(rp, "crown.db")
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", ErrConflict
+	}
+	path := filepath.Join(tmp, "saved.db")
+	return path, os.WriteFile(path, data, 0o600)
+}
+
+// RestoreReturnPoint restores portable Qt data only on explicit confirmation
+// after a complete export. The local backup also contains device files,
+// queues, repair state and caches. None of those should be replayed.
 func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error {
 	if !choice.Confirmed || choice.ExportPath == "" || !exists(choice.ExportPath) {
 		return errors.New("storage: restoring the return point needs an export of the current data and a confirmed choice")
@@ -430,12 +505,23 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 	if err := s.checkExportLocation(choice.ExportPath); err != nil {
 		return err
 	}
-	if rp == nil {
+	if rp == nil || choice.exportDigest != "" && !choice.ExportIntact() {
+		return ErrConflict
+	}
+	if err := s.verifyReturnPoint(rp); err != nil {
+		return err
+	}
+	info, err := os.Lstat(choice.ExportPath)
+	if err != nil || !info.Mode().IsRegular() {
 		return ErrConflict
 	}
 	f, err := os.Open(choice.ExportPath)
 	if err != nil {
 		return err
+	}
+	if !singleReturnFile(f) {
+		f.Close()
+		return ErrConflict
 	}
 	archive, err := ReadArchive(f)
 	f.Close()
@@ -444,7 +530,22 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 	}
 	// Compare the portable contents, not timestamps in the THRN header.
 	// Rebuild them while we hold the same exclusive session as the restore.
-	current, parts, err := s.exportContents(AllParts, "")
+	tmp, err := os.MkdirTemp("", "crown-restore-point-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	base, err := s.exportBase(AllParts, tmp)
+	if err != nil {
+		return err
+	}
+	// Strip only a copy. We need the device fields of the exact snapshot
+	// used for the export comparison, including committed WAL pages.
+	full := filepath.Join(tmp, "current.db")
+	if _, err := copyFile(base.db.Path, full); err != nil {
+		return err
+	}
+	current, parts, err := s.exportContents(AllParts, base)
 	if err != nil {
 		return err
 	}
@@ -456,24 +557,18 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 			return ErrConflict
 		}
 	}
-	files := map[string][]byte{}
-	for rel, sum := range rp.Files {
-		if err := checkRelative(rel); err != nil {
-			return err
-		}
-		// The device stays itself and sends nothing twice: its identity and telemetry queue are not rolled back.
-		if rel == "hwid" || strings.HasPrefix(rel, "crown/telemetry/") {
-			continue
-		}
-		path := filepath.Join(rp.Dir, "files", filepath.FromSlash(rel))
-		if got, err := fileSHA256(path); err != nil || got != sum {
-			return fmt.Errorf("storage: the return point copy of %s is damaged", rel)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		files[rel] = data
+	files, err := s.returnFiles(rp, tmp, full, base.settings)
+	if err != nil {
+		return err
+	}
+	if choice.exportDigest != "" && !choice.ExportIntact() {
+		return ErrConflict
+	}
+	if err := s.checkSources(base.db); err != nil {
+		return err
+	}
+	if now, err := readCrownSettings(s.ConfigDir); err != nil || !bytes.Equal(now, base.settings) {
+		return ErrConflict
 	}
 	if err := checkpointLive(filepath.Join(s.ConfigDir, "crown.db")); err != nil {
 		return err
@@ -481,15 +576,120 @@ func (s *Session) RestoreReturnPoint(rp *ReturnPoint, choice ReturnChoice) error
 	return CommitFiles(s.Lock, s.ConfigDir, files)
 }
 
+func (s *Session) returnFiles(rp *ReturnPoint, tmp, full string, settings []byte) (map[string][]byte, error) {
+	saved, err := s.copyReturnDB(rp, tmp)
+	if err != nil {
+		return nil, err
+	}
+	// An unchanged profile ID does not imply the same traffic mode,
+	// managed routing or service choices. Compare the portable preference
+	// objects before substituting the current device's connection method.
+	files := map[string][]byte{}
+	clearResume := settings != nil
+	if _, ok := rp.Files[crownSettings]; ok {
+		raw, err := s.readReturnFile(rp, crownSettings)
+		if err != nil {
+			return nil, err
+		}
+		if files[crownSettings], err = returnCrownJSON(raw, settings); err != nil {
+			return nil, err
+		}
+		clearResume = true
+		if settings != nil {
+			before, err := portableSettings(settings)
+			if err != nil {
+				return nil, err
+			}
+			after, err := portableSettings(raw)
+			if err != nil {
+				return nil, err
+			}
+			clearResume = !bytes.Equal(before, after)
+		}
+	}
+	if err := prepareReturnDatabaseWithResume(saved, full, clearResume); err != nil {
+		return nil, err
+	}
+	// Fold committed changes before checking and installing the same image.
+	final, err := SnapshotDatabase(saved, filepath.Join(tmp, "final.db"))
+	if err != nil {
+		return nil, err
+	}
+	report, err := ValidateDatabase(final.Path, Support{})
+	if err != nil {
+		return nil, err
+	}
+	if report.Integrity != "ok" {
+		return nil, ErrConflict
+	}
+	for _, finding := range report.Findings {
+		if finding.Code == "entity_ids_behind" || finding.Code == "entity_ids_rows" || finding.Code == "active_otp" {
+			return nil, ErrConflict
+		}
+	}
+	data, err := os.ReadFile(final.Path)
+	if err != nil {
+		return nil, err
+	}
+	files["crown.db"] = data
+	for rel := range rp.Files {
+		if name, ok := strings.CutPrefix(rel, "icons/"); ok && qtIcon(name) {
+			if files[rel], err = s.readReturnFile(rp, rel); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return files, nil
+}
+
 // Export writes a user export (THRN v2): portable parts only, device settings removed.
 func (s *Session) Export(path string, parts Parts, workDir string) error {
+	return s.export(path, parts, workDir, writeAtomic)
+}
+
+// ExportForReturn never replaces an existing backup. The returned choice
+// still requires a separate confirmation before it can restore anything.
+func (s *Session) ExportForReturn(path string) (ReturnChoice, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return ReturnChoice{}, ErrConflict
+	}
+	c := ReturnChoice{ExportPath: path}
+	err := s.export(path, AllParts, "", func(name string, data []byte) error {
+		if int64(len(data)) > MaxArchiveSize {
+			return ErrThrnTooLarge
+		}
+		c.exportDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+		if err := writeSynced(name, data); err != nil {
+			return err
+		}
+		return syncDir(filepath.Dir(name))
+	})
+	if err != nil {
+		return ReturnChoice{}, err
+	}
+	if !c.ExportIntact() {
+		return ReturnChoice{}, ErrConflict
+	}
+	return c, nil
+}
+
+func (s *Session) export(path string, parts Parts, workDir string, write func(string, []byte) error) error {
 	if err := RequireHeld(s.Lock, s.ConfigDir); err != nil {
 		return err
 	}
 	if err := s.checkExportLocation(path); err != nil {
 		return err
 	}
-	files, held, err := s.exportContents(parts, workDir)
+	tmp, err := os.MkdirTemp(workDir, "crown-export-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	base, err := s.exportBase(parts, tmp)
+	if err != nil {
+		return err
+	}
+	files, held, err := s.exportContents(parts, base)
 	if err != nil {
 		return err
 	}
@@ -502,7 +702,7 @@ func (s *Session) Export(path string, parts Parts, workDir string) error {
 	if err := WriteArchive(&buf, meta, held, files); err != nil {
 		return err
 	}
-	return writeAtomic(path, buf.Bytes())
+	return write(path, buf.Bytes())
 }
 
 func (s *Session) checkExportLocation(path string) error {
@@ -528,31 +728,41 @@ func (s *Session) checkExportLocation(path string) error {
 	return nil
 }
 
-func (s *Session) exportContents(parts Parts, workDir string) (map[string][]byte, Parts, error) {
-	tmp, err := os.MkdirTemp(workDir, "crown-export-")
-	if err != nil {
-		return nil, Parts{}, err
-	}
-	defer os.RemoveAll(tmp)
-	files := map[string][]byte{}
-	held := parts
-	held.Icons = false
+type exportBase struct {
+	db       *Snapshot
+	settings []byte
+}
+
+func (s *Session) exportBase(parts Parts, tmp string) (exportBase, error) {
+	var base exportBase
+	var err error
 	if parts.Settings {
-		data, err := readCrownSettings(s.ConfigDir)
+		base.settings, err = readCrownSettings(s.ConfigDir)
 		if err != nil {
-			return nil, Parts{}, err
-		}
-		if data != nil {
-			if files[crownSettings], err = portableSettings(data); err != nil {
-				return nil, Parts{}, err
-			}
+			return base, err
 		}
 	}
 	if parts.AnyDB() {
-		snap, _, err := s.Snapshot(tmp, DefaultSupport())
+		base.db, _, err = s.Snapshot(tmp, DefaultSupport())
+	}
+	return base, err
+}
+
+// exportContents consumes the private database copy in base.
+func (s *Session) exportContents(parts Parts, base exportBase) (map[string][]byte, Parts, error) {
+	files := map[string][]byte{}
+	held := parts
+	held.Icons = false
+	if base.settings != nil {
+		data, err := portableSettings(base.settings)
 		if err != nil {
 			return nil, Parts{}, err
 		}
+		files[crownSettings] = data
+	}
+	if parts.AnyDB() {
+		snap := base.db
+		var err error
 		if err := stripForExport(snap.Path, parts); err != nil {
 			return nil, Parts{}, err
 		}

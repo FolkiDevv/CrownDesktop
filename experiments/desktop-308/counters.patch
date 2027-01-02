@@ -1,0 +1,71 @@
+--- a/desktop/ui/src/panel.rs
++++ b/desktop/ui/src/panel.rs
+@@ -38,11 +38,9 @@
+
+ impl Panel {
+     pub fn paint_counters(&self, s: &State, lang: Lang) {
+-        let mut screen = self.window.get_s();
+-        screen.elapsed = view::elapsed(s.seconds).into();
+-        screen.down = view::speed(s.rx, lang).into();
+-        screen.up = view::speed(s.tx, lang).into();
+-        self.window.set_s(screen);
++        self.window.set_elapsed(view::elapsed(s.seconds).into());
++        self.window.set_down(view::speed(s.rx, lang).into());
++        self.window.set_up(view::speed(s.tx, lang).into());
+     }
+
+     pub fn new(window: CrownWindow) -> Self {
+@@ -119,6 +117,9 @@
+             Lang::Ru => 0,
+             Lang::En => 1,
+         });
++        w.set_elapsed(v.elapsed.as_str().into());
++        w.set_down(v.down.as_str().into());
++        w.set_up(v.up.as_str().into());
+         w.set_s(ui::Screen {
+             heading: v.heading.as_str().into(),
+             detail: v.detail.as_str().into(),
+@@ -128,9 +129,6 @@
+             server: v.server.as_str().into(),
+             group: v.group.as_str().into(),
+             stats: v.stats,
+-            elapsed: v.elapsed.as_str().into(),
+-            down: v.down.as_str().into(),
+-            up: v.up.as_str().into(),
+             proxy: v.proxy.as_str().into(),
+             can_add: v.can_add && !p.ended && !w.get_repair().running,
+             welcome: v.welcome && !p.ended,
+--- a/desktop/ui/src/ui.rs
++++ b/desktop/ui/src/ui.rs
+@@ -30,7 +30,7 @@
+         heading: string, detail: string, error: string,
+         cta-label: string, cta-enabled: bool,
+         server: string, group: string,
+-        stats: bool, elapsed: string, down: string, up: string, proxy: string,
++        stats: bool, proxy: string,
+         can-add: bool, welcome: bool, pending: string,
+     }
+
+@@ -197,6 +197,9 @@
+         in property <image> picture;
+         in property <Labels> t;
+         in property <Screen> s;
++        in property <string> elapsed;
++        in property <string> down;
++        in property <string> up;
+         in property <bool> tray-ok: true;
+         in property <string> notice;
+         in property <string> inbox;
+@@ -398,9 +401,9 @@
+                                     spacing: 8px;
+                                     if root.s.group != "": Row { label: root.t.group; value: root.s.group; }
+                                     if root.s.server != "": Row { label: root.t.server; value: root.s.server; }
+-                                    if root.s.stats: Row { label: root.t.elapsed; value: root.s.elapsed; }
+-                                    if root.s.stats: Row { label: root.t.down; value: root.s.down; }
+-                                    if root.s.stats: Row { label: root.t.up; value: root.s.up; }
++                                    if root.s.stats: Row { label: root.t.elapsed; value: root.elapsed; }
++                                    if root.s.stats: Row { label: root.t.down; value: root.down; }
++                                    if root.s.stats: Row { label: root.t.up; value: root.up; }
+                                     if root.s.stats && root.s.proxy != "": Row { label: root.t.proxy; value: root.s.proxy; }
+                                 }
+                             }

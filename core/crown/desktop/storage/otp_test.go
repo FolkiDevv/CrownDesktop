@@ -29,6 +29,10 @@ func TestPreflightChecksOTPWithoutIssuingIt(t *testing.T) {
 		}
 	}
 	check(true, true)
+	for _, typ := range []string{"'openvpn-client'", "CAST('openvpn' AS BLOB)", "CAST('openvpn-client' AS BLOB)"} {
+		setLive(t, dir, "UPDATE profiles SET type="+typ+" WHERE id=11")
+		check(true, true)
+	}
 	setLive(t, dir, `UPDATE settings SET value='-1' WHERE key='remember_id'`)
 	check(false, true)
 	setLive(t, dir, `INSERT INTO otp_profiles VALUES(1,'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',0,1,6,30,4,0)`)

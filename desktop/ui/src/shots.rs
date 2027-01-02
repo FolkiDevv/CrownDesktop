@@ -10,8 +10,8 @@ use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
 use std::rc::Rc;
 
-const W: u32 = 760;
-const H: u32 = 620;
+const W: u32 = 980;
+const H: u32 = 680;
 
 struct Offscreen(Rc<MinimalSoftwareWindow>);
 
@@ -173,6 +173,7 @@ fn shots() {
             live: Some(&s),
             lang,
             tray_ok,
+            own_group: false,
             ended: false,
             onboarding,
         });
@@ -239,3 +240,6 @@ fn png(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+
+#[path = "keyboard.rs"]
+mod keyboard;

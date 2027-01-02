@@ -2,4 +2,7 @@
 
 package shortcuts
 
+// Supported checks backend availability without registering a key.
+func Supported() bool { return false }
+
 func openBackend() (backend, error) { return nil, ErrUnsupported }

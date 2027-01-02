@@ -95,24 +95,31 @@ func failed(p parsed, err error) parsed {
 
 // check gives the reason a parsed server cannot run: a placeholder, a documentation address, or launchplan's refusal.
 func check(p parsed) parsed {
+	checked, _ := checkPlan(p)
+	return checked
+}
+
+// checkPlan also returns the exact bytes used for option readback.
+func checkPlan(p parsed) (parsed, []byte) {
 	if p.server == nil {
 		p.reason = ReasonMalformed
-		return p
+		return p, nil
 	}
 	row, _ := launchplan.Lookup(p.server.TypeID())
 	p.typeID = row.ID
 	switch {
 	case IsPlaceholder(p.host, int(p.port)):
 		p.reason = ReasonPlaceholder
-		return p
+		return p, nil
 	case unroutable(p.host):
 		p.reason = ReasonUnroutable
-		return p
+		return p, nil
 	}
-	if _, err := launchplan.ProxyOnly(p.server, checkPort); err != nil {
+	plan, err := launchplan.ProxyOnly(p.server, checkPort)
+	if err != nil {
 		p.reason, p.detail = planReason(p.typeID, err)
 	}
-	return p
+	return p, plan
 }
 
 // planReason maps launchplan's refusal to a reason and a detail "code:field". The message may quote a value, so it is
@@ -445,7 +452,10 @@ func parseSOCKSLink(scheme, raw string) (parsed, error) {
 	if s.Version == "5" {
 		s.Version = ""
 	}
-	s.UDPOverTCP = lp.query.flag("uot")
+	// Qt treats positive int32 values as a switch, leaving the UoT version at its default.
+	uot := strings.TrimSpace(lp.query.get("uot"))
+	n, err := strconv.ParseInt(uot, 10, 32)
+	s.UDPOverTCP = strings.EqualFold(uot, "true") || (err == nil && n > 0)
 	lp.query.ignore("gateway", "0", "false")
 	if err := lp.query.rest(); err != nil {
 		return p, err

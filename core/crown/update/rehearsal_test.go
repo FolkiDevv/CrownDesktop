@@ -565,6 +565,79 @@ func interruptAtHealthCheck(t *testing.T, r *Rehearsal) string {
 	return filepath.Join(r.Root(), left[0])
 }
 
+func TestRehearsalRollbackRefusesLinkedInstallation(t *testing.T) {
+	rehearsalHost(t)
+	needSymlinks(t)
+	for _, platform := range RehearsalPlatforms() {
+		for _, link := range []string{"target", "parent"} {
+			for _, failure := range []string{"cancel", "health"} {
+				t.Run(platform+"/"+link+"/"+failure, func(t *testing.T) {
+					checkLinkedRollback(t, platform, link, failure)
+				})
+			}
+		}
+	}
+}
+
+func checkLinkedRollback(t *testing.T, platform, link, failure string) {
+	t.Helper()
+	r := seeded(t, platform)
+	before := rehearsalState(t, r)
+	f := fixtureOf(platform)
+	archive, sum := writeArchive(t, f.simple("new")...)
+	path := r.Installation()
+	outside := t.TempDir()
+	bin := strings.TrimPrefix(f.bin, f.root+"/")
+	if link == "parent" {
+		path = filepath.Dir(path)
+		bin = f.bin
+	}
+	writeTree(t, outside, map[string]string{
+		bin + "Crown" + f.suffix:   "keep replaced name",
+		bin + "CrownUI" + f.suffix: "keep added name",
+		"unrelated":                "keep too",
+	})
+	want := snapshot(t, outside)
+	saved := filepath.Join(filepath.Dir(r.Root()), "saved")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cause := errors.New("unhealthy")
+	_, err := r.Apply(ctx, archive, sum, func(context.Context, string) error {
+		if err := os.Rename(path, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, path); err != nil {
+			t.Fatal(err)
+		}
+		if failure == "cancel" {
+			cause = context.Canceled
+			cancel()
+			return nil
+		}
+		return cause
+	})
+	sameTree(t, snapshot(t, outside), want)
+	var damaged *DamagedError
+	if !errors.As(err, &damaged) || !errors.Is(err, cause) || !errors.Is(damaged.Rollback, ErrRehearsalRoot) {
+		t.Fatalf("want the original failure and a refused rollback, got %v", err)
+	}
+	left := rootLeft(t, r)
+	if len(left) != 1 || !stageSuffix(left[0], rehearsalStagePrefix) || damaged.Kept != filepath.Join(r.Root(), left[0]) {
+		t.Fatalf("kept %q, found %v", damaged.Kept, left)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, path); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.Recover(); !changed || err != nil {
+		t.Fatalf("recovery after restoring the folder: changed=%v, err=%v", changed, err)
+	}
+	sameState(t, r, before, "after recovering the retained stage")
+	sameTree(t, snapshot(t, outside), want)
+}
+
 func TestRehearsalRecoverRefusesLinkedInstallation(t *testing.T) {
 	rehearsalHost(t)
 	needSymlinks(t)

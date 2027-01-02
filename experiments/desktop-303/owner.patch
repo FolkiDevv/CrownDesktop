@@ -1,0 +1,3017 @@
+diff --git a/core/crown/desktop/tun_lab_linux_test.go b/core/crown/desktop/tun_lab_linux_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/crown/desktop/tun_lab_linux_test.go
+@@ -0,0 +1,451 @@
++//go:build linux && amd64 && crown_vm && !debug && !noparentcheck
++
++package desktop
++
++import (
++	"bufio"
++	"context"
++	"crypto/sha256"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"runtime"
++	"strconv"
++	"syscall"
++	"testing"
++	"time"
++
++	"ThroneCore/crown/desktop/connection"
++	"ThroneCore/gen"
++)
++
++// TestTunLab is for a disposable, network-isolated VM with a synthetic
++// loopback-only fixture. The test binary must be Crown beside ThroneCore.
++func TestTunLab(t *testing.T) {
++	dir := os.Getenv("TUNLAB_DIR")
++	if dir == "" {
++		t.Skip("TUNLAB_DIR required")
++	}
++	scenario := os.Getenv("TUNLAB_CASE")
++	switch scenario {
++	case "A", "B", "C", "F":
++	default:
++		t.Fatal("require TUNLAB_CASE A, B, C or F")
++	}
++	if os.Geteuid() == 0 || os.Getuid() != os.Geteuid() || !filepath.IsAbs(dir) {
++		t.Fatal("require ordinary user and absolute lab directory")
++	}
++	dir = filepath.Clean(dir)
++	resolved, err := filepath.EvalSymlinks(dir)
++	if err != nil || resolved != dir {
++		t.Fatal("invalid lab directory")
++	}
++	st, err := os.Lstat(dir)
++	if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 || int(st.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
++		t.Fatal("require private lab directory")
++	}
++	for _, name := range []string{
++		"crown", "observer", "tracked", "up", "stop", "stopped", "close",
++		"exited", "restore", "restored", "refused", protectionRecord,
++	} {
++		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
++			t.Fatal("require fresh lab markers")
++		}
++	}
++	path := filepath.Join(dir, "config.json")
++	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
++		t.Fatal("require regular fixture file")
++	}
++	config, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal("fixture read failed")
++	}
++	// Accept only the isolated lab's synthetic DNS and loopback fixture.
++	const fixtureSHA = "440f14f62a1affffd280c20f204e340c503109424b0420b7ff58769377f6c3dc"
++	if fmt.Sprintf("%x", sha256.Sum256(config)) != fixtureSHA {
++		t.Fatal("unexpected lab fixture")
++	}
++	exe, err := os.Executable()
++	if err != nil || filepath.Base(exe) != "Crown" {
++		t.Fatal("require Crown test binary")
++	}
++	bin := filepath.Dir(exe)
++	tunLabMark(t, dir, "crown", os.Getpid())
++	ctx := t.Context()
++	h := &linuxProtection{core: installedLinuxCore(dir), recovery: &linuxRecovery{}}
++	if h.core == "" {
++		t.Fatal("untrusted lab installation")
++	}
++	j := &connection.FileJournal{Path: filepath.Join(dir, protectionRecord)}
++	// Keep the real platform gates populated to distinguish a failed restore
++	// from a missing provider. Only the lab adapters start processes here.
++	b := &protectionPlatform{
++		grant:    &connection.UnixGrant{GOOS: "linux", Core: h.core, Report: h.report},
++		journal:  j,
++		recovery: h.recovery,
++		launch:   h.launch,
++	}
++	if !b.ready() || b.check(ctx) != connection.GrantGranted {
++		t.Fatal("TUN preflight failed")
++	}
++	if err := j.Save(&connection.Record{Generation: 1, Mode: connection.ModeTun}); err != nil {
++		t.Fatal("cannot save intent")
++	}
++	w := tunLabWatch(t, bin, j)
++	w.exchange(t, "", "READY")
++	tunLabMark(t, dir, "observer", w.process.Pid)
++
++	// The pinned TUN-only config has no mixed inbound. Keep the manager's
++	// real loopback port probe separate from the controller's traffic tests.
++	req := connection.Request{
++		Mode:      connection.ModeTun,
++		ProfileID: 1,
++		Config:    config,
++		Listener:  connection.Listener{Host: listenAddr, Port: standPort},
++		TunName:   "throne-tun",
++		TunCIDRs:  []string{"172.19.0.1/24"},
++	}
++	c := &tunLabCore{t: t, bin: bin, dir: dir, watch: w}
++	failed := make(chan connection.Status, 1)
++	m := connection.New(connection.Config{
++		Core: c, Grant: b.grant, Journal: protectedJournal{j},
++		OnChange: func(s connection.Status) {
++			if s.Phase == connection.PhaseFailed {
++				failed <- s
++			}
++		},
++	})
++	if err := m.Connect(ctx, req); err != nil {
++		t.Fatalf("Connect failed: %v", err)
++	}
++	connected := m.Status()
++	if connected.Phase != connection.PhaseConnected || connected.Mode != connection.ModeTun || connected.Generation == 0 {
++		t.Fatal("missing connected TUN generation")
++	}
++	record := tunLabRecord(t, j, connected.Generation)
++	w.record = record
++	ch := c.ch
++	pid := ch.process.Pid
++	t.Logf("manager=%s generation=%d journal=present", connected.Phase, connected.Generation)
++	tunLabMark(t, dir, "up", pid)
++	switch scenario {
++	case "A":
++		tunLabWait(t, ctx, dir, "stop", ch.done)
++	case "B", "F":
++		// Only Manager.watch may transition the connected generation on loss.
++		select {
++		case <-ch.done:
++		case <-w.done:
++			t.Fatal("observer exited before core")
++		case <-time.After(30 * time.Second):
++			t.Fatal("core exit timeout")
++		}
++		select {
++		case lost := <-failed:
++			if lost.Generation != connected.Generation || lost.Err == nil || m.Status().Phase != connection.PhaseFailed {
++				t.Fatal("missing manager failure for dead core")
++			}
++			t.Logf("manager=%s generation=%d", lost.Phase, lost.Generation)
++		case <-w.done:
++			t.Fatal("observer exited before manager failure")
++		case <-time.After(5 * time.Second):
++			t.Fatal("manager did not leave connected after core exit")
++		}
++	case "C":
++		// Even after IPC death only Crown's death may deliver observer EOF.
++		defer runtime.KeepAlive(w.in)
++		select {
++		case <-w.done:
++			t.Fatal("observer exited before Crown")
++		case <-time.After(30 * time.Second):
++			t.Fatal("Crown kill timeout")
++		}
++	}
++
++	disconnectErr := m.Disconnect(ctx)
++	if disconnectErr != nil || m.Status().Phase != connection.PhaseIdle {
++		t.Fatal("Disconnect failed")
++	}
++	select {
++	case <-ch.done:
++	default:
++		t.Fatal("Disconnect returned with live core")
++	}
++	fmt.Printf("exitCode=%d\n", ch.exitCode)
++	// main.exitCore logs a fatal error on IPC EOF. A signal gives -1.
++	if (scenario == "A" && ch.exitCode != 1) || (scenario != "A" && ch.exitCode != -1) {
++		t.Fatal("unexpected core exit")
++	}
++	if _, err := os.Lstat(filepath.Join(dir, "restore")); !os.IsNotExist(err) {
++		t.Fatal("premature restore marker")
++	}
++	tunLabMark(t, dir, "exited", pid)
++	if scenario != "A" {
++		tunLabWait(t, ctx, dir, "restore", w.done)
++	}
++	if tunLabRecord(t, j, connected.Generation) != record {
++		t.Fatal("journal changed before Restore")
++	}
++	t.Log("manager=idle journal=present before Restore")
++	end, cancel := context.WithTimeout(ctx, 20*time.Second)
++	defer cancel()
++	err = b.finishRestore(end, w, disconnectErr)
++	if scenario == "F" {
++		if w.reply != "REFUSED" || err != errProxyRestore || !b.failed.Load() || b.ready() ||
++			b.retry == nil || b.retry.watch != w || b.retry.record != record {
++			t.Fatal("refusal did not lock recovery")
++		}
++		s := protectionDefaults()
++		s.Tun = true
++		if b.run(ctx, req, s, nil, profileCheck{}, nil, nil) != connection.ErrTunUnavailable ||
++			tunLabRecord(t, j, connected.Generation) != record {
++			t.Fatal("next start not blocked with original recovery record")
++		}
++		t.Log("Restore=REFUSED journal=retained next_start=blocked")
++		tunLabMark(t, dir, "refused", w.process.Pid)
++		return
++	}
++	if w.reply != "RESTORED" || err != nil || !b.ready() || b.retry != nil {
++		t.Fatal("Restore failed")
++	}
++	if _, err := os.Lstat(j.Path); !os.IsNotExist(err) {
++		t.Fatal("journal not removed after Restore")
++	}
++	t.Log("Restore=RESTORED journal=removed")
++	tunLabMark(t, dir, "restored", w.process.Pid)
++}
++
++func tunLabRecord(t *testing.T, j *connection.FileJournal, gen uint64) connection.Record {
++	t.Helper()
++	r, err := j.Load()
++	if err != nil || r == nil || r.Generation != gen || r.Mode != connection.ModeTun ||
++		!r.CoreStarted || r.GuardArmed || r.Proxy != nil || safeProxyPath(j.Path, false) != nil {
++		t.Fatal("missing or invalid private recovery record")
++	}
++	return *r
++}
++
++// One manager, one generation, one IPC child. No reconnects in this lab.
++type tunLabCore struct {
++	t        *testing.T
++	bin, dir string
++	watch    *tunLabObserver
++	ch       *core
++	ctrl     *control
++	done     chan error
++}
++
++func (l *tunLabCore) Start(ctx context.Context, _ uint64, r *connection.Request) (connection.Session, error) {
++	if l.ch != nil || r.Mode != connection.ModeTun || r.KillSwitch {
++		return nil, connection.ErrUnsupported
++	}
++	t, dir, w := l.t, l.dir, l.watch
++	ch, err := startCoreContext(ctx, l.bin, dir)
++	if err != nil {
++		return nil, ErrProfileStart
++	}
++	ch.plainTun = true
++	c := &control{ch.conn, 1}
++	running := false
++	// Registered after the observer so a failed assertion closes IPC first.
++	t.Cleanup(func() {
++		select {
++		case <-ch.done:
++		default:
++			if running {
++				_ = c.request("Stop", &gen.EmptyReq{}, &gen.ErrorResp{})
++			}
++			ch.close()
++		}
++	})
++	pid := ch.process.Pid
++	var report gen.IsPrivilegedResponse
++	if err := c.request("IsPrivileged", &gen.EmptyReq{}, &report); err != nil || int(report.GetCorePid()) != pid {
++		return nil, connection.ErrTunUnavailable
++	}
++	if !report.GetHasPrivilege() || !report.GetTunDevice() || !report.GetNetAdmin() {
++		return nil, connection.ErrTunUnavailable
++	}
++
++	w.exchange(t, "CORE "+strconv.Itoa(pid), "TRACKED")
++	tunLabMark(t, dir, "tracked", pid)
++
++	// request increments id before each call. Never log the error payload.
++	before := c.id
++	if err := c.load(ctx, r.Config); err != nil {
++		stage := map[uint32]string{1: "CheckConfig", 2: "CrownPrepareStart", 3: "Start"}[c.id-before]
++		class := "rpc"
++		if ctx.Err() != nil {
++			stage, class = "load", "cancelled"
++		} else if err.Error() == "core rejected "+stage {
++			class = "rejected"
++		}
++		return nil, fmt.Errorf("stage=%s class=%s", stage, class)
++	}
++	running = true
++	w.exchange(t, "BIND", "BOUND")
++	l.ch, l.ctrl, l.done = ch, c, make(chan error)
++	go func() {
++		<-ch.done
++		_ = ch.conn.Close()
++		close(l.done)
++	}()
++	return l, nil
++}
++
++func (l *tunLabCore) Done() <-chan error { return l.done }
++
++func (l *tunLabCore) Stop(ctx context.Context) error {
++	defer l.ch.close()
++	err := l.ctrl.request("Stop", &gen.EmptyReq{}, &gen.ErrorResp{})
++	fmt.Printf("Stop ok=%t\n", err == nil)
++	if err != nil {
++		return errProxyRestore
++	}
++	tunLabMark(l.t, l.dir, "stopped", l.ch.process.Pid)
++	tunLabWait(l.t, ctx, l.dir, "close", l.ch.done)
++	return ctx.Err()
++}
++
++type tunLabObserver struct {
++	*child
++	in      io.WriteCloser
++	out     *os.File
++	journal *connection.FileJournal
++	record  connection.Record
++	reply   string
++}
++
++func (w *tunLabObserver) Done() <-chan struct{} { return w.done }
++
++// Only the external controller probes traffic. BOUND attests to ownership.
++func (*tunLabObserver) Verify(context.Context) error { return connection.ErrUnsupported }
++
++func (w *tunLabObserver) Restore(ctx context.Context) error {
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	if _, err := io.WriteString(w.in, "RESTORE\n"); err != nil {
++		return errProxyRestore
++	}
++	if err := w.out.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
++		return errProxyRestore
++	}
++	r := bufio.NewReaderSize(w.out, 32)
++	line, err := r.ReadSlice('\n')
++	if err != nil {
++		return errProxyRestore
++	}
++	reply := string(line)
++	// Leave stdin open until exit to distinguish explicit restore from EOF.
++	select {
++	case <-w.done:
++	case <-ctx.Done():
++		return ctx.Err()
++	}
++	if _, err := r.ReadByte(); err != io.EOF || ctx.Err() != nil {
++		return errProxyRestore
++	}
++	// The record must survive even the observer's final reply and exit.
++	record, err := w.journal.Load()
++	if err != nil || record == nil || *record != w.record {
++		return errProxyRestore
++	}
++	// A pipe error, timeout or wrong exit code must never pass case F.
++	if reply == "REFUSED\n" && w.exitCode == 1 {
++		w.reply = "REFUSED"
++		return errProxyRestore
++	}
++	if reply != "RESTORED\n" || w.exitCode != 0 {
++		return errProxyRestore
++	}
++	w.reply = "RESTORED"
++	return nil
++}
++
++func tunLabWatch(t *testing.T, bin string, j *connection.FileJournal) *tunLabObserver {
++	t.Helper()
++	cmd := sibling(bin, "ThroneCore")
++	cmd.Args = append(cmd.Args, "--watch-tun")
++	// Own the read end separately so cmd.Wait cannot discard a final reply.
++	out, writer, err := os.Pipe()
++	if err != nil {
++		t.Fatal("observer output pipe failed")
++	}
++	t.Cleanup(func() { out.Close() })
++	defer writer.Close()
++	cmd.Stdout = writer
++	in, err := cmd.StdinPipe()
++	if err != nil {
++		t.Fatal("observer input pipe failed")
++	}
++	w, err := start(cmd)
++	if err != nil {
++		in.Close()
++		t.Fatal("observer start failed")
++	}
++	// On failure the later IPC cleanup runs before this EOF.
++	t.Cleanup(func() {
++		in.Close()
++		w.stopAfter(10 * time.Second)
++	})
++	return &tunLabObserver{child: w, in: in, out: out, journal: j}
++}
++
++func (w *tunLabObserver) exchange(t *testing.T, command, want string) {
++	t.Helper()
++	if command != "" {
++		if _, err := io.WriteString(w.in, command+"\n"); err != nil {
++			t.Fatal("observer input failed")
++		}
++	}
++	if err := w.out.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
++		t.Fatal("observer deadline failed")
++	}
++	line := make([]byte, len(want)+1)
++	if _, err := io.ReadFull(w.out, line); err != nil || string(line) != want+"\n" {
++		t.Fatalf("expected observer reply %s", want)
++	}
++}
++
++// Publish the complete PID in one step without replacing an existing marker.
++func tunLabMark(t *testing.T, dir, name string, pid int) {
++	t.Helper()
++	f, err := os.CreateTemp(dir, ".pid-*")
++	if err != nil {
++		t.Fatal("marker creation failed")
++	}
++	defer os.Remove(f.Name())
++	_, err = f.WriteString(strconv.Itoa(pid) + "\n")
++	if closeErr := f.Close(); err != nil || closeErr != nil || os.Link(f.Name(), filepath.Join(dir, name)) != nil {
++		t.Fatal("marker publication failed")
++	}
++}
++
++func tunLabWait(t *testing.T, ctx context.Context, dir, name string, done <-chan struct{}) {
++	t.Helper()
++	timer := time.NewTimer(30 * time.Second)
++	defer timer.Stop()
++	tick := time.NewTicker(50 * time.Millisecond)
++	defer tick.Stop()
++	for {
++		select {
++		case <-done:
++			t.Fatalf("child exited before %s", name)
++		case <-ctx.Done():
++			t.Fatalf("cancelled waiting for %s", name)
++		case <-timer.C:
++			t.Fatalf("%s timeout", name)
++		case <-tick.C:
++			info, err := os.Lstat(filepath.Join(dir, name))
++			if os.IsNotExist(err) {
++				continue
++			}
++			if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
++				t.Fatal("invalid lab marker")
++			}
++			return
++		}
++	}
++}
+diff --git a/core/internal/tunrestore/expr_linux_amd64.go b/core/internal/tunrestore/expr_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/expr_linux_amd64.go
+@@ -0,0 +1,118 @@
++package tunrestore
++
++import (
++	"bytes"
++	"encoding/binary"
++
++	"github.com/mdlayher/netlink"
++	"golang.org/x/sys/unix"
++)
++
++// Unlike a projection through a known list of expression types, these views
++// retain unknown attributes, ordering and padding for the fingerprint.
++type attrs map[uint16][]byte
++
++func walk(b []byte, visit func(uint16, []byte) bool) bool {
++	for len(b) != 0 {
++		if len(b) < 4 {
++			return false
++		}
++		n := int(binary.NativeEndian.Uint16(b))
++		size := (n + 3) &^ 3
++		kind := binary.NativeEndian.Uint16(b[2:]) &^ (netlink.Nested | netlink.NetByteOrder)
++		if n < 4 || size > len(b) || !visit(kind, b[4:n]) {
++			return false
++		}
++		b = b[size:]
++	}
++	return true
++}
++
++func attributes(b []byte) (attrs, bool) {
++	a := make(attrs)
++	ok := walk(b, func(kind uint16, data []byte) bool {
++		if _, exists := a[kind]; exists {
++			return false
++		}
++		a[kind] = data
++		return true
++	})
++	return a, ok
++}
++
++func (a attrs) str(k uint16) string {
++	b := a[k]
++	if len(b) < 2 || bytes.IndexByte(b, 0) != len(b)-1 {
++		return ""
++	}
++	return string(b[:len(b)-1])
++}
++
++func (a attrs) is(k uint16, v uint32) bool {
++	return len(a[k]) == 4 && binary.BigEndian.Uint32(a[k]) == v
++}
++
++type expression struct {
++	name string
++	data attrs
++}
++
++// Only the volatile 64-bit values of genuine counter expressions are
++// zeroed. Never strip bytes matching a counter pattern from user data.
++func expressions(b []byte) ([]expression, bool) {
++	var list []expression
++	ok := walk(b, func(kind uint16, body []byte) bool {
++		a, ok := attributes(body)
++		name := a.str(unix.NFTA_EXPR_NAME)
++		if !ok || kind != unix.NFTA_LIST_ELEM || name == "" {
++			return false
++		}
++		data, ok := attributes(a[unix.NFTA_EXPR_DATA])
++		if !ok {
++			return false
++		}
++		if name == "counter" {
++			for _, k := range []uint16{unix.NFTA_COUNTER_BYTES, unix.NFTA_COUNTER_PACKETS} {
++				if len(data[k]) != 8 {
++					return false
++				}
++				clear(data[k])
++			}
++		}
++		list = append(list, expression{name, data})
++		return true
++	})
++	return list, ok && len(list) != 0
++}
++
++func match(meta, cmp expression, key uint32, value []byte) bool {
++	v, ok := attributes(cmp.data[unix.NFTA_CMP_DATA])
++	return ok && meta.name == "meta" && meta.data.is(unix.NFTA_META_KEY, key) &&
++		meta.data.is(unix.NFTA_META_DREG, unix.NFT_REG_1) && cmp.name == "cmp" &&
++		cmp.data.is(unix.NFTA_CMP_SREG, unix.NFT_REG_1) && cmp.data.is(unix.NFTA_CMP_OP, unix.NFT_CMP_EQ) &&
++		bytes.Equal(v[unix.NFTA_DATA_VALUE], value)
++}
++
++func redirectPort(e []expression) uint16 {
++	if len(e) != 8 || !match(e[0], e[1], unix.NFT_META_NFPROTO, []byte{unix.NFPROTO_IPV4}) ||
++		!match(e[2], e[3], unix.NFT_META_L4PROTO, []byte{unix.IPPROTO_TCP}) ||
++		e[4].name != "counter" || e[5].name != "immediate" || !e[5].data.is(unix.NFTA_IMMEDIATE_DREG, 1) ||
++		e[6].name != "redir" || !e[6].data.is(unix.NFTA_REDIR_REG_PROTO_MIN, 1) ||
++		!e[6].data.is(unix.NFTA_REDIR_FLAGS, unix.NF_NAT_RANGE_PROTO_SPECIFIED) ||
++		e[7].name != "immediate" || !e[7].data.is(unix.NFTA_IMMEDIATE_DREG, unix.NFT_REG_VERDICT) {
++		return 0
++	}
++	port, ok := attributes(e[5].data[unix.NFTA_IMMEDIATE_DATA])
++	if !ok || len(port[unix.NFTA_DATA_VALUE]) != 2 {
++		return 0
++	}
++	data, ok := attributes(e[7].data[unix.NFTA_IMMEDIATE_DATA])
++	if !ok {
++		return 0
++	}
++	verdict, ok := attributes(data[unix.NFTA_DATA_VERDICT])
++	if !ok || !verdict.is(unix.NFTA_VERDICT_CODE, 0xfffffffb) { // NFT_RETURN (-5)
++		return 0
++	}
++	return binary.BigEndian.Uint16(port[unix.NFTA_DATA_VALUE])
++}
+diff --git a/core/internal/tunrestore/identity_linux_amd64.go b/core/internal/tunrestore/identity_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/identity_linux_amd64.go
+@@ -0,0 +1,196 @@
++//go:build linux && amd64 && crown_vm && !debug && !noparentcheck
++
++package tunrestore
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"syscall"
++
++	"ThroneCore/internal/parentcheck"
++
++	"golang.org/x/sys/unix"
++)
++
++const coreCaps = 1<<unix.CAP_NET_ADMIN | 1<<unix.CAP_NET_RAW | 1<<unix.CAP_NET_BIND_SERVICE |
++	1<<unix.CAP_SYS_PTRACE | 1<<unix.CAP_DAC_READ_SEARCH
++
++// VFS_CAP_REVISION_2 with the effective flag, no inheritable or high bits.
++// A namespaced grant is not an installation grant.
++func exactGrant(b []byte) bool {
++	return len(b) == 20 && native(b) == 0x02000001 && native(b[4:]) == coreCaps &&
++		native(b[8:]) == 0 && native(b[12:]) == 0 && native(b[16:]) == 0
++}
++
++func credentials(status string, uid, caps int) bool {
++	if uid <= 0 {
++		return false
++	}
++	want := map[string]string{
++		"Uid:":    fmt.Sprintf("%d\t%d\t%d\t%d", uid, uid, uid, uid),
++		"CapEff:": fmt.Sprintf("%016x", caps),
++		"CapPrm:": fmt.Sprintf("%016x", caps),
++		"CapAmb:": "0000000000000000",
++		"CapInh:": "0000000000000000",
++	}
++	for line := range strings.Lines(status) {
++		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
++		if expected, ok := want[key]; ok {
++			if value != expected {
++				return false
++			}
++			delete(want, key)
++		}
++	}
++	return len(want) == 0
++}
++
++func sameUser(root string, caps int) bool {
++	status, err := os.ReadFile(root + "/status")
++	if err != nil || !credentials(string(status), os.Getuid(), caps) {
++		return false
++	}
++	for _, ns := range []string{"net", "mnt", "user"} {
++		self, err := os.Stat("/proc/thread-self/ns/" + ns)
++		if err != nil {
++			return false
++		}
++		target, err := os.Stat(root + "/ns/" + ns)
++		if err != nil || !os.SameFile(self, target) {
++			return false
++		}
++	}
++	return true
++}
++
++// Walk from / so no untrusted directory can substitute a later component.
++func installed(path string, image os.FileInfo) bool {
++	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
++		return false
++	}
++	dir := "/"
++	for _, part := range strings.Split(path, "/") {
++		dir = filepath.Join(dir, part)
++		st, err := os.Lstat(dir)
++		if err != nil || st.Mode().Perm()&0022 != 0 {
++			return false
++		}
++		info, ok := st.Sys().(*syscall.Stat_t)
++		if !ok || info.Uid != 0 {
++			return false
++		}
++		if dir == path {
++			return st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0 && info.Nlink == 1 &&
++				st.Mode()&(os.ModeSetuid|os.ModeSetgid) == 0 && os.SameFile(st, image)
++		}
++		if !st.IsDir() {
++			return false
++		}
++	}
++	return false
++}
++
++func trustedPair(exe *os.File) bool {
++	parent := parentcheck.ParentPID
++	if parent <= 1 || os.Getppid() != parent || os.Getuid() == 0 || os.Geteuid() != os.Getuid() {
++		return false
++	}
++	self, err := os.Readlink("/proc/self")
++	if err != nil || self != strconv.Itoa(os.Getpid()) {
++		return false
++	}
++	path, err := os.Readlink("/proc/self/exe")
++	if err != nil || filepath.Base(path) != "ThroneCore" {
++		return false
++	}
++	image, err := exe.Stat()
++	if err != nil || !installed(path, image) || !sameUser("/proc/thread-self", coreCaps) {
++		return false
++	}
++	var grant [24]byte
++	n, err := unix.Fgetxattr(int(exe.Fd()), "security.capability", grant[:])
++	if err != nil || !exactGrant(grant[:n]) {
++		return false
++	}
++	root := "/proc/" + strconv.Itoa(parent)
++	crown := filepath.Join(filepath.Dir(path), "Crown")
++	name, err := os.Readlink(root + "/exe")
++	if err != nil || name != crown {
++		return false
++	}
++	gui, err := os.Stat(root + "/exe")
++	return err == nil && installed(crown, gui) && sameUser(root, 0) && os.Getppid() == parent
++}
++
++// comm may contain spaces, newlines and closing parentheses. The first
++// field after its final ')' is state (field 3), starttime is field 22.
++func childStart(stat string, pid, parent int) uint64 {
++	end := strings.LastIndexByte(stat, ')')
++	if end < 0 || !strings.HasPrefix(stat, strconv.Itoa(pid)+" (") {
++		return 0
++	}
++	fields := strings.Fields(stat[end+1:])
++	if len(fields) < 20 || fields[1] != strconv.Itoa(parent) {
++		return 0
++	}
++	start, err := strconv.ParseUint(fields[19], 10, 64)
++	if err != nil {
++		return 0
++	}
++	return start
++}
++
++type observer struct {
++	s     *Session
++	exe   *os.File
++	pid   int
++	pidfd int
++	proc  int
++	start uint64
++}
++
++func (o *observer) close() {
++	if o.proc >= 0 {
++		unix.Close(o.proc)
++	}
++	if o.pidfd >= 0 {
++		unix.Close(o.pidfd)
++	}
++}
++
++func (o *observer) root() string { return "/proc/self/fd/" + strconv.Itoa(o.proc) }
++
++func (o *observer) identity() uint64 {
++	if !pidState(o.pidfd, false) || !trustedPair(o.exe) || !sameUser(o.root(), coreCaps) ||
++		verifyImage(o.root(), o.exe, o.s.state.k.ns) != nil {
++		return 0
++	}
++	stat, err := os.ReadFile(o.root() + "/stat")
++	if err != nil || os.Getppid() != parentcheck.ParentPID || !pidState(o.pidfd, false) {
++		return 0
++	}
++	return childStart(string(stat), o.pid, parentcheck.ParentPID)
++}
++
++func (o *observer) track(pid int) bool {
++	if pid <= 1 || pid == os.Getpid() || pid == parentcheck.ParentPID || o.pidfd >= 0 {
++		return false
++	}
++	fd, err := unix.PidfdOpen(pid, 0)
++	if err != nil {
++		return false
++	}
++	o.pid, o.pidfd = pid, fd
++	// Open proc exactly once, between pidfd_open and proof of liveness.
++	// Even a reused PID cannot redirect the subsequent Bind lookups.
++	dir, err := unix.Open("/proc/"+strconv.Itoa(pid), unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
++	if err != nil {
++		return false
++	}
++	o.proc = dir
++	o.start = o.identity()
++	return o.start != 0
++}
+diff --git a/core/internal/tunrestore/nft_linux_amd64.go b/core/internal/tunrestore/nft_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/nft_linux_amd64.go
+@@ -0,0 +1,396 @@
++package tunrestore
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"hash"
++	"net/netip"
++
++	"github.com/mdlayher/netlink"
++	"go4.org/netipx"
++	"golang.org/x/sys/unix"
++)
++
++const (
++	subsystem   = unix.NFNL_SUBSYS_NFTABLES << 8
++	tableName   = "sing-box"
++	excludeSet  = "inet4_route_exclude_address_set"
++	localSet    = "inet4_local_address_set"
++	tableHandle = 4  // NFTA_TABLE_HANDLE
++	setHandle   = 16 // NFTA_SET_HANDLE
++)
++
++func (k *kernel) generation() (uint32, error) {
++	msgs, err := k.nft.Execute(netlink.Message{
++		Header: netlink.Header{Type: subsystem | unix.NFT_MSG_GETGEN, Flags: netlink.Request},
++		Data:   make([]byte, 4),
++	})
++	if err != nil || len(msgs) != 1 || msgs[0].Header.Type != subsystem|unix.NFT_MSG_NEWGEN || len(msgs[0].Data) < 4 {
++		return 0, errUnsafe
++	}
++	a, ok := attributes(msgs[0].Data[4:])
++	if !ok || len(a[unix.NFTA_GEN_ID]) != 4 {
++		return 0, errUnsafe
++	}
++	return binary.BigEndian.Uint32(a[unix.NFTA_GEN_ID]), nil
++}
++
++func (k *kernel) redirect(local []netip.Prefix) (redirect, error) {
++	gen, err := k.generation()
++	if err != nil || gen == 0 {
++		return redirect{}, errors.New("generation unavailable")
++	}
++	tables, err := dump(k.nft, subsystem|unix.NFT_MSG_GETTABLE, subsystem|unix.NFT_MSG_NEWTABLE, make([]byte, 4))
++	if err != nil {
++		return redirect{}, errors.New("table dump")
++	}
++	var result redirect
++	for _, m := range tables {
++		if len(m.Data) < 4 {
++			return redirect{}, errUnsafe
++		}
++		a, ok := attributes(m.Data[4:])
++		if !ok || a.str(unix.NFTA_TABLE_NAME) == "" {
++			return redirect{}, errUnsafe
++		}
++		if a.str(unix.NFTA_TABLE_NAME) != tableName {
++			continue
++		}
++		if result.handle != 0 || m.Data[0] != unix.NFPROTO_INET || !a.is(unix.NFTA_TABLE_FLAGS, 0) ||
++			len(a[tableHandle]) != 8 || binary.BigEndian.Uint64(a[tableHandle]) == 0 {
++			return redirect{}, errors.New("foreign or ambiguous table")
++		}
++		result.generation, result.handle = gen, binary.BigEndian.Uint64(a[tableHandle])
++		plan := newPlan()
++		plan.local = local
++		plan.record(m)
++		if err := plan.inspect(k.nft); err != nil {
++			return redirect{}, err
++		}
++		result.port = plan.port
++		copy(result.digest[:], plan.sum.Sum(nil))
++	}
++	if end, err := k.generation(); err != nil || end != gen {
++		return redirect{}, errors.New("unstable generation")
++	}
++	return result, nil
++}
++
++type chain struct {
++	kind     string
++	hook     uint32
++	priority int32
++	count    int
++}
++
++type plan struct {
++	local     []netip.Prefix
++	sum       hash.Hash
++	handles   map[uint64]bool
++	chains    map[string]chain
++	remaining map[string]int
++	sets      map[string]bool
++	ports     map[string]bool
++	port      uint16
++	tun       bool
++}
++
++func newPlan() *plan {
++	return &plan{
++		sum:       sha256.New(),
++		handles:   make(map[uint64]bool),
++		remaining: make(map[string]int),
++		sets:      make(map[string]bool),
++		ports:     make(map[string]bool),
++		chains: map[string]chain{
++			"prerouting_prematch": {"filter", unix.NF_INET_PRE_ROUTING, -101, 25},
++			"output_prematch":     {"route", unix.NF_INET_LOCAL_OUT, -149, 22},
++			"output":              {"nat", unix.NF_INET_LOCAL_OUT, -148, 12},
++			"output_udp_icmp":     {"route", unix.NF_INET_LOCAL_OUT, -148, 11},
++			"input":               {"filter", unix.NF_INET_LOCAL_IN, 0, 1},
++			"prerouting":          {"nat", unix.NF_INET_PRE_ROUTING, -98, 14},
++			"prerouting_udp_icmp": {"filter", unix.NF_INET_PRE_ROUTING, -97, 5},
++		},
++	}
++}
++
++// Frame every full payload, including anonymous sets, elements, handles,
++// order, metadata and rule expressions. Only counter values are normalized.
++func (p *plan) record(m netlink.Message) {
++	p.sum.Write(binary.BigEndian.AppendUint16(nil, uint16(m.Header.Type)))
++	p.sum.Write(binary.BigEndian.AppendUint32(nil, uint32(len(m.Data))))
++	p.sum.Write(m.Data)
++}
++
++func (p *plan) claim(b []byte) bool {
++	if len(b) != 8 {
++		return false
++	}
++	h := binary.BigEndian.Uint64(b)
++	if h == 0 || p.handles[h] {
++		return false
++	}
++	p.handles[h] = true
++	return true
++}
++
++// The first attribute in each of these dump requests is the table name.
++// GETSETELEM additionally requires the set name.
++func (p *plan) objects(c *netlink.Conn, get netlink.HeaderType, set string, accept func(attrs) bool) bool {
++	query := []netlink.Attribute{{Type: 1, Data: []byte(tableName + "\x00")}}
++	if set != "" {
++		query = append(query, netlink.Attribute{Type: unix.NFTA_SET_ELEM_LIST_SET, Data: []byte(set + "\x00")})
++	}
++	data, err := netlink.MarshalAttributes(query)
++	if err != nil {
++		return false
++	}
++	msgs, err := dump(c, subsystem|get, subsystem|(get-1), append([]byte{unix.NFPROTO_INET, 0, 0, 0}, data...))
++	if err != nil {
++		return false
++	}
++	if get == unix.NFT_MSG_GETSETELEM {
++		return p.recordSetElements(set, msgs)
++	}
++	count := 0
++	for _, m := range msgs {
++		if len(m.Data) < 4 || m.Data[0] != unix.NFPROTO_INET {
++			return false
++		}
++		a, ok := attributes(m.Data[4:])
++		if !ok || a.str(1) == "" {
++			return false
++		}
++		if a.str(1) != tableName {
++			continue
++		}
++		if accept == nil || !accept(a) {
++			return false
++		}
++		p.record(m)
++		count++
++	}
++	return accept == nil || count > 0
++}
++
++// Match the exact interval boundaries across all dump fragments. A range
++// ending at 255.255.255.255 has no representable exclusive upper bound.
++func intervalKeys(prefixes []netip.Prefix) (map[netip.Addr]bool, bool) {
++	var b netipx.IPSetBuilder
++	for _, p := range prefixes {
++		b.AddPrefix(p)
++	}
++	set, err := b.IPSet()
++	if err != nil {
++		return nil, false
++	}
++	keys := make(map[netip.Addr]bool)
++	for _, r := range set.Ranges() {
++		keys[r.From()] = false
++		if end := r.To().Next(); end.IsValid() {
++			keys[end] = true
++		}
++	}
++	return keys, len(keys) != 0
++}
++
++func consumeIntervals(list []byte, keys map[netip.Addr]bool) bool {
++	return walk(list, func(kind uint16, body []byte) bool {
++		elem, ok := attributes(body)
++		data, valid := attributes(elem[unix.NFTA_SET_ELEM_KEY])
++		ip, ipv4 := netip.AddrFromSlice(data[unix.NFTA_DATA_VALUE])
++		if kind != unix.NFTA_LIST_ELEM || !ok || !valid || len(data) != 1 || !ipv4 || !ip.Is4() {
++			return false
++		}
++		end, exists := keys[ip]
++		if !exists || !end && len(elem) != 1 ||
++			end && (len(elem) != 2 || !elem.is(unix.NFTA_SET_ELEM_FLAGS, unix.NFT_SET_ELEM_INTERVAL_END)) {
++			return false
++		}
++		delete(keys, ip)
++		return true
++	})
++}
++
++// GETSETELEM targets one set. The kernel may send a final NEWSETELEM
++// with an explicit empty list before NLMSG_DONE. Hash that message too.
++func (p *plan) recordSetElements(name string, msgs []netlink.Message) bool {
++	var keys map[netip.Addr]bool
++	if name == excludeSet || name == localSet {
++		prefixes := p.local
++		if name == excludeSet {
++			prefixes = exclusions()
++		}
++		var ok bool
++		keys, ok = intervalKeys(prefixes)
++		if !ok {
++			return false
++		}
++	}
++	for i, m := range msgs {
++		if len(m.Data) < 4 || m.Data[0] != unix.NFPROTO_INET {
++			return false
++		}
++		a, ok := attributes(m.Data[4:])
++		if !ok || len(a) != 3 || a.str(unix.NFTA_SET_ELEM_LIST_TABLE) != tableName || a.str(unix.NFTA_SET_ELEM_LIST_SET) != name {
++			return false
++		}
++		list, present := a[unix.NFTA_SET_ELEM_LIST_ELEMENTS]
++		if !present || len(list) == 0 && (i == 0 || i != len(msgs)-1) {
++			return false
++		}
++		if keys != nil && !consumeIntervals(list, keys) {
++			return false
++		}
++		p.record(m)
++	}
++	return len(msgs) > 0 && len(keys) == 0
++}
++
++func (p *plan) inspect(c *netlink.Conn) error {
++	if !p.objects(c, unix.NFT_MSG_GETOBJ, "", nil) || !p.objects(c, unix.NFT_MSG_GETFLOWTABLE, "", nil) {
++		return errors.New("objects or flow tables")
++	}
++	if !p.objects(c, unix.NFT_MSG_GETCHAIN, "", p.chain) || len(p.remaining) != len(p.chains) {
++		return errors.New("chain layout")
++	}
++	if !p.objects(c, unix.NFT_MSG_GETSET, "", func(a attrs) bool {
++		name := a.str(unix.NFTA_SET_NAME)
++		if name == "" || p.sets[name] || !p.claim(a[setHandle]) {
++			return false
++		}
++		switch name {
++		case excludeSet, localSet:
++			if !a.is(unix.NFTA_SET_KEY_TYPE, 7) || !a.is(unix.NFTA_SET_KEY_LEN, 4) ||
++				!a.is(unix.NFTA_SET_FLAGS, unix.NFT_SET_INTERVAL) {
++				return false
++			}
++		default:
++			const anon = unix.NFT_SET_ANONYMOUS | unix.NFT_SET_CONSTANT
++			if !a.is(unix.NFTA_SET_FLAGS, anon) && !a.is(unix.NFTA_SET_FLAGS, anon|unix.NFT_SET_INTERVAL) {
++				return false
++			}
++		}
++		p.sets[name] = true
++		return p.objects(c, unix.NFT_MSG_GETSETELEM, name, nil)
++	}) || len(p.sets) != 28 || !p.sets[excludeSet] || !p.sets[localSet] {
++		return errors.New("set layout or elements")
++	}
++	if !p.objects(c, unix.NFT_MSG_GETRULE, "", p.rule) || !p.tun || len(p.ports) != 2 {
++		return errors.New("rules or redirect expressions")
++	}
++	for _, n := range p.remaining {
++		if n != 0 {
++			return errors.New("rule count")
++		}
++	}
++	return nil
++}
++
++func (p *plan) chain(a attrs) bool {
++	name := a.str(unix.NFTA_CHAIN_NAME)
++	want, exists := p.chains[name]
++	hook, ok := attributes(a[unix.NFTA_CHAIN_HOOK])
++	if !exists || !ok || p.remaining[name] != 0 || !p.claim(a[unix.NFTA_CHAIN_HANDLE]) ||
++		a.str(unix.NFTA_CHAIN_TYPE) != want.kind || !a.is(unix.NFTA_CHAIN_POLICY, 1) ||
++		!hook.is(unix.NFTA_HOOK_HOOKNUM, want.hook) || !hook.is(unix.NFTA_HOOK_PRIORITY, uint32(want.priority)) ||
++		len(a[unix.NFTA_CHAIN_COUNTERS]) != 0 {
++		return false
++	}
++	p.remaining[name] = want.count
++	return true
++}
++
++func (p *plan) rule(a attrs) bool {
++	name := a.str(unix.NFTA_RULE_CHAIN)
++	if p.remaining[name] <= 0 || !p.claim(a[unix.NFTA_RULE_HANDLE]) {
++		return false
++	}
++	p.remaining[name]--
++	list, ok := expressions(a[unix.NFTA_RULE_EXPRESSIONS])
++	if !ok || !exclusionRule(name, p.remaining[name], list) {
++		return false
++	}
++	var iface [unix.IFNAMSIZ]byte
++	copy(iface[:], tunName)
++	for i, e := range list {
++		if i > 0 && match(list[i-1], e, unix.NFT_META_IIFNAME, iface[:]) {
++			p.tun = true
++		}
++		if e.name != "redir" {
++			continue
++		}
++		port := redirectPort(list)
++		if port == 0 || p.port != 0 && p.port != port || p.ports[name] || name != "output" && name != "prerouting" {
++			return false
++		}
++		p.ports[name], p.port = true, port
++	}
++	return true
++}
++
++// Five chains bypass excluded IPv4 destinations before redirect/mark.
++// The slot is counted from the end of the chain, after consuming this rule.
++func exclusionRule(chain string, remaining int, list []expression) bool {
++	slot, uses := map[string]int{
++		"prerouting_prematch": 4, "output_prematch": 4, "output": 2,
++		"output_udp_icmp": 1, "prerouting": 3,
++	}[chain]
++	if !uses || remaining != slot {
++		for _, e := range list {
++			if e.name == "lookup" && e.data.str(unix.NFTA_LOOKUP_SET) == excludeSet {
++				return false
++			}
++		}
++		return true
++	}
++	if len(list) != 6 || !match(list[0], list[1], unix.NFT_META_NFPROTO, []byte{unix.NFPROTO_IPV4}) {
++		return false
++	}
++	load, lookup, ret := list[2], list[3], list[5]
++	data, ok := attributes(ret.data[unix.NFTA_IMMEDIATE_DATA])
++	verdict, valid := attributes(data[unix.NFTA_DATA_VERDICT])
++	return load.name == "payload" && len(load.data) == 4 && load.data.is(unix.NFTA_PAYLOAD_DREG, unix.NFT_REG_1) &&
++		load.data.is(unix.NFTA_PAYLOAD_BASE, unix.NFT_PAYLOAD_NETWORK_HEADER) &&
++		load.data.is(unix.NFTA_PAYLOAD_OFFSET, 16) && load.data.is(unix.NFTA_PAYLOAD_LEN, 4) &&
++		lookup.name == "lookup" && len(lookup.data) == 3 && lookup.data.str(unix.NFTA_LOOKUP_SET) == excludeSet &&
++		lookup.data.is(unix.NFTA_LOOKUP_SREG, unix.NFT_REG_1) && lookup.data.is(unix.NFTA_LOOKUP_FLAGS, 0) &&
++		list[4].name == "counter" && ret.name == "immediate" && ret.data.is(unix.NFTA_IMMEDIATE_DREG, unix.NFT_REG_VERDICT) &&
++		ok && valid && verdict.is(unix.NFTA_VERDICT_CODE, 0xfffffffb) // NFT_RETURN
++}
++
++// The kernel rejects the entire batch if another nft writer raced the dump.
++// The delete key contains only the observed handle, never a table name.
++func (k *kernel) deleteTable(n redirect) error {
++	if n.generation == 0 || n.handle == 0 {
++		return errUnsafe
++	}
++	gen, err := netlink.MarshalAttributes([]netlink.Attribute{
++		{Type: unix.NFNL_BATCH_GENID, Data: binary.BigEndian.AppendUint32(nil, n.generation)},
++	})
++	if err != nil {
++		return errUnsafe
++	}
++	key, err := netlink.MarshalAttributes([]netlink.Attribute{
++		{Type: tableHandle, Data: binary.BigEndian.AppendUint64(nil, n.handle)},
++	})
++	if err != nil {
++		return errUnsafe
++	}
++	header := []byte{0, 0, 0, unix.NFNL_SUBSYS_NFTABLES}
++	sent, err := k.nft.SendMessages([]netlink.Message{
++		{Header: netlink.Header{Type: unix.NFNL_MSG_BATCH_BEGIN, Flags: netlink.Request}, Data: append(header, gen...)},
++		{Header: netlink.Header{Type: subsystem | unix.NFT_MSG_DELTABLE, Flags: netlink.Request | netlink.Acknowledge},
++			Data: append([]byte{unix.NFPROTO_INET, 0, 0, 0}, key...)},
++		{Header: netlink.Header{Type: unix.NFNL_MSG_BATCH_END, Flags: netlink.Request}, Data: header},
++	})
++	if err != nil || len(sent) != 3 {
++		return errUnsafe
++	}
++	reply, err := k.nft.Receive()
++	if err != nil || len(reply) != 1 || reply[0].Header.Type != netlink.Error || netlink.Validate(sent[1], reply) != nil {
++		return errUnsafe
++	}
++	return nil
++}
+diff --git a/core/internal/tunrestore/observer_linux_amd64.go b/core/internal/tunrestore/observer_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/observer_linux_amd64.go
+@@ -0,0 +1,227 @@
++//go:build linux && amd64 && crown_vm && !debug && !noparentcheck
++
++package tunrestore
++
++import (
++	"bytes"
++	"context"
++	"io"
++	"os"
++	"os/signal"
++	"strconv"
++	"strings"
++	"time"
++
++	"ThroneCore/internal/parentcheck"
++
++	"golang.org/x/sys/unix"
++)
++
++// RunObserver serves one private --watch-tun exchange. Only the trusted
++// Crown parent may start it. It never launches, signals or reaps the core.
++func RunObserver() int {
++	if !observerPipe(1) {
++		return 1
++	}
++	ctx, stop := signal.NotifyContext(context.Background(), unix.SIGHUP, unix.SIGINT, unix.SIGTERM)
++	defer stop()
++	if len(os.Args) != 2 || os.Args[1] != "--watch-tun" || !observerPipe(0) || !observe(ctx) {
++		reply("REFUSED")
++		return 1
++	}
++	return 0
++}
++
++func observe(ctx context.Context) bool {
++	exe, err := os.Open("/proc/self/exe")
++	if err != nil {
++		return false
++	}
++	defer exe.Close()
++	if !trustedPair(exe) {
++		return false
++	}
++	parentcheck.CheckParentProcess()
++	begin, cancel := context.WithTimeout(ctx, 5*time.Second)
++	defer cancel()
++	s, err := Begin(begin)
++	if err != nil {
++		return false
++	}
++	defer s.Close()
++	if !noDockerChain(begin, s.state.k) || !trustedPair(exe) || begin.Err() != nil {
++		return false
++	}
++	o := &observer{s: s, exe: exe, pidfd: -1, proc: -1}
++	defer o.close()
++	return exchange(o, func(limit time.Duration) (string, error) {
++		return readCommand(ctx, 0, limit)
++	}, reply)
++}
++
++// sing-tun can append rules outside the verified table when Docker is
++// present. The snapshot cannot authorize removal of such rules.
++func noDockerChain(ctx context.Context, k *kernel) bool {
++	if k.ready(ctx) != nil {
++		return false
++	}
++	chains, err := dump(k.nft, subsystem|unix.NFT_MSG_GETCHAIN, subsystem|unix.NFT_MSG_NEWCHAIN, make([]byte, 4))
++	if err != nil {
++		return false
++	}
++	for _, m := range chains {
++		if len(m.Data) < 4 {
++			return false
++		}
++		a, ok := attributes(m.Data[4:])
++		table, name := a.str(unix.NFTA_CHAIN_TABLE), a.str(unix.NFTA_CHAIN_NAME)
++		if !ok || table == "" || name == "" || table == "filter" && name == "DOCKER-USER" {
++			return false
++		}
++	}
++	return ctx.Err() == nil
++}
++
++func (o *observer) bind() bool {
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	defer cancel()
++	if o.start == 0 || !noDockerChain(ctx, o.s.state.k) || o.identity() != o.start {
++		return false
++	}
++	err := o.s.bind(ctx, o.exe, o.root(), func() (int, error) {
++		return unix.FcntlInt(uintptr(o.pidfd), unix.F_DUPFD_CLOEXEC, 0)
++	})
++	return err == nil && o.identity() == o.start && ctx.Err() == nil
++}
++
++// A pidfd stays readable after exit, including after Crown reaps the core.
++// Reparenting on Crown death is expected. Never look up either PID here.
++func (o *observer) exited() bool {
++	p := []unix.PollFd{{Fd: int32(o.pidfd), Events: unix.POLLIN}}
++	until := time.Now().Add(10 * time.Second)
++	for {
++		ms := time.Until(until).Milliseconds()
++		if ms <= 0 {
++			return false
++		}
++		n, err := unix.Poll(p, int(ms))
++		if err == unix.EINTR {
++			continue
++		}
++		return err == nil && n == 1 && pidState(o.pidfd, true)
++	}
++}
++
++func (o *observer) recoverPlan() bool {
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	defer cancel()
++	return noDockerChain(ctx, o.s.state.k) && o.s.Restore(ctx) == nil && ctx.Err() == nil
++}
++
++type lifetime interface {
++	track(int) bool
++	bind() bool
++	exited() bool
++	recoverPlan() bool
++}
++
++func exchange(o lifetime, read func(time.Duration) (string, error), send func(string) bool) bool {
++	const startup = 30 * time.Second
++	if !send("READY") {
++		return false
++	}
++	line, err := read(startup)
++	raw, ok := strings.CutPrefix(line, "CORE ")
++	pid, parseErr := strconv.ParseInt(raw, 10, 32)
++	if err != nil || !ok || parseErr != nil || pid <= 1 || strconv.FormatInt(pid, 10) != raw ||
++		!o.track(int(pid)) || !send("TRACKED") {
++		return false
++	}
++	if line, err = read(startup); err != nil || line != "BIND" || !o.bind() {
++		return false
++	}
++
++	// Idle connections may last hours. Wait for Crown, even after the
++	// child exits. A lost BOUND reply still permits EOF on parent death.
++	sent := send("BOUND")
++	var limit time.Duration
++	if !sent {
++		limit = time.Second
++	}
++	line, err = read(limit)
++	eof := err == io.EOF && line == ""
++	if !eof && (!sent || err != nil || line != "RESTORE") {
++		return false
++	}
++	if !o.exited() || !o.recoverPlan() {
++		return false
++	}
++	if !eof {
++		// A disconnected reader cannot undo a verified recovery. Never
++		// report REFUSED after a successful Restore.
++		send("RESTORED")
++	}
++	return true
++}
++
++func observerPipe(fd int) bool {
++	name, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
++	return err == nil && strings.HasPrefix(name, "pipe:[") && unix.SetNonblock(fd, true) == nil
++}
++
++// Every reply fits in PIPE_BUF. Never block recovery on a reader.
++func reply(marker string) bool {
++	n, err := unix.Write(1, []byte(marker+"\n"))
++	return err == nil && n == len(marker)+1
++}
++
++// One request per acknowledgement, ASCII LF only. A partial command is
++// neither EOF nor permission to restore. Bound its lifetime even when idle.
++func readCommand(ctx context.Context, fd int, limit time.Duration) (string, error) {
++	var buf [16]byte // "CORE " + 10 decimal digits + LF
++	var used int
++	var deadline time.Time
++	if limit > 0 {
++		deadline = time.Now().Add(limit)
++	}
++	p := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
++	for used < len(buf) {
++		if !deadline.IsZero() && !time.Now().Before(deadline) {
++			return "", errUnsafe
++		}
++		if ctx.Err() != nil {
++			if used != 0 {
++				return "", errUnsafe
++			}
++			return "", io.EOF
++		}
++		n, err := unix.Poll(p, 200)
++		if err == unix.EINTR || err == nil && n == 0 {
++			continue
++		}
++		if err != nil || p[0].Revents&^(unix.POLLIN|unix.POLLHUP) != 0 {
++			return "", errUnsafe
++		}
++		n, err = unix.Read(fd, buf[used:])
++		if err == unix.EINTR || err == unix.EAGAIN {
++			continue
++		}
++		if err != nil || n == 0 && used != 0 {
++			return "", errUnsafe
++		}
++		if n == 0 {
++			return "", io.EOF
++		}
++		if deadline.IsZero() {
++			deadline = time.Now().Add(time.Second)
++		}
++		used += n
++		if i := bytes.IndexByte(buf[:used], '\n'); i >= 0 {
++			if i != used-1 {
++				return "", errUnsafe
++			}
++			return string(buf[:i]), nil
++		}
++	}
++	return "", errUnsafe
++}
+diff --git a/core/internal/tunrestore/observer_linux_amd64_test.go b/core/internal/tunrestore/observer_linux_amd64_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/observer_linux_amd64_test.go
+@@ -0,0 +1,156 @@
++//go:build linux && amd64 && crown_vm && !debug && !noparentcheck
++
++package tunrestore
++
++import (
++	"io"
++	"os"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestObserverIdentity(t *testing.T) {
++	const status = "Uid:\t1000\t1000\t1000\t1000\nCapInh:\t0000000000000000\n" +
++		"CapPrm:\t0000000000083404\nCapEff:\t0000000000083404\nCapAmb:\t0000000000000000\n"
++	if !credentials(status, 1000, coreCaps) || credentials(status, 1001, coreCaps) ||
++		credentials(strings.ReplaceAll(status, "1000", "0"), 0, coreCaps) {
++		t.Fatal("uid check")
++	}
++	for _, bad := range []string{
++		strings.Replace(status, "1000", "0", 1),
++		strings.Replace(status, "1000\n", "1001\n", 1),
++		strings.Replace(status, "83404", "83405", 1),
++		strings.ReplaceAll(status, "83404", "03404"),
++		strings.Replace(status, "CapEff:", "Other:", 1),
++		strings.ReplaceAll(status, "0000000000000000", "0000000000000001"),
++	} {
++		if credentials(bad, 1000, coreCaps) {
++			t.Fatal("accepted foreign credentials")
++		}
++	}
++	grant := make([]byte, 20)
++	grant[0], grant[3], grant[4], grant[5], grant[6] = 1, 2, 4, 0x34, 8
++	if !exactGrant(grant) || exactGrant(grant[:19]) || exactGrant(append(grant, 0)) {
++		t.Fatal("file grant size or layout")
++	}
++	for i := range grant {
++		grant[i] ^= 1
++		if exactGrant(grant) {
++			t.Fatalf("changed grant byte %d", i)
++		}
++		grant[i] ^= 1
++	}
++
++	stat := "42 (name )\n) S 19 " + strings.Repeat("0 ", 17) + "1234 0"
++	if childStart(stat, 42, 19) != 1234 || childStart(stat, 43, 19) != 0 ||
++		childStart(stat, 42, 20) != 0 || childStart("42 (x) R 19", 42, 19) != 0 ||
++		childStart(strings.Replace(stat, "1234", "1235", 1), 42, 19) == 1234 {
++		t.Fatal("process identity")
++	}
++}
++
++type scriptedOwner struct {
++	fail  string
++	calls []string
++}
++
++func (s *scriptedOwner) step(name string) bool {
++	s.calls = append(s.calls, name)
++	return name != s.fail
++}
++
++func (s *scriptedOwner) track(pid int) bool { return s.step("track") && pid == 42 }
++func (s *scriptedOwner) bind() bool         { return s.step("bind") }
++func (s *scriptedOwner) exited() bool       { return s.step("exit") }
++func (s *scriptedOwner) recoverPlan() bool  { return s.step("restore") }
++
++func TestObserverProtocol(t *testing.T) {
++	const (
++		tracked = "READY track TRACKED"
++		bound   = tracked + " bind BOUND"
++		done    = bound + " exit restore"
++	)
++	for _, tc := range []struct {
++		name, fail, commands, want string
++		success                    bool
++	}{
++		{"no core", "", "", "READY", false},
++		{"foreign owner", "track", "CORE 42", "READY track", false},
++		{"EOF before bind", "", "CORE 42", tracked, false},
++		{"early restore", "", "CORE 42;RESTORE", tracked, false},
++		{"second owner", "", "CORE 42;CORE 42", tracked, false},
++		{"lost TRACKED", "TRACKED", "CORE 42;BIND", tracked, false},
++		{"unstable bind", "bind", "CORE 42;BIND;RESTORE", tracked + " bind", false},
++		{"repeat bind", "", "CORE 42;BIND;BIND", bound, false},
++		{"bad command", "", "CORE 42;BIND;RESTORE all", bound, false},
++		{"live core", "exit", "CORE 42;BIND;RESTORE", bound + " exit", false},
++		{"live on EOF", "exit", "CORE 42;BIND", bound + " exit", false},
++		{"foreign rules", "restore", "CORE 42;BIND;RESTORE", done, false},
++		{"EOF after bind", "", "CORE 42;BIND", done, true},
++		{"lost BOUND on EOF", "BOUND", "CORE 42;BIND", done, true},
++		{"reader lost", "RESTORED", "CORE 42;BIND;RESTORE", done + " RESTORED", true},
++		{"explicit", "", "CORE 42;BIND;RESTORE", done + " RESTORED", true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			o := &scriptedOwner{fail: tc.fail}
++			lines := tc.commands
++			read := func(time.Duration) (string, error) {
++				if lines == "" {
++					return "", io.EOF
++				}
++				var line string
++				line, lines, _ = strings.Cut(lines, ";")
++				return line, nil
++			}
++			ok := exchange(o, read, o.step)
++			if ok != tc.success || strings.Join(o.calls, " ") != tc.want {
++				t.Fatalf("result %t, calls %v", ok, o.calls)
++			}
++		})
++	}
++}
++
++func TestObserverRejectsPID(t *testing.T) {
++	for _, line := range []string{"CORE", "CORE 0", "CORE 1", "CORE -1", "CORE +42", "CORE 042",
++		"CORE 2147483648", "CORE 42\r", "CORE 42\x00", "CORE 42 1", "CORE 42\nBIND", "BIND"} {
++		o := new(scriptedOwner)
++		read := func(time.Duration) (string, error) { return line, nil }
++		if exchange(o, read, o.step) || strings.Join(o.calls, " ") != "READY" {
++			t.Fatalf("accepted %q", line)
++		}
++	}
++}
++
++func TestObserverFraming(t *testing.T) {
++	for _, raw := range []string{"", "RESTORE\n", "RESTORE", "BIND\nRESTORE\n", strings.Repeat("x", 16)} {
++		r, w, err := os.Pipe()
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer r.Close()
++		fd := int(r.Fd())
++		if !observerPipe(fd) {
++			t.Fatal("pipe setup")
++		}
++		_, err = w.WriteString(raw)
++		if w.Close() != nil || err != nil {
++			t.Fatal("pipe input")
++		}
++		line, err := readCommand(t.Context(), fd, time.Second)
++		switch raw {
++		case "":
++			if err != io.EOF {
++				t.Fatal("missing EOF")
++			}
++		case "RESTORE\n":
++			if err != nil || line != "RESTORE" {
++				t.Fatal("valid frame")
++			}
++		default:
++			if err != errUnsafe {
++				t.Fatalf("unsafe frame %q", raw)
++			}
++		}
++	}
++}
+diff --git a/core/internal/tunrestore/owner_linux_amd64.go b/core/internal/tunrestore/owner_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/owner_linux_amd64.go
+@@ -0,0 +1,120 @@
++package tunrestore
++
++import (
++	"bufio"
++	"bytes"
++	"errors"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++
++	"golang.org/x/sys/unix"
++)
++
++// A reaped process may also report POLLHUP. HUP, EINVAL and an inaccessible
++// /proc entry by themselves never establish death.
++func pidState(fd int, dead bool) bool {
++	p := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
++	n, err := unix.Poll(p, 0)
++	if err != nil {
++		return false
++	}
++	if !dead {
++		return n == 0 && p[0].Revents == 0
++	}
++	return n == 1 && p[0].Revents&^int16(unix.POLLHUP) == unix.POLLIN
++}
++
++func verifyImage(root string, exe *os.File, ns os.FileInfo) error {
++	self, err := os.Readlink("/proc/self")
++	if err != nil || self != strconv.Itoa(os.Getpid()) {
++		return errors.New("observer PID namespace")
++	}
++	target, err := os.Stat(root + "/ns/net")
++	if err != nil || !os.SameFile(ns, target) {
++		return errors.New("core network namespace")
++	}
++	want, err := exe.Stat()
++	if err != nil || !want.Mode().IsRegular() {
++		return errors.New("trusted executable")
++	}
++	actual, err := os.Stat(root + "/exe")
++	if err != nil || !os.SameFile(want, actual) {
++		return errors.New("core executable")
++	}
++	cmd, err := os.ReadFile(root + "/cmdline")
++	if err != nil || len(cmd) < 2 || bytes.IndexByte(cmd, 0) != len(cmd)-1 {
++		return errors.New("core IPC mode")
++	}
++	return nil
++}
++
++func verifyCore(root string, exe *os.File, ns os.FileInfo, port uint16) error {
++	if err := verifyImage(root, exe, ns); err != nil {
++		return err
++	}
++	inode, err := listener(port)
++	if err != nil || inode == "" {
++		return errors.New("redirect listener")
++	}
++	entries, err := os.ReadDir(root + "/fd")
++	if err != nil {
++		return errors.New("core descriptors")
++	}
++	var tun, tcp bool
++	for _, entry := range entries {
++		name := entry.Name()
++		link, err := os.Readlink(root + "/fd/" + name)
++		if err != nil {
++			continue // unrelated descriptors can close during enumeration
++		}
++		if link == "socket:["+inode+"]" {
++			tcp = true
++		}
++		if strings.HasSuffix(link, "/dev/net/tun") {
++			info, err := os.ReadFile(root + "/fdinfo/" + name)
++			if err == nil && bytes.Contains(info, []byte("iff:\t"+tunName+"\n")) {
++				tun = true
++			}
++		}
++	}
++	if !tun || !tcp {
++		return errors.New("core TUN or redirect socket ownership")
++	}
++	return nil
++}
++
++// Exactly one wildcard IPv4 listener is permitted at Bind, none on recovery.
++func listener(port uint16) (string, error) {
++	var inode string
++	for _, family := range []string{"tcp", "tcp6"} {
++		f, err := os.Open("/proc/thread-self/net/" + family)
++		if err != nil {
++			return "", errUnsafe
++		}
++		defer f.Close()
++		scan := bufio.NewScanner(f)
++		if !scan.Scan() || !strings.Contains(scan.Text(), "local_address") {
++			return "", errUnsafe
++		}
++		suffix := fmt.Sprintf(":%04X", port)
++		for scan.Scan() {
++			fields := strings.Fields(scan.Text())
++			if len(fields) < 10 {
++				return "", errUnsafe
++			}
++			if fields[3] != "0A" || !strings.HasSuffix(fields[1], suffix) {
++				continue
++			}
++			if inode != "" || family != "tcp" || fields[1] != "00000000"+suffix || fields[9] == "0" {
++				return "", errUnsafe
++			}
++			inode = fields[9]
++		}
++		if scan.Err() != nil {
++			return "", errUnsafe
++		}
++	}
++	return inode, nil
++}
+diff --git a/core/internal/tunrestore/route_linux_amd64.go b/core/internal/tunrestore/route_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/route_linux_amd64.go
+@@ -0,0 +1,385 @@
++package tunrestore
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"net/netip"
++
++	"github.com/mdlayher/netlink"
++	"go4.org/netipx"
++	"golang.org/x/sys/unix"
++)
++
++const (
++	tunTable         = 2022
++	simpleRouteCount = 73
++)
++
++var (
++	simpleTun = netip.MustParsePrefix("172.19.0.1/24")
++	simpleDNS = simpleTun.Addr().Next()
++
++	errRoute      = errors.New("route selectors or collision")
++	errExtraRoute = errors.New("unexpected route in table 2022")
++)
++
++// IPv4 part of Simple's applyProtection, shared by routing and nft.
++func exclusions() []netip.Prefix {
++	return []netip.Prefix{
++		netip.MustParsePrefix("10.0.0.0/8"),
++		netip.MustParsePrefix("127.0.0.0/8"),
++		netip.MustParsePrefix("169.254.0.0/16"),
++		netip.MustParsePrefix("172.16.0.0/12"),
++		netip.MustParsePrefix("192.168.0.0/16"),
++		netip.MustParsePrefix("224.0.0.0/4"),
++		netip.MustParsePrefix("255.255.255.255/32"),
++	}
++}
++
++func simpleRoutes() (map[netip.Prefix]bool, error) {
++	var b netipx.IPSetBuilder
++	b.AddPrefix(netip.PrefixFrom(netip.IPv4Unspecified(), 0))
++	for _, p := range exclusions() {
++		b.RemovePrefix(p)
++	}
++	set, err := b.IPSet()
++	if err != nil {
++		return nil, errUnsafe
++	}
++	want := map[netip.Prefix]bool{netip.PrefixFrom(simpleDNS, 32): true}
++	for _, p := range set.Prefixes() {
++		want[p] = true
++	}
++	if len(want) != simpleRouteCount {
++		return nil, errUnsafe
++	}
++	return want, nil
++}
++
++func dynamic(id uint32) bool { return id > 255 && id <= 0x7fffffff && id != tunTable }
++
++func (k *kernel) read(ctx context.Context, bound snapshot) (snapshot, error) {
++	v := snapshot{table: bound.table, occupied: make(map[uint32]bool)}
++	if err := k.ready(ctx); err != nil {
++		return v, err
++	}
++	links, err := dump(k.route, unix.RTM_GETLINK, unix.RTM_NEWLINK, make([]byte, unix.SizeofIfInfomsg))
++	if err != nil || len(links) == 0 {
++		return v, errors.New("link dump")
++	}
++	up := make(map[int]bool)
++	var lo int
++	for _, m := range links {
++		if len(m.Data) < unix.SizeofIfInfomsg {
++			return v, errors.New("link header")
++		}
++		index, flags := int(native(m.Data[4:])), native(m.Data[8:])
++		a, ok := attributes(m.Data[unix.SizeofIfInfomsg:])
++		if _, seen := up[index]; seen || !ok || index == 0 || a.str(unix.IFLA_IFNAME) == "" {
++			return v, errors.New("link attributes")
++		}
++		if a.str(unix.IFLA_IFNAME) == tunName {
++			info, valid := attributes(a[unix.IFLA_LINKINFO])
++			data, decoded := attributes(info[unix.IFLA_INFO_DATA])
++			if v.tun != 0 || len(a[unix.IFLA_MTU]) != 4 || native(a[unix.IFLA_MTU]) != 1500 ||
++				!valid || !decoded || info.str(unix.IFLA_INFO_KIND) != "tun" ||
++				!bytes.Equal(data[unix.IFLA_TUN_TYPE], []byte{unix.IFF_TUN}) ||
++				!bytes.Equal(data[unix.IFLA_TUN_PERSIST], []byte{0}) {
++				return v, errors.New("foreign or persistent TUN")
++			}
++			v.tun = index
++		} else if index == bound.tun {
++			return v, errors.New("TUN index reused or renamed")
++		}
++		if a.str(unix.IFLA_IFNAME) == "lo" {
++			if lo != 0 || flags&unix.IFF_LOOPBACK == 0 {
++				return v, errors.New("ambiguous loopback")
++			}
++			lo = index
++		}
++		up[index] = flags&(unix.IFF_UP|unix.IFF_LOOPBACK) == unix.IFF_UP
++	}
++	req := make([]byte, unix.SizeofIfAddrmsg)
++	req[0] = unix.AF_INET
++	addrs, err := dump(k.route, unix.RTM_GETADDR, unix.RTM_NEWADDR, req)
++	if err != nil || lo == 0 {
++		return v, errors.New("IPv4 address dump")
++	}
++	local, err := v.addresses(addrs, up, lo)
++	if err != nil {
++		return v, errors.New("IPv4 interface plan")
++	}
++	for _, family := range []byte{unix.AF_INET, unix.AF_INET6} {
++		req := make([]byte, 12)
++		req[0] = family
++		rules, err := dump(k.route, unix.RTM_GETRULE, unix.RTM_NEWRULE, req)
++		if err != nil || len(rules) == 0 {
++			return v, errors.New("policy rule dump")
++		}
++		for _, m := range rules {
++			if len(m.Data) < 12 || m.Data[0] != family || !v.rule(m.Data) {
++				return v, errors.New("policy rule selectors or collision")
++			}
++		}
++	}
++	if v.occupied[tunTable] || v.table != 0 && v.occupied[v.table] {
++		return v, errors.New("foreign table reference")
++	}
++	want, err := simpleRoutes()
++	if err != nil {
++		return v, err
++	}
++	for _, family := range []byte{unix.AF_INET, unix.AF_INET6} {
++		req := make([]byte, 12)
++		req[0] = family
++		routes, err := dump(k.route, unix.RTM_GETROUTE, unix.RTM_NEWROUTE, req)
++		if err != nil {
++			return v, errors.New("route dump")
++		}
++		for _, m := range routes {
++			if len(m.Data) < 12 || m.Data[0] != family {
++				return v, errRoute
++			}
++			if err := v.route(m.Data, want); err != nil {
++				return v, err
++			}
++		}
++	}
++	if v.tun != 0 && len(want) != 0 {
++		return v, errors.New("incomplete routes in table 2022")
++	}
++	v.nft, err = k.redirect(local)
++	if err != nil {
++		return v, fmt.Errorf("nft: %w", err)
++	}
++	if bound.nft.port != 0 && v.tun == 0 && !v.clean() {
++		if inode, err := listener(bound.nft.port); err != nil || inode != "" {
++			return v, errors.New("redirect port still occupied or unreadable")
++		}
++	}
++	return v, ctx.Err()
++}
++
++// Match sing-tun's redirect interfaces independently of the routes being
++// claimed. The local nft set also includes lo and the original TUN network,
++// which remains in the table after the non-persistent device disappears.
++func (v *snapshot) addresses(msgs []netlink.Message, up map[int]bool, lo int) ([]netip.Prefix, error) {
++	v.uplinks = make(map[int]bool)
++	v.local = make(map[int]string)
++	local := []netip.Prefix{simpleTun.Masked()}
++	var tunAddr bool
++	for _, m := range msgs {
++		b := m.Data
++		if len(b) < unix.SizeofIfAddrmsg || b[0] != unix.AF_INET || b[1] > 32 {
++			return nil, errUnsafe
++		}
++		index := int(native(b[4:]))
++		a, ok := attributes(b[unix.SizeofIfAddrmsg:])
++		ip, valid := netip.AddrFromSlice(a[unix.IFA_LOCAL])
++		if _, known := up[index]; !known || !ok || !valid || !ip.Is4() || !bytes.Equal(a[unix.IFA_ADDRESS], a[unix.IFA_LOCAL]) {
++			return nil, errUnsafe
++		}
++		prefix := netip.PrefixFrom(ip, int(b[1]))
++		if index == v.tun {
++			if tunAddr || prefix != simpleTun || !up[index] {
++				return nil, errUnsafe
++			}
++			tunAddr = true
++			continue
++		}
++		if up[index] {
++			v.uplinks[index] = true
++		}
++		if index == lo || ip.IsGlobalUnicast() {
++			local = append(local, prefix.Masked())
++		}
++	}
++	if v.tun != 0 && !tunAddr {
++		return nil, errUnsafe
++	}
++	return local, nil
++}
++
++func dump(c *netlink.Conn, get, newType netlink.HeaderType, data []byte) ([]netlink.Message, error) {
++	msgs, err := c.Execute(netlink.Message{
++		Header: netlink.Header{Type: get, Flags: netlink.Request | netlink.Dump},
++		Data:   data,
++	})
++	if err != nil {
++		return nil, errUnsafe
++	}
++	for _, m := range msgs {
++		if m.Header.Type != newType || m.Header.Flags&netlink.DumpInterrupted != 0 {
++			return nil, errUnsafe
++		}
++	}
++	return msgs, nil
++}
++
++func native(b []byte) uint32 { return binary.NativeEndian.Uint32(b) }
++
++func tableID(b []byte, a attrs, key uint16) (uint32, bool) {
++	id := uint32(b[4])
++	if t, ok := a[key]; ok {
++		if len(t) != 4 {
++			return 0, false
++		}
++		id = native(t)
++		if id != uint32(b[4]) && !(id > 255 && (b[4] == 0 || b[4] == unix.RT_TABLE_COMPAT)) {
++			return 0, false
++		}
++	}
++	return id, true
++}
++
++func reserved(p uint32) bool { return p == 1 || p >= 9000 && p <= 9010 || p == 32768 }
++
++func (v *snapshot) rule(b []byte) bool {
++	a, ok := attributes(b[12:])
++	if !ok {
++		return false
++	}
++	id, ok := tableID(b, a, unix.FRA_TABLE)
++	if !ok {
++		return false
++	}
++	var priority uint32
++	if p, exists := a[unix.FRA_PRIORITY]; exists {
++		if len(p) != 4 {
++			return false
++		}
++		priority = native(p)
++	}
++	if !reserved(priority) {
++		if g, exists := a[unix.FRA_GOTO]; exists && (len(g) != 4 || reserved(native(g))) {
++			return false
++		}
++		v.occupied[id] = true
++		return true
++	}
++	if b[0] != unix.AF_INET || !bytes.Equal(b[1:4], []byte{0, 0, 0}) || b[5] != 0 || b[6] != 0 {
++		return false
++	}
++	if protocol := a[unix.FRA_PROTOCOL]; len(protocol) != 1 || protocol[0] != unix.RTPROT_UNSPEC {
++		return false
++	}
++	var slot int
++	var table, mark, mask, jump, flags uint32
++	action := byte(unix.FR_ACT_TO_TBL)
++	switch priority {
++	case 1:
++		if !dynamic(id) || v.table != 0 && v.table != id {
++			return false
++		}
++		v.table, table = id, id
++	case 9000:
++		slot, action, mark, mask, jump = 1, unix.FR_ACT_GOTO, 0x2024, 0x2025, 9002
++	case 9001:
++		slot, table, mark, mask = 2, tunTable, 0x2023, 0xffffffff
++	case 9002:
++		slot, action = 3, unix.FR_ACT_NOP
++	case 32768:
++		slot, table, mark, mask, flags = 4, tunTable, 0x2024, 0x2025, unix.FIB_RULE_INVERT
++	default:
++		return false
++	}
++	if v.rules[slot] != "" || id != table || b[7] != action || native(b[8:]) != flags {
++		return false
++	}
++	for key, data := range a {
++		switch key {
++		case unix.FRA_PRIORITY, unix.FRA_TABLE, unix.FRA_PROTOCOL, unix.FRA_FWMARK, unix.FRA_FWMASK, unix.FRA_GOTO:
++		case unix.FRA_SUPPRESS_PREFIXLEN:
++			if len(data) != 4 || native(data) != 0xffffffff {
++				return false
++			}
++		default:
++			return false
++		}
++	}
++	for key, value := range map[uint16]uint32{unix.FRA_FWMARK: mark, unix.FRA_FWMASK: mask, unix.FRA_GOTO: jump} {
++		data, exists := a[key]
++		if exists != (value != 0) || exists && (len(data) != 4 || native(data) != value) {
++			return false
++		}
++	}
++	v.rules[slot] = string(b)
++	return true
++}
++
++func (v *snapshot) route(b []byte, want map[netip.Prefix]bool) error {
++	if len(b) < 12 {
++		return errRoute
++	}
++	a, ok := attributes(b[12:])
++	if !ok {
++		return errRoute
++	}
++	id, ok := tableID(b, a, unix.RTA_TABLE)
++	if !ok {
++		return errRoute
++	}
++	if id != tunTable && (v.table == 0 || id != v.table) {
++		v.occupied[id] = true
++		return nil
++	}
++	if b[0] != unix.AF_INET || b[1] > 32 || len(a[unix.RTA_TABLE]) != 4 {
++		return errRoute
++	}
++	dst, valid := netip.AddrFromSlice(a[unix.RTA_DST])
++	if _, present := a[unix.RTA_DST]; !present && b[1] == 0 {
++		dst, valid = netip.IPv4Unspecified(), true
++	}
++	prefix := netip.PrefixFrom(dst, int(b[1]))
++	if !valid || !dst.Is4() || prefix.Masked() != prefix {
++		return errRoute
++	}
++	if id == tunTable && !want[prefix] {
++		return errExtraRoute
++	}
++	if b[2] != 0 || b[3] != 0 || b[5] != unix.RTPROT_BOOT || native(b[8:]) != 0 || len(a[unix.RTA_OIF]) != 4 {
++		return errRoute
++	}
++	oif := int(native(a[unix.RTA_OIF]))
++	if id == tunTable {
++		if !bytes.Equal(a[unix.RTA_GATEWAY], simpleDNS.AsSlice()) ||
++			len(a) != 4 || b[6] != unix.RT_SCOPE_UNIVERSE || b[7] != unix.RTN_UNICAST ||
++			v.tun == 0 || oif != v.tun {
++			return errRoute
++		}
++		delete(want, prefix)
++		v.tunRoutes++
++		return nil
++	}
++	if len(a) != 3 || b[1] != 32 || !v.uplinks[oif] || v.local[oif] != "" || oif == v.tun ||
++		b[6] != unix.RT_SCOPE_HOST || b[7] != unix.RTN_LOCAL ||
++		!bytes.Equal(a[unix.RTA_DST], []byte{127, 0, 0, 1}) {
++		return errRoute
++	}
++	v.local[oif] = string(b)
++	return nil
++}
++
++func (k *kernel) remove(want residue, step int) error {
++	if step == 0 {
++		return k.deleteTable(want.nft)
++	}
++	kind, data := netlink.HeaderType(unix.RTM_DELROUTE), want.local[want.firstLocal()]
++	if step <= len(want.rules) {
++		kind, data = unix.RTM_DELRULE, want.rules[step-1]
++	}
++	if len(data) <= 12 {
++		return errUnsafe
++	}
++	replies, err := k.route.Execute(netlink.Message{
++		Header: netlink.Header{Type: kind, Flags: netlink.Request | netlink.Acknowledge},
++		Data:   []byte(data),
++	})
++	if err != nil || len(replies) != 1 || replies[0].Header.Type != netlink.Error {
++		return errUnsafe
++	}
++	return nil
++}
+diff --git a/core/internal/tunrestore/session_linux_amd64.go b/core/internal/tunrestore/session_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/session_linux_amd64.go
+@@ -0,0 +1,305 @@
++// Package tunrestore observes a single IPv4 auto_redirect lifetime.
++// The trusted observer must serialize Start/Stop and other network writers
++// in the same network namespace. Linux has no cross-subsystem transaction.
++package tunrestore
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"maps"
++	"os"
++	"runtime"
++	"sync"
++	"time"
++
++	"github.com/mdlayher/netlink"
++	"golang.org/x/sys/unix"
++)
++
++const tunName = "throne-tun"
++
++var errUnsafe = errors.New("tunrestore: unverified state")
++
++type redirect struct {
++	generation uint32
++	handle     uint64
++	port       uint16
++	digest     [32]byte
++}
++
++// Keep the entire RTM_NEW payload, including attributes and all selectors.
++// The array order removes the goto before its target.
++type residue struct {
++	nft   redirect
++	rules [5]string
++	local map[int]string // raw local route by output interface
++}
++
++func (r residue) equal(other residue) bool {
++	return r.nft == other.nft && r.rules == other.rules && maps.Equal(r.local, other.local)
++}
++
++// Delete one route per verified readback, in ascending interface order.
++func (r residue) firstLocal() int {
++	var first int
++	for index := range r.local {
++		if first == 0 || index < first {
++			first = index
++		}
++	}
++	return first
++}
++
++type snapshot struct {
++	residue
++	tun       int
++	uplinks   map[int]bool
++	table     uint32
++	tunRoutes int
++	occupied  map[uint32]bool
++}
++
++func (v snapshot) clean() bool {
++	return v.tun == 0 && v.tunRoutes == 0 && v.residue.equal(residue{})
++}
++
++func (v snapshot) active(base map[uint32]bool) bool {
++	if v.tun == 0 || v.tunRoutes != simpleRouteCount || len(v.uplinks) == 0 ||
++		len(v.local) != len(v.uplinks) || !dynamic(v.table) || base[v.table] ||
++		v.nft.handle == 0 || v.nft.generation == 0 || v.nft.port == 0 {
++		return false
++	}
++	for index := range v.uplinks {
++		if index == v.tun || v.local[index] == "" {
++			return false
++		}
++	}
++	for _, rule := range v.rules {
++		if rule == "" {
++			return false
++		}
++	}
++	return true
++}
++
++// Session is a one-shot, in-memory capability. Copies share the same state.
++type Session struct{ state *session }
++
++type session struct {
++	sync.Mutex
++	k       *kernel
++	base    map[uint32]bool
++	bound   snapshot
++	pidfd   int
++	done    bool
++	invalid bool
++}
++
++type kernel struct {
++	route, nft *netlink.Conn
++	ns         os.FileInfo
++	watch      int
++}
++
++func (k *kernel) close() {
++	if k.watch >= 0 {
++		unix.Close(k.watch)
++	}
++	if k.route != nil {
++		k.route.Close()
++	}
++	if k.nft != nil {
++		k.nft.Close()
++	}
++}
++
++func (k *kernel) ready(ctx context.Context) error {
++	ns, err := os.Stat("/proc/thread-self/ns/net")
++	if err != nil || !os.SameFile(k.ns, ns) {
++		return errors.New("tunrestore: network namespace changed")
++	}
++	end := time.Now().Add(3 * time.Second)
++	if d, ok := ctx.Deadline(); ok && d.Before(end) {
++		end = d
++	}
++	if k.route.SetDeadline(end) != nil || k.nft.SetDeadline(end) != nil {
++		return errors.New("tunrestore: netlink deadline")
++	}
++	return ctx.Err()
++}
++
++// Begin must precede Start. Keep the returned session open until Restore
++// finishes. Never start the core on behalf of a failed Begin.
++func Begin(ctx context.Context) (*Session, error) {
++	runtime.LockOSThread()
++	defer runtime.UnlockOSThread()
++	k := &kernel{watch: -1}
++	var err error
++	k.ns, err = os.Stat("/proc/thread-self/ns/net")
++	if err != nil {
++		return nil, errors.New("tunrestore: begin namespace")
++	}
++	k.route, err = netlink.Dial(unix.NETLINK_ROUTE, nil)
++	if err != nil {
++		return nil, errors.New("tunrestore: begin rtnetlink")
++	}
++	k.nft, err = netlink.Dial(unix.NETLINK_NETFILTER, nil)
++	if err != nil {
++		k.close()
++		return nil, errors.New("tunrestore: begin netfilter")
++	}
++	v, err := k.read(ctx, snapshot{})
++	if err != nil || !v.clean() {
++		k.close()
++		if err != nil {
++			return nil, fmt.Errorf("begin: %w", err)
++		}
++		return nil, errors.New("tunrestore: begin targets occupied")
++	}
++	return &Session{&session{k: k, base: v.occupied, pidfd: -1}}, nil
++}
++
++// Bind samples the running plan once. exe is the observer's already-open,
++// trusted core executable. The caller retains ownership of exe.
++func (s *Session) Bind(ctx context.Context, pid int, exe *os.File) error {
++	if s == nil || s.state == nil || pid <= 1 || pid == os.Getpid() || exe == nil {
++		return errors.New("tunrestore: bind identity")
++	}
++	return s.bind(ctx, exe, fmt.Sprintf("/proc/%d", pid), func() (int, error) {
++		return unix.PidfdOpen(pid, 0)
++	})
++}
++
++// bind takes ownership of the descriptor returned by acquire. The observer
++// supplies a duplicate of its early pidfd and a pinned proc directory.
++func (s *Session) bind(ctx context.Context, exe *os.File, root string, acquire func() (int, error)) error {
++	x := s.state
++	x.Lock()
++	defer x.Unlock()
++	if x.k == nil || x.invalid || x.pidfd >= 0 {
++		return errors.New("tunrestore: bind session")
++	}
++	x.invalid = true
++	runtime.LockOSThread()
++	defer runtime.UnlockOSThread()
++	fd, err := acquire()
++	if err != nil {
++		return errors.New("tunrestore: bind pidfd")
++	}
++	x.pidfd = fd
++	if err := x.k.subscribe(); err != nil {
++		return fmt.Errorf("bind: %w", err)
++	}
++	v, err := x.k.read(ctx, snapshot{})
++	if err != nil {
++		return fmt.Errorf("bind: %w", err)
++	}
++	if !v.active(x.base) {
++		return errors.New("tunrestore: bind incomplete or occupied plan")
++	}
++	if err := verifyCore(root, exe, x.k.ns, v.nft.port); err != nil {
++		return fmt.Errorf("bind: %w", err)
++	}
++	if !pidState(fd, false) || !x.k.unchanged(v) || ctx.Err() != nil {
++		return errors.New("tunrestore: bind unstable owner or routes")
++	}
++	x.bound, x.base, x.invalid = v, nil, false
++	return nil
++}
++
++// Restore accepts a clean Stop even before IPC exits. Every write requires
++// proof of exit on the original pidfd and a fresh, complete readback.
++func (s *Session) Restore(ctx context.Context) error {
++	if s == nil || s.state == nil {
++		return errors.New("tunrestore: restore session")
++	}
++	x := s.state
++	x.Lock()
++	defer x.Unlock()
++	if x.done {
++		return nil
++	}
++	if x.k == nil || x.invalid || x.pidfd < 0 {
++		return errors.New("tunrestore: restore unbound or expired")
++	}
++	runtime.LockOSThread()
++	defer runtime.UnlockOSThread()
++	err := restore(ctx, x.k, x.bound, func() bool { return pidState(x.pidfd, true) })
++	if err == nil {
++		x.done = true
++	} else if !errors.Is(err, errLive) {
++		// Never retry a stale snapshot or an ambiguous write.
++		x.invalid = true
++	}
++	return err
++}
++
++var errLive = errors.New("tunrestore: restore core or interface still live")
++
++type backend interface {
++	read(context.Context, snapshot) (snapshot, error)
++	unchanged(snapshot) bool
++	remove(residue, int) error
++}
++
++func restore(ctx context.Context, k backend, bound snapshot, dead func() bool) error {
++	want := bound.residue
++	want.local = maps.Clone(bound.local)
++	for step := 0; ; step++ {
++		v, err := k.read(ctx, bound)
++		if err != nil {
++			return fmt.Errorf("restore readback %d: %w", step, err)
++		}
++		if step == 0 && v.clean() {
++			return nil
++		}
++		if v.tun != 0 || !dead() {
++			if step == 0 {
++				return errLive
++			}
++			return fmt.Errorf("restore interrupted %d: %w", step, errUnsafe)
++		}
++		expected := bound
++		expected.residue = want
++		if v.tunRoutes != 0 || v.table != bound.table || !maps.Equal(v.uplinks, bound.uplinks) ||
++			!v.residue.equal(want) || !k.unchanged(expected) {
++			return fmt.Errorf("restore mismatch %d: %w", step, errUnsafe)
++		}
++		if want.equal(residue{}) {
++			return nil
++		}
++		if err := ctx.Err(); err != nil {
++			return err
++		}
++		if err := k.remove(want, step); err != nil {
++			return fmt.Errorf("restore delete %d: %w", step, err)
++		}
++		switch {
++		case step == 0:
++			want.nft = redirect{}
++		case step <= len(want.rules):
++			want.rules[step-1] = ""
++		default:
++			delete(want.local, want.firstLocal())
++		}
++	}
++}
++
++// Close releases descriptors without changing the network.
++func (s *Session) Close() error {
++	if s == nil || s.state == nil {
++		return nil
++	}
++	x := s.state
++	x.Lock()
++	defer x.Unlock()
++	if x.k != nil {
++		x.k.close()
++		x.k = nil
++		if x.pidfd >= 0 {
++			return unix.Close(x.pidfd)
++		}
++	}
++	return nil
++}
+diff --git a/core/internal/tunrestore/session_linux_amd64_test.go b/core/internal/tunrestore/session_linux_amd64_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/session_linux_amd64_test.go
+@@ -0,0 +1,134 @@
++package tunrestore
++
++import (
++	"context"
++	"errors"
++	"maps"
++	"testing"
++)
++
++type fakeKernel struct {
++	current snapshot
++	writes  int
++	reads   int
++	changed bool
++	fail    bool
++	race    bool
++}
++
++func (f *fakeKernel) read(context.Context, snapshot) (snapshot, error) {
++	f.reads++
++	if f.fail {
++		return snapshot{}, errUnsafe
++	}
++	return f.current, nil
++}
++
++func (f *fakeKernel) unchanged(snapshot) bool { return !f.changed }
++
++func (f *fakeKernel) remove(w residue, step int) error {
++	if !f.current.residue.equal(w) || step != f.writes {
++		return errUnsafe
++	}
++	f.writes++
++	switch step {
++	case 0:
++		f.current.nft = redirect{}
++		if f.race {
++			f.current.rules[4] = "replacement"
++		}
++	case 1, 2, 3, 4, 5:
++		f.current.rules[step-1] = ""
++	default:
++		if len(w.local) == 0 {
++			return errUnsafe
++		}
++		delete(f.current.local, w.firstLocal())
++	}
++	return nil
++}
++
++func livePlan() snapshot {
++	return snapshot{
++		tun: 8, uplinks: map[int]bool{4: true, 6: true}, table: 4001, tunRoutes: 73,
++		residue: residue{
++			nft:   redirect{generation: 11, handle: 71, port: 43210, digest: [32]byte{123}},
++			rules: [5]string{"redirect", "goto", "mark", "nop", "fallback"},
++			local: map[int]string{4: "first host route", 6: "second host route"},
++		},
++	}
++}
++
++func stopped(v snapshot) snapshot {
++	v.local, v.uplinks = maps.Clone(v.local), maps.Clone(v.uplinks)
++	v.tun, v.tunRoutes = 0, 0
++	return v
++}
++
++func TestStopAndDeath(t *testing.T) {
++	bound := livePlan()
++	if !bound.active(nil) || bound.active(map[uint32]bool{bound.table: true}) || bound.clean() {
++		t.Fatal("baseline collision check")
++	}
++	clean := &fakeKernel{}
++	if err := restore(t.Context(), clean, bound, func() bool { return false }); err != nil || clean.writes != 0 {
++		t.Fatalf("clean Stop: %v, %d writes", err, clean.writes)
++	}
++	f := &fakeKernel{current: stopped(bound)}
++	dead := func() bool { return true }
++	if err := restore(t.Context(), f, bound, dead); err != nil || !f.current.clean() || f.writes != 8 || f.reads != 9 || len(bound.local) != 2 {
++		t.Fatalf("exit: %v, %d writes, %d reads", err, f.writes, f.reads)
++	}
++	if err := restore(t.Context(), f, bound, dead); err != nil || f.writes != 8 {
++		t.Fatalf("repeat: %v, %d writes", err, f.writes)
++	}
++}
++
++func TestNoWriteOnDoubt(t *testing.T) {
++	bound := livePlan()
++	for name, modify := range map[string]func(*fakeKernel){
++		"device":      func(f *fakeKernel) { f.current.tun = 17 },
++		"table":       func(f *fakeKernel) { f.current.table++ },
++		"uplink":      func(f *fakeKernel) { delete(f.current.uplinks, 6) },
++		"route 2022":  func(f *fakeKernel) { f.current.tunRoutes++ },
++		"partial":     func(f *fakeKernel) { delete(f.current.local, 4) },
++		"route":       func(f *fakeKernel) { f.current.local[6] += "!" },
++		"rule":        func(f *fakeKernel) { f.current.rules[1] += "!" },
++		"generation":  func(f *fakeKernel) { f.current.nft.generation++ },
++		"handle":      func(f *fakeKernel) { f.current.nft.handle++ },
++		"port":        func(f *fakeKernel) { f.current.nft.port++ },
++		"contents":    func(f *fakeKernel) { f.current.nft.digest[7]++ },
++		"recreated":   func(f *fakeKernel) { f.changed = true },
++		"dump failed": func(f *fakeKernel) { f.fail = true },
++		"live pidfd":  func(*fakeKernel) {},
++	} {
++		t.Run(name, func(t *testing.T) {
++			f := &fakeKernel{current: stopped(bound)}
++			modify(f)
++			if err := restore(t.Context(), f, bound, func() bool { return name != "live pidfd" }); err == nil || f.writes != 0 {
++				t.Fatalf("got %v, %d writes", err, f.writes)
++			}
++		})
++	}
++}
++
++func TestInterruption(t *testing.T) {
++	bound := livePlan()
++	f := &fakeKernel{current: stopped(bound), race: true}
++	dead := func() bool { return true }
++	ctx, cancel := context.WithCancel(t.Context())
++	cancel()
++	if err := restore(ctx, f, bound, dead); !errors.Is(err, context.Canceled) || f.writes != 0 {
++		t.Fatal("canceled restore")
++	}
++	if err := restore(t.Context(), f, bound, dead); err == nil || f.writes != 1 {
++		t.Fatal("continued after replacement")
++	}
++}
++
++func TestZeroSessionCannotAuthorize(t *testing.T) {
++	s := new(Session)
++	if s.Restore(t.Context()) == nil || s.Bind(t.Context(), 7, nil) == nil || s.Close() != nil {
++		t.Fatal("zero session")
++	}
++}
+diff --git a/core/internal/tunrestore/setelem_linux_amd64_test.go b/core/internal/tunrestore/setelem_linux_amd64_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/setelem_linux_amd64_test.go
+@@ -0,0 +1,108 @@
++package tunrestore
++
++import (
++	"bytes"
++	"encoding/hex"
++	"net/netip"
++	"testing"
++
++	"github.com/mdlayher/netlink"
++	"golang.org/x/sys/unix"
++)
++
++func TestSetElementDump(t *testing.T) {
++	// Case A, active_before, queries[11]. These are the two NEWSETELEM
++	// messages before NLMSG_DONE, which netlink consumes.
++	decode := func(s string) netlink.Message {
++		t.Helper()
++		b, err := hex.DecodeString(s)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var m netlink.Message
++		if err := m.UnmarshalBinary(b); err != nil {
++			t.Fatal(err)
++		}
++		return m
++	}
++	data := decode("940000000c0a020001000000270000000100000a0d00010073696e672d626f78000000001c000200" +
++		"696e6574345f726f7574655f616464726573735f7365740054000300180001000c00010008000100" +
++		"c6120b510800030000000001100001000c00010008000100c6120b50180001000c00010008000100" +
++		"c6120b360800030000000001100001000c00010008000100c6120b35")
++	end := decode("440000000c0a020001000000270000000100000a0d00010073696e672d626f78000000001c000200" +
++		"696e6574345f726f7574655f616464726573735f7365740004000300")
++	const name = "inet4_route_address_set"
++	p := newPlan()
++	if !p.recordSetElements(name, []netlink.Message{data, end}) {
++		t.Fatal("rejected captured set dump")
++	}
++	// SHA-256 of both (type, length, payload) frames in wire order.
++	const want = "6bb78172b23dea5060bffae58757675fffa352942de7d0c81a71b0c99b248058"
++	if got := hex.EncodeToString(p.sum.Sum(nil)); got != want {
++		t.Fatalf("set fingerprint = %s, want %s", got, want)
++	}
++
++	changed := func(m netlink.Message, offset int) netlink.Message {
++		m.Data = bytes.Clone(m.Data)
++		m.Data[offset] ^= 4
++		return m
++	}
++	// Payload offsets 8 and 24 start the names, 50 is the list type.
++	for reason, msgs := range map[string][]netlink.Message{
++		"no messages":        nil,
++		"empty set":          {end},
++		"foreign table":      {changed(data, 8), end},
++		"foreign set":        {changed(data, 24), end},
++		"foreign end table":  {data, changed(end, 8)},
++		"foreign end set":    {data, changed(end, 24)},
++		"missing data list":  {changed(data, 50), end},
++		"missing end list":   {data, changed(end, 50)},
++		"two empty lists":    {data, end, end},
++		"elements after end": {data, end, data},
++	} {
++		if newPlan().recordSetElements(name, msgs) {
++			t.Errorf("accepted %s", reason)
++		}
++	}
++}
++
++func TestSimpleExclusions(t *testing.T) {
++	element := func(ip string, end bool) netlink.Attribute {
++		key := pack(attr(unix.NFTA_DATA_VALUE, netip.MustParseAddr(ip).AsSlice()))
++		fields := []netlink.Attribute{attr(unix.NFTA_SET_ELEM_KEY, key)}
++		if end {
++			fields = append(fields, attr(unix.NFTA_SET_ELEM_FLAGS, be(unix.NFT_SET_ELEM_INTERVAL_END)))
++		}
++		return attr(unix.NFTA_LIST_ELEM, pack(fields...))
++	}
++	message := func(elems ...netlink.Attribute) netlink.Message {
++		fields := pack(attr(unix.NFTA_SET_ELEM_LIST_TABLE, []byte(tableName+"\x00")),
++			attr(unix.NFTA_SET_ELEM_LIST_SET, []byte(excludeSet+"\x00")),
++			attr(unix.NFTA_SET_ELEM_LIST_ELEMENTS, pack(elems...)))
++		return netlink.Message{Data: append([]byte{unix.NFPROTO_INET, 0, 0, 0}, fields...)}
++	}
++	first := message(element("255.255.255.255", false),
++		element("240.0.0.0", true), element("224.0.0.0", false),
++		element("192.169.0.0", true), element("192.168.0.0", false),
++		element("172.32.0.0", true), element("172.16.0.0", false))
++	tail := func(last string, end bool) netlink.Message {
++		return message(element("169.255.0.0", true), element("169.254.0.0", false),
++			element("128.0.0.0", true), element("127.0.0.0", false),
++			element(last, end), element("10.0.0.0", false))
++	}
++	second := tail("11.0.0.0", true)
++	if !newPlan().recordSetElements(excludeSet, []netlink.Message{first, second, message()}) {
++		t.Fatal("Simple exclusions")
++	}
++	for name, msgs := range map[string][]netlink.Message{
++		"missing":   {first},
++		"duplicate": {first, second, first},
++		"extra":     {first, second, message(element("192.0.2.0", false), element("192.0.3.0", true))},
++		"end flag":  {first, tail("11.0.0.0", false)},
++		"widened":   {first, tail("12.0.0.0", true)},
++	} {
++		if newPlan().recordSetElements(excludeSet, msgs) {
++			t.Errorf("accepted %s", name)
++		}
++	}
++}
+diff --git a/core/internal/tunrestore/watch_linux_amd64.go b/core/internal/tunrestore/watch_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/watch_linux_amd64.go
+@@ -0,0 +1,111 @@
++package tunrestore
++
++import (
++	"errors"
++	"syscall"
++
++	"golang.org/x/sys/unix"
++)
++
++// RTM_DELRULE/DELROUTE lack handles. Queue notifications before taking the
++// live snapshot. Even a byte-identical delete/recreate produces a NEW event.
++// Queue overflow, truncation or an unreadable event invalidates the session.
++func (k *kernel) subscribe() error {
++	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, unix.NETLINK_ROUTE)
++	if err != nil {
++		return errors.New("route notification socket")
++	}
++	k.watch = fd
++	groups := unix.RTMGRP_IPV4_RULE | 1<<(unix.RTNLGRP_IPV6_RULE-1) |
++		unix.RTMGRP_IPV4_ROUTE | unix.RTMGRP_IPV6_ROUTE | unix.RTMGRP_LINK | unix.RTMGRP_IPV4_IFADDR
++	if unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: uint32(groups)}) != nil {
++		return errors.New("route subscription")
++	}
++	return nil
++}
++
++func (k *kernel) unchanged(bound snapshot) bool {
++	buf := make([]byte, 65536)
++	for range 256 {
++		n, _, flags, from, err := unix.Recvmsg(k.watch, buf, nil, unix.MSG_DONTWAIT)
++		if err == unix.EAGAIN {
++			return true
++		}
++		src, ok := from.(*unix.SockaddrNetlink)
++		if err != nil || !ok || src.Pid != 0 || flags&unix.MSG_TRUNC != 0 {
++			return false
++		}
++		msgs, err := syscall.ParseNetlinkMessage(buf[:n])
++		if err != nil || len(msgs) == 0 {
++			return false
++		}
++		for _, m := range msgs {
++			if !allowedEvent(m.Header.Type, m.Data, bound) {
++				return false
++			}
++		}
++	}
++	return false
++}
++
++func allowedEvent(kind uint16, b []byte, bound snapshot) bool {
++	switch kind {
++	case unix.RTM_DELRULE:
++		// Only allow notices for slots already deleted by this session.
++		if len(b) < 12 {
++			return false
++		}
++		a, ok := attributes(b[12:])
++		if !ok || b[0] != unix.AF_INET || len(a[unix.FRA_PRIORITY]) != 4 {
++			return false
++		}
++		for i, priority := range [...]uint32{1, 9000, 9001, 9002, 32768} {
++			if native(a[unix.FRA_PRIORITY]) == priority {
++				return bound.rules[i] == ""
++			}
++		}
++		return false
++	case unix.RTM_NEWROUTE, unix.RTM_DELROUTE:
++		if len(b) < 12 {
++			return false
++		}
++		a, ok := attributes(b[12:])
++		if !ok {
++			return false
++		}
++		id, ok := tableID(b, a, unix.RTA_TABLE)
++		if !ok {
++			return false
++		}
++		if kind == unix.RTM_DELROUTE {
++			// Routes through the disappearing TUN are expected to vanish.
++			if id != bound.table {
++				return true
++			}
++			if len(a[unix.RTA_OIF]) != 4 {
++				return false
++			}
++			index := int(native(a[unix.RTA_OIF]))
++			return bound.uplinks[index] && bound.local[index] == ""
++		}
++		return id != bound.table && id != tunTable
++	case unix.RTM_DELADDR:
++		return len(b) >= unix.SizeofIfAddrmsg && b[0] == unix.AF_INET && int(native(b[4:])) == bound.tun
++	case unix.RTM_NEWLINK, unix.RTM_DELLINK:
++		if len(b) < 16 {
++			return false
++		}
++		idx := int(native(b[4:]))
++		if bound.uplinks[idx] {
++			return false
++		}
++		if kind == unix.RTM_NEWLINK {
++			a, ok := attributes(b[16:])
++			return ok && (a.str(unix.IFLA_IFNAME) != tunName || idx == bound.tun)
++		}
++		return true
++	default:
++		// This includes any new rule and NLMSG_OVERRUN.
++		return false
++	}
++}
+diff --git a/core/internal/tunrestore/wire_linux_amd64_test.go b/core/internal/tunrestore/wire_linux_amd64_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/internal/tunrestore/wire_linux_amd64_test.go
+@@ -0,0 +1,225 @@
++package tunrestore
++
++import (
++	"bytes"
++	"encoding/binary"
++	"encoding/hex"
++	"net/netip"
++	"testing"
++
++	"github.com/mdlayher/netlink"
++	"golang.org/x/sys/unix"
++)
++
++func attr(k uint16, v []byte) netlink.Attribute { return netlink.Attribute{Type: k, Data: v} }
++
++func pack(a ...netlink.Attribute) []byte {
++	b, err := netlink.MarshalAttributes(a)
++	if err != nil {
++		panic(err)
++	}
++	return b
++}
++
++func le(v uint32) []byte { return binary.NativeEndian.AppendUint32(nil, v) }
++func be(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
++
++func TestRuleWireIdentity(t *testing.T) {
++	newRule := func(p, table uint32, action byte, flags uint32, extra ...netlink.Attribute) []byte {
++		h := []byte{unix.AF_INET, 0, 0, 0, 0, 0, 0, action}
++		h = append(h, le(flags)...)
++		if table > 255 {
++			h[4] = unix.RT_TABLE_COMPAT
++		}
++		h = append(h, pack(attr(unix.FRA_TABLE, le(table)), attr(unix.FRA_SUPPRESS_PREFIXLEN, le(0xffffffff)),
++			attr(unix.FRA_PROTOCOL, []byte{unix.RTPROT_UNSPEC}), attr(unix.FRA_PRIORITY, le(p)))...)
++		return append(h, pack(extra...)...)
++	}
++	mark := attr(unix.FRA_FWMARK, le(0x2024))
++	mask := attr(unix.FRA_FWMASK, le(0x2025))
++	rules := [][]byte{
++		newRule(1, 4001, unix.FR_ACT_TO_TBL, 0),
++		newRule(9000, 0, unix.FR_ACT_GOTO, 0, mark, mask, attr(unix.FRA_GOTO, le(9002))),
++		newRule(9001, tunTable, unix.FR_ACT_TO_TBL, 0, attr(unix.FRA_FWMARK, le(0x2023)), attr(unix.FRA_FWMASK, le(0xffffffff))),
++		newRule(9002, 0, unix.FR_ACT_NOP, 0),
++		newRule(32768, tunTable, unix.FR_ACT_TO_TBL, unix.FIB_RULE_INVERT, mark, mask),
++	}
++	var v snapshot
++	for i, b := range rules {
++		if !v.rule(b) || v.rules[i] != string(b) || v.rule(b) {
++			t.Fatalf("wire identity/duplicate %d", i)
++		}
++	}
++	for i, b := range [][]byte{
++		newRule(1, tunTable, unix.FR_ACT_TO_TBL, 0),
++		newRule(1, 254, unix.FR_ACT_TO_TBL, 0),
++		newRule(9000, 0, unix.FR_ACT_GOTO, 0, mark, mask, attr(unix.FRA_GOTO, le(9001))),
++		newRule(9001, tunTable, unix.FR_ACT_TO_TBL, 0, mark, mask),
++		newRule(9002, 0, unix.FR_ACT_NOP, 0, attr(unix.FRA_IP_PROTO, []byte{6})),
++		newRule(32768, tunTable, unix.FR_ACT_TO_TBL, 0, mark, mask),
++		newRule(9003, 0, unix.FR_ACT_NOP, 0),
++		append([]byte{unix.AF_INET6}, rules[0][1:]...),
++		append(rules[0], pack(attr(unix.FRA_PRIORITY, le(1)))...),
++	} {
++		if new(snapshot).rule(b) {
++			t.Fatalf("accepted foreign rule %d", i)
++		}
++	}
++}
++
++func TestCapturedRuleProtocol(t *testing.T) {
++	// RTM_GETRULE4 bodies in priority order (1, 9000, 9001, 9002, 32768).
++	var v snapshot
++	for i, raw := range []string{
++		"02000000fc0000010000000008000f00f61b606b08000e00ffffffff05001500000000000800060001000000",
++		"02000000000000020000000008000f000000000008000e00ffffffff0500150000000000080006002823000008000a00242000000800100025200000080004002a230000",
++		"02000000fc0000010000000008000f00e607000008000e00ffffffff0500150000000000080006002923000008000a002320000008001000ffffffff",
++		"02000000000000030000000008000f000000000008000e00ffffffff0500150000000000080006002a230000",
++		"02000000fc0000010200000008000f00e607000008000e00ffffffff0500150000000000080006000080000008000a00242000000800100025200000",
++	} {
++		b, err := hex.DecodeString(raw)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !v.rule(b) || v.rules[i] != string(b) {
++			t.Fatalf("rejected captured rule %d", i)
++		}
++		// FRA_PROTOCOL occupies bytes [28:36), including header and padding.
++		b[32] = unix.RTPROT_BOOT
++		if new(snapshot).rule(b) {
++			t.Fatalf("accepted route protocol on rule %d", i)
++		}
++		if new(snapshot).rule(append(b[:28], b[36:]...)) {
++			t.Fatalf("accepted missing protocol on rule %d", i)
++		}
++	}
++}
++
++func TestRouteWireIdentity(t *testing.T) {
++	address := func(index uint32, cidr string) netlink.Message {
++		p := netip.MustParsePrefix(cidr)
++		b := append([]byte{unix.AF_INET, byte(p.Bits()), 0, 0}, le(index)...)
++		ip := p.Addr().AsSlice()
++		return netlink.Message{Data: append(b, pack(attr(unix.IFA_ADDRESS, ip), attr(unix.IFA_LOCAL, ip))...)}
++	}
++	local := func(index uint32) []byte {
++		b := []byte{unix.AF_INET, 32, 0, 0, unix.RT_TABLE_COMPAT, unix.RTPROT_BOOT, unix.RT_SCOPE_HOST, unix.RTN_LOCAL, 0, 0, 0, 0}
++		return append(b, pack(attr(unix.RTA_TABLE, le(4001)), attr(unix.RTA_OIF, le(index)), attr(unix.RTA_DST, []byte{127, 0, 0, 1}))...)
++	}
++	v := livePlan()
++	up := map[int]bool{1: false, 4: true, 5: false, 6: true, 7: true, 8: true}
++	addrs := []netlink.Message{
++		address(1, "127.0.0.1/8"), address(4, "192.0.2.1/24"), address(4, "192.0.2.2/24"),
++		address(5, "203.0.113.1/24"), address(8, "172.19.0.1/24"),
++	}
++	if _, err := v.addresses(addrs, up, 1); err != nil || v.route(local(4), nil) != nil || !v.active(nil) {
++		t.Fatal("single IPv4 uplink")
++	}
++	addrs = append(addrs, address(6, "198.51.100.1/24"))
++	if _, err := v.addresses(addrs, up, 1); err != nil || v.route(local(6), nil) != nil || v.active(nil) {
++		t.Fatal("missing host route")
++	}
++	b := local(4)
++	if v.route(b, nil) != nil || v.local[4] != string(b) || !v.active(nil) || v.route(b, nil) == nil ||
++		allowedEvent(unix.RTM_NEWROUTE, b, v) || allowedEvent(unix.RTM_DELROUTE, b, v) {
++		t.Fatal("duplicate or replacement")
++	}
++	delete(v.local, 4)
++	if !allowedEvent(unix.RTM_DELROUTE, b, v) || allowedEvent(unix.RTM_DELROUTE, local(6), v) {
++		t.Fatal("deletion of wrong host route")
++	}
++	for _, index := range []uint32{1, 5, 7, 8, 9} {
++		if v.route(local(index), nil) == nil {
++			t.Fatalf("accepted interface %d", index)
++		}
++	}
++	for _, i := range []int{0, 1, 5, 6, 7, len(b) - 1} {
++		other := bytes.Clone(b)
++		other[i]++
++		if v.route(other, nil) == nil {
++			t.Fatalf("accepted changed route at byte %d", i)
++		}
++	}
++}
++
++func TestSimpleRoutes(t *testing.T) {
++	route := func(p netip.Prefix, index uint32, gateway string) []byte {
++		b := []byte{unix.AF_INET, byte(p.Bits()), 0, 0, unix.RT_TABLE_COMPAT, unix.RTPROT_BOOT, 0, unix.RTN_UNICAST, 0, 0, 0, 0}
++		return append(b, pack(attr(unix.RTA_TABLE, le(tunTable)), attr(unix.RTA_OIF, le(index)),
++			attr(unix.RTA_DST, p.Addr().AsSlice()), attr(unix.RTA_GATEWAY, netip.MustParseAddr(gateway).AsSlice()))...)
++	}
++	want, err := simpleRoutes()
++	dns := netip.MustParsePrefix("172.19.0.2/32")
++	if err != nil || len(want) != 73 || !want[dns] || !want[netip.MustParsePrefix("0.0.0.0/5")] ||
++		!want[netip.MustParsePrefix("255.255.255.254/32")] {
++		t.Fatal("Simple complement and DNS")
++	}
++	v := livePlan()
++	v.tunRoutes = 0
++	const gw = "172.19.0.2"
++	if v.route(route(dns, 9, gw), want) == nil || v.route(route(dns, 8, "172.19.0.3"), want) == nil {
++		t.Fatal("foreign interface or gateway")
++	}
++	for p := range want {
++		if p != dns && v.route(route(p, 8, gw), want) != nil {
++			t.Fatalf("rejected %v", p)
++		}
++	}
++	if v.active(nil) || v.route(route(netip.MustParsePrefix("10.0.0.1/32"), 8, gw), want) != errExtraRoute {
++		t.Fatal("foreign prefix instead of DNS")
++	}
++	if v.route(route(dns, 8, gw), want) != nil || len(want) != 0 || !v.active(nil) {
++		t.Fatal("incomplete or invalid plan")
++	}
++	for _, p := range []netip.Prefix{dns, netip.MustParsePrefix("10.0.0.1/32")} {
++		if err := v.route(route(p, 8, gw), want); err != errExtraRoute || err.Error() != "unexpected route in table 2022" {
++			t.Fatalf("extra route: %v", err)
++		}
++	}
++	if v.route(route(dns, 8, gw)[:13], want) != errRoute {
++		t.Fatal("misclassified malformed route")
++	}
++}
++
++func expr(name string, data ...netlink.Attribute) netlink.Attribute {
++	return attr(unix.NFTA_LIST_ELEM|netlink.Nested, pack(
++		attr(unix.NFTA_EXPR_NAME, []byte(name+"\x00")), attr(unix.NFTA_EXPR_DATA|netlink.Nested, pack(data...))))
++}
++
++func TestRedirectAndCounterNormalization(t *testing.T) {
++	wire := func(port uint16, packets uint64) []byte {
++		meta := func(key uint32) netlink.Attribute {
++			return expr("meta", attr(unix.NFTA_META_DREG, be(1)), attr(unix.NFTA_META_KEY, be(key)))
++		}
++		cmp := func(value byte) netlink.Attribute {
++			return expr("cmp", attr(unix.NFTA_CMP_SREG, be(1)), attr(unix.NFTA_CMP_OP, be(0)),
++				attr(unix.NFTA_CMP_DATA, pack(attr(unix.NFTA_DATA_VALUE, []byte{value}))))
++		}
++		return pack(meta(unix.NFT_META_NFPROTO), cmp(unix.NFPROTO_IPV4), meta(unix.NFT_META_L4PROTO), cmp(unix.IPPROTO_TCP),
++			expr("counter", attr(unix.NFTA_COUNTER_BYTES, binary.BigEndian.AppendUint64(nil, packets*80)),
++				attr(unix.NFTA_COUNTER_PACKETS, binary.BigEndian.AppendUint64(nil, packets))),
++			expr("immediate", attr(unix.NFTA_IMMEDIATE_DREG, be(1)),
++				attr(unix.NFTA_IMMEDIATE_DATA, pack(attr(unix.NFTA_DATA_VALUE, binary.BigEndian.AppendUint16(nil, port))))),
++			expr("redir", attr(unix.NFTA_REDIR_REG_PROTO_MIN, be(1)), attr(unix.NFTA_REDIR_FLAGS, be(unix.NF_NAT_RANGE_PROTO_SPECIFIED))),
++			expr("immediate", attr(unix.NFTA_IMMEDIATE_DREG, be(0)),
++				attr(unix.NFTA_IMMEDIATE_DATA, pack(attr(unix.NFTA_DATA_VERDICT, pack(attr(unix.NFTA_VERDICT_CODE, be(0xfffffffb))))))))
++	}
++	before, after, changed := wire(43210, 1), wire(43210, 88), wire(43211, 88)
++	if bytes.Equal(before, after) {
++		t.Fatal("identical inputs")
++	}
++	for i, b := range [][]byte{before, after, changed} {
++		list, ok := expressions(b)
++		if !ok || redirectPort(list) != []uint16{43210, 43210, 43211}[i] {
++			t.Fatal("redirect parsing")
++		}
++	}
++	if !bytes.Equal(before, after) || bytes.Equal(after, changed) {
++		t.Fatal("normalized non-counter bytes")
++	}
++	for _, b := range [][]byte{before[:len(before)-1], pack(expr("counter", attr(unix.NFTA_COUNTER_PACKETS, be(1))))} {
++		if _, ok := expressions(b); ok {
++			t.Fatal("malformed expression accepted")
++		}
++	}
++}
+diff --git a/core/watch_tun_vm_linux_amd64.go b/core/watch_tun_vm_linux_amd64.go
+new file mode 100644
+--- /dev/null
++++ b/core/watch_tun_vm_linux_amd64.go
+@@ -0,0 +1,15 @@
++//go:build linux && amd64 && crown_vm && !debug && !noparentcheck
++
++package main
++
++import (
++	"os"
++
++	"ThroneCore/internal/tunrestore"
++)
++
++func init() {
++	if len(os.Args) == 2 && os.Args[1] == "--watch-tun" {
++		os.Exit(tunrestore.RunObserver())
++	}
++}

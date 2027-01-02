@@ -1,0 +1,148 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Simple } from "../simple.slint";
+import { RepairPanel } from "../types.slint";
+import { Skin, Action, Title, Body, Strong, Sub, Glyph } from "controls.slint";
+import { PagesBridge } from "bridge.slint";
+
+component CheckLine inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> status;
+    in property <string> detail;
+    accessible-role: text;
+    accessible-label: root.title + " " + root.detail;
+    spacing: 16px; padding-top: 10px; padding-bottom: 10px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 24px; height: 24px;
+            if root.status == "running": Glyph {
+                source: @image-url("../icons/refresh.svg");
+                transform-rotation: Simple.reduced-motion ? 0deg : mod(animation-tick(), 1200ms) / 1200ms * 360deg;
+            }
+            if root.status == "": Rectangle {
+                width: 16px; height: 16px; border-radius: 8px; border-width: 2px; border-color: Skin.line;
+            }
+            if root.status != "" && root.status != "running": Glyph {
+                source: root.status == "ok" ? @image-url("../icons/check.svg") :
+                    root.status == "fixed" ? @image-url("../icons/wrench.svg") :
+                    root.status == "fail" ? @image-url("../icons/x.svg") :
+                    root.status == "warn" ? @image-url("../icons/warn.svg") : @image-url("../icons/minus.svg");
+                colorize: root.status == "skipped" ? Skin.sub : root.status == "warn" ? Skin.warn :
+                    root.status == "fail" ? (Skin.dark ? #ffb4ab : #ba1a1a) : Skin.primary;
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 2px; horizontal-stretch: 1;
+        Strong { text: root.title; accessible-role: none; }
+        if root.detail != "": Sub { text: root.detail; accessible-role: none; }
+    }
+}
+
+export component RepairPage inherits VerticalLayout {
+    in property <RepairPanel> repair;
+    in property <string> back-label;
+    in property <bool> dialog-open;
+    in property <bool> can-add;
+    callback command(string);
+    callback back();
+    private property <string> stage: root.repair.status;
+    private property <bool> available: root.repair.title != "";
+    private property <bool> details: PagesBridge.repair-lines.length > 0;
+    private property <bool> enabled: !root.dialog-open && !PagesBridge.saving &&
+        (root.details ? PagesBridge.repair-enabled : root.can-add);
+    private property <bool> finished: root.available && !root.repair.running && root.stage != "";
+    private property <bool> issue: root.finished && root.stage != "clear" && root.stage != "stopped" &&
+        (root.stage != "fixed" || root.repair.conflict || root.repair.firewall || root.repair.proxy);
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        Action {
+            icon: @image-url("../icons/back.svg"); label: root.back-label;
+            clicked => {root.back();}
+        }
+        Title { text: Skin.ru ? "Починка" : "Repair"; horizontal-stretch: 1; vertical-alignment: center; }
+    }
+    checks := ScrollView {
+        vertical-stretch: 1; content-width: self.visible-width;
+        VerticalLayout {
+            width: checks.visible-width; padding-right: 10px; spacing: 10px; alignment: start;
+            Rectangle {
+                background: root.issue ? Skin.warning-bg : root.finished ? Skin.card : transparent;
+                border-radius: 18px; vertical-stretch: 0;
+                VerticalLayout {
+                    padding: root.finished ? 16px : 0px; spacing: 6px;
+                    if root.finished: Sub {
+                        color: root.issue ? Skin.warning-fg : Skin.sub;
+                        text: root.stage == "stopped" ? (Skin.ru ? "Проверка остановлена" : "The check is stopped") :
+                            root.stage == "failed" ? (Skin.ru ? "Проверка прервана" : "Check incomplete") :
+                            root.stage == "fixed" ? (Skin.ru ? "Порт изменён" : "Port changed") :
+                            root.stage == "unknown" || root.stage == "clear" ? (Skin.ru ? "Итог проверки" : "Check results") :
+                            (Skin.ru ? "Причина найдена" : "Cause found");
+                    }
+                    Body {
+                        accessible-live-region: polite;
+                        font-weight: root.finished ? 600 : 400;
+                        color: root.issue ? Skin.warning-fg : root.finished ? Skin.ink : Skin.sub;
+                        text: !root.available ? (Skin.ru ? "Проверка недоступна для этого подключения." : "Checks are unavailable for this connection.") :
+                            PagesBridge.repair-summary != "" ? PagesBridge.repair-summary : root.repair.hint;
+                    }
+                    if root.repair.fix != "": Action {
+                        text: root.repair.fix; tonal: true; enabled: root.enabled && root.can-add;
+                        clicked => {root.command("fixport");}
+                    }
+                    if root.repair.show-report != "": HorizontalLayout {
+                        alignment: start;
+                        Action {
+                            text: root.repair.show-report; enabled: root.enabled;
+                            clicked => {root.command("report");}
+                        }
+                    }
+                }
+            }
+            if root.repair.report != "": TextEdit {
+                text: root.repair.report; read-only: true; height: 236px;
+                accessible-label: Skin.ru ? "Отчёт о проверке" : "Check report";
+            }
+            if root.repair.report != "": Action {
+                icon: @image-url("../icons/file.svg");
+                text: PagesBridge.saving ? (Skin.ru ? "Сохраняем отчёт…" : "Saving report…") :
+                    (Skin.ru ? "Сохранить отчёт (.txt)" : "Save report (.txt)");
+                enabled: root.enabled;
+                clicked => {PagesBridge.save-report();}
+            }
+            if root.repair.report != "" && PagesBridge.saved != "": Sub {
+                accessible-live-region: polite;
+                text: PagesBridge.saved == "saved" ? (Skin.ru ? "Отчёт сохранён" : "Report saved") :
+                    PagesBridge.saved == "exists" ? (Skin.ru ? "Файл уже существует. Выберите другое имя." : "This file already exists. Choose a new name.") :
+                    (Skin.ru ? "Не удалось сохранить отчёт." : "Could not save report.");
+            }
+            if root.available && root.details: VerticalLayout {
+                for row in [0,1,2,3,4,5,6,7,8,9,10,11,12]: CheckLine {
+                    status: PagesBridge.repair-lines[row * 3];
+                    title: PagesBridge.repair-lines[row * 3 + 1];
+                    detail: PagesBridge.repair-lines[row * 3 + 2];
+                }
+            }
+            if root.available && !root.details: VerticalLayout {
+                CheckLine { title: Skin.ru ? "Другие VPN и прокси-клиенты" : "Other VPNs and proxy clients";
+                    status: root.stage == "adapters" ? "running" : PagesBridge.vpn; }
+                CheckLine { title: Skin.ru ? "Системный прокси и порт" : "System proxy and port";
+                    status: root.stage == "port" || root.stage == "recheck" || root.stage == "verifying" ? "running" : PagesBridge.proxy; }
+                CheckLine { title: Skin.ru ? "Брандмауэр" : "Firewall";
+                    status: root.stage == "rules" ? "running" : PagesBridge.firewall; }
+            }
+        }
+    }
+    changed finished => { checks.content-y = 0px; }
+    if root.available: HorizontalLayout {
+        alignment: center; padding-top: 12px;
+        Action {
+            min-width: 200px; filled: true;
+            text: root.repair.running ? root.repair.check : root.finished ?
+                (Skin.ru ? "Проверить снова" : "Check again") : (Skin.ru ? "Начать проверку" : "Start the check");
+            enabled: root.stage != "stopping" && (root.repair.running || root.enabled);
+            clicked => {root.command(root.repair.running ? "stoprepair" : "diagnose");}
+        }
+    }
+}

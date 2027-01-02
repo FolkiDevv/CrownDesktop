@@ -13,12 +13,20 @@ import (
 // lockFile opens the lock as DataDirLock does on Windows: share-read only, so a second owner gets a sharing
 // violation while ReadOwner can still open it.
 func lockFile(path string) (*os.File, error) {
+	return openLockFile(path, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL)
+}
+
+func lockExisting(path string) (*os.File, error) {
+	return openLockFile(path, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT)
+}
+
+func openLockFile(path string, disposition, flags uint32) (*os.File, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
 	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ, nil,
-		windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		disposition, flags, 0)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			return nil, ErrBusy

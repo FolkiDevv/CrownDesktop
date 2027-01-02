@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Do not block on a FIFO swapped in after checking the regular file.
+const returnReadFlags = os.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW
+
 func dirWritable(dir string) bool { return unix.Access(dir, unix.W_OK) == nil }
 
 // FreeSpace is the space the current user may still write on the volume of dir.
@@ -27,4 +30,9 @@ func syncDir(dir string) error {
 	}
 	defer f.Close()
 	return f.Sync()
+}
+
+func singleReturnFile(f *os.File) bool {
+	var st unix.Stat_t
+	return unix.Fstat(int(f.Fd()), &st) == nil && st.Nlink == 1
 }

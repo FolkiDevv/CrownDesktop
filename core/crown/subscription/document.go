@@ -1,11 +1,15 @@
 package subscription
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v2"
 
@@ -17,13 +21,10 @@ var singBoxNonServers = map[string]bool{"direct": true, "block": true, "dns": tr
 
 // parseDocument reads a whole sing-box JSON or Clash YAML document. ok is false when the text is neither: the caller
 // then keeps it as one entry with ReasonFormat.
-func parseDocument(text string) ([]Entry, bool) {
+func parseDocument(text string, local bool) ([]Entry, bool) {
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
-		var doc any
-		if err := json.Unmarshal([]byte(text), &doc); err != nil {
-			return nil, false
-		}
-		return singBoxEntries(doc)
+		// A malformed envelope must never fall back to scanning embedded links.
+		return singBoxEntries(text, local), true
 	}
 	var doc struct {
 		Proxies []any `yaml:"proxies"`
@@ -49,25 +50,79 @@ func parseDocument(text string) ([]Entry, bool) {
 	return out, len(out) > 0
 }
 
-// singBoxEntries reads {"outbounds": [...]}, a bare list of outbounds or one outbound. An Xray document ("protocol"
-// instead of "type") is not read.
-func singBoxEntries(doc any) ([]Entry, bool) {
-	var list []any
-	switch d := doc.(type) {
-	case []any:
-		list = d
-	case map[string]any:
-		if outbounds, ok := d["outbounds"].([]any); ok {
-			list = outbounds
-		} else if _, ok := d["type"]; ok {
-			list = []any{d}
+// Keep original bytes for each outbound. Decoding the envelope into a map
+// first would silently select the last of two competing outbounds arrays.
+// Ignore unrelated metadata, even if its keys repeat or its strings are broken.
+func singBoxRows(text string) ([]json.RawMessage, bool) {
+	raw := json.RawMessage(text)
+	if raw[0] == '{' {
+		if !json.Valid(raw) {
+			return nil, false
 		}
+		dec := json.NewDecoder(strings.NewReader(text))
+		if _, err := dec.Token(); err != nil {
+			return nil, false
+		}
+		var list json.RawMessage
+		var single bool
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return nil, false
+			}
+			var value json.RawMessage
+			if dec.Decode(&value) != nil {
+				return nil, false
+			}
+			name, ok := key.(string)
+			if !ok {
+				return nil, false
+			}
+			switch name {
+			case "outbounds":
+				if list != nil {
+					return nil, false
+				}
+				list = value
+			case "type":
+				single = true
+			default:
+				if strings.EqualFold(name, "outbounds") || strings.EqualFold(name, "type") {
+					return nil, false
+				}
+			}
+		}
+		if list == nil {
+			return []json.RawMessage{raw}, single
+		}
+		if single {
+			return nil, false
+		}
+		raw = list
+	}
+	var rows []json.RawMessage
+	if json.Unmarshal(raw, &rows) != nil {
+		return nil, false
+	}
+	return rows, true
+}
+
+func invalidDocument(raw string) Entry {
+	return Entry{Raw: raw, Scheme: "document", Reason: ReasonFormat}
+}
+
+// singBoxEntries reads an outbounds envelope, a bare array or one outbound.
+// Only unambiguous rows may be canonicalized and reparsed as sing-box.
+func singBoxEntries(text string, local bool) []Entry {
+	rows, ok := singBoxRows(text)
+	if !ok || local && !jsontext.Value(text).IsValid() {
+		return []Entry{invalidDocument(text)}
 	}
 	var out []Entry
 	recognized := false
-	for _, item := range list {
-		m, ok := item.(map[string]any)
-		if !ok {
+	for _, row := range rows {
+		m, err := decodeRecord(row)
+		if err != nil {
 			continue
 		}
 		kind, _ := m["type"].(string)
@@ -75,19 +130,24 @@ func singBoxEntries(doc any) ([]Entry, bool) {
 			continue
 		}
 		recognized = true
-		if singBoxNonServers[kind] {
-			continue
+		if !jsontext.Value(row).IsValid() {
+			// Scheme document stays disabled even if JSON storage repairs UTF-8.
+			out = append(out, invalidDocument(string(row)))
+		} else if !singBoxNonServers[kind] {
+			raw, err := json.Marshal(m)
+			if err != nil {
+				continue
+			}
+			out = append(out, documentEntry("sing-box", string(raw)))
 		}
-		raw, err := json.Marshal(m)
-		if err != nil {
-			continue
-		}
-		out = append(out, documentEntry("sing-box", string(raw)))
 		if len(out) == maxEntries {
 			break
 		}
 	}
-	return out, recognized
+	if !recognized {
+		return []Entry{invalidDocument(text)}
+	}
+	return out
 }
 
 // documentEntry turns one record of a document into an entry. A Shadowsocks record also fills Server, so the first
@@ -252,9 +312,28 @@ func (f *fields) rest() error {
 	return nil
 }
 
-func newFields(raw string) (*fields, error) {
+// Preserve the SOCKS UoT version both before canonicalizing Entry.Raw and
+// when reading it back. A fractional value can round to 1 or 2 in float64.
+func decodeRecord(raw []byte) (map[string]any, error) {
 	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	if _, object := m["udp_over_tcp"].(map[string]any); m["type"] == "socks" && object {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var exact map[string]any
+		if err := dec.Decode(&exact); err != nil {
+			return nil, err
+		}
+		m["udp_over_tcp"] = exact["udp_over_tcp"]
+	}
+	return m, nil
+}
+
+func newFields(raw string) (*fields, error) {
+	m, err := decodeRecord([]byte(raw))
+	if err != nil {
 		return nil, err
 	}
 	return &fields{m: m, used: map[string]bool{}}, nil
@@ -297,11 +376,27 @@ func parseSingBoxOutbound(raw string) parsed {
 		p.server = launchplan.ShadowsocksServer{Host: p.host, Port: port,
 			Method: launchplan.NormalizeShadowsocksMethod(f.str("method")), Password: f.str("password")}
 	case "socks":
-		p.server = launchplan.SOCKSServer{Host: p.host, Port: port, Version: f.str("version"),
+		s := launchplan.SOCKSServer{Host: p.host, Port: port, Version: f.str("version"),
 			Username: f.str("username"), Password: f.str("password"), Network: network}
+		s.UDPOverTCP, s.UoTVersion, err = singBoxUoT(f, raw)
+		if err != nil {
+			return failed(p, err)
+		}
+		p.server = s
 	case "http":
-		p.server = launchplan.HTTPServer{Host: p.host, Port: port, Username: f.str("username"),
+		s := launchplan.HTTPServer{Host: p.host, Port: port, Username: f.str("username"),
 			Password: f.str("password"), Path: f.str("path"), TLS: tls}
+		if _, present := f.m["headers"]; present {
+			// Saved rows also reach this parser directly, outside ParseBody.
+			if _, override := f.m["domain_resolver"]; override {
+				return failed(p, errOption("domain_resolver"))
+			}
+			s.Headers = connectHeaders(f.sub("headers"))
+			if s.Headers == nil || !jsontext.Value(raw).IsValid() {
+				return failed(p, errOption("headers"))
+			}
+		}
+		p.server = s
 	case "trojan", "vmess", "vless":
 		transport, terr := singBoxTransport(f.sub("transport"))
 		if terr != nil {
@@ -355,7 +450,100 @@ func parseSingBoxOutbound(raw string) parsed {
 	if err := f.rest(); err != nil {
 		return failed(p, err)
 	}
-	return check(p)
+	checked, plan := checkPlan(p)
+	if s, ok := p.server.(launchplan.HTTPServer); ok && s.Headers != nil {
+		// The planner can identify an offending field by its private name.
+		// Never forward that name, even when only a size limit was exceeded.
+		if strings.Contains(checked.detail, ":headers.") {
+			return failed(p, errOption("headers"))
+		}
+		if checked.reason == "" && !matchesHTTPPlan(f.m, plan) {
+			return failed(p, errOption("headers"))
+		}
+	}
+	return checked
+}
+
+func singBoxUoT(f *fields, raw string) (bool, int, error) {
+	value, present := f.m["udp_over_tcp"]
+	if !present {
+		return false, 0, nil
+	}
+	// Saved rows can reach this parser without singBoxEntries.
+	if !jsontext.Value(raw).IsValid() {
+		return false, 0, errOption("udp_over_tcp")
+	}
+	if enabled, ok := value.(bool); ok {
+		f.ignore("udp_over_tcp")
+		return enabled, 0, nil
+	}
+	u := f.sub("udp_over_tcp")
+	if u == nil || u.m["enabled"] != true {
+		return false, 0, errOption("udp_over_tcp")
+	}
+	u.ignore("enabled", "version")
+	if err := u.rest(); err != nil {
+		return false, 0, errOption("udp_over_tcp")
+	}
+	n, _ := u.m["version"].(json.Number)
+	version, err := n.Int64()
+	if err != nil || (version != 1 && version != 2) {
+		return false, 0, errOption("udp_over_tcp.version")
+	}
+	return true, int(version), nil
+}
+
+// Compare the full native record, including sibling options that the
+// permissive field readers might otherwise coerce or silently omit. The
+// plan substitutes its own tag and the parser lowercases the server name.
+func matchesHTTPPlan(input map[string]any, plan []byte) bool {
+	var cfg struct{ Outbounds []map[string]any }
+	if json.Unmarshal(plan, &cfg) != nil || len(cfg.Outbounds) != 1 {
+		return false
+	}
+	out := cfg.Outbounds[0]
+	host, ok := input["server"].(string)
+	if !ok || out["server"] != strings.ToLower(host) {
+		return false
+	}
+	out["server"] = host
+	if tag, present := input["tag"]; present {
+		label, ok := tag.(string)
+		if !ok {
+			return false
+		}
+		out["tag"] = label
+	} else {
+		delete(out, "tag")
+	}
+	return reflect.DeepEqual(input, out)
+}
+
+// connectHeaders accepts exactly one string per HTTP field. Keep spelling
+// for the plan, but reject names that collide on the wire. The transport
+// owns the authority, authentication, hop-by-hop fields and request framing.
+// launchplan checks token syntax and size limits.
+func connectHeaders(h *fields) map[string]string {
+	if h == nil || len(h.m) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(h.m))
+	out := make(map[string]string, len(h.m))
+	for k, item := range h.m {
+		v, ok := item.(string)
+		name := strings.ToLower(k)
+		if !ok || seen[name] || v == "" || strings.TrimSpace(v) != v || strings.ContainsFunc(v, unicode.IsControl) {
+			return nil
+		}
+		switch name {
+		case "host", "authorization", "proxy-authorization", "proxy-authenticate", "connection", "proxy-connection",
+			"keep-alive", "upgrade", "http2-settings", "content-length", "transfer-encoding", "te", "trailer", "expect":
+			return nil
+		}
+		seen[name] = true
+		out[k] = v
+	}
+	return out
 }
 
 func singBoxTLS(f *fields) (*launchplan.TLS, error) {

@@ -1,0 +1,40 @@
+export struct RouteItem {
+    key: string, kind: string, title: string, direction: string, available: bool,
+}
+export struct SavedRouteRow {
+    key: string, title: string, summary: string, rules: string, active: bool, available: bool,
+}
+export global RoutingBridge {
+    in-out property <bool> saved-page;
+    in-out property <bool> saved-ready;
+    in-out property <string> saved-notice;
+    in-out property <string> saved-title;
+    in-out property <[SavedRouteRow]> saved-rows;
+    callback choose-saved(string);
+    in-out property <string> revision;
+    in-out property <string> mode;
+    in-out property <bool> proxy;
+    in-out property <bool> auto;
+    in-out property <bool> smart;
+    in-out property <bool> whitelist;
+    in-out property <bool> editable;
+    in-out property <bool> reconnect;
+    in-out property <bool> overrides;
+    in-out property <string> error;
+    in-out property <string> direct;
+    in-out property <string> vpn;
+    in-out property <int> vpn-count;
+    in-out property <[RouteItem]> services;
+    in-out property <[RouteItem]> rules;
+    in-out property <bool> confirm;
+    in-out property <bool> confirm-detection;
+    in-out property <bool> confirm-live;
+    in-out property <string> finding;
+    in-out property <bool> picking;
+    in-out property <int> offset;
+    in-out property <int> total;
+    in-out property <bool> group;
+    in-out property <bool> dns;
+    callback edit(string, string, string);
+    callback decide(bool);
+}

@@ -151,7 +151,12 @@ func (t *Telemetry) Enabled() bool {
 	return t.enabledLocked()
 }
 
-func (t *Telemetry) enabledLocked() bool { return t.config.Configured() && t.sw.Enabled }
+// The saved switch records the previous process's decision. Keep it
+// intact for setDevice to detect a withdrawal, but never treat it as
+// permission before this process has reconciled its first roster.
+func (t *Telemetry) enabledLocked() bool {
+	return t.deviceSet && t.config.Configured() && t.sw.Enabled
+}
 
 // Config is the build values in effect.
 func (t *Telemetry) Config() Config {
@@ -334,21 +339,32 @@ func (t *Telemetry) enqueue(id, eventType string, fields []byte, process string,
 // enqueueID queues the event with id ("" is a new random one): while telemetry is on, or with whileOff only while it is
 // off (the farewell). An id already queued is not queued again.
 func (t *Telemetry) enqueueID(id, eventType string, fields []byte, process string, happened time.Time, whileOff bool) (bool, error) {
+	return t.enqueueRecorded(id, eventType, fields, process, happened, whileOff, "")
+}
+
+// Check the previous representation under the same lock as insertion.
+// A migrated tail may already have been accepted before the client's
+// folder could retire it. A prior id never selects the new event's id.
+func (t *Telemetry) enqueueRecorded(id, eventType string, fields []byte, process string, happened time.Time, whileOff bool, previous string) (bool, error) {
 	if !typeRe.MatchString(eventType) {
 		return false, errBadType
 	}
 	if len(fields) > 0 && !json.Valid(fields) {
 		return false, errNotObject
 	}
-	if t.Enabled() == whileOff {
+	if t.Enabled() == whileOff || whileOff && !t.DeviceSet() {
 		return false, nil
 	}
 	net := t.net()
 	now := t.now()
 	t.access.Lock()
-	// Until the first SetDevice the app version is unknown: a restored switch can be on, but an event would carry vc 0.
+	// Neither normal events nor a farewell may precede the first roster.
 	if !t.config.Configured() || t.enabledLocked() == whileOff || !t.deviceSet ||
 		(!happened.IsZero() && happened.UnixMilli() < t.sw.OnSince) {
+		t.access.Unlock()
+		return false, nil
+	}
+	if previous != "" && t.queue.ids[previous] {
 		t.access.Unlock()
 		return false, nil
 	}
@@ -425,11 +441,11 @@ func (t *Telemetry) AddDropped(counts Dropped) {
 }
 
 // ClearAfterFarewell ends the farewell send: the queue (its seq stays), the counters and the pairs go. Nothing is
-// cleared, and false is returned, when telemetry came back on meanwhile.
+// cleared before roster reconciliation or if telemetry came back on.
 func (t *Telemetry) ClearAfterFarewell() bool {
 	t.access.Lock()
 	defer t.access.Unlock()
-	if t.enabledLocked() {
+	if !t.deviceSet || t.enabledLocked() {
 		return false
 	}
 	t.queue = queue{seq: t.queue.seq}
@@ -662,7 +678,7 @@ func checkSwitch(sw switchState) error {
 		return errBadState
 	}
 	for _, pair := range sw.Pairs {
-		if !hashRe.MatchString(pair.Sub) || !usableHeaderValue(pair.HWID) {
+		if !hashRe.MatchString(pair.Sub) || !ValidHWID(pair.HWID) {
 			return errBadState
 		}
 	}

@@ -87,6 +87,9 @@ type carbon struct {
 	actions             map[hotKeyID]Action
 }
 
+// Supported checks backend availability without registering a key.
+func Supported() bool { return current.Load() != nil }
+
 func openBackend() (backend, error) {
 	m := current.Load()
 	if m == nil {

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"ThroneCore/crown/selector"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -31,6 +33,11 @@ type server struct {
 	// udpOK: its UDP checks pass and its UDP flows echo what they get; packets are the flows opened through it.
 	udpOK   bool
 	packets []*fakePacket
+	// noQUIC: QUIC does not pass through it. freezes: a download through it freezes; asked are the hosts of the downloads,
+	// and mute is a site that does not answer through it.
+	noQUIC, freezes bool
+	asked           []string
+	mute            string
 	// listenDelay: opening a UDP flow through it takes that long.
 	listenDelay time.Duration
 }
@@ -42,6 +49,12 @@ func newServer(tag string) *server {
 func (s *server) setUDP(ok bool) {
 	s.access.Lock()
 	s.udpOK = ok
+	s.access.Unlock()
+}
+
+func (s *server) freeze(on bool) {
+	s.access.Lock()
+	s.freezes = on
 	s.access.Unlock()
 }
 
@@ -109,6 +122,43 @@ func udpCheck(_ context.Context, detour adapter.Outbound) error {
 		return E.New(s.tag, " no UDP")
 	}
 	return nil
+}
+
+// quicPasses is the runner's QUIC check over fake servers.
+func quicPasses(_ context.Context, detour adapter.Outbound) error {
+	s := detour.(*server)
+	s.access.Lock()
+	defer s.access.Unlock()
+	if s.noQUIC {
+		return E.New(s.tag, " no QUIC")
+	}
+	return nil
+}
+
+// download is the runner's download check over fake servers, at once.
+func download(_ context.Context, detour adapter.Outbound, check selector.CheckDownload) selector.Download {
+	s := detour.(*server)
+	s.access.Lock()
+	defer s.access.Unlock()
+	s.asked = append(s.asked, check.Host)
+	switch {
+	case s.freezes:
+		return selector.DownloadFroze
+	case check.Host != "" && check.Host == s.mute:
+		return selector.DownloadMute
+	}
+	return selector.DownloadCame
+}
+
+// asksSite is the runner's check of a site over fake servers, at once.
+func asksSite(_ context.Context, detour adapter.Outbound, host string) selector.Download {
+	s := detour.(*server)
+	s.access.Lock()
+	defer s.access.Unlock()
+	if host == s.mute {
+		return selector.DownloadFroze
+	}
+	return selector.DownloadCame
 }
 
 // fakePacket is a UDP flow through a fake server: it echoes every datagram while its server's UDP works.
@@ -286,6 +336,9 @@ func (b *testBox) add(tag string, options Options) *Outbound {
 	o := created.(*Outbound)
 	o.runner.probe = probe
 	o.runner.udpCheck = udpCheck
+	o.runner.quicCheck = quicPasses
+	o.runner.download = download
+	o.runner.site = asksSite
 	b.manager.outbounds[tag] = o
 	b.groups = append(b.groups, o)
 	return o

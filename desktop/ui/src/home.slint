@@ -1,0 +1,498 @@
+import { ScrollView, Spinner, Button } from "std-widgets.slint";
+import { Simple, Pressable, Tile, Detail } from "simple.slint";
+import { Screen, Labels, Settings } from "types.slint";
+import { HomeGame, GameBridge } from "game/game.slint";
+
+component Section inherits Text {
+    font-size: 15px; font-weight: 600; color: Simple.ink; wrap: word-wrap;
+}
+
+component Way inherits Tile {
+    in property <int> way;
+    in property <bool> ru;
+    arrow: false;
+    title-spacing: min(root.detail-spacing, 0.75px);
+    emphasized: root.way == 0;
+    opacity: root.enabled ? 1 : 0.6;
+    glyph: root.way == 0 ? @image-url("icons/clip.svg") : root.way == 1 ? @image-url("icons/qr.svg") :
+           root.way == 2 ? @image-url("icons/link.svg") : @image-url("icons/file.svg");
+    title: root.way == 0 ? (ru ? "Вставить из буфера обмена" : "Paste from the clipboard") :
+           root.way == 1 ? (ru ? "QR-код с экрана" : "QR code on the screen") :
+           root.way == 2 ? (ru ? "Ввести ссылку" : "Enter a link") : (ru ? "Открыть файл" : "Open a file");
+    detail: root.way == 0 ? (ru ? "Скопированная ссылка на подписку или сервер" : "A copied subscription or server link") :
+            root.way == 1 ? (ru ? "Найдём QR-код на экране или на картинке" : "Finds a QR code on the screen or in a picture") :
+            root.way == 2 ? (ru ? "Набрать или вставить самому" : "Type or paste it yourself") :
+            (ru ? "Конфигурация, WireGuard .conf или картинка с QR-кодом" : "A config, a WireGuard .conf or a picture with a QR code");
+}
+
+// A narrow fallback face can compress the reference line breaks. Measure
+// the font at the detail size and only compensate for a short digit advance.
+component HomeMetrics inherits Text {
+    text: "0123456789"; font-size: 14px;
+    visible: false; accessible-role: none;
+    out property <length> tracking: clamp(9px - self.preferred-width / 10, 0px, 1px);
+}
+
+component Welcome inherits VerticalLayout {
+    in property <bool> ru;
+    in property <length> tracking;
+    in property <Labels> t;
+    in property <bool> can-add;
+    callback activate(int);
+    private property <length> pair-width: 520px;
+    private property <length> tile-minimum: 66px;
+    private property <length> grid-gap: 10px;
+    spacing: 10px; padding-top: 6px;
+    Text { text: root.t.welcome-title; color: Simple.ink; font-size: 25px; font-weight: 600; wrap: word-wrap; }
+    Detail { text: root.t.welcome-body; letter-spacing: root.tracking; }
+    VerticalLayout {
+        padding-top: 4px; padding-bottom: 4px; spacing: root.grid-gap;
+        if root.width >= root.pair-width: VerticalLayout {
+            spacing: root.grid-gap;
+            for row in 2: HorizontalLayout {
+                spacing: root.grid-gap;
+                for col in 2: Way {
+                    horizontal-stretch: 1;
+                    width: (root.width - root.grid-gap) / 2;
+                    detail-spacing: root.tracking;
+                    way: row * 2 + col; ru: root.ru;
+                    enabled: root.can-add;
+                    clicked => { root.activate(self.way); }
+                }
+            }
+        }
+        if root.width < root.pair-width: VerticalLayout {
+            spacing: root.grid-gap;
+            for i in 4: Way {
+                minimum: root.tile-minimum;
+                detail-spacing: root.tracking;
+                way: i; ru: root.ru; enabled: root.can-add;
+                clicked => { root.activate(self.way); }
+            }
+        }
+    }
+    Rectangle {
+        border-radius: 10px; border-width: 1px; border-color: Simple.line; background: Simple.card;
+        VerticalLayout {
+            padding: 14px; padding-left: 16px; padding-right: 16px; spacing: 4px;
+            Section { text: root.t.where-title; }
+            Detail { text: root.t.where-body; letter-spacing: root.tracking; }
+        }
+    }
+}
+
+component ConnectPanel inherits Rectangle {
+    in property <Screen> s;
+    in property <bool> dialog-open;
+    in property <bool> busy;
+    in property <bool> warning;
+    in property <string> down;
+    in property <string> up;
+    in property <string> elapsed;
+    callback toggle(bool);
+    forward-focus: power;
+    private property <bool> stacked: self.width < 460px;
+    private property <color> lamp: root.s.stats ? Simple.good :
+        root.busy ? Simple.primary : Simple.outline;
+    height: 16px + (root.stacked ? identity.height + 14px + power.height : max(identity.height, power.height));
+    identity := VerticalLayout {
+        width: root.width - (root.stacked ? 0px : power.width + 14px);
+        height: self.preferred-height;
+        x: 0px; y: root.stacked ? 8px : (root.height - self.height) / 2;
+        spacing: 7px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 18px; width: 18px; border-radius: 9px;
+                    background: root.lamp.with-alpha(0.14);
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.lamp; }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.s.heading; font-size: root.stacked ? 21px : 25px; font-weight: 600;
+                color: Simple.ink; wrap: word-wrap; accessible-role: text;
+                accessible-live-region: root.dialog-open ? AccessibleLiveness.off : AccessibleLiveness.polite;
+            }
+        }
+        if root.s.detail != "": Detail { text: root.s.detail; }
+        if root.s.stats: HorizontalLayout {
+            spacing: 5px; alignment: start;
+            Image { source: @image-url("icons/time.svg"); width: 15px; height: 15px; colorize: Simple.muted; }
+            Detail { text: root.elapsed; }
+            Image { source: @image-url("icons/down.svg"); width: 14px; height: 14px; colorize: Simple.muted; }
+            Detail { text: root.down; }
+            Image { source: @image-url("icons/up.svg"); width: 14px; height: 14px; colorize: Simple.muted; }
+            Detail { text: root.up; }
+        }
+    }
+    private property <float> start-x: power.absolute-position.x / 1px + 2;
+    private property <float> start-y: (power.absolute-position.y + power.height) / 1px - 4;
+    init => { GameBridge.start-x = root.start-x; GameBridge.start-y = root.start-y; }
+    changed start-x => { GameBridge.start-x = root.start-x; }
+    changed start-y => { GameBridge.start-y = root.start-y; }
+    power := Pressable {
+        width: root.stacked ? root.width : max(150px, caption.preferred-width + 66px);
+        x: root.width - self.width;
+        y: root.stacked ? root.height - 8px - self.height : (root.height - self.height) / 2;
+        height: 44px; border-radius: 9px; background: Simple.primary;
+        enabled: root.s.cta-enabled; label: root.s.cta-label;
+        accessible-description: root.s.heading;
+        opacity: self.enabled ? 1 : 0.6;
+        clicked => { root.toggle(false); }
+        Rectangle {
+            border-radius: 9px;
+            background: Simple.on-primary.with-alpha(power.pressed ? 0.15 : power.hovered ? 0.08 : 0);
+            border-width: power.focused ? 2px : 0px; border-color: Simple.on-primary;
+        }
+        HorizontalLayout {
+            alignment: center; spacing: 9px; padding-right: 1px;
+            VerticalLayout {
+                alignment: center; padding-bottom: 1px;
+                if root.busy: Spinner { width: 19px; height: 19px; }
+                if !root.busy: Image {
+                    width: 19px; height: 19px; source: @image-url("icons/power.svg"); colorize: Simple.on-primary;
+                }
+            }
+            caption := Text {
+                text: root.s.cta-label; font-weight: 600; font-size: 15px;
+                color: Simple.on-primary; vertical-alignment: center; accessible-role: none;
+            }
+        }
+    }
+}
+
+component Shortcut inherits Tile {
+    in property <bool> proxy;
+    in property <bool> russian;
+    in property <string> address;
+    in property <string> rules;
+    glyph: proxy ? @image-url("icons/link.svg") : @image-url("icons/sliders.svg");
+    title: proxy ? (russian ? "Локальный прокси" : "Local proxy") : (russian ? "Свои правила" : "Own rules");
+    detail: proxy ? (address == "" ? (russian ? "Порт выключен" : "Port turned off") : address) :
+            root.rules;
+}
+
+component BannerAction inherits Pressable {
+    in property <color> ink;
+    in property <string> destination;
+    accessible-label: root.destination == "" ? root.label : root.label + " — " + root.destination;
+    height: 32px;
+    background: root.hovered ? root.ink.with-alpha(0.10) : transparent;
+    border-radius: 6px;
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 9px; alignment: center;
+        Text { text: root.label; font-size: 14px; font-weight: 600; color: root.ink; vertical-alignment: center; accessible-role: none; }
+    }
+}
+
+component ProblemBanner inherits Rectangle {
+    in property <bool> warning;
+    in property <bool> ru;
+    in property <string> message;
+    in property <string> server;
+    in property <bool> retry;
+    in property <bool> subscription;
+    in property <string> source-label;
+    callback activate(string, bool);
+    private property <color> fg: root.warning ? Simple.on-warning-container : Simple.on-error-container;
+    private property <[string]> buttons: subscription ? [
+        ru ? "Подписки" : "Subscriptions", ru ? "Скрыть" : "Hide"
+    ] : [
+        ru ? "Починить" : "Repair",
+        warning || !retry ? (ru ? "Сменить сервер" : "Change server") : (ru ? "Попробовать снова" : "Try again"),
+        ru ? "Скрыть" : "Hide"
+    ];
+    function choose(i: int, focused: bool) {
+        if root.subscription { root.activate(i == 0 ? "sources" : "hide", focused); }
+        else { root.activate(i == 0 ? "repair" : i == 2 ? "hide" : root.warning || !root.retry ? "servers" : "retry", focused); }
+    }
+    vertical-stretch: 0;
+    border-radius: 16px;
+    background: root.warning ? Simple.warning-container : Simple.error-container;
+    HorizontalLayout {
+        padding: 14px; padding-bottom: 8px; spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Image { source: root.warning ? @image-url("icons/warn.svg") : @image-url("icons/info.svg"); width: 22px; height: 22px; colorize: root.fg; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            if root.warning || root.retry: Section {
+                text: !root.warning ? (root.ru ? "Не удалось подключиться" : "Could not connect") :
+                      root.server == "" ? (root.ru ? "Сервер перестал отвечать" : "The server stopped answering") :
+                      root.ru ? "Сервер «" + root.server + "» перестал отвечать" : "Server “" + root.server + "” stopped answering";
+                color: root.fg; accessible-live-region: polite;
+            }
+            Detail { text: root.message; color: root.fg; accessible-live-region: polite; }
+            if root.width >= 470px: HorizontalLayout {
+                alignment: start; spacing: 4px; padding-top: 4px;
+                for item[i] in root.buttons: BannerAction {
+                    label: item; ink: root.fg;
+                    destination: root.subscription && i == 0 ? root.source-label : "";
+                    clicked => { root.choose(i, self.focused); }
+                }
+            }
+            if root.width < 470px: VerticalLayout {
+                for item[i] in root.buttons: BannerAction {
+                    label: item; ink: root.fg;
+                    destination: root.subscription && i == 0 ? root.source-label : "";
+                    clicked => { root.choose(i, self.focused); }
+                }
+            }
+        }
+    }
+}
+
+// The game is the last widget of the same scrollable Home column, as in HomePage.
+export component Home inherits Rectangle {
+    in property <Screen> s;
+    in property <string> display-address;
+    in property <bool> own-group;
+    in property <Labels> t;
+    in property <Settings> settings;
+    in property <bool> russian;
+    in property <bool> compact;
+    in property <bool> busy;
+    in property <bool> warning;
+    in property <bool> system-proxy;
+    in property <bool> tun;
+    in property <string> guard-warning;
+    in property <bool> failed;
+    in property <bool> refresh-failed;
+    in property <string> route-title;
+    in property <string> route-detail;
+    in property <bool> route-warning;
+    in property <int> rule-count;
+    in property <bool> rules-paused;
+    private property <string> rules-detail: root.rules-paused ? (ru ? "Приостановлены" : "Paused") :
+        root.rule-count > 0 ? (ru ? "Правил: " : "Rules: ") + root.rule-count :
+        (ru ? "Добавьте программу или сайт" : "Add a program or a site");
+    private property <string> current-problem: root.s.error + "|" + root.s.server;
+    private property <bool> dismissed;
+    changed current-problem => { root.dismissed = false; }
+    in property <bool> active;
+    in property <bool> dialog-open;
+    in property <bool> game-enabled;
+    in property <string> ping;
+    in property <string> plan-notice;
+    in property <string> plan-source;
+    in property <string> problem-source;
+    in property <string> elapsed;
+    in property <string> down;
+    in property <string> up;
+    callback command(string);
+    callback navigate(int);
+    callback open-problem();
+    callback add-link();
+    callback routing(int);
+    private property <bool> expanded: root.game-enabled && GameBridge.expanded;
+    // The labeled rail can leave less room than the compact rail. Use the
+    // existing compact page margins while the Home cards have little space.
+    private property <bool> compact-body: root.compact ||
+        (!root.s.welcome && !root.expanded && root.width < 520px);
+    private property <length> margin: root.compact-body ? 12px : 20px;
+    private property <length> inset: root.compact-body ? 12px : 22px;
+    private property <bool> ru: root.russian;
+    metrics := HomeMetrics {}
+    // Page uses a 12px scrollbar. Some Slint styles overlay it and others
+    // already deduct it from visible-width. Reserve only the missing space.
+    private property <bool> overflow-y: scroll.content-height > scroll.visible-height;
+    private property <length> scrollbar-width: 12px;
+    // The full rail can leave the power button below the status text.
+    // Use the outer size so showing the scrollbar cannot change the spacing.
+    private property <bool> tight-spacing: !root.compact && root.game-enabled &&
+        !root.s.welcome && !root.expanded && root.height < 660px &&
+        root.width < 460px + 2 * root.inset + root.scrollbar-width;
+    // Reserve 12px below the game in the preferred height. Leave the rest
+    // outside the column when it fits, so padding never depends on overflow.
+    private property <length> bottom-slack: root.game-enabled && !root.s.welcome &&
+        !root.expanded && !root.compact-body && !root.tight-spacing ? root.margin - 12px : 0px;
+    private property <length> gutter;
+    changed overflow-y => {
+        root.gutter = root.overflow-y ? root.scrollbar-width : 0px;
+        // A paused ski run can become taller than the viewport on resize.
+        // Reset once on entering overflow. Let the player scroll afterwards.
+        if root.overflow-y && root.expanded && GameBridge.ski && GameBridge.paused {
+            scroll.content-y = 0px;
+        }
+    }
+    init => { root.gutter = root.overflow-y ? root.scrollbar-width : 0px; }
+    private property <length> page-width: min(scroll.visible-width, root.width - root.gutter);
+    private property <length> column: min(960px, max(0px, root.page-width - 2 * root.inset));
+    // Each narrow tile uses 88px for insets, icon, gaps and chevron.
+    // Leave at least 126px for the endpoint and let titles wrap naturally.
+    private property <length> shortcut-gap: 12px;
+    private property <bool> pair-shortcuts: root.column >= 2 * (88px + 126px) + root.shortcut-gap;
+    function shortcut(proxy: bool) {
+        if !proxy { root.routing(2); }
+        else if root.settings.address == "" { root.navigate(2); }
+        else { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: max(0px, min(root.width - self.width, root.inset + 20px));
+        y: max(0px, root.height - self.height - root.margin);
+        Rectangle { background: Simple.card; }
+        VerticalLayout {
+            padding: 6px; spacing: 3px;
+            Button { text: root.ru ? "Ссылка HTTP" : "HTTP link"; clicked => { menu.close(); root.command("copyhttp"); } }
+            Button { text: root.ru ? "Ссылка SOCKS5" : "SOCKS5 link"; clicked => { menu.close(); root.command("copysocks"); } }
+            Button { text: root.ru ? "Адрес без схемы" : "Address without a scheme"; clicked => { menu.close(); root.command("copyaddress"); } }
+            Button { text: root.ru ? "Локальный прокси" : "Local proxy"; clicked => { menu.close(); root.navigate(2); } }
+        }
+    }
+    changed expanded => { scroll.content-y = root.expanded ? min(0px, scroll.visible-height - scroll.content-height) : 0px; }
+    scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, body.preferred-height);
+        body := VerticalLayout {
+            width: root.column;
+            x: (root.page-width - self.width) / 2;
+            y: 0px;
+            height: max(self.preferred-height, scroll.visible-height - root.bottom-slack);
+            alignment: root.s.welcome ? start : stretch;
+            padding-top: root.margin;
+            padding-bottom: root.tight-spacing ? 8px : root.margin - root.bottom-slack;
+            spacing: root.tight-spacing ? 6px : 12px;
+            if root.s.welcome: Welcome {
+                t: root.t; ru: root.ru; can-add: root.s.can-add;
+                tracking: metrics.tracking;
+                activate(i) => {
+                    if i == 2 { root.add-link(); }
+                    else { root.command(i == 0 ? "paste" : i == 1 ? "scanqr" : "openfile"); }
+                }
+            }
+            if !root.s.welcome: VerticalLayout {
+                vertical-stretch: 0; spacing: body.spacing;
+                panel := ConnectPanel {
+                    s: root.s; busy: root.busy; warning: root.warning;
+                    dialog-open: root.dialog-open;
+                    elapsed: root.elapsed; down: root.down; up: root.up;
+                    toggle(restore-focus) => {
+                        if !root.s.cta-enabled { return; }
+                        if restore-focus || GameBridge.playing { panel.focus(); }
+                        if restore-focus { scroll.content-y = 0px; }
+                        if root.game-enabled { GameBridge.input("pause", 0); }
+                        root.command("cta");
+                    }
+                }
+                if root.s.error != "" && !root.dismissed && root.guard-warning == "": ProblemBanner {
+                    warning: root.s.stats && root.warning; ru: root.ru;
+                    source-label: root.problem-source;
+                    message: root.problem-source == "" ? root.s.error : root.problem-source + " — " + root.s.error;
+                    server: root.s.server; subscription: root.refresh-failed;
+                    retry: root.failed && !root.refresh-failed && root.s.cta-enabled;
+                    activate(action, focused) => {
+                        // Hand off keyboard focus before the banner is removed.
+                        // Only the action that owned focus requests its return.
+                        if action == "hide" {
+                            if focused && root.s.cta-enabled {
+                                panel.focus();
+                                scroll.content-y = 0px;
+                            }
+                            root.dismissed = true;
+                        }
+                        else if action == "sources" { root.open-problem(); }
+                        else if action == "repair" { root.navigate(5); }
+                        else if action == "servers" { root.navigate(1); }
+                        else if action == "retry" { panel.toggle(focused); }
+                    }
+                }
+            }
+            if root.guard-warning != "": Rectangle {
+                vertical-stretch: 0; border-radius: 16px; background: Simple.error-container;
+                HorizontalLayout {
+                    padding: 14px; spacing: 12px;
+                    Image { source: @image-url("icons/warn.svg"); width: 22px; height: 22px; colorize: Simple.on-error-container; }
+                    Detail { horizontal-stretch: 1; text: root.guard-warning; color: Simple.on-error-container; accessible-live-region: assertive; }
+                }
+            }
+            if root.s.error != "" && root.s.welcome: Rectangle {
+                vertical-stretch: 0; background: Simple.error.with-alpha(0.1); border-radius: 9px;
+                HorizontalLayout {
+                    padding: 12px; spacing: 8px;
+                    Detail { text: root.s.error; color: Simple.error; accessible-live-region: polite; horizontal-stretch: 1; }
+                }
+            }
+            if !root.s.welcome && !root.expanded && root.plan-notice != "": Detail {
+                text: root.plan-source == "" ? root.plan-notice : root.plan-source + " — " + root.plan-notice;
+                color: Simple.warning; accessible-live-region: polite;
+            }
+            if !root.s.welcome && !root.expanded: VerticalLayout {
+                spacing: 0px; vertical-stretch: 0;
+                Section { text: root.ru ? "Настройки подключения" : "Connection settings"; }
+                Rectangle { height: root.tight-spacing ? 6px : 10px; }
+                Tile {
+                    glyph: @image-url("icons/globe.svg");
+                    caption: root.own-group && (root.s.stats || (!root.busy && !root.failed)) ?
+                        (root.ru ? "Мой сервер" : "My server") :
+                        root.t.server + (!root.s.stats || root.s.group == "" ? "" : " · " + root.s.group);
+                    title: root.s.server; detail: root.ping; detail-spacing: metrics.tracking;
+                    clicked => { root.navigate(1); }
+                }
+                Tile {
+                    glyph: root.tun ? @image-url("icons/monitor.svg") : root.system-proxy ? @image-url("icons/globe.svg") :
+                        root.settings.address == "" ? @image-url("icons/warn.svg") : @image-url("icons/plug.svg");
+                    caption: root.t.method;
+                    detail-spacing: metrics.tracking;
+                    private property <bool> show-address: !root.tun && !root.system-proxy && root.settings.address != "";
+                    title: root.settings.method + (self.show-address ? " · " + root.settings.address : "");
+                    display-title: self.show-address && root.display-address != "" ? root.settings.method + " · " + root.display-address : self.title;
+                    title-spacing: self.show-address && self.width < 360px ? min(0.5px, metrics.tracking) : 0px;
+                    detail: root.tun ? (root.ru ? "Правила для всех программ" : "Rules for all programs") :
+                        root.system-proxy ? (root.ru ? "Программы с системным прокси" : "Programs using the system proxy") :
+                        root.settings.address == "" ? (root.ru ? "Порт выключен" : "Port turned off") :
+                        (root.ru ? "Только программы с указанным адресом" : "Only apps configured with this address");
+                    clicked => { root.navigate(2); }
+                }
+                Tile {
+                    glyph: @image-url("icons/route.svg"); caption: root.ru ? "Маршрутизация" : "Routing";
+                    title: root.route-title;
+                    detail: root.route-detail;
+                    warning-tone: root.route-warning;
+                    clicked => { root.routing(0); }
+                }
+            }
+            if !root.s.welcome && !root.expanded: VerticalLayout {
+                padding-top: root.tight-spacing ? 2px : 8px;
+                spacing: root.tight-spacing ? 6px : 12px;
+                vertical-stretch: 0;
+                Section { text: root.ru ? "Быстрый доступ" : "Quick access"; }
+                if root.pair-shortcuts: HorizontalLayout {
+                    spacing: root.shortcut-gap;
+                    for i in 2: Shortcut {
+                        width: (root.column - root.shortcut-gap) / 2; proxy: i == 0;
+                        russian: root.ru; rules: root.rules-detail; address: root.settings.address; clicked => { root.shortcut(self.proxy); }
+                    }
+                }
+                if !root.pair-shortcuts: VerticalLayout {
+                    spacing: root.shortcut-gap;
+                    for i in 2: Shortcut {
+                        proxy: i == 0; russian: root.ru; rules: root.rules-detail; address: root.settings.address; clicked => { root.shortcut(self.proxy); }
+                    }
+                }
+            }
+            // Welcome is top-aligned. A filler there would add an extra
+            // body.spacing after the help box or the last notice.
+            if !root.s.welcome: VerticalLayout {
+                vertical-stretch: 1; spacing: 0px;
+                if !root.expanded: Rectangle { vertical-stretch: 1; min-height: 0px; }
+                if root.game-enabled: HomeGame {
+                    min-height: root.expanded ? 337px : 100px;
+                    preferred-height: root.expanded ? 420px : 100px;
+                    vertical-stretch: root.expanded ? 1 : 0;
+                    active: root.active; dialog-open: root.dialog-open; connected: root.s.stats;
+                    viewport-top: scroll.absolute-position.y;
+                    viewport-height: scroll.visible-height;
+                    content-height: scroll.content-height;
+                    reveal(delta) => {
+                        scroll.content-y = clamp(scroll.content-y + delta, scroll.visible-height - scroll.content-height, 0px);
+                    }
+                    russian: root.ru; dark: Simple.dark;
+                }
+            }
+        }
+    }
+}

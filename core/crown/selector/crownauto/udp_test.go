@@ -396,21 +396,15 @@ func TestTCPStallEvictionLeavesHealthyUDPFlowsAlone(t *testing.T) {
 	answers := flowReader(t, flow)
 	answerFrom(t, flow, answers, "a")
 
-	// Feed two full TCP stalls spaced 10s apart on a so TCP evicts a -> b (CloseConns{TCPOnly: true})
-	// while b's UDP is broken.
+	// The traffic of a freezes, a download shows it, and TCP evicts a -> b (CloseConns{TCPOnly: true}) while b's UDP is
+	// broken.
+	b.servers["a"].freeze(true)
 	auto.runner.access.Lock()
-	var shift time.Duration
 	baseNow := auto.runner.now
-	auto.runner.now = func() time.Time { return baseNow().Add(shift) }
-	t1 := auto.runner.clock()
+	auto.runner.now = func() time.Time { return baseNow().Add(10 * time.Second) }
+	now := auto.runner.clock()
 	auto.runner.access.Unlock()
-
-	auto.runner.handle(selector.ConnStalled{Server: "a", Since: t1.Add(-6 * time.Second)})
-	auto.runner.access.Lock()
-	shift = 10 * time.Second
-	t2 := auto.runner.clock()
-	auto.runner.access.Unlock()
-	auto.runner.handle(selector.ConnStalled{Server: "a", Since: t2.Add(-6 * time.Second)})
+	auto.runner.handle(selector.ConnStalled{Server: "a", Since: now.Add(-6 * time.Second)})
 
 	eventually(t, "TCP switched to b", func() bool { return auto.Status().Selected == "b" })
 	eventually(t, "b's UDP marked broken", func() bool { return udpOf(auto, "b") == selector.UDPBroken })

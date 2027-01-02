@@ -288,7 +288,7 @@ func (s *Sender) sendStatus() telemetry.SendStatus {
 		LastFailureT:    st.LastFailureT,
 		LastFailureKind: st.LastFailureKind,
 		LogPending:      s.logs.Pending() != nil,
-		Farewell:        st.FarewellSince != 0 && !s.t.Enabled(),
+		Farewell:        st.FarewellSince != 0 && s.t.DeviceSet() && !s.t.Enabled(),
 	}
 }
 
@@ -316,7 +316,9 @@ func (s *Sender) farewellPending() bool {
 	s.access.Lock()
 	since := s.st.FarewellSince
 	s.access.Unlock()
-	return since != 0 && !s.t.Enabled()
+	// A restored farewell must wait for the first roster too. Rejoining
+	// may cancel it before any retry is allowed.
+	return since != 0 && s.t.DeviceSet() && !s.t.Enabled()
 }
 
 // ---------------------------------------------------------------------------------------------------- the farewell

@@ -9,7 +9,8 @@
 //
 // A change is applied at most once: the core's claim goes to disk before anything is applied, then the ledger
 // (LedgerFile) records each step before and after it. A change answered before gets the same answer again; a step
-// found begun after a restart is not run again (unavailable).
+// found begun after a restart is not run again (unavailable). If the core explicitly asks for a missing bundle
+// from a completed send_log, the client replaces just that bundle before replaying the answer.
 //
 // SnapshotSettings filters the Снимок настроек by the labels send/mask/skip of labels_table.go; a key without a
 // label is never sent.

@@ -1,0 +1,230 @@
+import { LineEdit } from "std-widgets.slint";
+import { Simple, DialogButton } from "simple.slint";
+
+component WizardButton inherits DialogButton {
+    filled-pill-focus: self.primary;
+    focus-radius: (self.height - 4px) / 2;
+}
+
+export component QtWizardWindow inherits Window {
+    in property <bool> ru;
+    in property <bool> busy;
+    in property <string> phase;
+    in property <string> current;
+    in property <string> candidate;
+    in property <int> index;
+    in property <int> count;
+    in-out property <string> stem;
+    in-out property <bool> bad-stem;
+    in property <string> submitted-stem;
+    private property <bool> rejected-name: root.stem == root.submitted-stem
+        && (root.phase == "invalid" || root.phase == "taken");
+    callback choose(string);
+
+    title: root.ru ? "Корона — Переход на Simple" : "Crown — Switch to Simple";
+    preferred-width: 980px;
+    preferred-height: 680px;
+    min-width: 680px;
+    min-height: 680px;
+    default-font-size: 15px;
+    background: Simple.surface;
+
+    private property <bool> active: !root.busy && root.phase != "";
+    private property <bool> confirming-copy: root.phase == "copy-profile";
+    private property <bool> picking: root.phase == "pick" || root.phase == "changed";
+    private property <bool> naming: root.phase == "archive" || root.phase == "invalid" || root.phase == "taken";
+    private property <bool> returning: root.phase == "limited" || root.phase == "single";
+    private property <bool> secondary: root.phase == "resume" || root.picking;
+    private property <string> return-label: root.ru ? "Вернуться к Qt" : "Return to Qt";
+    private property <string> primary-action:
+        root.confirming-copy ? "copy" :
+        root.phase == "intro" || root.phase == "resume" ? "begin" :
+        root.returning ? "return" : root.picking ? "select" : root.naming ? "name" : "";
+    private property <string> primary-label:
+        root.confirming-copy ? (root.ru ? "Создать копию" : "Create copy") :
+        root.phase == "intro" ? (root.ru ? "Создать копию" : "Create backup") :
+        root.phase == "resume" ? (root.ru ? "Продолжить" : "Continue") :
+        root.picking ? (root.ru ? "Выбрать сервер" : "Select server") :
+        root.naming ? (root.ru ? "Продолжить" : "Continue") : root.return-label;
+    private property <string> heading:
+        root.confirming-copy ? (root.ru ? "Создать копию профиля для Simple?" : "Create a profile copy for Simple?") :
+        root.phase == "intro" ? (root.ru ? "Профиль совместим с Simple" : "Your profile works with Simple") :
+        root.phase == "resume" ? (root.ru ? "Продолжить переход?" : "Continue the switch?") :
+        root.phase == "limited" ? (root.ru ? "Изменение профиля недоступно" : "Profile editing is unavailable") :
+        root.phase == "single" ? (root.ru ? "Других доступных серверов нет" : "No other servers are available") :
+        root.phase == "changed" ? (root.ru ? "Выбор сохранён" : "Selection saved") :
+        root.picking ? (root.ru ? "Выберите сервер" : "Choose a server") :
+        root.naming ? (root.ru ? "Задайте имя архива" : "Name the archive") :
+        root.phase == "busy" ? (root.ru ? "Профиль занят" : "Profile in use") :
+        root.phase == "failed" ? (root.ru ? "Не удалось продолжить" : "Could not continue") :
+        (root.ru ? "Переход пока недоступен" : "Cannot switch yet");
+    private property <string> description:
+        root.confirming-copy ? (root.ru ?
+            "Simple сохранит ваши данные и выбранный язык в отдельной копии. Изменения в Simple не затронут исходный профиль и останутся в Simple при возврате в Qt." :
+            "Simple will save your data and language preference in a separate copy. Changes you make in Simple won’t affect the original profile and will stay in Simple when you return to Qt.") :
+        root.phase == "intro" ? (root.ru ?
+            "Проверка завершена. Прежде чем выбирать сервер, сохраните локальную копию профиля для возврата к Qt." :
+            "The check is complete. Before choosing a server, create a local backup so you can return to Qt.") :
+        root.phase == "resume" ? (root.ru ?
+            "Локальная копия уже есть. Можно выбрать сервер в Simple или проверить возможность возврата к Qt." :
+            "A local backup already exists. Choose a server in Simple or check whether you can return to Qt.") :
+        root.phase == "limited" ? (root.ru ?
+            "Simple не может применить текущие настройки. Проверьте варианты возврата к Qt." :
+            "Simple cannot apply your current settings. Check your options for returning to Qt.") :
+        root.phase == "single" ? (root.ru ?
+            "Текущий выбор сохранён. Можно закрыть окно или проверить возможность возврата к Qt." :
+            "Your selection is unchanged. Close this window or check whether you can return to Qt.") :
+        root.phase == "unsupported-method" ? (root.ru ?
+            "В Simple доступен режим «Только прокси». Если вам нужен текущий способ подключения, продолжайте работу в Qt." :
+            "Simple supports proxy-only mode. If you need your current connection method, continue using Qt.") :
+        root.phase == "unsupported-route" ? (root.ru ?
+            "Simple пока не поддерживает выбранный маршрут. Проверьте настройки маршрутизации в Qt." :
+            "Simple does not yet support the selected route. Check your routing settings in Qt.") :
+        root.phase == "unsupported" ? (root.ru ?
+            "Simple не может применить настройки этого профиля. Продолжайте работу в Qt." :
+            "Simple cannot apply this profile’s settings. Continue using Qt.") :
+        root.phase == "busy" ? (root.ru ?
+            "Закройте другой экземпляр Crown и повторите проверку." :
+            "Close the other instance of Crown and try again.") :
+        root.picking ? (root.ru ? "При выборе сервера подключение не запускается." : "Choosing a server does not start a connection.") :
+        root.naming ? (root.ru ?
+            "Архив будет рядом с папкой config в CrownSimplePreviewVM-transition. Сохранение нужно подтвердить в следующем окне." :
+            "The archive will be saved next to the config folder in CrownSimplePreviewVM-transition. Confirm the export in the next window.") :
+        (root.ru ? "Проверьте профиль и локальную копию перед следующей попыткой." : "Check the profile and local backup before trying again.");
+    private property <string> input-note:
+        root.bad-stem ? (root.ru ? "Введите непустое имя короче 196 байт из букв, цифр, дефисов и подчёркиваний." :
+            "Use letters, digits, hyphens and underscores. Enter a name between 1 and 195 bytes.") :
+        root.rejected-name && root.phase == "taken" ? (root.ru ? "Файл с таким именем уже есть. Выберите другое имя." : "This file already exists. Choose another name.") :
+        root.rejected-name && root.phase == "invalid" ? (root.ru ? "Это имя недоступно. Укажите другое." : "This name is unavailable. Try a different one.") :
+        (root.ru ? "Используйте буквы, цифры, дефис и подчёркивание." : "Use letters, digits, hyphens and underscores.");
+
+    forward-focus: keys;
+    changed busy => { if root.active { safe.focus(); } }
+    keys := FocusScope {
+        forward-focus: safe;
+        // Only visible controls should be stops in the keyboard cycle.
+        focus-on-tab-navigation: false;
+        capture-key-pressed(ev) => {
+            if !root.active { return accept; }
+            if ev.repeat && (ev.text == Key.Return || ev.text == Key.Space || ev.text == Key.Escape) { return accept; }
+            if ev.text == Key.Escape { root.choose("exit"); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            width: min(640px, root.width - 48px);
+            height: self.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: max(16px, (root.height - self.height) / 2);
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 10px;
+                Image {
+                    width: 24px; height: 24px; source: @image-url("icons/crown.svg");
+                    colorize: Simple.primary; accessible-role: none;
+                }
+                Text {
+                    text: root.ru ? "Переход на Simple" : "Switch to Simple";
+                    color: Simple.ink; font-size: 16px; font-weight: 600; vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.busy ? (root.ru ? "Подождите…" : "Please wait…") :
+                        root.confirming-copy ? "" : (root.ru ? "Тестовый профиль" : "Test profile");
+                    color: Simple.muted; font-size: 14px; vertical-alignment: center;
+                    accessible-live-region: polite;
+                }
+            }
+            Rectangle {
+                border-radius: 16px; background: Simple.card;
+                border-width: 1px; border-color: Simple.line;
+                VerticalLayout {
+                    padding: 24px; spacing: 18px;
+                    Text {
+                        text: root.heading; color: Simple.ink; wrap: word-wrap;
+                        font-size: 25px; font-weight: 600;
+                        accessible-live-region: polite;
+                    }
+                    Text { text: root.description; wrap: word-wrap; color: Simple.ink; }
+                    if root.picking: VerticalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: (root.ru ? "Сейчас выбран  ·  " : "Current server  ·  ") + root.current;
+                            color: Simple.muted; wrap: word-wrap; font-size: 14px;
+                        }
+                        Rectangle {
+                            border-radius: 10px; background: Simple.selected;
+                            VerticalLayout {
+                                padding: 14px; spacing: 8px;
+                                Text {
+                                    text: root.candidate; color: Simple.on-selected; wrap: word-wrap;
+                                    font-size: 17px; font-weight: 600; accessible-live-region: polite;
+                                }
+                                if root.count > 1: HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.index + (root.ru ? " из " : " of ") + root.count;
+                                        horizontal-stretch: 1; vertical-alignment: center;
+                                        color: Simple.on-selected; font-size: 14px;
+                                    }
+                                    WizardButton {
+                                        text: root.ru ? "Предыдущий" : "Previous";
+                                        enabled: root.active;
+                                        clicked => { root.choose("prev"); }
+                                    }
+                                    WizardButton {
+                                        text: root.ru ? "Следующий" : "Next";
+                                        enabled: root.active;
+                                        clicked => { root.choose("next"); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.naming: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                text <=> root.stem;
+                                placeholder-text: root.ru ? "Имя архива" : "Archive name";
+                                accessible-label: self.placeholder-text;
+                                enabled: root.active;
+                                horizontal-stretch: 1;
+                                edited(_) => { root.bad-stem = false; }
+                                accepted(_) => { if root.active { root.choose("name"); } }
+                            }
+                            Text { text: ".thrn"; color: Simple.muted; vertical-alignment: center; }
+                        }
+                        Text {
+                            text: root.input-note; wrap: word-wrap; font-size: 14px;
+                            color: root.bad-stem || root.rejected-name ? Simple.error : Simple.muted;
+                            accessible-live-region: polite;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; padding-top: 6px;
+                        if root.secondary: WizardButton {
+                            text: root.return-label;
+                            enabled: root.active;
+                            clicked => { root.choose("return"); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        safe := WizardButton {
+                            text: root.confirming-copy ? (root.ru ? "Выйти" : "Exit") : (root.ru ? "Закрыть" : "Close");
+                            enabled: root.active;
+                            primary: root.primary-action == "";
+                            accessible-description: root.description;
+                            init => { if root.active { self.focus(); } }
+                            clicked => { root.choose("exit"); }
+                        }
+                        if root.primary-action != "": WizardButton {
+                            text: root.primary-label; enabled: root.active; primary: true;
+                            accessible-description: root.picking ? root.candidate : root.description;
+                            clicked => { if root.active && root.primary-action != "" { root.choose(root.primary-action); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

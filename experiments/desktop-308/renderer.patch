@@ -1,0 +1,1040 @@
+--- a/desktop/ui/src/link.rs
++++ b/desktop/ui/src/link.rs
+@@ -8,6 +8,7 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum Request {
+     Action(Action),
++    Answer(Action, u64),
+     Import(String),
+     Select(String),
+ }
+@@ -35,7 +36,8 @@
+
+     /// Сразу посылает hello, затем запускает чтение снимков.
+     pub fn start(
+-        on_state: impl Fn(State) + Send + 'static,
++        stream: bool,
++        on_state: impl Fn(State, crate::catalog::Update, crate::catalog::Inbox) + Send + 'static,
+         on_end: impl Fn(End) + Send + Sync + Clone + 'static,
+     ) -> Self {
+         let (tx, rx) = channel::<Request>();
+@@ -50,7 +52,11 @@
+                         .and_then(|_| out.flush())
+                         .map_err(|e| e.to_string())
+                 };
+-                if let Err(e) = write(&Command::hello()) {
++                let mut hello = Command::hello();
++                if stream {
++                    hello.version = Some(crate::catalog::VERSION);
++                }
++                if let Err(e) = write(&hello) {
+                     writer_end(End::Broken(e));
+                     return;
+                 }
+@@ -59,6 +65,10 @@
+                     id += 1;
+                     let command = match request {
+                         Request::Action(action) => Command::new(id, action),
++                        Request::Answer(action, question) => Command {
++                            question: Some(question),
++                            ..Command::new(id, action)
++                        },
+                         Request::Import(url) => Command::import(id, url),
+                         Request::Select(server) => Command::select(id, server),
+                     };
+@@ -75,13 +85,25 @@
+                 let mut input = BufReader::new(std::io::stdin().lock());
+                 let mut buf = Vec::new();
+                 let mut revisions = Revisions::default();
++                if stream {
++                    let mut reader = crate::catalog::Reader::default();
++                    loop {
++                        match reader.next(&mut input, &mut buf) {
++                            Ok(Some((state, update))) => {
++                                on_state(state, update, std::mem::take(&mut reader.inbox))
++                            }
++                            Ok(None) => return on_end(End::Eof),
++                            Err(e) => return on_end(End::Protocol(e)),
++                        }
++                    }
++                }
+                 loop {
+                     match protocol::read_line(&mut input, &mut buf)
+                         .and_then(|more| more.then(|| protocol::decode_state(&buf)).transpose())
+                     {
+                         Ok(Some(state)) => {
+                             if revisions.accept(state.revision) {
+-                                on_state(state);
++                                on_state(state, crate::catalog::Update::Full, Default::default());
+                             }
+                         }
+                         Ok(None) => return on_end(End::Eof),
+--- a/desktop/ui/src/main.rs
++++ b/desktop/ui/src/main.rs
+@@ -1,6 +1,7 @@
+ #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+ //! CrownUI: окно и Трей Crown. Состояние приходит от Go через stdin, команды уходят в stdout.
+ //! Сеть, учётные данные и хранилище здесь не используются.
++mod catalog;
+ mod link;
+ mod panel;
+ mod protocol;
+@@ -25,7 +26,7 @@
+ static EXIT: AtomicI32 = AtomicI32::new(0);
+
+ enum Event {
+-    State(Box<State>),
++    State(Box<State>, catalog::Update, catalog::Inbox),
+     End(End),
+     Host(HostEvent),
+     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+@@ -38,6 +39,7 @@
+     link: Link,
+     lang: Lang,
+     state: Option<State>,
++    inbox: catalog::Inbox,
+     tray_servers: Rc<VecModel<ui::TrayServer>>,
+     onboarding: view::Onboarding,
+     tray_ok: bool,
+@@ -62,10 +64,43 @@
+
+ fn handle(event: Event) {
+     with_app(|app| match event {
+-        Event::State(state) => {
++        Event::State(mut state, update, inbox) => {
++            let mut previous = app.state.take();
++            let retained = if !matches!(update, catalog::Update::Full) {
++                let Some(old) = &mut previous else {
++                    return app.end(End::Protocol(protocol::ProtocolError::Json(
++                        "missing catalog".into(),
++                    )));
++                };
++                Some(std::mem::take(&mut old.servers))
++            } else {
++                None
++            };
++            // In a reference update both vectors are empty for comparison.
++            // Moving the retained vector back does not copy any server strings.
++            let tick = inbox == app.inbox
++                && !matches!(update, catalog::Update::Flags(_))
++                && !app.ended
++                && app.shown == (state.visible || !app.tray_ok)
++                && previous.is_some_and(|old| panel::counters_only(old, &state));
++            if let Some(mut rows) = retained {
++                if let catalog::Update::Flags(flags) = update
++                    && let Err(e) = flags.apply(&mut rows)
++                {
++                    return app.end(End::Protocol(e));
++                }
++                state.servers = rows;
++            }
++            app.inbox = inbox;
+             app.onboarding.observe(&state);
+-            app.state = Some(*state);
+-            app.render();
++            let current = app.state.insert(*state);
++            if tick {
++                if app.shown {
++                    app.panel.paint_counters(current, app.lang);
++                }
++            } else {
++                app.render();
++            }
+         }
+         Event::End(end) => app.end(end),
+         Event::Host(HostEvent::Lost) => {
+@@ -113,6 +148,9 @@
+             // «Все серверы…» из Трея.
+             "servers" => {
+                 self.onboarding.close();
++                if self.inbox.source.is_some() {
++                    self.command("closesources");
++                }
+                 self.window().set_page(1);
+                 self.render();
+                 self.command("show");
+@@ -122,6 +160,39 @@
+                 // Без Трея скрытое окно нельзя вернуть: закрытие означает явный выход.
+                 Some(Action::Hide) if !self.tray_ok => {
+                     self.link.send(Request::Action(Action::Quit))
++                }
++                Some(
++                    action @ (Action::Refreshsource
++                    | Action::Prevsource
++                    | Action::Nextsource
++                    | Action::Cancelrefresh
++                    | Action::Closesources),
++                ) => {
++                    if let Some(page) = &self.inbox.source {
++                        self.link.send(Request::Answer(action, page.id));
++                    }
++                }
++                Some(action @ (Action::Report | Action::Fixport | Action::Stoprepair)) => {
++                    if let Some(r) = &self.inbox.repair {
++                        self.link.send(Request::Answer(action, r.id));
++                    }
++                }
++                Some(action @ (Action::Confirm | Action::Cancel)) if self.inbox.question != 0 => {
++                    // Ignore a second click even if a fast local response has
++                    // already advanced the modal to a new question.
++                    if self.window().get_answer_ready() {
++                        self.window().set_answer_ready(false);
++                        let weak = self.window().as_weak();
++                        slint::Timer::single_shot(
++                            std::time::Duration::from_millis(450),
++                            move || {
++                                if let Some(window) = weak.upgrade() {
++                                    window.set_answer_ready(true);
++                                }
++                            },
++                        );
++                        self.link.send(Request::Answer(action, self.inbox.question));
++                    }
+                 }
+                 Some(action) => self.link.send(Request::Action(action)),
+             },
+@@ -179,6 +250,21 @@
+
+     fn render(&mut self) {
+         let p = self.paint();
++        self.window().set_inbox(if self.ended {
++            SharedString::new()
++        } else {
++            self.inbox.label(self.lang).into()
++        });
++        let repair = self.inbox.repair_panel(self.lang, p.live);
++        let running = repair.running;
++        self.window().set_repair(repair);
++        self.window()
++            .set_sources_label(self.lang.tr("Подписки", "Subscriptions").into());
++        self.window().set_source(if p.live.is_some() {
++            self.inbox.source_panel(self.lang)
++        } else {
++            Default::default()
++        });
+         self.panel.paint(&p);
+         let v = Panel::screen(&p);
+         let l = view::labels(self.lang);
+@@ -204,7 +290,7 @@
+         t.set_window_label(v.window_label.as_str().into());
+         t.set_window_action(v.window_action.as_str().into());
+         t.set_cta_label(v.cta_label.as_str().into());
+-        t.set_cta_enabled(v.cta != Cta::None && !self.ended);
++        t.set_cta_enabled(v.cta != Cta::None && !self.ended && !running);
+         t.set_quit_label(l.quit.into());
+         self.sync_window();
+     }
+@@ -324,8 +410,11 @@
+
+     let host = tray_host::watch(|event| post(Event::Host(event)));
+     let tray_ok = host && tray.show().is_ok();
++    let stream = std::env::args().any(|arg| arg == "--catalog-stream");
++    window.set_has_stream(stream);
+     let link = Link::start(
+-        |state| post(Event::State(Box::new(state))),
++        stream,
++        |state, update, inbox| post(Event::State(Box::new(state), update, inbox)),
+         |end| post(Event::End(end)),
+     );
+     APP.with_borrow_mut(|app| {
+@@ -335,6 +424,7 @@
+             link,
+             lang,
+             state: None,
++            inbox: Default::default(),
+             tray_servers,
+             onboarding: view::Onboarding::default(),
+             tray_ok,
+--- a/desktop/ui/src/panel.rs
++++ b/desktop/ui/src/panel.rs
+@@ -23,7 +23,28 @@
+     summary: Rc<VecModel<ui::Fact>>,
+ }
+
++/// Сравниваем все остальные поля, включая видимость, ошибки и весь список серверов.
++/// Старый снимок уже заменён, поэтому для сравнения его не нужно клонировать.
++pub fn counters_only(mut old: State, current: &State) -> bool {
++    if current.phase != crate::protocol::Phase::Connected {
++        return false;
++    }
++    old.revision = current.revision;
++    old.seconds = current.seconds;
++    old.rx = current.rx;
++    old.tx = current.tx;
++    old == *current
++}
++
+ impl Panel {
++    pub fn paint_counters(&self, s: &State, lang: Lang) {
++        let mut screen = self.window.get_s();
++        screen.elapsed = view::elapsed(s.seconds).into();
++        screen.down = view::speed(s.rx, lang).into();
++        screen.up = view::speed(s.tx, lang).into();
++        self.window.set_s(screen);
++    }
++
+     pub fn new(window: CrownWindow) -> Self {
+         let servers = Rc::new(VecModel::<ui::ServerRow>::default());
+         let facts = Rc::new(VecModel::<ui::Fact>::default());
+@@ -68,6 +89,25 @@
+         w.set_servers_hint(list.hint.into());
+         w.set_servers_summary(list.summary.into());
+         let settings = view::settings(p.live, p.lang, p.tray_ok, &v.heading);
++        let (label, action, note) = match p.live.map(|s| s.scope) {
++            Some(crate::protocol::Scope::Manual) => (
++                p.lang.tr("Выбрать системный прокси", "Use system proxy"),
++                "system",
++                p.lang.tr(
++                    "Этот режим изменит настройки системы при подключении.",
++                    "This mode changes system settings when you connect.",
++                ),
++            ),
++            Some(crate::protocol::Scope::System) => (
++                p.lang.tr("Выбрать «Только прокси»", "Use proxy only"),
++                "manual",
++                "",
++            ),
++            _ => ("", "", ""),
++        };
++        w.set_switch_method(label.into());
++        w.set_switch_action(action.into());
++        w.set_switch_note(note.into());
+         w.set_settings(ui::Settings {
+             method: settings.method.into(),
+             address: settings.address.into(),
+@@ -84,7 +124,7 @@
+             detail: v.detail.as_str().into(),
+             error: v.error.as_str().into(),
+             cta_label: v.cta_label.as_str().into(),
+-            cta_enabled: v.cta != Cta::None && !p.ended,
++            cta_enabled: v.cta != Cta::None && !p.ended && !w.get_repair().running,
+             server: v.server.as_str().into(),
+             group: v.group.as_str().into(),
+             stats: v.stats,
+@@ -92,7 +132,7 @@
+             down: v.down.as_str().into(),
+             up: v.up.as_str().into(),
+             proxy: v.proxy.as_str().into(),
+-            can_add: v.can_add && !p.ended,
++            can_add: v.can_add && !p.ended && !w.get_repair().running,
+             welcome: v.welcome && !p.ended,
+             pending: if p.ended {
+                 SharedString::new()
+@@ -215,3 +255,36 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::protocol::{Phase, decode_state};
++
++    #[test]
++    fn fast_path_only_for_counters() {
++        let start = include_str!("../schema/examples/states.jsonl")
++            .lines()
++            .map(|s| decode_state(s.as_bytes()).unwrap())
++            .find(|s| s.phase == Phase::Connected)
++            .unwrap();
++        let mut tick = start.clone();
++        tick.revision += 1;
++        tick.rx += 5;
++        tick.tx += 7;
++        tick.seconds += 1;
++        assert!(counters_only(start.clone(), &tick));
++        let mut change = tick.clone();
++        change.visible = !change.visible;
++        assert!(!counters_only(start.clone(), &change));
++        let mut change = tick.clone();
++        change.error = "error".into();
++        assert!(!counters_only(start.clone(), &change));
++        let mut change = tick.clone();
++        change.phase = Phase::Stopping;
++        assert!(!counters_only(start.clone(), &change));
++        assert!(!tick.servers.is_empty());
++        tick.servers[0].name.push('!');
++        assert!(!counters_only(start, &tick));
++    }
++}
+--- a/desktop/ui/src/protocol.rs
++++ b/desktop/ui/src/protocol.rs
+@@ -38,6 +38,7 @@
+             action: Action::Hello,
+             url: None,
+             server: None,
++            question: None,
+             version: Some(PROTOCOL_VERSION),
+         }
+     }
+@@ -51,6 +52,7 @@
+             action,
+             url: None,
+             server: None,
++            question: None,
+             version: None,
+         }
+     }
+@@ -60,6 +62,7 @@
+             action: Action::Import,
+             url: Some(url),
+             server: None,
++            question: None,
+             version: None,
+         }
+     }
+@@ -70,6 +73,7 @@
+             action: Action::Select,
+             url: None,
+             server: Some(server),
++            question: None,
+             version: None,
+         }
+     }
+@@ -117,7 +121,14 @@
+         return Err(ProtocolError::Bom);
+     }
+     let text = std::str::from_utf8(line).map_err(|_| ProtocolError::Utf8)?;
+-    // Проверить версию до остальных полей: новая версия может изменить их состав.
++    // Обычный снимок читаем сразу в State, без дерева Value для каждой строки серверов.
++    if text.trim_start().starts_with('{')
++        && let Ok(state) = serde_json::from_str::<State>(text)
++        && state.version == PROTOCOL_VERSION
++    {
++        return Ok(state);
++    }
++    // Для других версий и ошибок сохраняем прежний порядок диагностики.
+     let probe: serde_json::Value =
+         serde_json::from_str(text).map_err(|e| ProtocolError::Json(e.to_string()))?;
+     match probe.get("version").and_then(serde_json::Value::as_u64) {
+--- a/desktop/ui/src/ui.rs
++++ b/desktop/ui/src/ui.rs
+@@ -2,7 +2,7 @@
+ //! Состояние приходит только из Go через свойство `s`.
+ slint::slint! {
+     #[edition = "1.19"]
+-    import { Button, LineEdit, Palette, ListView, ScrollView, ComboBox } from "std-widgets.slint";
++    import { Button, LineEdit, TextEdit, Palette, ListView, ScrollView, ComboBox } from "std-widgets.slint";
+
+     export struct Labels {
+         add: string, add-title: string, url-label: string, import: string, back: string,
+@@ -22,6 +22,13 @@
+     export struct ServerRow { id: string, name: string, note: string, selected: bool, selectable: bool }
+     export struct TrayServer { id: string, title: string, enabled: bool }
+     export struct Fact { label: string, value: string }
++    export struct SourcePanel {
++        title: string, provider: string, host: string, count-label: string, entries: string,
++        traffic: string, usage: string, expiry: string, until: string, last: string, time: string,
++        message: string, button: string, prev: string, next: string, can-refresh: bool, can-stop: bool,
++    }
++
++    export struct RepairPanel { title: string, hint: string, check: string, fix: string, running: bool, show-report: string, report: string }
+     export struct Settings { method: string, address: string, scope: string, permissions: string }
+     export struct Method { title: string, summary: string, pros: [string], cons: [string] }
+
+@@ -198,10 +205,21 @@
+         in property <Screen> s;
+         in property <bool> tray-ok: true;
+         in property <string> notice;
++        in property <string> inbox;
++        in property <RepairPanel> repair;
++        in property <bool> has-stream;
++        in property <string> sources-label;
++        in property <SourcePanel> source;
++        in property <bool> answer-ready: true;
++        // Limit the small-window layout to the initial subscription form.
++        private property <bool> compact-welcome: root.page == 0 && root.s.welcome && root.height < 580px;
+         in property <[ServerRow]> servers;
+         in property <string> servers-hint;
+         in property <string> servers-summary;
+         in property <Settings> settings;
++        in property <string> switch-method;
++        in property <string> switch-action;
++        in property <string> switch-note;
+         in property <[Fact]> facts;
+         in property <int> language-index;
+         // 0 — нет, 1 — сводка подписки, 2 — «Как подключаться?», 3 — «Что идёт через Crown».
+@@ -221,6 +239,8 @@
+         forward-focus: keys;
+
+         keys := FocusScope {
++            // Derive the form from the viewport, never the viewport from the form.
++            x: 0px; y: 0px; width: root.width; height: root.height;
+             key-pressed(ev) => {
+                 if ev.modifiers.control && (ev.text == "q" || ev.text == "Q") { root.command("quit"); return accept; }
+                 if ev.text == Key.Escape {
+@@ -230,7 +250,7 @@
+                 }
+                 if ev.modifiers.control && root.s.pending == "" && root.step == 0 {
+                     if ev.text == "1" { root.page = 0; return accept; }
+-                    if ev.text == "2" { root.page = 1; return accept; }
++                    if ev.text == "2" { if root.source.title != "" { root.command("closesources"); } root.page = 1; return accept; }
+                     if ev.text == "3" { root.page = 2; return accept; }
+                 }
+                 return reject;
+@@ -252,14 +272,14 @@
+                         Button { text: root.t.quit; clicked => { root.command("quit"); } }
+                     }
+                 }
+-                if root.notice != "": Rectangle {
++                if root.notice != "" || (root.s.pending == "" && root.inbox != ""): Rectangle {
+                     vertical-stretch: 0;
+                     background: #c4233a26;
+                     HorizontalLayout {
+                         padding: 12px;
+                         padding-left: 16px;
+                         Text {
+-                            text: root.notice; wrap: word-wrap; color: Palette.foreground; font-size: 14px;
++                            text: root.notice != "" ? root.notice : root.inbox; wrap: word-wrap; color: Palette.foreground; font-size: 14px;
+                             accessible-live-region: polite;
+                         }
+                     }
+@@ -294,7 +314,7 @@
+                                 accessible-role: list;
+                                 accessible-label: root.t.nav;
+                                 NavButton { text: root.t.home; current: root.page == 0; current-label: root.t.current; clicked => { root.page = 0; } }
+-                                NavButton { text: root.t.servers; current: root.page == 1; current-label: root.t.current; clicked => { root.page = 1; } }
++                                NavButton { text: root.t.servers; current: root.page == 1; current-label: root.t.current; clicked => { if root.source.title != "" { root.command("closesources"); } root.page = 1; } }
+                                 NavButton { text: root.t.settings; current: root.page == 2; current-label: root.t.current; clicked => { root.page = 2; } }
+                             }
+                             Rectangle { vertical-stretch: 1; }
+@@ -313,13 +333,14 @@
+                     VerticalLayout {
+                         horizontal-stretch: 1;
+                         padding: 24px;
+-                        padding-bottom: 20px;
++                        padding-top: root.compact-welcome ? 10px : 24px;
++                        padding-bottom: root.compact-welcome ? 10px : 20px;
+
+                         // Без прокрутки: в ScrollView появление ошибки сверху сдвигало содержимое и прятало её.
+                         if root.page == 0 && root.s.welcome: VerticalLayout {
+-                            spacing: 12px;
++                            spacing: root.compact-welcome ? 7px : 12px;
+                             alignment: start;
+-                            HorizontalLayout {
++                            if !root.compact-welcome: HorizontalLayout {
+                                 alignment: start;
+                                 Rectangle {
+                                     width: 64px; height: 64px; border-radius: 20px;
+@@ -333,14 +354,14 @@
+                                 vertical-stretch: 0;
+                                 background: #c4233a30; border-radius: 8px; border-width: 1px; border-color: #c4233a;
+                                 HorizontalLayout {
+-                                    padding: 12px;
++                                    padding: root.compact-welcome ? 8px : 12px;
+                                     Body { text: root.s.error; accessible-live-region: polite; }
+                                 }
+                             }
+                             Card {
+                                 VerticalLayout {
+-                                    padding: 16px;
+-                                    spacing: 10px;
++                                    padding: root.compact-welcome ? 10px : 16px;
++                                    spacing: root.compact-welcome ? 6px : 10px;
+                                     Section { text: root.t.url-label; }
+                                     welcome-url := LineEdit {
+                                         text <=> root.draft;
+@@ -401,7 +422,7 @@
+                             HorizontalLayout {
+                                 spacing: 10px;
+                                 alignment: start;
+-                                if root.s.server != "": Button { text: root.t.change-server; clicked => { root.page = 1; } }
++                                if root.s.server != "": Button { text: root.t.change-server; clicked => { if root.source.title != "" { root.command("closesources"); } root.page = 1; } }
+                                 if root.s.can-add: Button { text: root.t.add; clicked => { root.adding = true; } }
+                             }
+                             Rectangle { vertical-stretch: 1; }
+@@ -431,9 +452,16 @@
+                             Rectangle { vertical-stretch: 1; }
+                         }
+
+-                        if root.page == 1: VerticalLayout {
++                        if root.page == 1 && root.source.title == "": VerticalLayout {
+                             spacing: 10px;
+-                            Title { text: root.t.servers; }
++                            HorizontalLayout {
++                                spacing: 8px;
++                                Title { text: root.t.servers; horizontal-stretch: 1; }
++                                if root.has-stream && root.switch-method != "": Button {
++                                    text: root.sources-label;
++                                    clicked => { root.command("sources"); }
++                                }
++                            }
+                             if root.s.group != "": Row { label: root.t.group; value: root.s.group; }
+                             Muted { text: root.servers-summary; accessible-live-region: polite; }
+                             if root.servers-hint != "": Body { text: root.servers-hint; accessible-live-region: polite; }
+@@ -445,6 +473,49 @@
+                                         item: row;
+                                         choose: root.t.choose;
+                                         select(id) => { root.select-server(id); }
++                                    }
++                                }
++                            }
++                        }
++
++                        if root.page == 1 && root.source.title != "": ScrollView {
++                            VerticalLayout {
++                                spacing: 12px;
++                                alignment: start;
++                                padding-right: 16px;
++                                HorizontalLayout {
++                                    spacing: 10px;
++                                    Title { text: root.source.title; horizontal-stretch: 1; }
++                                    Button { text: root.t.servers; clicked => { root.command("closesources"); } }
++                                }
++                                if root.source.provider != "": Card {
++                                    VerticalLayout {
++                                        padding: 12px;
++                                        spacing: 10px;
++                                        Row { label: root.source.provider; value: root.source.host; }
++                                        Row { label: root.source.count-label; value: root.source.entries; }
++                                        Row { label: root.source.traffic; value: root.source.usage; }
++                                        Row { label: root.source.expiry; value: root.source.until; }
++                                        Row { label: root.source.last; value: root.source.time; }
++                                    }
++                                }
++                                if root.source.message != "": Body { text: root.source.message; accessible-live-region: polite; }
++                                HorizontalLayout {
++                                    spacing: 8px;
++                                    alignment: start;
++                                    if root.source.prev != "": Button {
++                                        text: root.source.prev;
++                                        clicked => { root.command("prevsource"); }
++                                    }
++                                    if root.source.next != "": Button {
++                                        text: root.source.next;
++                                        clicked => { root.command("nextsource"); }
++                                    }
++                                    if root.source.button != "": Button {
++                                        text: root.source.button;
++                                        primary: root.source.can-refresh;
++                                        enabled: root.source.can-refresh || root.source.can-stop;
++                                        clicked => { root.command(root.source.can-stop ? "cancelrefresh" : "refreshsource"); }
+                                     }
+                                 }
+                             }
+@@ -465,6 +536,12 @@
+                                 }
+                                 if root.settings.method != "": Section { text: root.t.connection; }
+                                 if root.settings.method != "": Row { label: root.t.method; value: root.settings.method; }
++                                if root.switch-method != "": Button {
++                                    text: root.switch-method;
++                                    enabled: root.s.can-add;
++                                    clicked => { root.command(root.switch-action); }
++                                }
++                                if root.switch-note != "": Muted { text: root.switch-note; }
+                                 if root.settings.address != "": HorizontalLayout {
+                                     spacing: 12px;
+                                     Text { text: root.t.address; color: Palette.foreground; opacity: 0.72; font-size: 14px;
+@@ -475,6 +552,33 @@
+                                 if root.settings.scope != "": Muted { text: root.settings.scope; }
+                                 if root.settings.permissions != "": Section { text: root.t.permissions; }
+                                 if root.settings.permissions != "": Muted { text: root.settings.permissions; }
++                                if root.repair.title != "": Section { text: root.repair.title; }
++                                if root.repair.title != "": Muted { text: root.repair.hint; }
++                                if root.repair.title != "": HorizontalLayout {
++                                    spacing: 8px;
++                                    alignment: start;
++                                    Button {
++                                        text: root.repair.check;
++                                        enabled: root.repair.running || root.s.can-add;
++                                        clicked => { root.command(root.repair.running ? "stoprepair" : "diagnose"); }
++                                    }
++                                    if root.repair.show-report != "": Button {
++                                        text: root.repair.show-report;
++                                        enabled: root.s.can-add;
++                                        clicked => { root.command("report"); }
++                                    }
++                                }
++                                if root.repair.fix != "": Button {
++                                    text: root.repair.fix;
++                                    enabled: root.s.can-add;
++                                    clicked => { root.command("fixport"); }
++                                }
++                                if root.repair.report != "": TextEdit {
++                                    text: root.repair.report;
++                                    read-only: true;
++                                    height: 190px;
++                                    accessible-label: root.repair.title;
++                                }
+                                 Section { text: root.t.about; }
+                                 for fact in root.facts: Row { label: fact.label; value: fact.value; }
+                             }
+@@ -561,6 +665,10 @@
+                     text: root.t.confirm-title; font-size: 20px; font-weight: 600; color: Palette.foreground;
+                     wrap: word-wrap; accessible-live-region: polite;
+                 }
++                if root.inbox != "": Text {
++                    text: root.inbox; wrap: word-wrap; color: Palette.foreground; font-size: 13px;
++                    accessible-live-region: polite;
++                }
+                 Body { text: root.t.confirm-body; }
+                 Text { text: root.s.pending; wrap: word-wrap; color: Palette.foreground; font-size: 16px; font-weight: 600; }
+                 Muted { text: root.t.confirm-trust; }
+@@ -568,11 +676,11 @@
+                     spacing: 10px;
+                     alignment: end;
+                     Button {
+-                        text: root.t.cancel;
++                        text: root.t.cancel; enabled: root.answer-ready;
+                         init => { self.focus(); }
+                         clicked => { root.command("cancel"); }
+                     }
+-                    Button { text: root.t.confirm; primary: true; clicked => { root.command("confirm"); } }
++                    Button { text: root.t.confirm; enabled: root.answer-ready; primary: true; clicked => { root.command("confirm"); } }
+                 }
+             }
+         }
+--- a/desktop/ui/src/view.rs
++++ b/desktop/ui/src/view.rs
+@@ -31,7 +31,7 @@
+             Lang::En => Lang::Ru,
+         }
+     }
+-    fn tr(self, ru: &'static str, en: &'static str) -> &'static str {
++    pub(crate) fn tr(self, ru: &'static str, en: &'static str) -> &'static str {
+         match self {
+             Lang::Ru => ru,
+             Lang::En => en,
+@@ -126,6 +126,7 @@
+ pub fn screen(s: &State, lang: Lang) -> Screen {
+     let t = |ru, en| lang.tr(ru, en).to_owned();
+     let has_server = !s.server.is_empty();
++    let unconfirmed = s.phase == Phase::Connected && s.error == "path_unconfirmed";
+     let (heading, cta_label, cta) = match s.phase {
+         Phase::Empty => (
+             t("Нет подписки", "No subscription"),
+@@ -148,7 +149,11 @@
+             Cta::Send(Action::Cancel),
+         ),
+         Phase::Connected => (
+-            t("Подключено", "Connected"),
++            if unconfirmed {
++                t("Нет ответа", "No response")
++            } else {
++                t("Подключено", "Connected")
++            },
+             t("Отключить", "Disconnect"),
+             Cta::Send(Action::Disconnect),
+         ),
+@@ -185,7 +190,13 @@
+     } else {
+         (Action::Show, t("Открыть Crown", "Show Crown"))
+     };
+-    let status = if has_server && s.phase == Phase::Connected {
++    let status = if has_server && s.phase == Phase::Connected && s.scope == Scope::System {
++        format!(
++            "{heading} · {} · {}",
++            t("Системный прокси", "System proxy"),
++            server_label(&s.server)
++        )
++    } else if has_server && s.phase == Phase::Connected {
+         format!("{heading} · {}", server_label(&s.server))
+     } else {
+         heading.clone()
+@@ -195,7 +206,34 @@
+     Screen {
+         heading,
+         detail,
+-        error: s.error.clone(),
++        error: if unconfirmed {
++            t(
++                "Проверка соединения не прошла. Прокси включён. Повторим проверку автоматически.",
++                "Connection check failed. The proxy is still on. We’ll check again automatically.",
++            )
++        } else if s.error == "saved_unavailable" {
++            t(
++                "Сервер недоступен. Временно выбран режим «Авто». Ваш выбор сохранён.",
++                "The saved server is unavailable. Auto is active until it returns.",
++            )
++        } else if s.error == "country_empty" {
++            t(
++                "В этой стране не осталось серверов. Выберите другую страну или сервер.",
++                "This country has no servers left. Choose another country or server.",
++            )
++        } else if s.error == "system_unavailable" {
++            t(
++                "Системный прокси недоступен. Проверьте права и настройки сети.",
++                "System proxy unavailable. Check your permissions and network settings.",
++            )
++        } else if s.error == "restore_required" {
++            t(
++                "Не удалось вернуть системный прокси. Проверьте настройки системы и перезапустите Crown.",
++                "Could not restore the system proxy. Check system settings and restart Crown.",
++            )
++        } else {
++            s.error.clone()
++        },
+         cta_label,
+         cta,
+         server: server_label(&s.server),
+@@ -438,8 +476,20 @@
+     pub summary: String,
+ }
+
++// Only the coordinator can prepend managed choices. Keep them out of
++// the subscription totals, including in the screen reader summary.
++fn server_count(s: &State) -> usize {
++    s.servers.len()
++        - s.servers
++            .iter()
++            .take_while(|v| matches!(v.availability, Availability::Country | Availability::Auto))
++            .count()
++}
++
+ fn availability_note(a: Availability, lang: Lang) -> &'static str {
+     match a {
++        Availability::Auto => lang.tr("Лучший доступный сервер", "Best available server"),
++        Availability::Country => lang.tr("Лучшая связь в стране", "Best in this country"),
+         Availability::Available => "",
+         Availability::Unsupported => lang.tr(
+             "Не поддерживается: протокол или шифр",
+@@ -461,6 +511,10 @@
+ }
+
+ pub fn servers(s: Option<&State>, lang: Lang) -> Servers {
++    server_list(s, lang, usize::MAX)
++}
++
++fn server_list(s: Option<&State>, lang: Lang, limit: usize) -> Servers {
+     let Some(s) = s else {
+         return Servers {
+             rows: Vec::new(),
+@@ -471,9 +525,18 @@
+     let rows: Vec<ServerRow> = s
+         .servers
+         .iter()
++        .take(limit)
+         .map(|v| ServerRow {
+             id: v.id.clone(),
+-            name: if v.name.is_empty() {
++            name: if v.availability == Availability::Auto {
++                lang.tr("Авто", "Auto").to_owned()
++            } else if v.availability == Availability::Country {
++                format!(
++                    "{} · {}",
++                    lang.tr("Страна", "Country"),
++                    server_label(&v.name)
++                )
++            } else if v.name.is_empty() {
+                 lang.tr("Без имени", "Unnamed").to_owned()
+             } else {
+                 server_label(&v.name)
+@@ -493,10 +556,13 @@
+         .filter(|v| v.availability == Availability::Available)
+         .count();
+     // Go не дал выбрать доступный сервер: объяснить почему, по фазе Go.
+-    let locked = s
+-        .servers
+-        .iter()
+-        .any(|v| v.availability == Availability::Available && !v.selected && !v.selectable);
++    let locked = s.servers.iter().any(|v| {
++        matches!(
++            v.availability,
++            Availability::Available | Availability::Auto | Availability::Country
++        ) && !v.selected
++            && !v.selectable
++    });
+     let hint = if rows.is_empty() {
+         lang.tr(
+             "Серверов нет. Добавьте подписку на Главной.",
+@@ -516,8 +582,8 @@
+         ""
+     };
+     let summary = match lang {
+-        Lang::Ru => format!("Серверов: {}, доступно: {usable}", rows.len()),
+-        Lang::En => format!("{} servers, {usable} available", rows.len()),
++        Lang::Ru => format!("Серверов: {}, доступно: {usable}", server_count(s)),
++        Lang::En => format!("{} servers, {usable} available", server_count(s)),
+     };
+     Servers {
+         rows,
+@@ -540,7 +606,23 @@
+     let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
+     let (method, address, scope, permissions) = match s {
+         Some(s) => match s.scope {
+-            Scope::Proxy => (
++            Scope::System => (
++                t("Системный прокси", "System proxy"),
++                if s.port != 0 {
++                    format!("{}:{}", s.listen, s.port)
++                } else {
++                    String::new()
++                },
++                t(
++                    "При подключении Crown изменит системный прокси. Программы, которые игнорируют настройки системы, могут выходить напрямую.",
++                    "When you connect, Crown will change the system proxy. Apps that ignore system settings may connect directly.",
++                ),
++                t(
++                    "При отключении Crown вернёт прежние значения. Изменения других программ сохранятся.",
++                    "Disconnecting restores previous values and keeps changes made by other apps.",
++                ),
++            ),
++            Scope::Manual | Scope::Proxy => (
+                 t("Только прокси", "Proxy only"),
+                 if s.port != 0 && !s.listen.is_empty() {
+                     if s.listen.contains(':') {
+@@ -601,8 +683,8 @@
+         facts.push((
+             t("Серверы", "Servers"),
+             match lang {
+-                Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
+-                Lang::En => format!("{}, {usable} available", s.servers.len()),
++                Lang::Ru => format!("{}, доступно {usable}", server_count(s)),
++                Lang::En => format!("{}, {usable} available", server_count(s)),
+             },
+         ));
+         facts.push((
+@@ -699,8 +781,8 @@
+     facts.push((
+         t("Серверы", "Servers"),
+         match lang {
+-            Lang::Ru => format!("{}, доступно {usable}", s.servers.len()),
+-            Lang::En => format!("{}, {usable} available", s.servers.len()),
++            Lang::Ru => format!("{}, доступно {usable}", server_count(s)),
++            Lang::En => format!("{}, {usable} available", server_count(s)),
+         },
+     ));
+     if !s.server.is_empty() {
+@@ -721,7 +803,22 @@
+ pub fn method(scope: Scope, lang: Lang) -> Method {
+     let t = |ru: &'static str, en: &'static str| lang.tr(ru, en).to_owned();
+     match scope {
+-        Scope::Proxy => Method {
++        Scope::System => Method {
++            title: t("Системный прокси", "System proxy"),
++            summary: t(
++                "Crown меняет системный прокси на время подключения.",
++                "Crown changes the system proxy while connected.",
++            ),
++            pros: vec![t(
++                "Совместимые приложения используют Crown автоматически",
++                "Compatible apps use Crown automatically",
++            )],
++            cons: vec![t(
++                "Другие программы могут выходить напрямую",
++                "Other apps may connect directly",
++            )],
++        },
++        Scope::Manual | Scope::Proxy => Method {
+             title: t("Только прокси", "Proxy only"),
+             summary: t(
+                 "Через Crown идут программы, в которых указан его адрес как прокси.",
+@@ -776,7 +873,7 @@
+
+ pub fn tray_servers(s: Option<&State>, lang: Lang) -> TrayServers {
+     let label = lang.tr("Сервер", "Server");
+-    let list = servers(s, lang);
++    let list = server_list(s, lang, TRAY_SERVERS + 1);
+     let selected = s.map(|s| s.server.as_str()).unwrap_or_default();
+     let title = if selected.is_empty() {
+         label.to_owned()
+@@ -824,6 +921,26 @@
+         assert_eq!(server_label("DE-3 Frankfurt"), "DE-3 Frankfurt");
+     }
+
++    #[test]
++    fn managed_choices_are_shared_by_the_window_and_tray() {
++        let mut s = state(Phase::Ready);
++        s.servers
++            .insert(0, row("g", "DE · A", Availability::Country, false, true));
++        s.servers
++            .insert(0, row("m", "Auto", Availability::Auto, false, true));
++        let menu = tray_servers(Some(&s), Lang::Ru);
++        let list = server_list(Some(&s), Lang::Ru, 100);
++        assert_eq!(list.rows[0].name, "Авто");
++        assert_eq!(list.rows[1].name, "Страна · DE · A");
++        assert_eq!(menu.rows[1].id, list.rows[1].id);
++        assert!(menu.rows[1].enabled);
++        assert_eq!(list.summary, "Серверов: 4, доступно: 2");
++        assert_eq!(
++            server_list(Some(&s), Lang::En, 100).rows[1].name,
++            "Country · DE · A"
++        );
++    }
++
+     fn state(phase: Phase) -> State {
+         State {
+             version: 2,
+@@ -885,6 +1002,19 @@
+     }
+
+     #[test]
++    fn system_mode_is_explicit() {
++        let mut s = state(Phase::Connected);
++        s.scope = Scope::System;
++        assert!(screen(&s, Lang::En).tooltip.contains("System proxy"));
++        for lang in [Lang::Ru, Lang::En] {
++            let prefs = settings(Some(&s), lang, true, "");
++            assert_eq!(prefs.method, method(Scope::System, lang).title);
++            assert_ne!(prefs.method, method(Scope::Manual, lang).title);
++            assert_eq!(method(Scope::Manual, lang), method(Scope::Proxy, lang));
++        }
++    }
++
++    #[test]
+     fn settings_show_real_scope() {
+         let s = state(Phase::Connected);
+         let v = settings(Some(&s), Lang::Ru, false, "Подключено");
+@@ -935,6 +1065,21 @@
+         assert_eq!(on.proxy, "127.0.0.1:2081");
+         let off = screen(&state(Phase::Connecting), Lang::Ru);
+         assert!(!off.stats && off.elapsed.is_empty() && off.proxy.is_empty());
++    }
++
++    #[test]
++    fn failed_path_keeps_disconnect_and_updates_the_tray() {
++        let mut s = state(Phase::Connected);
++        s.error = "path_unconfirmed".into();
++        let screen_en = screen(&s, Lang::En);
++        assert_eq!(screen_en.heading, "No response");
++        assert!(screen_en.tooltip.starts_with("Crown — No response"));
++        assert!(screen_en.error.contains("still on"));
++        assert_eq!(screen_en.cta, Cta::Send(Action::Disconnect));
++        assert!(screen_en.stats);
++        assert_eq!(screen(&s, Lang::Ru).heading, "Нет ответа");
++        s.error.clear();
++        assert_eq!(screen(&s, Lang::En).heading, "Connected");
+     }
+
+     #[test]
+--- a/desktop/ui/schema/ui-protocol.schema.json
++++ b/desktop/ui/schema/ui-protocol.schema.json
+@@ -10,9 +10,9 @@
+   },
+   "$defs": {
+     "Action": {
+-      "description": "Команда CrownUI. hello только первой строкой. import требует url, select требует server. Остальные без полей. select появилась в версии 2.",
++      "description": "Команда CrownUI. hello только первой строкой. import требует url, select требует server. Остальные без полей. select появилась в версии 2. Только поток 4 отдельной библиотеки принимает manual, system, diagnose и sources. Для fixport, stoprepair и report обязателен номер проверки в question. Для closesources, prevsource, nextsource, refreshsource и cancelrefresh нужен номер показанной страницы подписки в question.",
+       "type": "string",
+-      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select"]
++      "enum": ["hello", "import", "confirm", "cancel", "connect", "disconnect", "show", "hide", "quit", "select", "manual", "system", "diagnose", "fixport", "stoprepair", "report", "sources", "closesources", "prevsource", "nextsource", "refreshsource", "cancelrefresh"]
+     },
+     "Phase": {
+       "description": "Фаза, которую определяет Go. CrownUI не угадывает её по нажатию.",
+@@ -20,14 +20,14 @@
+       "enum": ["empty", "ready", "importing", "connecting", "connected", "stopping", "failed"]
+     },
+     "Availability": {
+-      "description": "Можно ли подключиться через сервер. available: да. unsupported: протокол, шифр или формат Crown не поддерживает. unreachable: адрес никуда не ведёт (заглушка панели, сеть документации). restricted: сервер не из локального тестового стенда, а в этой сборке разрешён только он. invalid: строка подписки не разобрана.",
++      "description": "Можно ли подключиться через сервер. available: да. auto и country: управляемые варианты выбора в частной библиотеке. unsupported: протокол, шифр или формат Crown не поддерживает. unreachable: адрес никуда не ведёт (заглушка панели, сеть документации). restricted: сервер не из локального тестового стенда, а в этой сборке разрешён только он. invalid: строка подписки не разобрана.",
+       "type": "string",
+-      "enum": ["available", "unsupported", "unreachable", "restricted", "invalid"]
++      "enum": ["auto", "country", "available", "unsupported", "unreachable", "restricted", "invalid"]
+     },
+     "Scope": {
+-      "description": "Что идёт через Crown. proxy: только приложения, настроенные на локальный прокси listen:port. Системный прокси и TUN не меняются, прямого выхода в обход сервера нет.",
++      "description": "В отдельной библиотеке manual означает настройку программ вручную, system меняет системный прокси до отключения. proxy: только приложения, настроенные на локальный прокси listen:port. Системный прокси и TUN не меняются, прямого выхода в обход сервера нет.",
+       "type": "string",
+-      "enum": ["proxy"]
++      "enum": ["proxy", "manual", "system"]
+     },
+     "Server": {
+       "description": "Строка списка серверов. Адрес, порт, шифр и пароль в UI не передаются.",
+@@ -50,6 +50,7 @@
+         "id": { "type": "integer", "minimum": 1, "description": "Возрастает с каждой строкой, hello имеет id 1." },
+         "action": { "$ref": "#/$defs/Action" },
+         "url": { "type": "string", "description": "Только для import: ссылка в том виде, как её ввёл пользователь." },
++        "question": { "type": "integer", "minimum": 1, "description": "Номер видимого вопроса для confirm и cancel или номер проверки для fixport, stoprepair и report, либо номер страницы подписки." },
+         "server": { "type": "string", "description": "Только для select: id строки из State.servers." },
+         "version": { "type": "integer", "minimum": 1, "description": "Только для hello: версия протокола." }
+       },

@@ -1,0 +1,74 @@
+import { PagesBridge as Updates } from "bridge.slint";
+import { SettingsSwitch } from "../startup_settings/startup.slint";
+import { Tile, Skin, Strong, Sub } from "controls.slint";
+
+export component UpdateSettings inherits VerticalLayout {
+    callback command(string);
+    spacing: 8px;
+    private property <string> version: Updates.update-current;
+    private property <string> status: Updates.update-status;
+    private property <string> channel: Updates.update-preview-build ? "preview" : "stable";
+    Strong { text: Skin.ru ? "Обновления" : "Updates"; }
+    VerticalLayout {
+        Tile {
+            settings-row: true; keyboard-ring-only: true; chevron: false;
+            border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;
+            title: Skin.ru ? "Проверить обновления" : "Check for updates";
+            accessible-live-region: polite;
+            detail: root.status == "checking" ? (Skin.ru ? "Проверяем обновления…" : "Checking for updates…") :
+                root.status == "current" ? (Skin.ru ? "Установлена последняя версия Crown" : "Crown is up to date") :
+                root.status == "available" ? (Skin.ru ? "Версия " + root.version + " · доступна Crown " + Updates.update-offer :
+                    "Version " + root.version + " · Crown " + Updates.update-offer + " is available") :
+                root.status == "failed" ? (Skin.ru ? "Не удалось проверить обновления." : "Could not check for updates.") :
+                root.status == "unavailable" ? (Skin.ru ? "Эта сборка не проверяет обновления" : "This build does not check for updates") :
+                root.version == "" ? (Skin.ru ? "Сборка для разработки" : "Development build") :
+                (Skin.ru ? "Версия " : "Version ") + root.version;
+            enabled: Updates.check-request != "";
+            clicked => { root.command(Updates.check-request); }
+        }
+        if root.status != "read": SettingsSwitch {
+            last: false;
+            title: Skin.ru ? "Проверять автоматически" : "Check automatically";
+            detail: Updates.update-supported ?
+                (Skin.ru ? "Вскоре после запуска и каждые 12 часов" : "Shortly after startup and every 12 hours") :
+                (Skin.ru ? "Эта сборка не проверяет обновления. Только настройка." :
+                    "This build cannot check for updates. Preference only.");
+            checked: Updates.update-automatic;
+            enabled: Updates.automatic-request != "";
+            clicked => { root.command(Updates.automatic-request); }
+        }
+        if root.status != "read": SettingsSwitch {
+            last: false;
+            title: Skin.ru ? "Скачивать обновления по Wi-Fi" : "Download updates on Wi-Fi";
+            detail: Skin.ru ? "Скачивание недоступно. Только настройка для безлимитного Wi-Fi." :
+                "Downloads are unavailable. Unmetered Wi-Fi preference only.";
+            checked: Updates.update-wifi;
+            enabled: Updates.wifi-request != "";
+            clicked => { root.command(Updates.wifi-request); }
+        }
+        if root.status != "read": SettingsSwitch {
+            title: Skin.ru ? "Предварительные версии" : "Pre-release versions";
+            detail: Updates.update-supported ?
+                (Skin.ru ? "Учитывать предварительные версии при проверке обновлений" :
+                    "Include pre-releases in update checks") :
+                (Skin.ru ? "Эта сборка не ищет предварительные версии. Только настройка." :
+                    "This build cannot check for pre-releases. Preference only.");
+            checked: Updates.update-preview;
+            enabled: Updates.preview-request != "";
+            clicked => { root.command(Updates.preview-request); }
+        }
+    }
+    if root.status == "saving" || root.status == "save" || root.status == "read": Sub {
+        accessible-live-region: polite;
+        color: root.status == "saving" ? Skin.sub : Skin.warn;
+        text: root.status == "saving" ? (Skin.ru ? "Сохранение…" : "Saving…") :
+            root.status == "save" ? (Skin.ru ? "Изменение не сохранено. Нажмите на тот же переключатель ещё раз перед выходом." :
+                "Change not saved. Try the same switch again before quitting.") :
+            (Skin.ru ? "Не удалось прочитать настройки обновлений." : "Could not read update preferences.");
+    }
+    Sub {
+        horizontal-alignment: center;
+        text: (root.version == "" ? (Skin.ru ? "Crown, сборка для разработки" : "Crown development build") :
+            "Crown " + root.version) + (Skin.ru ? " · канал " + root.channel : " · " + root.channel + " channel");
+    }
+}

@@ -18,6 +18,17 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 	for _, kase := range []string{"upgrade", "subscriptions", "dependencies", "repair"} {
 		t.Run(kase, func(t *testing.T) {
 			config := makeProfile(t, tempDir(t), kase)
+			const membersSQL = "SELECT profiles_json FROM groups WHERE id=1"
+			const northSQL = "SELECT outbound_json FROM profiles WHERE id=11 AND type='shadowsocks' AND gid=1"
+			north := qtRead(t, config, northSQL)
+			var members []int
+			if err := json.Unmarshal([]byte(qtRead(t, config, membersSQL)), &members); err != nil {
+				t.Fatal(err)
+			}
+			wantMembers, err := json.Marshal(append(members, 30, 40))
+			if err != nil {
+				t.Fatal(err)
+			}
 			hwid, _ := os.ReadFile(filepath.Join(config, "hwid"))
 			telemetry, _ := os.ReadFile(filepath.Join(config, "crown", "telemetry", "queue.json"))
 
@@ -40,10 +51,18 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			db, _ := openSQLite(snap.Path)
+			db, err := openSQLite(snap.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			mustExec(t, db, "INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (30,'vless','Из Go',1,'{\"type\":\"vless\"}')")
-			mustExec(t, db, "UPDATE entity_ids SET profile_last_id = MAX(profile_last_id, 30)")
-			db.Close()
+			const socks = `{"type":"socks","server":"192.0.2.40","server_port":1080}`
+			mustExec(t, db, "INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (40,'socks','New portable',1,?)", socks)
+			mustExec(t, db, "UPDATE groups SET profiles_json = json_insert(profiles_json, '$[#]', 30, '$[#]', 40) WHERE id=1")
+			mustExec(t, db, "UPDATE entity_ids SET profile_last_id = MAX(profile_last_id, 40)")
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
 			ui := []byte(`{"traffic_mode":"smart","future_ui":{"version":42}}`)
 			if err := s.ReplaceDatabase(snap, snap.Path, map[string][]byte{"crown.json": ui}, testSupport()); err != nil {
 				t.Fatal(err)
@@ -52,14 +71,31 @@ func TestQtGoQtRoundTrip(t *testing.T) {
 			if err != nil || !plan.Compatible {
 				t.Fatalf("plan %+v %v", plan, err)
 			}
-			s.Close()
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
 
 			// Qt side: takes its lock, reads new and old rows and its device settings.
 			l, err := Acquire(config, "gui")
 			if err != nil {
 				t.Fatalf("Qt could not take its lock back: %v", err)
 			}
-			l.Release()
+			defer l.Release()
+			if got := qtRead(t, config, northSQL); got != north {
+				t.Fatal("profile 11 lost connection settings")
+			}
+			if got := qtRead(t, config, "SELECT outbound_json FROM profiles WHERE id=40 AND type='socks' AND name='New portable' AND gid=1"); got != socks {
+				t.Fatalf("profile 40 connection settings: %s", got)
+			}
+			if got := qtRead(t, config, membersSQL); got != string(wantMembers) {
+				t.Fatalf("group 1 members: got %s, want %s", got, wantMembers)
+			}
+			if kase == "subscriptions" && qtRead(t, config, "SELECT profiles_json FROM groups WHERE id=2") != "[12]" {
+				t.Fatal("group 2 membership changed")
+			}
+			if got := qtRead(t, config, "SELECT profile_last_id FROM entity_ids"); got != "40" {
+				t.Fatalf("profile_last_id: got %s, want 40", got)
+			}
 			if qtRead(t, config, "SELECT name FROM profiles WHERE id=30") != "Из Go" ||
 				qtRead(t, config, "SELECT name FROM profiles WHERE id=11") != "North" ||
 				qtRead(t, config, "SELECT value FROM settings WHERE key='future_setting'") != "keep me" ||
@@ -296,5 +332,296 @@ func TestReplaceRefusesStaleBase(t *testing.T) {
 	setLive(t, config, "UPDATE profiles SET name='changed' WHERE id=11")
 	if err := s.ReplaceDatabase(snap, snap.Path, nil, testSupport()); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale base: %v", err)
+	}
+}
+
+// An older portable backup must not rewind the device that owns it now.
+// The OTP fixture is only inspected. No code is generated.
+func TestExplicitReturnKeepsCurrentDevice(t *testing.T) {
+	for _, stop := range []string{"complete", "prepared", "committed", "swap:crown.db"} {
+		t.Run(stop, func(t *testing.T) {
+			testExplicitReturn(t, stop)
+		})
+	}
+}
+
+func testExplicitReturn(t *testing.T, stop string) {
+	config := makeProfile(t, tempDir(t), "subscriptions")
+	write := func(name, contents string) {
+		t.Helper()
+		path := filepath.Join(config, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats := func(n int) {
+		t.Helper()
+		db, err := openSQLite(filepath.Join(config, "throne_stats.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, "CREATE TABLE IF NOT EXISTS samples(n INTEGER)")
+		mustExec(t, db, "INSERT INTO samples VALUES (?)", n)
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats(1)
+	write("icons/Off.png", "old icon")
+	write("icons/extra.png", "old extra")
+	write("runner.ini", "score=1")
+	write("tailscale/state", "old state")
+	write("repair-journal.json", `{"version":1,"changes":[]}`)
+	setLive(t, config, `
+		CREATE TABLE otp_profiles(id INTEGER PRIMARY KEY,secret TEXT,algorithm INTEGER,type INTEGER,digits INTEGER,period INTEGER,counter INTEGER,updated_at INTEGER);
+		INSERT INTO otp_profiles VALUES(1,'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',0,1,6,30,4,0);
+		UPDATE profiles SET type='openvpn', outbound_json='{"type":"openvpn","username":"u","password":"fixture{otp}","otp_profile_id":1}' WHERE id=12;
+		UPDATE entity_ids SET otp_profile_last_id=1;`)
+	first, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp, rep, err := first.Begin(testSupport())
+	if closeErr := first.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || rep.DB == nil || hasCode(rep.DB.Findings, "profile_otp") {
+		t.Fatalf("invalid starting fixture: %v", err)
+	}
+	backup := treeHash(t, rp.Dir)
+
+	// A different owner changes portable data, local settings and a valid
+	// counter between sessions. There are no live SQLite connections at handoff.
+	owner, err := Acquire(config, "gui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Release()
+	if other, err := Open(config); !errors.Is(err, ErrBusy) {
+		if other != nil {
+			other.Close()
+		}
+		t.Fatalf("second owner: %v", err)
+	}
+	setLive(t, config, `
+		CREATE TABLE crown_go_only (x);
+		UPDATE profiles SET name='Changed' WHERE id=11;
+		INSERT INTO profiles(id,type,name,gid,outbound_json) VALUES(40,'socks','New portable',1,'{"type":"socks","server":"192.0.2.40","server_port":1080}');
+		UPDATE groups SET profiles_json='[11,40]' WHERE id=1;
+		UPDATE entity_ids SET profile_last_id=40;
+		UPDATE settings SET value='current-device' WHERE key='device_id';
+		UPDATE settings SET value='23080' WHERE key='inbound_socks_port';
+		INSERT INTO settings VALUES('device_name',CAST('local' AS BLOB));
+		DELETE FROM settings WHERE key='remember_enable';
+		UPDATE settings SET value='192.0.2.77' WHERE key='direct_dns';
+		UPDATE otp_profiles SET counter=11,updated_at=100 WHERE id=1;`)
+	write("crown.json", `{"connection_method":"tun","traffic_mode":"smart","new_ui":true}`)
+	write("icons/Off.png", "current icon")
+	write("icons/extra.png", "current extra")
+	write("hwid", "11111111111111111111111111111111")
+	write("runner.ini", "score=99")
+	write("tailscale/state", "current state")
+	write("repair-journal.json", `{"version":1,"changes":[{}]}`)
+	write("crown/telemetry/queue.json", `[{"event":"current"}]`)
+	write("crown/auto-memory.json", `{"generation":9}`)
+	write("future-file.bin", "current opaque")
+	write("new-file.bin", "not in return point")
+	stats(2)
+	local := map[string]Class{
+		"hwid": ClassDevice, "crown/telemetry/queue.json": ClassDevice,
+		"runner.ini": ClassDevice, "tailscale/state": ClassDevice,
+		"repair-journal.json": ClassDevice, "throne_stats.db": ClassDevice,
+		"future-file.bin": ClassUnknown, "new-file.bin": ClassUnknown,
+		"crown/auto-memory.json": ClassCache, "icons/extra.png": ClassPortable,
+	}
+	digests := make(map[string]string)
+	for name := range local {
+		digests[name], err = fileSHA256(filepath.Join(config, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := owner.Release(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	plan, err := s.PlanReturn(rp, tempDir(t))
+	if err != nil || plan.Compatible || !strings.Contains(strings.Join(plan.Incompatible, ","), "crown_go_only") {
+		t.Fatalf("missing incompatible return plan: %+v %v", plan, err)
+	}
+	export := filepath.Join(tempDir(t), "current.thrn")
+	if err := s.Export(export, AllParts, tempDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	stopErr := errors.New("test interruption")
+	func() {
+		original := failpoint
+		defer func() { failpoint = original }()
+		failpoint = func(step string) error {
+			if step == stop {
+				return stopErr
+			}
+			return nil
+		}
+		err = s.RestoreReturnPoint(rp, ReturnChoice{ExportPath: export, Confirmed: true})
+	}()
+	if stop == "complete" && err != nil || stop != "complete" && !errors.Is(err, stopErr) {
+		t.Fatalf("restore at %s: %v", stop, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	restored := stop != "prepared"
+	if r := again.Recovered; r.Found != (stop != "complete") || r.RolledBack != !restored || r.RolledOn != (restored && stop != "complete") {
+		t.Fatalf("unexpected recovery: %+v", r)
+	}
+	if _, err := os.Stat(journalPath(config)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pending journal: %v", err)
+	}
+	if treeHash(t, rp.Dir) != backup {
+		t.Error("return point was modified")
+	}
+	inv, err := TakeInventory(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, class := range local {
+		e, ok := inv.Find(name)
+		sum, err := fileSHA256(filepath.Join(config, name))
+		if !ok || e.Class != class || e.Dir || err != nil || sum != digests[name] {
+			t.Errorf("%s was replaced, lost or misclassified", name)
+		}
+	}
+
+	check := func(query, want string) {
+		t.Helper()
+		if got := qtRead(t, config, query); got != want {
+			t.Errorf("%s: got %q, want %q", query, got, want)
+		}
+	}
+	check("SELECT counter FROM otp_profiles WHERE id=1", "11")
+	check("SELECT profile_last_id FROM entity_ids", "40")
+	check("SELECT value FROM settings WHERE key='device_id'", "current-device")
+	check("SELECT value FROM settings WHERE key='inbound_socks_port'", "23080")
+	check("SELECT count(*) FROM settings WHERE key='device_name' AND typeof(value)='blob' AND value=CAST('local' AS BLOB)", "1")
+	check("SELECT count(*) FROM settings WHERE key='remember_enable'", "0")
+	ui, err := readCrownSettings(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := decodeCrownSettings(ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["connection_method"]) != `"tun"` {
+		t.Error("preferred connection method was rolled back")
+	}
+	icon, err := os.ReadFile(filepath.Join(config, "icons", "Off.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored {
+		check("SELECT name FROM profiles WHERE id=11", "North")
+		check("SELECT count(*) FROM profiles WHERE id=40", "0")
+		check("SELECT count(*) FROM sqlite_master WHERE name='crown_go_only'", "0")
+		check("SELECT value FROM settings WHERE key='direct_dns'", "192.0.2.53")
+		if string(icon) != "old icon" || string(fields["traffic_mode"]) != `"custom"` || fields["future_ui"] == nil || fields["new_ui"] != nil {
+			t.Error("portable settings or icon not restored")
+		}
+	} else {
+		check("SELECT name FROM profiles WHERE id=11", "Changed")
+		check("SELECT name FROM profiles WHERE id=40", "New portable")
+		if string(icon) != "current icon" || string(fields["traffic_mode"]) != `"smart"` || fields["new_ui"] == nil {
+			t.Error("prepared return replaced portable data")
+		}
+	}
+	data, err := os.ReadFile(export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := ReadArchive(bytes.NewReader(data))
+	if err != nil || a.Parts() != AllParts || string(a.Files["icons/Off.png"]) != "current icon" {
+		t.Fatalf("missing full export: %v", err)
+	}
+	exported := tempDir(t)
+	if err := os.WriteFile(filepath.Join(exported, "crown.db"), a.Files["database"], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if qtRead(t, exported, "SELECT name FROM profiles WHERE id=40") != "New portable" ||
+		qtRead(t, exported, "SELECT count(*) FROM settings WHERE key='device_id'") != "0" ||
+		bytes.Contains(a.Files["crown.json"], []byte("connection_method")) {
+		t.Error("current portable row missing or device settings leaked to export")
+	}
+}
+
+// A restarted client has only the persisted reference, not the original
+// ReturnPoint object. Load it under the new session's lock and use it.
+func TestExplicitReturnAfterRestart(t *testing.T) {
+	config := makeProfile(t, tempDir(t), "subscriptions")
+	reference := func() string {
+		s, err := Open(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		rp, _, err := s.Begin(testSupport())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := rp.Reference()
+		if ref == "" {
+			t.Fatal("empty return point reference")
+		}
+		return ref
+	}()
+
+	owner, err := Acquire(config, "gui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Release()
+	setLive(t, config, `CREATE TABLE crown_go_only (x);
+		UPDATE profiles SET name='After restart' WHERE id=11;
+		UPDATE settings SET value='new-device' WHERE key='device_id'`)
+	if err := owner.Release(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rp, err := s.LoadReturnPoint(reference)
+	if err != nil || rp == nil || rp.Reference() != reference {
+		t.Fatalf("reload return point: %v", err)
+	}
+	plan, err := s.PlanReturn(rp, tempDir(t))
+	if err != nil || plan.Compatible || qtRead(t, config, "SELECT name FROM profiles WHERE id=11") != "After restart" {
+		t.Fatalf("planning after restart: %+v %v", plan, err)
+	}
+	export := filepath.Join(tempDir(t), "current.thrn")
+	if err := s.Export(export, AllParts, tempDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreReturnPoint(rp, ReturnChoice{ExportPath: export, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if qtRead(t, config, "SELECT name FROM profiles WHERE id=11") != "North" ||
+		qtRead(t, config, "SELECT value FROM settings WHERE key='device_id'") != "new-device" {
+		t.Fatal("reloaded return point did not restore portable data and keep device settings")
 	}
 }

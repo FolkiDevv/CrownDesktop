@@ -1,0 +1,880 @@
+import { Slider, LineEdit, ScrollView } from "std-widgets.slint";
+import { Simple, Pressable, DialogButton } from "../simple.slint";
+
+struct FocusLayout { width: length, viewport: length, content: length, focused: bool, ski: bool }
+struct TileBounds { top: length, viewport: length }
+struct IntroTrack { x: float, y: float, valid: bool }
+
+export global GameBridge {
+    in-out property <IntroTrack> intro-track;
+    in-out property <float> start-x;
+    in-out property <float> start-y;
+    in-out property <bool> album-russian;
+    // Only an explicit dismissal while the album owns focus signals a return.
+    in-out property <bool> album-return;
+    in-out property <bool> winter;
+    in-out property <bool> playing;
+    in-out property <bool> paused;
+    in-out property <bool> over;
+    out property <bool> reduced: Simple.reduced-motion;
+    callback motion(bool);
+    in-out property <bool> intro;
+    in-out property <image> splash;
+    in-out property <image> scene;
+    in-out property <int> best;
+    in-out property <int> points;
+    in-out property <int> distance;
+    in-out property <int> flips;
+    in-out property <string> pace;
+    in-out property <string> hint;
+    in-out property <int> volume;
+    in-out property <int> visited;
+    in-out property <bool> save-failed;
+    in-out property <int> panel;
+    in-out property <[image]> places;
+    in-out property <[string]> titles;
+    in-out property <[string]> countries;
+    in-out property <string> article;
+    in-out property <bool> ranked;
+    in-out property <string> board-state;
+    in-out property <string> nickname;
+    in-out property <string> summary;
+    in-out property <{best: string, gap: string, rank: string}> stats;
+    in-out property <bool> joined;
+    in-out property <[{fraction: float, mine: bool, name: string, place: int, score: string}]> leaders;
+    out property <bool> running: playing && !over && !paused;
+    out property <bool> ski: winter && playing;
+    out property <bool> expanded: ski || panel == 2;
+
+    callback input(string, int);
+    callback receive(string);
+    pure callback valid-nickname(string) -> bool;
+    callback rename(string) -> bool;
+    callback draw(int, int, bool, bool, bool, bool, bool);
+    callback overlay(int, int, float, float);
+}
+
+component Tool inherits Pressable {
+    in property <image> icon;
+    in property <string> caption;
+    height: 28px;
+    width: root.caption == "" ? 28px : 35px + name.preferred-width;
+    border-radius: 6px;
+    background: root.hovered || root.focused ? Simple.hover : Simple.surface;
+    Image {
+        x: 5px; width: 18px; height: 18px;
+        source: root.icon; colorize: root.hovered || root.focused ? Simple.primary : Simple.muted;
+    }
+    name := Text { x: 28px; text: root.caption; font-size: 12px; color: Simple.muted; }
+}
+
+// Keep the focus bookmark on the tool instance. A replacement must not inherit it.
+component AlbumTool inherits Tool {
+    in-out property <bool> had-focus;
+    in property <bool> returning;
+    changed focused => { if self.enabled || GameBridge.panel != 1 { self.had-focus = self.focused; } }
+    changed returning => { if self.enabled && self.had-focus { self.focus(); } }
+}
+
+component Badge inherits Rectangle {
+    in property <string> value;
+    in property <length> available;
+    height: 24px;
+    width: max(0px, min(root.available, round(text.preferred-width / 1px) * 1px + 18px));
+    background: GameBridge.ski ? #221a32de : Simple.surface;
+    border-radius: 6px;
+    visible: root.value != "" && root.width >= 18px;
+    text := Text {
+        x: 5px; width: max(0px, parent.width - 10px); height: parent.height;
+        vertical-alignment: center; text: root.value;
+        color: GameBridge.ski ? #fff4fb : Simple.muted;
+        font-size: 12px; font-weight: 600; horizontal-alignment: center; overflow: elide;
+    }
+}
+
+component SkiText inherits Text {
+    width: 100%; height: 20px;
+    font-size: 12px; font-weight: 600; color: Simple.muted;
+    horizontal-alignment: center; vertical-alignment: center;
+    overflow: elide;
+}
+
+component BackToGame inherits Pressable {
+    in property <bool> initial-focus: true;
+    in property <bool> russian;
+    width: max(120px, back-text.preferred-width + 36px); height: 40px;
+    label: root.russian ? "К игре" : "Back to game";
+    border-radius: 20px; background: self.hovered ? Simple.primary-container : Simple.selected;
+    init => { if root.initial-focus { self.focus(); } }
+    back-text := Text { text: parent.label; font-size: 15px; font-weight: 600; color: Simple.on-selected; }
+}
+
+component BoardStat inherits VerticalLayout {
+    in property <string> title;
+    in property <string> value;
+    alignment: start; spacing: 2px;
+    Text {
+        text: root.title; min-width: 0px; overflow: elide;
+        color: Simple.muted; font-size: 12px; accessible-role: none;
+    }
+    Text {
+        text: root.value; min-width: 0px; wrap: char-wrap;
+        color: Simple.on-selected; font-size: 16px; font-weight: 600; accessible-role: none;
+    }
+}
+
+component Standings inherits ScrollView {
+    in property <bool> russian;
+    private property <bool> ready: GameBridge.board-state == "ready";
+    changed ready => { root.content-y = 0px; }
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, body.preferred-height);
+    body := VerticalLayout {
+        private property <length> column: max(0px, (self.width - 28px) / 3);
+        width: max(0px, min(root.visible-width, root.width - 12px));
+        x: 0px; y: 0px; height: root.content-height;
+        spacing: 6px; alignment: start;
+        if !root.ready: Text {
+            text: GameBridge.summary;
+            font-size: 14px; font-weight: 600; wrap: word-wrap;
+            color: Simple.ink; accessible-live-region: polite;
+        }
+        if root.ready: Rectangle {
+            border-radius: 10px; background: Simple.selected;
+            // Keep the full label and exact value together for assistive technology.
+            accessible-role: text;
+            accessible-label: GameBridge.summary;
+            accessible-live-region: polite;
+            HorizontalLayout {
+                padding: 8px; spacing: 6px;
+                BoardStat {
+                    width: body.column;
+                    title: root.russian ? "Ваше место" : "Your rank";
+                    value: GameBridge.stats.rank;
+                }
+                BoardStat {
+                    width: body.column;
+                    title: root.russian ? "Ваш рекорд" : "Your best";
+                    value: GameBridge.stats.best;
+                }
+                BoardStat {
+                    width: body.column;
+                    title: root.russian ? (body.column < 116px ? "До лидера" : "До первого места")
+                        : (body.column < 90px ? "To first" : "Points to first");
+                    value: GameBridge.stats.gap;
+                }
+            }
+        }
+        if root.ready: Text {
+            font-size: 13px; color: Simple.muted; wrap: word-wrap;
+            text: root.russian
+                ? (GameBridge.joined ? "Учитывается лучший забег на устройстве." : "Завершите забег, чтобы попасть в рейтинг.") + " Очки отправляются через телеметрию."
+                : (GameBridge.joined ? "The best run per device counts." : "Finish a run to join the leaderboard.") + " Scores are sent via telemetry.";
+        }
+        if root.ready && GameBridge.leaders.length == 0: Text {
+            text: root.russian ? "Пока нет результатов." : "No results yet.";
+            font-size: 14px; color: Simple.ink; wrap: word-wrap;
+        }
+        if root.ready && GameBridge.leaders.length > 0: HorizontalLayout {
+            padding-left: 12px; padding-right: 12px;
+            Text { text: root.russian ? "Топ-10" : "Top 10"; font-size: 15px; font-weight: 600; color: Simple.ink; horizontal-stretch: 1; }
+            Text { text: root.russian ? "Очки" : "Points"; font-size: 13px; color: Simple.muted; vertical-alignment: center; }
+        }
+        for row in GameBridge.leaders: Rectangle {
+            border-radius: 10px; background: row.mine ? Simple.selected : Simple.card;
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 7px; padding-bottom: 10px; spacing: 8px;
+                Text { text: "" + row.place; width: 22px; color: Simple.muted; font-size: 15px; vertical-alignment: center; }
+                Text {
+                    text: row.name + (row.mine ? (root.russian ? " (вы)" : " (you)") : "");
+                    font-size: 15px; font-weight: 600; color: row.mine ? Simple.on-selected : Simple.ink;
+                    min-width: 0px; horizontal-stretch: 1; wrap: char-wrap;
+                }
+                Text { text: row.score; color: Simple.ink; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 12px; y: parent.height - 5px;
+                width: max(0px, parent.width - 24px) * row.fraction; height: 3px;
+                border-radius: 1.5px; background: Simple.primary;
+            }
+        }
+    }
+}
+
+component Leaderboard inherits FocusScope {
+    in property <bool> russian;
+    in property <bool> active;
+    callback closed();
+    init => { GameBridge.album-return = false; }
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    private property <bool> live: root.active && GameBridge.panel == 2 && GameBridge.ranked;
+    private property <bool> ready: root.live && GameBridge.board-state == "ready";
+    private property <string> nickname: GameBridge.nickname;
+    private property <bool> editing;
+    private property <bool> invalid;
+    private property <string> help: (root.invalid ? (root.russian ? "Недопустимый псевдоним. " : "Invalid nickname. ") : "")
+        + (root.russian
+            ? "Псевдоним виден всем. От 2 до 16 символов — русские или латинские буквы, цифры, дефис или подчёркивание."
+            : "Your nickname is public. Use 2–16 Russian or Latin letters, digits, hyphens or underscores.");
+
+    function begin-edit() {
+        if !root.ready || root.editing { return; }
+        editor.text = root.nickname;
+        root.editing = true;
+        editor.focus();
+        editor.select-all();
+    }
+    function clear-draft() {
+        root.editing = false;
+        root.invalid = false;
+        editor.text = "";
+    }
+    function cancel-edit() {
+        root.clear-draft();
+        if root.ready { edit.focus(); }
+    }
+    function submit() {
+        if !root.ready || !root.editing { return; }
+        if !GameBridge.rename(editor.text) {
+            root.invalid = true;
+            editor.focus();
+            return;
+        }
+        root.clear-draft();
+        back.focus();
+    }
+    // A refresh can disable its own button and remove the editor. Keep focus
+    // inside this panel, but never take it back from a new page or dialog.
+    changed ready => {
+        if !root.ready {
+            root.clear-draft();
+            if root.live { back.focus(); }
+        }
+    }
+    changed nickname => { if root.editing { root.cancel-edit(); } }
+
+    // Back → Edit → Refresh, or Back → field → Save (if valid) → Cancel.
+    function tab(reverse: bool) {
+        if reverse {
+            if back.focused && tools.enabled { tools.focus(); }
+            else if tools.focused && save.enabled { save.focus(); }
+            else if (tools.focused || save.focused) && editor.enabled { editor.focus(); }
+            else if tools.focused && edit.enabled { edit.focus(); }
+            else { back.focus(); }
+        } else {
+            if back.focused && edit.enabled { edit.focus(); }
+            else if back.focused && editor.enabled { editor.focus(); }
+            else if editor.has-focus && save.enabled { save.focus(); }
+            else if !tools.focused && tools.enabled { tools.focus(); }
+            else { back.focus(); }
+        }
+    }
+    capture-key-pressed(ev) => {
+        if !root.live { return reject; }
+        if ev.text == Key.Escape {
+            if !ev.repeat {
+                if root.editing { root.cancel-edit(); }
+                else { root.closed(); }
+            }
+            return accept;
+        }
+        if ev.text == Key.Tab && !ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.meta {
+            root.tab(ev.modifiers.shift);
+            return accept;
+        }
+        if ev.text == Key.Return && ev.repeat { return accept; }
+        return reject;
+    }
+
+    // Scroll only overflowing results, after the focused control has had its
+    // own key event. Wheel movement and editor navigation stay independent.
+    key-pressed(ev) => {
+        if !root.ready || editor.has-focus || !(back.focused || edit.focused || tools.focused || save.focused)
+            || ev.modifiers.shift || ev.modifiers.control || ev.modifiers.alt || ev.modifiers.meta {
+            return reject;
+        }
+        let bottom = standings.visible-height - standings.content-height;
+        if bottom >= 0px || standings.visible-height <= 0px { return reject; }
+        if ev.text == Key.Home || ev.text == Key.End {
+            standings.content-y = ev.text == Key.Home ? 0px : bottom;
+            return accept;
+        }
+        if ev.text == Key.UpArrow || ev.text == Key.DownArrow || ev.text == Key.PageUp || ev.text == Key.PageDown {
+            let page = max(40px, standings.visible-height - 40px);
+            let delta = ev.text == Key.UpArrow ? 40px : ev.text == Key.DownArrow ? -40px :
+                ev.text == Key.PageUp ? page : -page;
+            standings.content-y = clamp(standings.content-y + delta, bottom, 0px);
+            return accept;
+        }
+        return reject;
+    }
+
+    Rectangle { background: Simple.surface; }
+    TouchArea {}
+    VerticalLayout {
+        spacing: 8px; padding: 22px; padding-bottom: 14px;
+        HorizontalLayout {
+            Text {
+                text: root.russian ? "Рейтинг" : "Leaderboard";
+                font-weight: 600; font-size: 22px; color: Simple.ink;
+                horizontal-stretch: 1; overflow: elide; vertical-alignment: center;
+            }
+            tools := DialogButton {
+                width: 124px;
+                text: root.editing ? (root.russian ? "Отмена" : "Cancel") : (root.russian ? "Обновить" : "Refresh");
+                enabled: root.live && GameBridge.board-state != "busy";
+                clicked => {
+                    if root.editing { root.cancel-edit(); }
+                    else { back.focus(); GameBridge.input("leaderboard",0); }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Rectangle {
+                height: root.ready ? 38px : 0px;
+                HorizontalLayout {
+                    visible: root.ready && !root.editing; spacing: 8px;
+                    Text {
+                        text: root.nickname == "" ? (root.russian ? "Псевдоним" : "Nickname") : root.nickname;
+                        color: root.nickname == "" ? Simple.muted : Simple.ink;
+                        min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
+                        font-size: 14px; font-weight: 600; wrap: char-wrap;
+                    }
+                    edit := DialogButton {
+                        width: 124px; enabled: root.ready && !root.editing;
+                        text: root.nickname == "" ? (root.russian ? "Выбрать" : "Choose") : (root.russian ? "Изменить" : "Edit");
+                        label: root.nickname == "" ? (root.russian ? "Выбрать псевдоним" : "Choose a nickname")
+                            : (root.russian ? "Изменить псевдоним " : "Edit nickname ") + root.nickname;
+                        clicked => { root.begin-edit(); }
+                    }
+                }
+                HorizontalLayout {
+                    visible: root.ready && root.editing; spacing: 8px;
+                    editor := LineEdit {
+                        enabled: root.ready && root.editing;
+                        min-width: 0px; horizontal-stretch: 1;
+                        placeholder-text: root.russian ? "Псевдоним" : "Nickname";
+                        accessible-label: self.placeholder-text;
+                        accessible-description: root.help;
+                        edited(_) => { root.invalid = false; }
+                        accepted(_) => { root.submit(); }
+                    }
+                    save := DialogButton {
+                        text: root.russian ? "Сохранить" : "Save";
+                        enabled: editor.enabled && GameBridge.valid-nickname(editor.text);
+                        clicked => { root.submit(); }
+                    }
+                }
+            }
+            if root.ready && root.editing: Text {
+                text: root.help;
+                font-size: 13px; wrap: word-wrap; color: root.invalid ? Simple.error : Simple.muted;
+                accessible-live-region: polite;
+            }
+        }
+        standings := Standings { russian: root.russian; }
+        HorizontalLayout {
+            alignment: end;
+            back := BackToGame {
+                russian: root.russian;
+                clicked => { root.closed(); }
+            }
+        }
+    }
+}
+
+component AlbumPanel inherits Rectangle {
+    in property <bool> russian;
+    callback closed();
+    // Keep the selected visit while the confirmation replaces the grid.
+    // The extra stop (-1) is Back to game, including in an empty album.
+    private property <int> cursor: -1;
+    public function tab(reverse: bool) {
+        if reverse { root.cursor = root.cursor < 0 ? GameBridge.visited - 1 : root.cursor - 1; }
+        else { root.cursor = root.cursor + 1 >= GameBridge.visited ? -1 : root.cursor + 1; }
+    }
+    public function dismiss() {
+        if GameBridge.article != "" { GameBridge.article = ""; }
+        else { GameBridge.album-return = true; root.closed(); }
+    }
+    init => { GameBridge.album-return = false; }
+    background: Simple.hover;
+    border-radius: 24px;
+    TouchArea {}
+    VerticalLayout {
+        spacing: 8px; padding: 22px; padding-bottom: 14px;
+        HorizontalLayout {
+            Text { text: root.russian ? "Путевой альбом" : "Travel album";
+                font-weight: 600; font-size: 22px; color: Simple.ink; horizontal-stretch: 1; vertical-stretch: 0; overflow: elide; vertical-alignment: center; }
+        }
+        if GameBridge.panel == 1 && GameBridge.article == "": VerticalLayout {
+            spacing: 6px;
+            Text { color: Simple.muted; font-size: 14px; wrap: word-wrap;
+                text: (root.russian ? "Открыто " : "Discovered ") + GameBridge.visited + (root.russian ? " из 122" : " of 122"); }
+            Text { color: Simple.muted; font-size: 14px; wrap: word-wrap;
+                text: GameBridge.visited == 0 ? (root.russian ? "Начните забег. Первое место появится через 15–30 секунд." : "Start a run. The first place appears after 15–30 seconds.") :
+                    GameBridge.visited == 122 ? (root.russian ? "Все места открыты! Выберите любое, чтобы открыть Википедию." : "All places discovered! Choose one to open Wikipedia.") :
+                    (root.russian ? "Нажмите на открытое место, чтобы перейти в Википедию." : "Choose a discovered place to open Wikipedia."); }
+            album := ScrollView {
+                private property <int> columns: clamp(floor(self.width / 150px), 1, 4);
+                private property <int> count: min(122, self.columns * max(3, ceil(GameBridge.visited / self.columns) + 1));
+                private property <length> row-height: max(100px, self.visible-height / ceil(self.count / self.columns));
+                content-height: ceil(self.count / self.columns) * self.row-height;
+                for i in album.count: Pressable {
+                    width: (album.width - 16px) / album.columns - 6px; height: 94px;
+                    x: mod(i,album.columns) * (self.width + 6px); y: floor(i / album.columns) * album.row-height + (album.row-height - self.height) / 2;
+                    enabled: i < GameBridge.visited;
+                    private property <bool> selected: self.enabled && root.cursor == i;
+                    init => { if self.selected { self.focus(); } }
+                    changed selected => { if self.selected { self.focus(); } }
+                    // Reveal the complete tile on focus and after a column change.
+                    private property <TileBounds> bounds: { top: self.y, viewport: album.visible-height };
+                    function reveal() {
+                        if self.focused && self.bounds.viewport > 0px {
+                            let top = self.bounds.top;
+                            album.content-y = clamp(album.content-y, -top,
+                                max(-top, self.bounds.viewport - top - self.height));
+                        }
+                    }
+                    changed focused => { self.reveal(); }
+                    changed bounds => { self.reveal(); }
+                    label: self.enabled ? GameBridge.titles[i] : "?";
+                    accessible-label: self.enabled && GameBridge.countries[i] != ""
+                        ? self.label + " · " + GameBridge.countries[i] : self.label;
+                    background: self.hovered || self.focused ? Simple.selected : Simple.dark ? #261d20 : self.enabled ? #a2b9dc : #f3f1f7;
+                    border-radius: 10px;
+                    if i < GameBridge.visited: Image { source: GameBridge.places[i]; y: 4px; width: 112px; height: 63px; image-rendering: pixelated; }
+                    Text { accessible-role: none; text: parent.label; y: parent.enabled ? 68px : 30px; width: parent.width - 8px; overflow: elide;
+                        horizontal-alignment: center; color: parent.enabled ? Simple.ink : Simple.line; font-size: parent.enabled ? 12px : 26px; }
+                    clicked => { root.cursor = i; GameBridge.input("article",i); }
+                }
+            }
+        }
+        if GameBridge.panel == 1 && GameBridge.article != "": FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            capture-key-pressed(ev) => {
+                if ev.text == Key.Tab {
+                    if cancel.focused { open.focus(); } else { cancel.focus(); }
+                    return accept;
+                }
+                return reject;
+            }
+            VerticalLayout {
+                spacing: 12px;
+                Text { vertical-stretch: 0; color: Simple.ink; text: root.russian ? "Открыть Википедию в браузере?" : "Open Wikipedia in your browser?"; wrap: word-wrap; }
+                Text { color: Simple.muted; text: GameBridge.article; wrap: word-wrap; vertical-alignment: top; }
+                HorizontalLayout {
+                    alignment: end;
+                    cancel := DialogButton {
+                        text: root.russian ? "Отмена" : "Cancel";
+                        init => { self.focus(); }
+                        clicked => { root.dismiss(); }
+                    }
+                    open := DialogButton {
+                        text: root.russian ? "Открыть" : "Open"; primary: true;
+                        clicked => { GameBridge.input("open",0); root.closed(); }
+                    }
+                }
+            }
+        }
+        if GameBridge.article == "": HorizontalLayout {
+            alignment: end;
+            BackToGame {
+                russian: root.russian;
+                initial-focus: root.cursor < 0;
+                changed initial-focus => { if self.initial-focus { self.focus(); } }
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+enum GameFocus { none, field, back, sound, toggle, volume, tool }
+
+export component HomeGame inherits Rectangle {
+    in property <bool> active;
+    in property <bool> dialog-open;
+    in property <bool> russian;
+    in property <bool> dark;
+    in property <bool> connected;
+    private property <bool> compact: root.width < 340px;
+    private property <bool> shown: active && GameBridge.panel == 0;
+    in property <length> viewport-top;
+    in property <length> viewport-height;
+    in property <length> content-height;
+    callback reveal(length);
+    // Home scrolls only vertically. Qt pauses below half of the field area.
+    private property <length> center-y: track.absolute-position.y + track.height / 2;
+    private property <bool> in-view: viewport-height >= track.height / 2 &&
+        center-y >= viewport-top && center-y <= viewport-top + viewport-height;
+    private property <bool> owns-focus: field.has-focus || back.focused || sound.focused ||
+        toggle.focused || slider.has-focus;
+    changed owns-focus => { if !root.owns-focus { GameBridge.input("pause",0); } }
+    // Observe reflow and focus restoration, never the wheel offset or a scene frame.
+    pure function focus-layout(focused: bool) -> FocusLayout {
+        return { width: root.width, viewport: root.viewport-height, content: root.content-height,
+            focused: root.shown && focused, ski: GameBridge.ski };
+    }
+    function reveal-control(top: length, size: length) {
+        // Leave a running course below half visibility for the pause check.
+        if root.viewport-height > 0px && (!GameBridge.running || root.in-view) {
+            if top < root.viewport-top { root.reveal(root.viewport-top - top); }
+            else if top + size > root.viewport-top + root.viewport-height {
+                root.reveal(root.viewport-top + root.viewport-height - top - size);
+            }
+        }
+    }
+    // A due idle timer can see ski dimensions before Home has reflowed.
+    // Wait for that layout change before testing visibility or requesting a tick.
+    private property <bool> laid-out-ski;
+    private property <bool> expanding: GameBridge.ski && !root.laid-out-ski;
+    private property <FocusLayout> field-layout: root.focus-layout(field.has-focus);
+    changed field-layout => {
+        if root.laid-out-ski != root.field-layout.ski {
+            root.laid-out-ski = root.field-layout.ski;
+            root.paint();
+        }
+        if root.field-layout.focused {
+            root.reveal-control(track.absolute-position.y, track.height);
+        }
+    }
+    function reveal-tools() { root.reveal-control(tools.absolute-position.y, tools.height); }
+    private property <FocusLayout> tools-layout: root.focus-layout(root.owns-focus && !field.has-focus);
+    changed tools-layout => { if root.tools-layout.focused { root.reveal-tools(); } }
+    private property <string> action: GameBridge.paused ? (russian ? "Продолжить" : "Resume")
+        : GameBridge.over ? (russian ? "Ещё раз" : "Play again") : GameBridge.running ?
+          (russian ? "Прыжок" : "Jump") : (russian ? "Играть" : "Play");
+    private property <string> play-hint: GameBridge.paused
+        ? (root.russian ? "Клик или пробел — продолжить" : "Click or Space to resume")
+        : GameBridge.over
+            ? (root.russian ? "Клик или пробел — сыграть ещё раз" : "Click or Space to play again")
+            : (root.russian ? "Клик или пробел — начать игру" : "Click or Space to start");
+    private property <string> back-hint: root.russian ? "Esc — к началу" : "Esc to return to the start";
+    private property <string> jump-hint: root.russian ? "Клик или пробел — прыжок" : "Click or Space to jump";
+    private property <string> pause-hint: root.russian ? "Esc — пауза" : "Esc to pause";
+    // Space can activate a different control while the track is visible.
+    private property <string> track-click-hint: GameBridge.running
+        ? (root.russian ? "Клик по трассе — прыжок" : "Click the track to jump")
+        : GameBridge.over
+            ? (root.russian ? "Клик по трассе — сыграть ещё раз" : "Click the track to play again")
+            : (root.russian ? "Клик по трассе — продолжить" : "Click the track to resume");
+    private property <string> track-focus-hint: root.russian ? "Нажимайте Tab, пока трасса не выделится" : "Press Tab until the track is outlined";
+    // The field owns the action and instructions for both courses. The title
+    // and ski footer are visual copies, not additional accessible controls.
+    private property <string> field-help: GameBridge.running
+        ? root.jump-hint + (GameBridge.winter
+            ? (root.russian ? ". Удерживайте для сальто и отпустите, когда лыжи внизу. " : ". Hold to flip and release with skis down. ")
+            : (root.russian ? ". В воздухе можно прыгнуть ещё раз. " : ". Jump again in the air. ")) + root.pause-hint + "."
+        : root.play-hint + (GameBridge.intro
+            ? (root.russian ? ". Esc — пропустить заставку." : ". Esc to skip the intro.")
+            : GameBridge.playing ? ". " + root.back-hint + "." : ".");
+    background: Simple.surface;
+    forward-focus: field;
+    // Publish both ends of the intro through the same layout change pass.
+    // The paint and splash timers can fire in either order after scrolling.
+    private property <IntroTrack> intro-track: {
+        x: track.absolute-position.x / 1px, y: track.absolute-position.y / 1px,
+        valid: root.shown && track.width > 0px && track.height > 0px
+    };
+    changed intro-track => { GameBridge.intro-track = root.intro-track; }
+    function paint() {
+        // Returning from the album can leave focus outside the field. Resize the
+        // image for the restored track even when the run must stay suspended.
+        if root.shown && (!GameBridge.running || !root.expanding) && track.width > 0px && track.height > 0px {
+            GameBridge.draw(round(track.width / 1px), round(track.height / 1px), root.dark, root.connected,
+                pointer.has-hover, root.russian, GameBridge.running && root.owns-focus && root.in-view);
+        }
+    }
+    private property <GameFocus> before-album;
+    private property <bool> return-tool;
+    function restore-album-focus() {
+        if GameBridge.album-return && !root.owns-focus {
+            if root.before-album == GameFocus.field {
+                field.from-album = true;
+                field.focus();
+            } else if root.before-album == GameFocus.back && back.enabled { back.focus(); }
+            else if root.before-album == GameFocus.sound { sound.focus(); }
+            else if root.before-album == GameFocus.toggle && toggle.enabled { toggle.focus(); }
+            else if root.before-album == GameFocus.volume && volume.visible { slider.focus(); }
+            else if root.before-album == GameFocus.tool { root.return-tool = !root.return-tool; }
+        }
+        GameBridge.album-return = false;
+        root.before-album = GameFocus.none;
+    }
+    changed active => {
+        if !root.active { root.before-album = GameFocus.none; GameBridge.panel = 0; }
+    }
+    changed shown => {
+        if !root.shown { GameBridge.input("pause", 0); } else { root.paint(); }
+        if root.shown { root.restore-album-focus(); }
+    }
+    changed width => { root.paint(); }
+    changed height => { root.paint(); }
+    changed dark => { root.paint(); }
+    changed russian => { root.paint(); }
+    changed connected => { root.paint(); }
+    init => { root.laid-out-ski = GameBridge.ski; GameBridge.intro-track = root.intro-track; root.paint(); }
+    Timer {
+        interval: GameBridge.running ? 16ms : 33ms;
+        // A running course still needs the visibility check below to pause.
+        // Idle motion stops off screen and while the splash has its own timer.
+        running: root.shown && (GameBridge.running ||
+            (!GameBridge.playing && !GameBridge.reduced && !GameBridge.intro && root.in-view));
+        triggered => {
+            if GameBridge.running && (!root.owns-focus || (!root.expanding && !root.in-view)) { GameBridge.input("pause",0); }
+            else { root.paint(); }
+        }
+    }
+
+    field := FocusScope {
+        // Slint can restore the retained focus item before the window is fully shown.
+        // Allow that focus event, but keep input gated until the course is active.
+        enabled: !root.dialog-open && GameBridge.panel == 0;
+        focus-on-click: root.shown;
+        focus-on-tab-navigation: root.shown;
+        accessible-enabled: root.shown;
+        accessible-role: button;
+        accessible-label: root.action + (GameBridge.winter ? (root.russian ? " · Лыжи" : " · Skiing") : " · Crown");
+        accessible-description: root.field-help;
+        accessible-action-default => {
+            if root.shown { self.focus(); GameBridge.input("press",0); GameBridge.input("release",0); }
+        }
+        // Moving to a game tool ends a held flip without suspending the course.
+        // Return and Space close Back on key-down. Their key-up belongs to Back.
+        in-out property <bool> from-album;
+        focus-lost => { self.from-album = false; GameBridge.input("release",0); }
+        key-pressed(ev) => {
+            if !root.shown { return reject; }
+            if ev.text == " " || ev.text == Key.UpArrow || ev.text == Key.Return {
+                if !ev.repeat { self.from-album = false; GameBridge.input("press",0); }
+                return accept;
+            }
+            if ev.text == Key.Escape && (GameBridge.playing || GameBridge.intro) {
+                if !ev.repeat { GameBridge.input(GameBridge.intro ? "skip" : GameBridge.running ? "pause" : "reset",0); }
+                return accept;
+            }
+            if !ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.meta && !ev.modifiers.shift &&
+               (ev.text == "m" || ev.text == "M" || ev.text == "ь" || ev.text == "Ь") {
+                if !ev.repeat { GameBridge.input("mute",0); }
+                return accept;
+            }
+            return reject;
+        }
+        key-released(ev) => {
+            if ev.text == " " || ev.text == Key.UpArrow || ev.text == Key.Return {
+                if !ev.repeat && !self.from-album { GameBridge.input("release",0); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    track := Rectangle {
+        y: GameBridge.ski ? 34px : root.height - 94px;
+        height: GameBridge.ski ? max(1px,root.height - 102px) : 94px;
+        width: root.width;
+        border-radius: GameBridge.ski ? 11px : 8px; clip: true;
+        Image { width: parent.width; height: parent.height; source: GameBridge.scene; image-fit: fill; image-rendering: pixelated; }
+        if field.has-focus: Rectangle {
+            x: 1px; y: 1px;
+            width: max(0px, parent.width - 2px); height: max(0px, parent.height - 2px);
+            border-radius: 9px; border-color: Simple.primary; border-width: 1.5px;
+        }
+        if !GameBridge.running && !GameBridge.intro: Rectangle {
+            width: round(title.preferred-width / 1px) * 1px + 47px; height: 34px;
+            x: floor((parent.width - self.width) / 2px) * 1px;
+            // QRect::center() uses the last inclusive pixel of the field.
+            y: floor((parent.height - 1px) / 2px) * 1px - (GameBridge.ski ? 17px : 13px);
+            border-radius: 8px; border-width: 1px;
+            border-color: GameBridge.ski ? #ffe8f2 : pointer.has-hover || field.has-focus ? Simple.primary : Simple.line;
+            background: GameBridge.ski ? #221a32de : pointer.has-hover || field.has-focus ? Simple.selected : root.dark ? #261d20 : #f3f1f7;
+            Image { source: @image-url("play.svg"); width: 10px; height: 12px; x: 14px; y: 10px; colorize: GameBridge.ski ? #ffb3cc : Simple.primary; }
+            title := Text {
+                accessible-role: none;
+                x: 31px; width: parent.width - 43px; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                font-size: 13px; font-weight: 600; text: root.action; color: GameBridge.ski ? #fff4fb : Simple.ink;
+            }
+        }
+    }
+    if GameBridge.ski: Rectangle {
+        // Keep the 68px footer and course geometry fixed. Fit the actual
+        // translated text, including the narrower column beside a scrollbar.
+        // Keep the metric rows in place when pausing or finishing.
+        private property <bool> stacked: instructions.preferred-width > self.width
+            || (!field.has-focus && unfocused.preferred-width > self.width);
+        y: root.height - 65px; width: root.width; height: self.stacked ? 64px : 63px;
+        for value[i] in [GameBridge.distance + (root.russian ? " м" : " m"), "" + GameBridge.flips, "" + max(GameBridge.points,GameBridge.best)]: Rectangle {
+            x: i * self.width; y: 0px;
+            width: floor(root.width / 3px) * 1px; height: parent.stacked ? 32px : 40px;
+            SkiText {
+                y: 0px; height: parent.height / 2;
+                text: i == 0 ? (root.russian ? "Дистанция" : "Distance") : i == 1 ? (root.russian ? "Сальто" : "Flips") : (root.russian ? "Рекорд" : "Best");
+            }
+            SkiText { y: parent.height / 2; height: parent.height / 2; text: value; color: Simple.ink; }
+        }
+        instructions := SkiText {
+            visible: field.has-focus && GameBridge.running && !parent.stacked;
+            y: 43px; accessible-role: none;
+            text: root.jump-hint + (root.russian ? "   ·   Удерживайте для сальто   ·   " : "   ·   Hold to flip   ·   ") + root.pause-hint;
+        }
+        stopped := SkiText {
+            visible: field.has-focus && !GameBridge.running && !parent.stacked;
+            y: 43px; accessible-role: none;
+            text: root.play-hint + "   ·   " + root.back-hint;
+        }
+        unfocused := SkiText {
+            visible: !field.has-focus && !parent.stacked;
+            y: 43px; accessible-role: none;
+            text: root.track-click-hint + "   ·   " + root.track-focus-hint;
+        }
+        Rectangle {
+            visible: parent.stacked;
+            y: 32px; width: root.width; height: 32px;
+            SkiText {
+                y: 0px; height: 16px; accessible-role: none;
+                text: !field.has-focus ? root.track-click-hint : GameBridge.running ? root.jump-hint : root.play-hint;
+            }
+            SkiText {
+                y: 16px; height: 16px; accessible-role: none;
+                text: !field.has-focus ? root.track-focus-hint : GameBridge.running
+                    ? (root.russian ? "Удержание — сальто · " : "Hold to flip · ") + root.pause-hint : root.back-hint;
+            }
+        }
+    }
+    private property <length> badge-right: GameBridge.ski ? root.width - 11px : tools.x - 4px;
+    score := Badge {
+        x: GameBridge.ski ? 11px : 0px; y: GameBridge.ski ? 46px : 2px;
+        available: root.badge-right - self.x;
+        value: (GameBridge.playing ? "" + GameBridge.points : "") +
+            (GameBridge.running ? "   " + GameBridge.pace :
+            !GameBridge.ranked && GameBridge.best > 0 && !GameBridge.ski ? (GameBridge.playing ? "   " : "") +
+            (root.russian ? "Рекорд " : "Best ") + GameBridge.best : "");
+    }
+    if GameBridge.ski || (GameBridge.running && root.width > 470px): Badge {
+        value: GameBridge.hint;
+        available: root.badge-right - score.x - score.width - 6px;
+        y: score.y; x: root.badge-right - self.width;
+    }
+    pointer := TouchArea {
+        enabled: root.shown;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down {
+                field.focus(); GameBridge.input("press",0);
+            }
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) || ev.kind == PointerEventKind.cancel { GameBridge.input("release",0); }
+        }
+    }
+    back := Pressable {
+        visible: GameBridge.ski;
+        enabled: root.shown && GameBridge.ski;
+        x: 0px; y: 3px; width: 78px; height: 28px; border-radius: 6px;
+        label: root.russian ? "← К началу" : "← Start"; background: self.hovered ? Simple.hover : Simple.surface;
+        Text { text: parent.label; color: Simple.muted; font-size: 12px; accessible-role: none; }
+        clicked => { GameBridge.input("reset",0); field.focus(); }
+    }
+    tools := HorizontalLayout {
+        y: 3px; height: 28px; x: root.width - self.width - (GameBridge.playing ? 31px : 0px); width: self.preferred-width; spacing: 3px;
+        if !GameBridge.running && GameBridge.ranked: AlbumTool {
+            returning: root.return-tool;
+            enabled: root.shown;
+            private property <FocusLayout> layout: root.focus-layout(self.focused);
+            changed layout => { if self.layout.focused { root.reveal-tools(); } }
+            icon: @image-url("trophy.svg"); label: root.russian ? "Рейтинг" : "Leaderboard";
+            caption: root.compact ? "" : GameBridge.best > 0 ? "" + GameBridge.best : (root.russian ? "Рейтинг" : "Ranking");
+            clicked => { GameBridge.panel = 2; GameBridge.input("leaderboard",0); }
+        }
+        if !GameBridge.running: AlbumTool {
+            returning: root.return-tool;
+            enabled: root.shown;
+            private property <FocusLayout> layout: root.focus-layout(self.focused);
+            changed layout => { if self.layout.focused { root.reveal-tools(); } }
+            icon: @image-url("book.svg"); label: root.russian ? "Путевой альбом" : "Travel album";
+            caption: root.compact ? "" : GameBridge.visited + " / 122";
+            clicked => {
+                self.had-focus = self.focused;
+                root.before-album = field.has-focus ? GameFocus.field : back.focused ? GameFocus.back :
+                    sound.focused ? GameFocus.sound : toggle.focused ? GameFocus.toggle :
+                    slider.has-focus ? GameFocus.volume : GameFocus.tool;
+                GameBridge.album-russian = root.russian;
+                GameBridge.input("album", root.russian ? 1 : 0);
+                GameBridge.panel = 1;
+            }
+        }
+        sound := Tool {
+            enabled: root.shown;
+            icon: GameBridge.volume == 0 ? @image-url("muted.svg") : @image-url("speaker.svg");
+            label: GameBridge.volume == 0 ? (root.russian ? "Включить звук (M)" : "Unmute (M)") : (root.russian ? "Выключить звук (M)" : "Mute (M)");
+            clicked => { GameBridge.input("mute",0); field.focus(); }
+        }
+    }
+    toggle := Tool {
+        visible: GameBridge.playing;
+        enabled: root.shown && GameBridge.playing;
+        x: root.width - self.width; y: 3px;
+        icon: GameBridge.running ? @image-url("pause.svg") : @image-url("replay.svg");
+        label: GameBridge.running ? (root.russian ? "Пауза" : "Pause") : GameBridge.ski ? root.action : (root.russian ? "К началу игры" : "Back to start");
+        clicked => { GameBridge.input(GameBridge.running ? "pause" : GameBridge.ski ? "press" : "reset",0); field.focus(); }
+    }
+    volume := Rectangle {
+        visible: sound.hovered || sound.focused || volume-hover.has-hover || slider.has-focus;
+        x: tools.x + sound.x - 122px; y: 3px; width: 122px; height: 28px;
+        border-radius: 6px; background: Simple.hover;
+        volume-hover := TouchArea {}
+        slider := Slider {
+            enabled: root.shown;
+            width: parent.width - 12px; minimum: 0; maximum: 100; step: 1;
+            accessible-label: root.russian ? "Громкость игры" : "Game volume";
+            value: GameBridge.volume;
+            changed(v) => { GameBridge.input("volume", round(v)); }
+            released(v) => { GameBridge.input("sample",0); field.focus(); }
+        }
+    }
+    if GameBridge.save-failed: Text { text: root.russian ? "Не удалось сохранить результат" : "Could not save game"; y: root.height - 16px; font-size: 11px; color: Simple.error; }
+    if GameBridge.panel == 2: Leaderboard {
+        russian: root.russian; active: root.active;
+        closed => { GameBridge.panel = 0; field.focus(); }
+    }
+}
+
+export component GameSplash inherits Rectangle {
+    visible: GameBridge.intro || GameBridge.panel == 1;
+    if GameBridge.panel == 1: Rectangle {
+        background: Simple.scrim;
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            capture-key-pressed(ev) => {
+                if GameBridge.panel != 1 { return reject; }
+                if ev.text == Key.Escape {
+                    if !ev.repeat { panel.dismiss(); }
+                    return accept;
+                }
+                if ev.text == Key.Tab && GameBridge.article == "" {
+                    panel.tab(ev.modifiers.shift);
+                    return accept;
+                }
+                return reject;
+            }
+            TouchArea { clicked => { panel.dismiss(); } }
+            panel := AlbumPanel {
+                russian: GameBridge.album-russian;
+                width: min(700px, parent.width - 32px);
+                height: min(GameBridge.article == "" ? 566px : 344px, parent.height - 32px);
+                closed => { GameBridge.panel = 0; }
+            }
+        }
+    }
+    init => { GameBridge.input("show",0); }
+    Timer {
+        running: GameBridge.intro; interval: 16ms;
+        triggered => {
+            GameBridge.overlay(round(root.width / 1px), round(root.height / 1px),
+                root.absolute-position.x / 1px, root.absolute-position.y / 1px);
+        }
+    }
+    Image { width: parent.width; height: parent.height; source: GameBridge.splash; image-fit: fill; image-rendering: pixelated; }
+}

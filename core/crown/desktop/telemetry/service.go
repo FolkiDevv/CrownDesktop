@@ -71,7 +71,8 @@ type Service struct {
 // Revisions are ordered only within one Run, even if the adapter is reused.
 type coreRun struct {
 	Core
-	saved int64 // last revision written successfully, under fileMu
+	saved     int64      // last revision written successfully, under fileMu
+	immediate sync.Mutex // serialize fresh exports without blocking the long poll
 }
 
 var (
@@ -176,29 +177,48 @@ func (s *Service) restoredCore() (*coreRun, error) {
 	return s.active, nil
 }
 
-// SaveNow writes the core's state now. Only the state of a core that restored the stored one is written: a fresh
-// core's empty state would replace the stored queue, last_n and device.
+// SaveNow persists a fresh export from the restored core. An empty or stale
+// export is an error: it cannot confirm that a new claim is on disk.
 func (s *Service) SaveNow(ctx context.Context) error {
 	core, err := s.restoredCore()
 	if err != nil {
+		return err
+	}
+	// A claim can wake RemoteChanges before the state revision advances.
+	// Serialize immediate exports from the same run so an older snapshot
+	// at the same revision cannot finish after a newer immediate save.
+	core.immediate.Lock()
+	defer core.immediate.Unlock()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	revision, data, err := core.ExportState(ctx, -1, 0)
 	if err != nil {
 		return err
 	}
-	return s.save(core, revision, data)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.store(core, revision, data, true)
 }
 
 func (s *Service) save(core *coreRun, revision int64, data []byte) error {
+	return s.store(core, revision, data, false)
+}
+
+func (s *Service) store(core *coreRun, revision int64, data []byte, immediate bool) error {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
 	if s.active != core {
 		return errNotRestored
 	}
-	// An unconfigured core exports no blob. Concurrent exports can finish out of order.
-	if len(data) == 0 || revision <= core.saved {
+	// A delayed poll must never replace a fresh save on a tie. A stale
+	// or empty export cannot attest to a claim being on disk.
+	if !immediate && (len(data) == 0 || revision <= core.saved) {
 		return nil
+	}
+	if len(data) == 0 || revision < 0 || revision < core.saved {
+		return errors.New("telemetry: missing or stale state")
 	}
 	if err := s.o.Files.Save(StateFile, data); err != nil {
 		return err
@@ -242,8 +262,19 @@ func (s *Service) sleep(ctx context.Context) bool {
 	}
 }
 
+// The sender requests one missing bundle per poll. Keep its receipt local
+// to this Run: a restarted sender may have lost the bundle. Until the
+// answer is accepted a new request revision can signal eviction.
+type logDelivery struct {
+	changeID string
+	revision int64
+	bundle   string
+	answered bool
+}
+
 func (s *Service) pollLoop(ctx context.Context, core Core) {
 	known := int64(0)
+	var delivery logDelivery
 	for ctx.Err() == nil {
 		started := time.Now()
 		reply, err := core.RemoteChanges(ctx, known, s.o.PollWait)
@@ -254,14 +285,30 @@ func (s *Service) pollLoop(ctx context.Context, core Core) {
 			continue
 		}
 		known = reply.Revision
+		deferLogs := false
 		for _, change := range reply.Changes {
 			if ctx.Err() != nil {
 				return
 			}
-			s.handle(ctx, core, change)
-			// The change's send_log step owns this request, including redeliveries.
-			if change.ID == reply.LogRequest {
+			// Only the first missing bundle was named. Do not close another
+			// log request until a fresh poll, or block unrelated changes.
+			if deferLogs && hasLogAction(remote.ActionsOf(change.Actions)) {
+				continue
+			}
+			if reply.LogRequest != "" && change.ID == reply.LogRequest {
+				if delivery.changeID != change.ID || !delivery.answered && delivery.revision != known {
+					delivery = logDelivery{changeID: change.ID, revision: known}
+				}
+				s.handleChange(ctx, core, change, &delivery)
 				reply.LogRequest = ""
+				deferLogs = true
+				continue
+			}
+			if delivery.changeID == change.ID && delivery.bundle != "" && !delivery.answered {
+				// The sender took the bundle but the ledger write failed.
+				s.handleChange(ctx, core, change, &delivery)
+			} else {
+				s.handle(ctx, core, change)
 			}
 		}
 		if reply.LogRequest != "" {
@@ -274,9 +321,16 @@ func (s *Service) pollLoop(ctx context.Context, core Core) {
 	}
 }
 
-// handle applies one change at most once and answers it. A change the ledger answered gets the same answer again;
-// one begun before a crash goes on with the steps that did not begin.
+func hasLogAction(actions []remote.Action) bool {
+	return slices.ContainsFunc(actions, func(a remote.Action) bool { return a.Action == remote.ActionSendLog })
+}
+
+// A change without a matching bundle request replays its saved answer as is.
 func (s *Service) handle(ctx context.Context, core Core, change sender.RemoteChange) {
+	s.handleChange(ctx, core, change, nil)
+}
+
+func (s *Service) handleChange(ctx context.Context, core Core, change sender.RemoteChange, delivery *logDelivery) {
 	s.mu.Lock()
 	if s.inFlight[change.ID] {
 		s.mu.Unlock()
@@ -291,8 +345,27 @@ func (s *Service) handle(ctx context.Context, core Core, change sender.RemoteCha
 	}()
 
 	e, known := s.ledger.get(change.ID)
+	actions := remote.ActionsOf(change.Actions)
+	// A completed send_log step records what an earlier sender accepted.
+	// Only a renewed request for this action authorizes replacing its bundle.
+	if delivery != nil && !delivery.answered && e.Steps[remote.ActionSendLog] == remote.ResultDone && hasLogAction(actions) {
+		if delivery.bundle == "" {
+			id, ok := s.collectLog(ctx, core, change.ID)
+			if !ok {
+				return // keep the row pending until the sender takes the bundle
+			}
+			delivery.bundle = id
+		}
+		e.LogID = delivery.bundle
+		if e.Answer != nil {
+			e.Answer.LogID = e.LogID
+		}
+		if err := s.ledger.put(change.ID, e); err != nil {
+			return
+		}
+	}
 	if known && e.Answer != nil {
-		s.answer(core, *e.Answer)
+		s.answer(core, *e.Answer, delivery)
 		return
 	}
 	if !known {
@@ -325,7 +398,6 @@ func (s *Service) handle(ctx context.Context, core Core, change sender.RemoteCha
 	}
 
 	// 3. The actions in their order.
-	actions := remote.ActionsOf(change.Actions)
 	for _, a := range actions {
 		action := a
 		if !s.step(change.ID, &e, action.Action, func() (string, error) {
@@ -335,6 +407,9 @@ func (s *Service) handle(ctx context.Context, core Core, change sender.RemoteCha
 					return remote.ResultUnavailable, nil
 				}
 				e.LogID = id
+				if delivery != nil {
+					delivery.bundle = id
+				}
 				return remote.ResultDone, nil
 			}
 			result, restarted, err := s.o.Applier.Act(ctx, action.Action, action.Server, e.Reloaded)
@@ -362,8 +437,9 @@ func (s *Service) handle(ctx context.Context, core Core, change sender.RemoteCha
 	e.Answer = &result
 	if err := s.ledger.put(change.ID, e); err != nil {
 		log.Printf("telemetry: remote change %s: the answer was not stored: %v", change.ID, err)
+		return
 	}
-	s.answer(core, result)
+	s.answer(core, result, delivery)
 	if s.o.Notify != nil {
 		s.o.Notify(Notice{ChangeID: change.ID, Settings: settings, Actions: actions, Skipped: skipped, Status: status},
 			remote.Notifies(settingKeys(settings, ""), actions))
@@ -402,9 +478,12 @@ func (s *Service) step(id string, e *entry, name string, run func() (string, err
 }
 
 // answer sends a result a few times; one not taken goes again when the core offers the change once more.
-func (s *Service) answer(core Core, result sender.RemoteResult) {
+func (s *Service) answer(core Core, result sender.RemoteResult, delivery *logDelivery) {
 	for i := 0; i < 3; i++ {
 		if err := core.RemoteChangeResult(result); err == nil {
+			if delivery != nil {
+				delivery.answered = true
+			}
 			return
 		}
 	}

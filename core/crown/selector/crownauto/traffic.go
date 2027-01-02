@@ -1,7 +1,10 @@
 package crownauto
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"ThroneCore/crown/selector"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/sniff"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -33,31 +37,46 @@ const (
 	// stallAgain is how often a UDP flow that still waits is reported again: the model checks the backups' UDP sooner
 	// only while a flow proves it waits (selector.Params.UDPInterval), and a flow with nowhere to go waits for long.
 	stallAgain = 30 * time.Second
+	// frozenWithin: a filter that freezes every connection after its first bytes lets fewer than that through. An address
+	// whose last connection went silent for retryAfter within them, and closed no longer than retryWithin ago, and that
+	// the application connects to again, may have been frozen (selector.ConnRetried).
+	frozenWithin = downloadSize
+	retryAfter   = 3 * time.Second
+	retryWithin  = 10 * time.Second
 )
 
 // traffic watches the connections of the plain servers: when a connection sent something and nothing came back since,
-// on any connection of its server, for stallAfter (sooner under load), the server is silent (selector.ConnStalled). A connection that waits
-// while another of its server gets answers is a silent address, not a silent server: nothing is reported. TCP and UDP
-// count apart: a connection waits on the answers of its own kind, since a server (or the network on the way) can carry
-// one and drop the other. A UDP-only silence also checks the server's TCP: one check more, and no failure.
+// on any connection of its server, for stallAfter (sooner under load), the server is silent (selector.ConnStalled). A
+// connection that waits while another of its server gets answers is a silent address, not a silent server: of those only a
+// site that has not sent a byte is reported, on its own (silentSites). TCP and UDP count apart: a connection waits on the
+// answers of its own kind, since a server (or the network on the way) can carry one and drop the other. A UDP-only silence
+// also checks the server's TCP: one check more, and no failure.
 //
 // An answer to what a TCP connection sent is a good result of its server (selector.ConnAnswered, reported by answers):
 // it puts off the server's next watch, so traffic that answers spares the checks (#222).
 type traffic struct {
 	now func() time.Time
+	// epoch is what the times of the connections are counted from (stamp): the clock of the process keeps them, which
+	// stands still while the device sleeps, so a sleep is not a wait.
+	epoch time.Time
 	// after is stallAfter, every is scanEvery, again is stallAgain: tests shorten them.
 	after, every, again time.Duration
 	access              sync.Mutex
 	// servers by tag, kept while a connection of the server is open.
 	servers map[string]*serverTraffic
+	// quic is what the last check of QUIC through a server found (quicCheck); quicSince is when the network last changed.
+	quic      map[string]quicVerdict
+	quicSince time.Time
 }
 
 type serverTraffic struct {
 	tag string
-	// lastTCPRead and lastUDPRead are the times (unix nanoseconds) of the last answer on a TCP connection and on a UDP
+	// lastTCPRead and lastUDPRead are the times (stamp) of the last answer on a TCP connection and on a UDP
 	// flow of the server. answered is when the latest wait of a TCP connection that an answer ended began: when what was
 	// answered was sent.
 	lastTCPRead, lastUDPRead, answered atomic.Int64
+	// brought counts the bytes that came over TCP since the last download check (selector.ConnStalled.Brought).
+	brought atomic.Int64
 	// TCP requests for one page often use several connections. Count writes across them.
 	lastTCPWrite atomic.Int64
 	// Under traffic.access: the open connections, when the server was last reported silent, and the answered already
@@ -65,6 +84,10 @@ type serverTraffic struct {
 	conns                 map[*track]struct{}
 	reported, reportedUDP time.Time
 	reportedAnswer        int64
+	// left are the addresses whose last connection the application closed after it went silent within its first bytes
+	// (frozenWithin), with when; retried: it connected to such an address again since the last look.
+	left    map[string]time.Time
+	retried bool
 }
 
 // track is one connection.
@@ -72,11 +95,23 @@ type track struct {
 	t      *traffic
 	udp    bool
 	server atomic.Pointer[serverTraffic]
-	// waitSince is when the connection sent something with no answer since (unix nanoseconds), zero when it is not
-	// waiting.
+	// to is the address of a TCP connection, host the name in it when it is one of a TLS site (under traffic.access); ""
+	// when unknown. policy is the crown-auto-selector it goes through. ended: the other side ended it, so it did not freeze.
+	to, host, policy string
+	ended            atomic.Bool
+	// quic: a UDP flow that may be QUIC (isQUIC).
+	quic bool
+	// received counts the bytes that came, lastRead is when the last ones did.
+	received, lastRead atomic.Int64
+	// opened is when it opened (stamp).
+	opened int64
+	// waitSince is when the connection sent something with no answer since (stamp), zero when it is not waiting.
 	waitSince atomic.Int64
 	// lastWrite tracks continued datagrams of this flow, also used for repeat reports.
 	lastWrite atomic.Int64
+	// asked is when a TCP connection first sent something (stamp); told, under traffic.access: silentSites had it.
+	asked atomic.Int64
+	told  bool
 	// reported is the waitSince already reported, reportedAt when, reportedFull whether that report
 	// already reached t.after (vs an early active-stall report), under traffic.access.
 	reported     int64
@@ -85,17 +120,127 @@ type track struct {
 }
 
 func newTraffic(now func() time.Time) *traffic {
-	return &traffic{now: now, after: stallAfter, every: scanEvery, again: stallAgain, servers: map[string]*serverTraffic{}}
+	return &traffic{now: now, epoch: now().Add(-time.Second), after: stallAfter, every: scanEvery, again: stallAgain, servers: map[string]*serverTraffic{}, quic: map[string]quicVerdict{}}
 }
 
+// quicVerdict: QUIC passes, or not, by a check that started at at.
+type quicVerdict struct {
+	passes bool
+	at     time.Time
+}
+
+// setQUIC notes whether QUIC passes through server, by a check that started at started, and reports whether that is news.
+// A check older than the last one, or than the network, says nothing.
+func (t *traffic) setQUIC(server string, passes bool, started time.Time) bool {
+	t.access.Lock()
+	defer t.access.Unlock()
+	if started.Before(t.quicSince) || started.Before(t.quic[server].at) {
+		return false
+	}
+	news := t.withoutQUICLocked(server) == passes
+	t.quic[server] = quicVerdict{passes, started}
+	return news
+}
+
+// forgetQUIC: the network changed at at, so what the checks of QUIC found before says nothing.
+func (t *traffic) forgetQUIC(at time.Time) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	clear(t.quic)
+	t.quicSince = at
+}
+
+func (t *traffic) withoutQUIC(server string) bool {
+	t.access.Lock()
+	defer t.access.Unlock()
+	return t.withoutQUICLocked(server)
+}
+
+func (t *traffic) withoutQUICLocked(server string) bool {
+	v := t.quic[server]
+	return !v.at.IsZero() && !v.passes && t.now().Sub(v.at) < quicLasts
+}
+
+// startCheck: a download check of server starts, so what its traffic brings counts from now.
+func (t *traffic) startCheck(server string) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	if s := t.servers[server]; s != nil {
+		s.brought.Store(0)
+	}
+}
+
+// stamp is the time now as the connections keep it, never zero; at is the time of a stamp.
+func (t *traffic) stamp() int64 { return max(int64(t.now().Sub(t.epoch)), 1) }
+
+func (t *traffic) at(stamp int64) time.Time { return t.epoch.Add(time.Duration(stamp)) }
+
 // add starts watching a connection through server.
-func (t *traffic) add(server string, udp bool) *track {
-	tr := &track{t: t, udp: udp}
+func (t *traffic) add(server string, udp bool) *track { return t.watch(&track{udp: udp}, server) }
+
+func (t *traffic) watch(tr *track, server string) *track {
+	tr.t, tr.opened = t, t.stamp()
 	t.access.Lock()
 	tr.server.Store(t.serverLocked(server))
 	tr.server.Load().conns[tr] = struct{}{}
 	t.access.Unlock()
 	return tr
+}
+
+// open starts watching a TCP connection of policy to the address to through server; host is its name when it is one of a
+// TLS site.
+func (t *traffic) open(policy, server, to, host string) *track {
+	tr := t.watch(&track{policy: policy, to: to, host: host}, server)
+	if to == "" {
+		return tr
+	}
+	t.access.Lock()
+	defer t.access.Unlock()
+	s := tr.server.Load()
+	if at, ok := s.left[to]; ok {
+		delete(s.left, to)
+		s.retried = s.retried || t.now().Sub(at) <= retryWithin
+	}
+	return tr
+}
+
+// shown: the connection is one of the TLS site host.
+func (tr *track) shown(host string) {
+	tr.t.access.Lock()
+	tr.host = host
+	tr.t.access.Unlock()
+}
+
+// stopped: tr got its first bytes, few enough for a filter that freezes it, and nothing for a while.
+func (t *traffic) stopped(tr *track) bool {
+	n, last := tr.received.Load(), tr.lastRead.Load()
+	return !tr.udp && n > 0 && n < frozenWithin && t.now().Sub(t.at(last)) >= retryAfter
+}
+
+// replacedLocked: the application connected to the address of tr again a moment ago, while tr was silent already.
+func (t *traffic) replacedLocked(s *serverTraffic, tr *track) bool {
+	for x := range s.conns {
+		if x != tr && x.to == tr.to && x.opened > tr.lastRead.Load() && t.now().Sub(t.at(x.opened)) <= retryWithin {
+			return true
+		}
+	}
+	return false
+}
+
+// retries are the servers an application connected through again to an address that may have been frozen, since the
+// last call.
+func (t *traffic) retries() []selector.ConnRetried {
+	t.access.Lock()
+	defer t.access.Unlock()
+	var list []selector.ConnRetried
+	for _, s := range t.servers {
+		if s.retried {
+			s.retried = false
+			list = append(list, selector.ConnRetried{Server: s.tag, Brought: s.brought.Load()})
+		}
+	}
+	slices.SortFunc(list, func(a, b selector.ConnRetried) int { return strings.Compare(a.Server, b.Server) })
+	return list
 }
 
 func (t *traffic) serverLocked(tag string) *serverTraffic {
@@ -110,6 +255,16 @@ func (t *traffic) serverLocked(tag string) *serverTraffic {
 // remove stops watching tr; the server is forgotten with its last connection, once its answers are reported.
 func (t *traffic) remove(tr *track) {
 	t.access.Lock()
+	if s := tr.server.Load(); tr.to != "" && !tr.ended.Load() && t.stopped(tr) {
+		if t.replacedLocked(s, tr) {
+			s.retried = true
+		} else {
+			if s.left == nil {
+				s.left = map[string]time.Time{}
+			}
+			s.left[tr.to] = t.now()
+		}
+	}
 	t.unlinkLocked(tr)
 	t.access.Unlock()
 }
@@ -125,7 +280,12 @@ func (t *traffic) unlinkLocked(tr *track) {
 // keeps its cooldown (scanStalls forgets the server once the cooldown is over).
 func (t *traffic) forgetLocked(s *serverTraffic) {
 	now := t.now()
-	if len(s.conns) == 0 && s.answered.Load() <= s.reportedAnswer && t.servers[s.tag] == s &&
+	for to, at := range s.left {
+		if now.Sub(at) > retryWithin {
+			delete(s.left, to)
+		}
+	}
+	if len(s.conns) == 0 && len(s.left) == 0 && !s.retried && s.answered.Load() <= s.reportedAnswer && t.servers[s.tag] == s &&
 		now.Sub(s.reported) >= t.after && now.Sub(s.reportedUDP) >= t.after {
 		delete(t.servers, s.tag)
 	}
@@ -147,13 +307,16 @@ func (t *traffic) moveTo(tr *track, server string) {
 // wrote: the connection sent something; it waits for an answer from now, unless it already waits since after the
 // server's last answer of this protocol.
 func (tr *track) wrote() {
-	now := tr.t.now().UnixNano()
+	now := tr.t.stamp()
 	s := tr.server.Load()
 	var answered int64
 	if tr.udp {
 		tr.lastWrite.Store(now)
 		answered = s.lastUDPRead.Load()
 	} else {
+		if tr.asked.Load() == 0 {
+			tr.asked.Store(now)
+		}
 		// An upload may outlive another connection's reply and subsequent wait.
 		s.lastTCPWrite.Store(now)
 		answered = s.lastTCPRead.Load()
@@ -167,9 +330,17 @@ func (tr *track) wrote() {
 	}
 }
 
+// got: n bytes came.
+func (tr *track) got(n int) {
+	tr.received.Add(int64(n))
+	tr.server.Load().brought.Add(int64(n))
+	tr.read()
+}
+
 // read: an answer came.
 func (tr *track) read() {
-	now := tr.t.now().UnixNano()
+	now := tr.t.stamp()
+	tr.lastRead.Store(now)
 	w := tr.waitSince.Swap(0)
 	s := tr.server.Load()
 	if tr.udp {
@@ -198,15 +369,14 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 	defer t.access.Unlock()
 	var list []stall
 	for _, s := range t.servers {
-		if len(s.conns) == 0 {
+		if len(s.conns) == 0 || len(s.left) > 0 {
 			t.forgetLocked(s)
-			continue
 		}
 		lastTCPRead, lastUDPRead, lastTCPWrite := s.lastTCPRead.Load(), s.lastUDPRead.Load(), s.lastTCPWrite.Load()
 		tcp, udp := stall{again: true}, stall{again: true}
 		for tr := range s.conns {
 			w := tr.waitSince.Load()
-			if w == 0 {
+			if w == 0 || (tr.quic && t.withoutQUICLocked(s.tag)) { // nothing will come, and that says nothing of the other UDP
 				continue
 			}
 			// An answer in the same tick of the clock as the wait began is taken as before it: the clock of Windows is
@@ -222,14 +392,14 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			if !reported.IsZero() {
 				cooldown = t.after - now.Sub(reported)
 			}
-			since := time.Unix(0, w)
+			since := t.at(w)
 			waited := now.Sub(since)
 			after := t.after
 			// A browser may pause between video segments. Keep the last reply relevant for
 			// the normal stall window, or keep fast detection active while the server is
 			// already stalling, requiring continued requests during the silence.
 			recentAnswer := answered != 0 && w-answered <= int64(t.after)
-			recentStall := !reported.IsZero() && w-reported.UnixNano() <= int64(2*t.after)
+			recentStall := !reported.IsZero() && since.Sub(reported) <= 2*t.after
 			if (recentAnswer || recentStall) && t.after > activeStallAfter {
 				if delay := max(activeStallAfter-waited, cooldown); delay > 0 && w != tr.reported {
 					next = min(next, delay)
@@ -243,7 +413,7 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 			}
 			repeat := w == tr.reported
 			upgrade := repeat && !tr.reportedFull && waited >= t.after
-			if repeat && !upgrade && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(time.Unix(0, tr.lastWrite.Load())) < t.again) {
+			if repeat && !upgrade && !(tr.udp && now.Sub(tr.reportedAt) >= t.again && now.Sub(t.at(tr.lastWrite.Load())) < t.again) {
 				continue
 			}
 			tr.reported, tr.reportedAt, tr.reportedFull = w, now, (repeat && tr.reportedFull) || waited >= t.after
@@ -254,6 +424,7 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 		}
 		if !tcp.Since.IsZero() {
 			s.reported = now
+			tcp.Brought = s.brought.Load()
 			list = append(list, tcp)
 		}
 		if !udp.Since.IsZero() {
@@ -263,6 +434,30 @@ func (t *traffic) scanStalls() ([]stall, time.Duration) {
 	}
 	slices.SortStableFunc(list, func(a, b stall) int { return strings.Compare(a.Server, b.Server) })
 	return list, next
+}
+
+// silentSites are the TLS sites that have not sent a byte over a connection for t.after since it first asked, whatever else
+// came through its server, each connection once. The wait is always the whole one: what makes scanStalls look sooner says
+// how busy the server is, and nothing of the site.
+func (t *traffic) silentSites() []selector.SiteSilent {
+	now := t.stamp()
+	t.access.Lock()
+	defer t.access.Unlock()
+	var list []selector.SiteSilent
+	for _, s := range t.servers {
+		for tr := range s.conns {
+			asked := tr.asked.Load()
+			if tr.told || tr.host == "" || asked == 0 || now-asked < int64(t.after) || tr.received.Load() > 0 || tr.ended.Load() {
+				continue
+			}
+			tr.told = true
+			list = append(list, selector.SiteSilent{Server: s.tag, Policy: tr.policy, Host: tr.host, Since: t.at(asked)})
+		}
+	}
+	slices.SortFunc(list, func(a, b selector.SiteSilent) int {
+		return cmp.Or(a.Since.Compare(b.Since), strings.Compare(a.Host, b.Host))
+	})
+	return list
 }
 
 // answers are the servers whose TCP connections got an answer to what they sent since the last call, at most one per
@@ -278,7 +473,7 @@ func (t *traffic) answers() []selector.ConnAnswered {
 		}
 		s.reportedAnswer = sent
 		at := max(s.lastTCPRead.Load(), sent)
-		list = append(list, selector.ConnAnswered{Server: s.tag, Sent: time.Unix(0, sent), At: time.Unix(0, at)})
+		list = append(list, selector.ConnAnswered{Server: s.tag, Sent: t.at(sent), At: t.at(at)})
 		t.forgetLocked(s)
 	}
 	slices.SortFunc(list, func(a, b selector.ConnAnswered) int { return strings.Compare(a.Server, b.Server) })
@@ -298,18 +493,47 @@ type trackedConn struct {
 	net.Conn
 	track *track
 	once  sync.Once
+	// host is the name the application may show in its first message, "" once that was read; hello is what came of it so
+	// far. One goroutine writes to a routed connection.
+	host  string
+	hello []byte
+}
+
+// helloMax is how much of a first message is kept while it is not whole.
+const helloMax = 16 << 10
+
+// look reads the first message of the application. A check shows the name of its site to everyone on the way, so it asks
+// only for one the application showed there itself: what the router knows may come from elsewhere (a DNS answer, FakeIP), and
+// with ECH, or without SNI, the message does not have it.
+func (c *trackedConn) look(b []byte) {
+	c.hello = append(c.hello, b[:min(len(b), helloMax-len(c.hello))]...)
+	var shown adapter.InboundContext
+	err := sniff.TLSClientHello(context.Background(), &shown, bytes.NewReader(c.hello))
+	if errors.Is(err, sniff.ErrNeedMoreData) && len(c.hello) < helloMax {
+		return
+	}
+	if err == nil && strings.EqualFold(shown.Domain, c.host) {
+		c.track.shown(c.host)
+	}
+	c.host, c.hello = "", nil
 }
 
 func (c *trackedConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if n > 0 {
-		c.track.read()
+		c.track.got(n)
+	}
+	if err != nil {
+		c.track.ended.Store(true)
 	}
 	return n, err
 }
 
 func (c *trackedConn) Write(b []byte) (int, error) {
 	if len(b) > 0 {
+		if c.host != "" {
+			c.look(b)
+		}
 		c.track.wrote()
 	}
 	return c.Conn.Write(b)

@@ -106,7 +106,13 @@ done
 for name in config update; do
     [ ! -e "$DIR/$ROOT/$name" ] || bad "$ROOT/$name must not be in the build: it is the user's"
 done
-data="$(find "$DIR/$ROOT" \( -iname '*.db' -o -iname 'crown.json' -o -iname '*.log' \) -print)"
+# Profile IPC directories also carry a numeric uid on Unix.
+data="$(find "$DIR/$ROOT" \( -iname '*.db' -o -iname 'crown.json' -o -iname '*.log' \
+    -o -iname '*.sqlite' -o -iname '*.sqlite-*' \
+    -o \( -type d \( -iname CrownSimplePreview -o -iname CrownSimplePreviewVM \
+        -o -iname CrownSimplePreview-ipc -o -iname CrownSimplePreviewVM-ipc \
+        -o -iname 'CrownSimplePreview-ipc-[0-9]*' -o -iname 'CrownSimplePreviewVM-ipc-[0-9]*' \
+        -o -iname CrownSimplePreview-transition -o -iname CrownSimplePreviewVM-transition \) \) \) -print)"
 [ -z "$data" ] || bad "user data in the build: $(tr '\n' ' ' <<< "$data")"
 
 for file in LICENSE licenses/rust-crates.txt licenses/go-modules.txt crown-simple-test.txt; do

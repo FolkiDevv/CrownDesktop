@@ -2,9 +2,12 @@ package storage
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -184,6 +187,38 @@ func TestPreflightBlocksUnsupportedActiveDependency(t *testing.T) {
 	}
 }
 
+func TestSnapshotPrivateDestination(t *testing.T) {
+	src := filepath.Join(makeProfile(t, tempDir(t), "subscriptions"), "crown.db")
+	dst := filepath.Join(tempDir(t), "снимок.db")
+	if _, err := SnapshotDatabase(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Lstat(dst)
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		t.Fatal("snapshot missing or empty")
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0600 {
+		t.Fatalf("snapshot permissions are %o", st.Mode().Perm())
+	}
+	// SQLite accepts empty destinations, but the owner may never claim
+	// an existing file, including an empty one.
+	other := filepath.Join(filepath.Dir(dst), "reserved.db")
+	if err := os.WriteFile(other, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SnapshotDatabase(src, other); err == nil {
+		t.Fatal("accepted a pre-existing destination")
+	}
+	after, err := os.Lstat(other)
+	if err != nil || !os.SameFile(before, after) || after.Size() != 0 {
+		t.Fatal("changed the pre-existing file")
+	}
+}
+
 // The WAL holds committed rows the main file does not have yet: a copy of crown.db alone loses them.
 func TestSnapshotFoldsWAL(t *testing.T) {
 	config := makeProfile(t, tempDir(t), "subscriptions")
@@ -343,4 +378,267 @@ func setLive(t *testing.T, config, q string) {
 	}
 	mustExec(t, db, q)
 	db.Close()
+}
+
+func returnFixture(t *testing.T) (*Session, *ReturnPoint) {
+	t.Helper()
+	s, err := Open(makeProfile(t, tempDir(t), "subscriptions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	rp, _, err := s.Begin(testSupport())
+	if err != nil || rp.Reference() == "" {
+		t.Fatalf("Begin: %v", err)
+	}
+	return s, rp
+}
+
+func TestReturnReferenceReopen(t *testing.T) {
+	s, first := returnFixture(t)
+	ref := first.Reference()
+	// The newer point must never replace a missing or damaged selection.
+	if err := os.WriteFile(filepath.Join(s.ConfigDir, "future-file.bin"), []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := s.Begin(testSupport())
+	if err != nil || second.Reference() == ref {
+		t.Fatalf("second point: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if rp, err := s.LoadReturnPoint(ref); err == nil || rp != nil {
+		t.Fatal("loaded without a held lock")
+	}
+	next, err := Open(s.ConfigDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	for _, expected := range []*ReturnPoint{first, second} {
+		got, err := next.LoadReturnPoint(expected.Reference())
+		if err != nil || !reflect.DeepEqual(got, expected) {
+			t.Fatalf("reopened point differs: %v", err)
+		}
+		if err := next.verifyReturnPoint(got); err != nil {
+			t.Fatal(err)
+		}
+		for name := range got.Files {
+			want, err := os.ReadFile(filepath.Join(got.Dir, "files", filepath.FromSlash(name)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			copy, err := next.readReturnFile(got, name)
+			if err != nil || !bytes.Equal(copy, want) {
+				t.Fatalf("file %q: %v", name, err)
+			}
+		}
+	}
+	if err := os.Remove(filepath.Join(first.Dir, "manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := next.LoadReturnPoint(ref); err == nil || got != nil {
+		t.Fatal("fell back to a later directory")
+	}
+}
+
+func TestReturnReferenceRejectsFabricatedMetadata(t *testing.T) {
+	s, rp := returnFixture(t)
+	ref := rp.Reference()
+	if (*ReturnPoint)(nil).Reference() != "" || s.verifyReturnPoint(nil) == nil {
+		t.Fatal("nil point accepted")
+	}
+	for name, change := range map[string]func(*ReturnPoint){
+		"unsealed": func(p *ReturnPoint) {
+			*p = ReturnPoint{Dir: p.Dir, Files: p.Files, Tables: p.Tables, Created: p.Created}
+		},
+		"files":     func(p *ReturnPoint) { delete(p.Files, "hwid") },
+		"tables":    func(p *ReturnPoint) { p.Tables = append(p.Tables, "unknown") },
+		"created":   func(p *ReturnPoint) { p.Created++ },
+		"directory": func(p *ReturnPoint) { p.Dir += string(filepath.Separator) + "." },
+		"outside":   func(p *ReturnPoint) { p.Dir = tempDir(t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := s.LoadReturnPoint(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change(p)
+			if p.Reference() != "" || s.verifyReturnPoint(p) == nil {
+				t.Fatal("accepted altered return point")
+			}
+		})
+	}
+	for _, bad := range []string{"", rp.Dir, filepath.Base(rp.Dir), "latest", ref + " ", ref[:len(ref)-1],
+		strings.ToUpper(ref), "../" + ref[3:], strings.Repeat("x", len(ref)), strings.Repeat("0", len(pointTime)) + ref[len(pointTime):]} {
+		if got, err := s.LoadReturnPoint(bad); err == nil || got != nil {
+			t.Fatal("accepted a noncanonical reference")
+		}
+	}
+	other, _ := returnFixture(t)
+	if got, err := other.LoadReturnPoint(ref); err == nil || got != nil {
+		t.Fatal("accepted a foreign reference")
+	}
+	confused := &Session{ConfigDir: s.ConfigDir, Lock: other.Lock}
+	if got, err := confused.LoadReturnPoint(ref); err == nil || got != nil {
+		t.Fatal("accepted a foreign lock")
+	}
+}
+
+func TestReturnReferenceTamper(t *testing.T) {
+	for _, name := range []string{"manifest.json", "files/crown.db", "files/crown.json", "files/hwid",
+		"files/crown/telemetry/queue.json", "files/future-file.bin", "files/crown.db-wal", "files/crown.db-shm",
+		"files/crown.db-journal", "files/throne_stats.db-wal", "files/extra", "extra"} {
+		t.Run(name, func(t *testing.T) {
+			s, rp := returnFixture(t)
+			ref := rp.Reference()
+			if err := os.WriteFile(filepath.Join(rp.Dir, filepath.FromSlash(name)), []byte("changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.LoadReturnPoint(ref); err == nil || got != nil || s.verifyReturnPoint(rp) == nil {
+				t.Fatal("accepted a changed or extended snapshot")
+			}
+		})
+	}
+	t.Run("missing", func(t *testing.T) {
+		s, rp := returnFixture(t)
+		if err := os.Remove(filepath.Join(rp.Dir, "files", "hwid")); err != nil {
+			t.Fatal(err)
+		}
+		if s.verifyReturnPoint(rp) == nil {
+			t.Fatal("missing device file accepted")
+		}
+	})
+	t.Run("extra empty directory", func(t *testing.T) {
+		s, rp := returnFixture(t)
+		if err := os.Mkdir(filepath.Join(rp.Dir, "files", "extra"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if s.verifyReturnPoint(rp) == nil {
+			t.Fatal("unexpected directory accepted")
+		}
+	})
+	t.Run("self consistent replacement", func(t *testing.T) {
+		s, rp := returnFixture(t)
+		ref := rp.Reference()
+		file := filepath.Join(rp.Dir, "files", "future-file.bin")
+		if err := os.WriteFile(file, []byte("replaced"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := fileSHA256(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rp.Files["future-file.bin"] = sum
+		manifest, err := json.MarshalIndent(rp, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(rp.Dir, "manifest.json"), manifest, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.LoadReturnPoint(ref); err == nil || got != nil || s.verifyReturnPoint(rp) == nil {
+			t.Fatal("self-consistent replacement accepted")
+		}
+	})
+	t.Run("swap after verification", func(t *testing.T) {
+		s, rp := returnFixture(t)
+		if err := s.verifyReturnPoint(rp); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rp.Dir, "files", "crown.db"), []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := s.readReturnFile(rp, "crown.db"); err == nil || b != nil {
+			t.Fatal("consumed changed bytes")
+		}
+	})
+}
+
+func TestReturnReferenceLinks(t *testing.T) {
+	for _, name := range []string{"manifest.json", "files/hwid", "files/crown/telemetry/queue.json"} {
+		t.Run("hardlink "+name, func(t *testing.T) {
+			s, rp := returnFixture(t)
+			file := filepath.Join(rp.Dir, filepath.FromSlash(name))
+			if err := os.Link(file, filepath.Join(tempDir(t), "alias")); err != nil {
+				t.Fatal(err)
+			}
+			if s.verifyReturnPoint(rp) == nil {
+				t.Fatal("multiply linked file accepted")
+			}
+		})
+	}
+	for _, name := range []string{"manifest.json", "files/hwid", "files/crown/telemetry", "files", ".", "..", "../.."} {
+		t.Run("symlink "+name, func(t *testing.T) {
+			s, rp := returnFixture(t)
+			file := filepath.Join(rp.Dir, filepath.FromSlash(name))
+			out := filepath.Join(tempDir(t), "copy")
+			if err := os.Rename(file, out); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(out, file); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+				t.Fatal(err)
+			}
+			if s.verifyReturnPoint(rp) == nil {
+				t.Fatal("symbolic link accepted")
+			}
+		})
+	}
+}
+
+func TestReturnReferenceEmptyConfig(t *testing.T) {
+	s, err := Open(tempDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rp, _, err := s.Begin(testSupport())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.LoadReturnPoint(rp.Reference()); err != nil || !reflect.DeepEqual(got, rp) {
+		t.Fatalf("empty point: %v", err)
+	}
+}
+
+func TestReturnReferenceCanonicalManifest(t *testing.T) {
+	s, rp := returnFixture(t)
+	path := filepath.Join(rp.Dir, "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{
+		append(bytes.Clone(raw), '\n'),
+		append([]byte("{\"created\":1,"), raw[1:]...),
+		append([]byte("{\"extra\":1,"), raw[1:]...),
+		[]byte("{"),
+	} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		// Even a digest matching those bytes cannot turn them into Begin's encoding.
+		if got, err := s.LoadReturnPoint(returnReference(rp.Dir, data)); err == nil || got != nil {
+			t.Fatal("noncanonical manifest accepted")
+		}
+	}
+}
+
+func TestReturnReferencePathBinding(t *testing.T) {
+	s, rp := returnFixture(t)
+	other, second := returnFixture(t)
+	dst := filepath.Join(filepath.Dir(second.Dir), filepath.Base(rp.Dir))
+	if err := os.Rename(rp.Dir, dst); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := other.LoadReturnPoint(rp.Reference()); err == nil || got != nil {
+		t.Fatal("relocated snapshot accepted")
+	}
+	if s.verifyReturnPoint(rp) == nil {
+		t.Fatal("moved snapshot accepted at original path")
+	}
 }

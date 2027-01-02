@@ -1,9 +1,9 @@
 // Package crash turns a crash of the desktop client or of its Go core into the fields of a crash event (telemetry
-// design D8, D12; crown-telemetry contract 1.3.0, CrashEvent). It ports the Go panic part of TelemetryExits and
+// design D8, D12; crown-telemetry contract 1.5.0, CrashEvent). It ports the Go panic part of TelemetryExits and
 // TelemetryStability of S/telemetry/ of FolkiDevv/Crown (ADR 0003) to the desktop's two inputs of
 // CrownTelemetryReportCrash (#99, recorded by the client in #102):
 //   - core_stderr: the tail of a crashed core's stderr, the core run with GOTRACEBACK=crash (FromCoreStderr);
-//   - native_record: the crash record the Qt/C++ client writes, JSON (FromNativeRecord).
+//   - native_record: the desktop client's JSON crash record (FromNativeRecord).
 //
 // Pure logic: no queue, no files, no network. The event's id is a hash of the record, so the same record sent again
 // after a restart gives the same id and the queue keeps it once.
@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// ProcessCore is the process and exit_process of a crash of the Go core, ProcessUI of the Qt client.
+	// ProcessCore is the process and exit_process of a crash of the Go core, ProcessUI of the desktop client.
 	ProcessCore = "core"
 	ProcessUI   = "ui"
 
@@ -35,11 +35,13 @@ const (
 	maxModule     = 200
 )
 
-// Frame is a NativeFrame of the contract: the module's file name, the pc relative to the module's base and, for a Go
-// frame, the function and the offset in it.
+// Frame is a NativeFrame of the contract: the module's file name, the pc relative to the module's base, for a frame of
+// the client its binary's identity and, for a Go frame, the function and the offset in it (the core's build ID is the
+// event's).
 type Frame struct {
 	Module   string `json:"module"`
 	RelPC    string `json:"rel_pc"`
+	BuildID  string `json:"build_id,omitempty"`
 	Function string `json:"function,omitempty"`
 	Offset   *int64 `json:"offset,omitempty"`
 }
@@ -47,6 +49,7 @@ type Frame struct {
 // Fields are the crash event's own fields and ExitCommon. VC and Core are the crashed build's: the caller fills them
 // from Crash.Version (the client's version code formula lives in the telemetry package).
 type Fields struct {
+	legacyID     string  // Internal only, never part of the event.
 	ExitProcess  string  `json:"exit_process"`
 	ExitT        int64   `json:"exit_t"`
 	VC           int64   `json:"vc"`

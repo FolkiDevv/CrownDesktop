@@ -1,0 +1,726 @@
+import { BatchBar } from "batch.slint";
+import { Simple } from "../simple.slint";
+import { CardIcon, ServerDialog, ServerMenu, PingText, Rename } from "cards.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
+import { ServerRow, SourcePanel, Labels, Screen } from "../types.slint";
+import { PageRow, PagesBridge } from "bridge.slint";
+import { Skin, Press, Action, Radio, Strong, Title, Body, Sub, Box, Glyph, Pair } from "controls.slint";
+
+// ServersPage uses a 40px tonal TextButton, including in the narrow rail layout.
+component AddServer inherits Press {
+    label: Skin.ru ? "Добавить сервер" : "Add a server";
+    height: 40px; border-radius: 20px; fill: Simple.primary-container;
+    opacity: root.enabled ? 1 : 0.45;
+    HorizontalLayout {
+        padding-left: 18px; padding-right: 18px; spacing: 8px; alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Glyph { width: 18px; height: 18px; source: @image-url("../icons/plus.svg"); colorize: Skin.on-tonal; }
+        }
+        Strong {
+            text: Skin.ru ? "Добавить" : "Add"; color: Skin.on-tonal;
+            wrap: no-wrap; vertical-alignment: center; accessible-role: none;
+        }
+    }
+}
+
+component ServerLine inherits Rectangle {
+    in property <bool> compact;
+    in property <length> viewport-bottom;
+    private property <length> gap: root.compact ? 8px : 12px;
+    in property <ServerRow> item;
+    in property <bool> personal: root.entry.personal && root.entry.key == root.item.id;
+    in property <PageRow> entry;
+    in property <string> current;
+    in property <string> choose;
+    // The active Press owns Tab, the ring and pointer clicks. A recycled
+    // delegate cannot activate a different server or a different row role.
+    in property <int> row-index;
+    in property <string> identity;
+    in property <bool> fully-visible;
+    in property <bool> pending-focus;
+    in property <bool> blocked;
+    private property <string> focused-id;
+    private property <int> focused-index: -1;
+    callback reveal();
+    callback navigate(string, length);
+    function entered(tab: bool) {
+        root.focused-id = root.identity;
+        root.focused-index = root.row-index;
+        if tab && !root.blocked { root.reveal(); }
+    }
+    function handle(ev: KeyEvent, enabled: bool) -> bool {
+        if ev.text == Key.Return || ev.text == Key.Space {
+            return root.blocked || !root.fully-visible || !enabled ||
+                root.focused-index != root.row-index || root.focused-id == "" || root.focused-id != root.identity;
+        }
+        if root.blocked || ev.modifiers.control || ev.modifiers.alt || ev.modifiers.meta || ev.modifiers.shift {
+            return false;
+        }
+        if ev.text == Key.Home || ev.text == Key.End || ev.text == Key.DownArrow ||
+                ev.text == Key.UpArrow || ev.text == Key.PageDown || ev.text == Key.PageUp {
+            root.navigate(ev.text, root.height);
+            return true;
+        }
+        return false;
+    }
+    // A long jump instantiates its destination on the next layout pass.
+    Timer {
+        interval: 1ms;
+        running: root.pending-focus && root.fully-visible && !root.blocked && target.enabled;
+        triggered => { if self.running { target.focus(); } }
+    }
+    callback select(string);
+    callback toggle();
+    callback manage(string);
+    // Connecting a fixed server never grants personal editing rights.
+    private property <bool> direct: root.item.fixed && !root.personal &&
+        (root.entry.subscription-connect || PagesBridge.flat-connect) &&
+        PagesBridge.card-edit && PagesBridge.card-prepare &&
+        (root.item.selected ? PagesBridge.card-connect == root.item.id : root.item.selectable);
+    private property <bool> actions: PagesBridge.card-revision != "" && root.item.id != "" &&
+        (root.personal || root.item.id == PagesBridge.ping-id || root.direct);
+    private property <bool> country: entry.kind == "country";
+    private property <bool> child: entry.kind == "child";
+    private property <bool> auto: item.id != "" && item.id == PagesBridge.auto-id;
+    private property <bool> other: country && entry.item < 0;
+    private property <string> name: country ? (Skin.ru ? entry.russian : entry.title) : item.name;
+    private property <string> note: item.selected && current != "" ?
+        (Skin.ru ? "Сейчас: " : "Now: ") + current :
+        auto ? (Skin.ru ? "Лучший рабочий сервер" : "The best working server") :
+        country ? (item.selected ? (Skin.ru ? "Лучший сервер страны" : "Best server of the country") :
+            entry.description) : item.selected ? "" : item.note;
+    private property <string> expand-label: (entry.expanded ?
+        (Skin.ru ? "Скрыть серверы: " : "Hide the servers: ") :
+        (Skin.ru ? "Показать серверы: " : "Show the servers: ")) + name;
+    private property <string> expand-description: (entry.expanded ?
+        (Skin.ru ? "Группа раскрыта. " : "Expanded. ") :
+        (Skin.ru ? "Группа свёрнута. " : "Collapsed. ")) + entry.description;
+
+    height: max(root.child ? 46px : 56px, details.preferred-height + 16px) + 2px;
+    Rectangle {
+        y: 0px; height: parent.height - 2px; border-radius: root.child ? 6px : 16px;
+        background: root.item.selected ? Skin.tonal : root.child ? Skin.child : Skin.card;
+        HorizontalLayout {
+            target := Press {
+                horizontal-stretch: 1;
+                choice: !root.other; checked: root.item.selected;
+                enabled: root.item.selectable || root.other;
+                focus-entered(tab) => { root.entered(tab); }
+                handle-key(ev) => { return root.handle(ev, self.enabled); }
+                label: root.other ? root.expand-label : root.item.selectable ? root.choose + ": " + root.name : root.name;
+                accessible-expandable: root.other;
+                accessible-expanded: root.other && root.entry.expanded;
+                accessible-description: root.other ? root.expand-description : root.note;
+                clicked => {
+                    if root.other {root.toggle();} else if root.item.selectable {root.select(root.item.id);}
+                }
+                line := HorizontalLayout {
+                    padding-left: root.child ? (root.compact ? 16px : 62px) : (root.compact ? 10px : 14px);
+                    padding-right: root.actions || root.country ? root.gap : 6px;
+                    spacing: root.gap;
+                    if !root.child: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: root.compact ? 30px : 36px; height: self.width; border-radius: self.width / 2;
+                            background: root.auto ? Skin.primary : Skin.dark ? #3c3235 : #e4e4ee;
+                            if root.entry.code == "": Glyph {
+                                width: 18px; height: 18px;
+                                source: root.auto ? @image-url("../icons/spark.svg") : @image-url("../icons/globe.svg");
+                                colorize: root.auto ? Skin.on-primary : Skin.sub;
+                            }
+                            if root.entry.code != "": Strong {
+                                text: root.entry.code; font-size: root.compact ? 12px : 14px; wrap: no-wrap;
+                                horizontal-alignment: center; vertical-alignment: center;
+                                color: Skin.sub; accessible-role: none;
+                            }
+                        }
+                    }
+                    details := VerticalLayout {
+                        min-width: 0px; horizontal-stretch: 1; alignment: center; spacing: 1px;
+                        Strong {
+                            text: root.name; wrap: no-wrap; overflow: elide; color: root.item.selected ? Skin.on-tonal : Skin.ink;
+                            font-weight: root.child && !root.item.selected ? 400 : 600; accessible-role: none;
+                        }
+                        if root.note != "": Sub {
+                            text: root.note; accessible-role: none;
+                            wrap: root.auto || root.country ? no-wrap : word-wrap; overflow: elide;
+                            color: root.item.selected ? Skin.on-tonal : Skin.sub;
+                        }
+                    }
+                    if root.actions && root.item.id == PagesBridge.ping-id: PingText { handle: root.item.id; }
+                    if !root.actions && !root.country: Rectangle {
+                        width: root.auto ? 80px : 40px;
+                        if root.item.selected || root.item.selectable || root.item.note == "" || root.auto: Radio {
+                            x: parent.width - 30px; checked: root.item.selected;
+                        }
+                    }
+                }
+            }
+            if root.actions || root.country: HorizontalLayout {
+                padding-right: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    if root.country: CardIcon {
+                        accessible-expandable: true;
+                        accessible-expanded: root.entry.expanded;
+                        accessible-description: root.expand-description;
+                        focus-entered(tab) => { root.entered(tab); }
+                        handle-key(ev) => { return root.handle(ev, self.enabled); }
+                        icon: root.entry.expanded ? @image-url("../icons/chevU.svg") : @image-url("../icons/chevD.svg");
+                        label: root.expand-label; clicked => {root.toggle();}
+                    }
+                    if root.direct: CardIcon {
+                        focus-entered(tab) => { root.entered(tab); }
+                        handle-key(ev) => { return root.handle(ev, self.enabled); }
+                        icon: @image-url("../icons/power.svg");
+                        label: (Skin.ru ? "Подключиться к серверу " : "Connect to server ") + root.name;
+                        enabled: !root.blocked;
+                        clicked => { root.manage("connect"); }
+                    }
+                    if !root.country && !root.direct: actions-menu := ServerMenu {
+                        // The selected row has no active choice. Transfer the jump
+                        // to its menu without opening it or sending another choice.
+                        Timer {
+                            interval: 1ms;
+                            running: root.pending-focus && root.fully-visible && !root.blocked &&
+                                root.personal && root.item.fixed && root.item.selected &&
+                                !root.item.selectable && PagesBridge.card-edit && actions-menu.enabled;
+                            triggered => { if self.running { actions-menu.focus(); } }
+                        }
+                        focus-entered(tab) => { root.entered(tab); }
+                        handle-key(ev) => { return root.handle(ev, self.enabled); }
+                        handle: root.item.id; name: root.name; selected: root.item.selected;
+                        personal: root.personal; viewport-bottom: root.viewport-bottom;
+                        manage(action) => {root.manage(action);}
+                    }
+                }
+                Press {
+                    width: 40px; choice: !root.other; checked: root.item.selected;
+                    enabled: root.item.selectable;
+                    focus-entered(tab) => { root.entered(tab); }
+                    handle-key(ev) => { return root.handle(ev, self.enabled); }
+                    label: root.other ? root.expand-label : root.choose + " " + root.name;
+                    clicked => {root.select(root.item.id);}
+                    if !root.other: Radio { checked: root.item.selected; }
+                }
+            }
+        }
+    }
+}
+
+component Heading inherits VerticalLayout {
+    in property <PageRow> entry;
+    in property <bool> blocked;
+    in property <length> top;
+    in property <length> bottom;
+    callback reveal();
+    private property <string> focused-key;
+    private property <string> focused-revision;
+    function entered(tab: bool) {
+        root.focused-key = root.entry.key;
+        root.focused-revision = PagesBridge.card-revision;
+        if tab && !root.blocked { root.reveal(); }
+    }
+    function guard(ev: KeyEvent, enabled: bool, y: length, h: length) -> bool {
+        return (ev.text == Key.Return || ev.text == Key.Space) &&
+            (root.blocked || !enabled || y < root.top - 0.5px || y + h > root.bottom + 0.5px ||
+                root.focused-key == "" || root.focused-key != root.entry.key ||
+                root.focused-revision != PagesBridge.card-revision);
+    }
+    // 8px between groups (2px already on the last row), then the header's 12px top margin.
+    spacing: 8px; padding-top: 18px; padding-bottom: 8px;
+    HorizontalLayout {
+        // The overlay scrollbar expands over the end of both section labels.
+        spacing: 12px; padding-left: 4px; padding-right: 20px; min-height: 18px;
+        Strong {
+            horizontal-stretch: 1;
+            text: root.entry.kind == "subscription" ? (Skin.ru ? "Подписка" : "Subscription") :
+            root.entry.kind == "own" ? (Skin.ru ? "Мои серверы" : "My servers") :
+            root.entry.kind == "whitelist" ? (Skin.ru ? "Для белых списков" : "For whitelists") :
+                (Skin.ru ? "Другие серверы" : "Other servers");
+        }
+        if root.entry.updated != "": Sub {
+            text: PagesBridge.updated-label(root.entry.updated, root.entry.updated-unix, PagesBridge.update-clock, Skin.ru);
+        }
+        if root.entry.kind == "own": Sub { text: Skin.ru ? "Добавлены по ссылке" : "Added by a link"; }
+    }
+    if root.entry.kind == "whitelist": Sub {
+        text: Skin.ru ? "Работают в сетях, где открываются только разрешённые сайты." :
+            "They work when the network lets only whitelisted sites through.";
+    }
+    if root.entry.kind == "subscription": Box {
+        background: Skin.raised; border-width: 0px; border-radius: 16px;
+        HorizontalLayout {
+            padding: 14px; padding-right: 10px; spacing: 4px;
+            VerticalLayout {
+                min-width: 0px; horizontal-stretch: 1; alignment: center; spacing: 2px;
+                if root.entry.title != "": Strong {
+                    text: root.entry.title; min-width: 0px; wrap: no-wrap; overflow: elide;
+                }
+                if root.entry.usage != "": Sub { text: root.entry.usage; }
+                if root.entry.remaining >= 0: Rectangle {
+                    height: 5px; background: Skin.line; border-radius: 3px;
+                    Rectangle { x: 0px; width: root.entry.remaining * parent.width; border-radius: 3px; background: Skin.primary; }
+                }
+                if root.entry.expires != "": Sub { text: root.entry.expires; }
+                if root.entry.notice != "": Sub { text: root.entry.notice; color: Skin.warn; }
+                Sub { text: root.entry.description; }
+                if root.entry.failed-update: Sub {
+                    text: Skin.ru ? "Не удалось обновить. Повторите обновление этой подписки." :
+                        "Update failed. Retry this subscription individually.";
+                    color: Skin.warn;
+                }
+            }
+            if root.entry.key != "": CardIcon {
+                focus-entered(tab) => { root.entered(tab); }
+                handle-key(ev) => { return root.guard(ev, self.enabled, self.absolute-position.y, self.height); }
+                icon: @image-url("../icons/refresh.svg");
+                label: (root.entry.failed-update ?
+                    (Skin.ru ? "Повторить обновление подписки " : "Retry subscription update ") :
+                    (Skin.ru ? "Обновить подписку " : "Update the subscription ")) + root.entry.title;
+                enabled: PagesBridge.card-refresh;
+                clicked => {PagesBridge.card("refresh",root.entry.key,PagesBridge.card-revision,"");}
+            }
+            if root.entry.key != "": CardIcon {
+                focus-entered(tab) => { root.entered(tab); }
+                handle-key(ev) => { return root.guard(ev, self.enabled, self.absolute-position.y, self.height); }
+                icon: @image-url("../icons/more.svg");
+                label: (Skin.ru ? "Управление подпиской " : "Manage subscription ") + root.entry.title;
+                enabled: PagesBridge.card-browse;
+                clicked => {PagesBridge.card("show",root.entry.key,PagesBridge.card-revision,"");}
+            }
+        }
+    }
+}
+
+export component ServerBrowser inherits Rectangle {
+    in property <Labels> t;
+    in property <Screen> s;
+    in property <[ServerRow]> servers;
+    in property <string> hint;
+    in property <string> summary;
+    in property <string> subscriptions;
+    in property <bool> dialog-open;
+    callback select(string);
+    callback add();
+    callback sources();
+    // Read the displayed member directly, including when its country is collapsed.
+    pure function running-name(index: int) -> string {
+        if !root.s.stats || index < 0 || index >= root.servers.length { return ""; }
+        let row = root.servers[index];
+        if !row.selected { return ""; }
+        let member = PagesBridge.running-member;
+        if index == PagesBridge.running-selector && member >= 0 && member < root.servers.length {
+            return root.servers[member].name;
+        }
+        return PagesBridge.legacy-auto && row.id == PagesBridge.auto-id && root.s.server != row.name ?
+            root.s.server : "";
+    }
+    // At the 560px row breakpoint the compact page has a 12px outer margin.
+    // The column alone is ambiguous when the navigation rail expands at 681px.
+    private property <bool> compact: root.absolute-position.x + root.width + 12px < 560px;
+    private property <string> target;
+    private property <string> name;
+    private property <string> action;
+    private property <string> revision;
+    private property <bool> selected;
+    private property <string> draft;
+    private property <bool> current: root.revision == PagesBridge.card-revision;
+    changed current => {
+        if !root.current {
+            if root.action == "connect" && !root.selected && PagesBridge.card-connect == root.target {
+                root.selected = true;
+                root.revision = PagesBridge.card-revision;
+            } else {dialog.close();}
+        }
+    }
+    function manage(row: ServerRow, action: string) {
+        root.name = row.name; root.draft = row.name; root.action = action;
+        root.selected = row.selected;
+        root.revision = PagesBridge.card-revision; root.target = row.id;
+        dialog.show();
+        if action == "connect" && !row.selected {
+            PagesBridge.card("prepare",row.id,root.revision,"");
+        }
+    }
+    dialog := PopupWindow {
+        x: (root.width - self.width) / 2; y: max(0px,(root.height - self.height) / 2);
+        width: min(390px,root.width);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: 16px; border-width: 1px; border-color: Skin.line; background: Skin.card;
+            ServerDialog {
+                action: root.action; handle: root.target; name: root.name; revision: root.revision;
+                selected: root.selected; draft <=> root.draft; can-connect: root.s.cta-enabled && root.current;
+                close => {dialog.close();}
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 12px;
+        FlexboxLayout {
+            spacing: 12px; alignment: space-between;
+            Title { text: root.t.servers; wrap: no-wrap; vertical-alignment: center; }
+            HorizontalLayout {
+                spacing: 6px;
+                if root.subscriptions != "" && PagesBridge.card-sources: Action {
+                    icon: @image-url("../icons/refresh.svg"); label: root.subscriptions;
+                    text: root.width < 500px ? "" : root.subscriptions;
+                    enabled: !PagesBridge.batch-running;
+                    clicked => {root.sources();}
+                }
+                AddServer { enabled: root.s.can-add; clicked => { root.add(); } }
+            }
+        }
+        if PagesBridge.batch-status != "": BatchBar {}
+        if PagesBridge.card-undo != "": Box {
+            HorizontalLayout {
+                padding: 8px; spacing: 8px;
+                Strong {
+                    text: Skin.ru ? "Сервер удалён" : "Server deleted";
+                    accessible-live-region: polite; vertical-alignment: center; horizontal-stretch: 1;
+                }
+                Action {
+                    text: Skin.ru ? "Отменить" : "Undo";
+                    clicked => { PagesBridge.card("undo",PagesBridge.card-undo,PagesBridge.card-revision,""); }
+                }
+            }
+        }
+        if root.servers.length == 0: Box {
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                Sub { text: root.hint == "" ? root.s.detail : (Skin.ru ? "Серверов пока нет." : "No servers yet."); }
+                if root.s.can-add: Action { text: Skin.ru ? "Добавить сервер" : "Add a server"; filled: true; clicked => {root.add();} }
+            }
+        }
+        if root.servers.length != 0 && root.hint != "": Sub { text: root.hint; accessible-live-region: polite; }
+        if root.servers.length != 0 && PagesBridge.rows.length == 0: Sub {
+            text: root.summary; accessible-live-region: polite;
+        }
+        browser := Rectangle {
+            vertical-stretch: 1;
+            private property <bool> grouped: PagesBridge.rows.length != 0;
+            private property <int> count: browser.grouped ? PagesBridge.rows.length : root.servers.length;
+            private property <int> requested: -1;
+            private property <string> handle;
+            pure function owns-row(i: int) -> bool {
+                return i >= 0 && i < root.servers.length && i < PagesBridge.flat-personal.length &&
+                    root.servers[i].fixed && root.servers[i].id != "" &&
+                    PagesBridge.flat-personal[i] == root.servers[i].id;
+            }
+            // A change of selection or edit permission cancels a pending menu jump.
+            pure function personal-key(i: int) -> string {
+                return root.servers[i].selected && PagesBridge.card-edit ?
+                    "menu/" + PagesBridge.card-revision + "/" : "own/";
+            }
+            // A country with no selector uses its first child's id as its key.
+            // Include the role so expanding it cannot activate the child instead.
+            pure function row-key(i: int) -> string {
+                if i < 0 || i >= browser.count { return ""; }
+                if !browser.grouped { return (browser.owns-row(i) ? browser.personal-key(i) : "") + root.servers[i].id; }
+                let row = PagesBridge.rows[i];
+                if row.kind == "country" {
+                    if row.key == "" { return ""; }
+                    if row.item < 0 { return "toggle/" + row.key + "/" + row.code; }
+                    if row.item >= root.servers.length || root.servers[row.item].id != row.key { return ""; }
+                }
+                if row.item < 0 || row.item >= root.servers.length || root.servers[row.item].id == "" { return ""; }
+                if row.personal && row.key != root.servers[row.item].id { return ""; }
+                return row.kind + "/" + row.key + "/" + row.code + "/" +
+                    (row.personal ? browser.personal-key(row.item) : "") + root.servers[row.item].id;
+            }
+            function move-row(i: int, key: string, row-height: length, viewport: length) -> int {
+                let page = max(1, floor(viewport / max(1px, row-height)) - 1);
+                let delta = key == Key.Home ? -browser.count : key == Key.End ? browser.count :
+                    key == Key.PageUp ? -page : key == Key.PageDown ? page : key == Key.UpArrow ? -1 : 1;
+                let next = PagesBridge.server-target(i, delta);
+                if next < 0 || next >= browser.count || browser.row-key(next) == "" { return -1; }
+                if next != i {
+                    browser.handle = browser.row-key(next);
+                    browser.requested = next;
+                    transfer.focus();
+                }
+                return next;
+            }
+            // Hold focus only while the old delegate can be recycled. If the
+            // user tabs or clicks away, a delayed delegate cannot take it back.
+            transfer := FocusScope {
+                width: 0px;
+                enabled: browser.requested >= 0 && !root.dialog-open;
+                focus-lost => { browser.requested = -1; }
+            }
+            Timer {
+                interval: 500ms; running: browser.requested >= 0;
+                triggered => { browser.requested = -1; }
+            }
+            if !browser.grouped: list := ListView {
+                accessible-label: root.t.servers;
+                for server[i] in root.servers: ServerLine {
+                    compact: root.compact; viewport-bottom: root.absolute-position.y + root.height;
+                    personal: browser.owns-row(i);
+                    row-index: i; identity: browser.row-key(i); blocked: root.dialog-open;
+                    fully-visible: self.height > 0px && self.absolute-position.y >= list.absolute-position.y - 0.5px &&
+                        self.absolute-position.y + self.height <= list.absolute-position.y + list.visible-height + 0.5px;
+                    pending-focus: transfer.has-focus && browser.requested == i && self.identity == browser.handle;
+                    reveal => { list.ensure-row-visible(i, ScrollBehavior.instant); }
+                    navigate(key, h) => {
+                        let next = browser.move-row(i, key, h, list.visible-height);
+                        if next >= 0 { list.ensure-row-visible(next, ScrollBehavior.instant); }
+                    }
+                    manage(action) => {root.manage(server,action);}
+                    item: server; current: root.running-name(i);
+                    choose: root.t.choose; select(id) => { root.select(id); }
+                }
+            }
+            if browser.grouped: groups := ListView {
+                accessible-label: root.t.servers;
+                for e[i] in PagesBridge.rows: VerticalLayout {
+                    height: self.preferred-height;
+                    if e.item < 0 && e.kind != "country": Heading {
+                        entry: e; blocked: root.dialog-open;
+                        top: groups.absolute-position.y; bottom: self.top + groups.visible-height;
+                        reveal => { groups.ensure-row-visible(i, ScrollBehavior.instant); }
+                    }
+                    if e.item >= 0 || e.kind == "country": ServerLine {
+                        compact: root.compact; viewport-bottom: root.absolute-position.y + root.height;
+                        row-index: i; identity: browser.row-key(i); blocked: root.dialog-open;
+                        fully-visible: self.height > 0px && self.absolute-position.y >= groups.absolute-position.y - 0.5px &&
+                            self.absolute-position.y + self.height <= groups.absolute-position.y + groups.visible-height + 0.5px;
+                        pending-focus: transfer.has-focus && browser.requested == i && self.identity == browser.handle;
+                        reveal => { groups.ensure-row-visible(i, ScrollBehavior.instant); }
+                        navigate(key, h) => {
+                            let next = browser.move-row(i, key, h, groups.visible-height);
+                            if next >= 0 { groups.ensure-row-visible(next, ScrollBehavior.instant); }
+                        }
+                        entry: e; item: e.item >= 0 && e.item < root.servers.length ? root.servers[e.item] :
+                            {id:"",name:"",note:"",fixed:false,selected:false,selectable:false};
+                        current: root.running-name(e.item); choose: root.t.choose;
+                        select(id) => {root.select(id);}
+                        manage(action) => {root.manage(self.item,action);}
+                        toggle => {PagesBridge.toggle(i);}
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Mount separately so the question starts at the top even if the request
+// was made at the very bottom of a scrolled provider card.
+export component RemovalPrompt inherits ScrollView {
+    content-width: self.visible-width;
+    in property <SourcePanel> source;
+    in property <string> cancel;
+    private property <bool> ready: PagesBridge.removal-session != "";
+    changed ready => { if root.ready { cancel-button.focus(); } }
+    VerticalLayout {
+        alignment: start; spacing: 12px; padding-right: 10px;
+        Title { text: root.source.title; }
+        Box {
+            VerticalLayout {
+                spacing: 10px; padding: 14px;
+                Strong {
+                    text: !root.ready ? (Skin.ru ? "Проверяем подписку…" : "Checking subscription…") :
+                        PagesBridge.card-label != root.source.host && PagesBridge.valid-name(PagesBridge.card-label) ?
+                            (Skin.ru ? "Удалить подписку «" + PagesBridge.card-label + "»?" :
+                                "Delete subscription “" + PagesBridge.card-label + "”?") :
+                            (Skin.ru ? "Удалить подписку?" : "Delete subscription?");
+                    wrap: char-wrap;
+                    accessible-live-region: polite;
+                }
+                Strong { text: root.source.host; wrap: char-wrap; }
+                if root.ready: Body {
+                    text: Skin.ru ?
+                        "Подписка и все её серверы будут удалены из Crown. Отменить это действие нельзя." :
+                        "This subscription and all its servers will be deleted from Crown. You can’t undo this action.";
+                }
+                cancel-button := Action {
+                    init => { self.focus(); }
+                    text: root.cancel; outlined: true;
+                    clicked => { PagesBridge.dismiss-removal(); }
+                }
+                if PagesBridge.removal-session != "": Action {
+                    private property <string> session;
+                    init => {
+                        self.session = PagesBridge.removal-session;
+                        PagesBridge.prompt-mounted(self.session);
+                    }
+                    text: Skin.ru ? "Удалить подписку" : "Delete subscription";
+                    icon: @image-url("../icons/trash.svg"); filled: true;
+                    enabled: PagesBridge.removal-armed && self.session == PagesBridge.removal-session;
+                    clicked => { PagesBridge.decide-removal(self.session, true); }
+                    // A disabled Action lets pointer presses reach the page focus scope.
+                    // Keep the grab through release even if the timer arms Delete mid-press.
+                    TouchArea {
+                        z: 1;
+                        enabled: !parent.enabled || self.pressed;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.up)
+                                && parent.session == PagesBridge.removal-session && root.ready {
+                                cancel-button.focus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Subscriptions inherits ScrollView {
+    content-width: self.visible-width;
+    in property <SourcePanel> source;
+    in property <Labels> t;
+    callback command(string);
+    callback focus-page();
+    private property <bool> saving: PagesBridge.parameter-status == "saving";
+    private property <string> confirmed-id;
+    private property <bool> restore;
+    private property <bool> asking: root.confirmed-id != "" && root.confirmed-id == PagesBridge.source-id
+        && PagesBridge.can-toggle && root.restore == PagesBridge.disabled;
+    private property <string> toggle-label: PagesBridge.disabled ?
+        (Skin.ru ? "Восстановить подписку" : "Restore subscription") :
+        (Skin.ru ? "Отключить подписку" : "Disable subscription");
+    changed asking => { if !root.asking {root.confirmed-id = "";} }
+    VerticalLayout {
+        alignment: start; spacing: 12px; padding-right: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Action { icon: @image-url("../icons/back.svg"); label: root.t.servers; clicked => {root.command("closesources");} }
+            Title { text: root.source.title; horizontal-stretch: 1; vertical-alignment: center; accessible-live-region: polite; }
+        }
+        if root.source.provider != "": Box {
+            VerticalLayout {
+                padding: 14px; spacing: 10px;
+                if PagesBridge.card-label != "" && PagesBridge.card-label != root.source.host: Strong {
+                    text: PagesBridge.card-label;
+                }
+                Strong { text: root.source.host; }
+                Pair { label: root.source.count-label; value: root.source.entries; }
+                Pair { label: root.source.traffic; value: root.source.usage; }
+                Pair { label: root.source.expiry; value: root.source.until; }
+                Pair { label: root.source.last; value: root.source.time; }
+            }
+        }
+        if PagesBridge.disabled: Sub {
+            text: Skin.ru ? "Подписка отключена. Её серверы скрыты, обновления приостановлены." :
+                "Subscription disabled. Its servers are hidden and updates are paused.";
+            accessible-live-region: polite;
+        }
+        if root.source.message != "" && !PagesBridge.disabled: Body { text: root.source.message; accessible-live-region: polite; }
+        HorizontalLayout {
+            spacing: 6px;
+            if root.source.prev != "": Action {
+                text: root.source.prev; outlined: true;
+                clicked => {
+                    if root.source.prev-to-first {root.focus-page();}
+                    root.command("prevsource");
+                }
+            }
+            if root.source.next != "": Action {
+                text: root.source.next; outlined: true;
+                clicked => {
+                    if root.source.next-to-last {root.focus-page();}
+                    root.command("nextsource");
+                }
+            }
+        }
+        if root.source.button != "" && !PagesBridge.disabled: Action {
+            text: root.source.button; filled: root.source.can-refresh;
+            icon: root.source.can-stop ? @image-url("../icons/x.svg") : @image-url("../icons/refresh.svg");
+            enabled: !root.saving && (root.source.can-refresh || root.source.can-stop);
+            clicked => { root.command(root.source.can-stop ? "cancelrefresh" : "refreshsource"); }
+        }
+
+        if PagesBridge.parameter-status != "": Sub {
+            accessible-live-region: polite;
+            color: PagesBridge.parameter-status == "failed" ? Skin.warn : Skin.sub;
+            text: PagesBridge.parameter-status == "saving" ?
+                (Skin.ru ? "Сохраняем параметры…" : "Saving parameters…") :
+                PagesBridge.parameter-status == "saved" ?
+                (Skin.ru ? "Параметры сохранены." : "Parameters saved.") :
+                (Skin.ru ? "Не удалось сохранить параметры." : "Could not save parameters.");
+        }
+        if PagesBridge.can-edit-parameters && !root.asking: Action {
+            init => {
+                if PagesBridge.parameter-return {self.focus();}
+            }
+            icon: @image-url("../icons/sliders.svg"); outlined: true;
+            text: Skin.ru ? "Параметры подписки" : "Subscription parameters";
+            changed action-focused => {
+                if self.action-focused {
+                    PagesBridge.parameter-return = false;
+                    let top = self.absolute-position.y - root.absolute-position.y;
+                    root.content-y = clamp(root.content-y - min(0px, top - 8px)
+                        - max(0px, top + self.height + 8px - root.visible-height),
+                        min(0px, root.visible-height - root.content-height), 0px);
+                }
+            }
+            clicked => { PagesBridge.edit-parameters(); }
+        }
+        if PagesBridge.card-source != "" && !root.asking && !root.saving: VerticalLayout {
+            spacing: 8px;
+            if PagesBridge.card-account: Action {
+                text: Skin.ru ? "Личный кабинет" : "Personal account";
+                icon: @image-url("../icons/globe.svg"); outlined: true;
+                clicked => {PagesBridge.card("account",PagesBridge.card-source,PagesBridge.card-revision,"");}
+            }
+            if PagesBridge.card-support: Action {
+                text: Skin.ru ? "Поддержка" : "Support";
+                icon: @image-url("../icons/support.svg"); outlined: true;
+                clicked => {PagesBridge.card("support",PagesBridge.card-source,PagesBridge.card-revision,"");}
+            }
+            if PagesBridge.card-link-failed: Sub {
+                text: Skin.ru ? "Не удалось открыть страницу." : "Could not open the page.";
+                accessible-live-region: polite;
+            }
+            Rename { handle: PagesBridge.card-source; name: PagesBridge.card-label; }
+            Sub {
+                text: PagesBridge.can-remove-source ?
+                    (Skin.ru ? "Можно открыть только проверенные страницы провайдера. Передача ссылки недоступна." :
+                        "Only verified provider pages can open. Link sharing is unavailable.") :
+                    (Skin.ru ? "Можно открыть только проверенные страницы провайдера. Передача ссылки и безвозвратное удаление сейчас недоступны." :
+                        "Only verified provider pages can open. Link sharing and permanent deletion are currently unavailable.");
+            }
+        }
+        if PagesBridge.source-id != "" && !root.asking && !root.saving: Action {
+            text: root.toggle-label; enabled: PagesBridge.can-toggle; outlined: true;
+            clicked => { root.restore = PagesBridge.disabled; root.confirmed-id = PagesBridge.source-id; }
+        }
+        if PagesBridge.can-remove-source && !root.asking && !root.saving: Action {
+            text: Skin.ru ? "Удалить подписку" : "Delete subscription";
+            icon: @image-url("../icons/trash.svg"); outlined: true;
+            changed action-focused => {
+                if self.action-focused { root.content-y = min(0px, root.visible-height - root.content-height); }
+            }
+            clicked => { PagesBridge.request-removal(); }
+        }
+        if root.asking: Box {
+            VerticalLayout {
+                spacing: 8px; padding: 14px;
+                Strong { text: root.toggle-label + "?"; accessible-live-region: polite; }
+                Body { text: root.source.host; }
+                Sub {
+                    text: root.restore ?
+                        (Skin.ru ? "Серверы снова появятся в списке. Подписка сможет обновляться." :
+                            "The servers will return to the list and the subscription can update again.") :
+                        (Skin.ru ? "Серверы исчезнут из списка. Если выбран сервер этой подписки, перед подключением выберите другой. Подписку можно восстановить здесь." :
+                            "Its servers will leave the list. If one is selected, choose another before connecting. You can restore the subscription here.");
+                }
+                Action {
+                    init => {self.focus();}
+                    text: root.t.cancel; outlined: true;
+                    clicked => {root.confirmed-id = ""; root.focus-page();}
+                }
+                Action {
+                    text: root.toggle-label; filled: true;
+                    clicked => {
+                        PagesBridge.confirm-source(root.confirmed-id,root.restore);
+                        root.confirmed-id = ""; root.focus-page();
+                    }
+                }
+            }
+        }
+    }
+}

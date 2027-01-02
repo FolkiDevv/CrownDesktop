@@ -39,6 +39,13 @@ func TestBackupCrownSettings(t *testing.T) {
 		return qtArchive(2, map[string]any{"parts": part}, a.Files)
 	}
 	before, _ := readCrownSettings(dir)
+	auto := arch(`{"traffic_mode":"auto","managed_route_smart":5,"server_choice":"server:11"}`)
+	if err := s.RestoreArchive(auto, part, tempDir(t), DefaultSupport()); !errors.Is(err, ErrBlocked) {
+		t.Fatal("detached Auto permission reached archive restore", err)
+	}
+	if after, err := readCrownSettings(dir); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("blocked Auto archive changed preferences", err)
+	}
 	for _, invalid := range []string{`{"x":`, `{"traffic_mode":"future"}`, `{"connection_method":"proxy","connection_method":"tun"}`} {
 		if err := s.RestoreArchive(arch(invalid), part, tempDir(t), testSupport()); err == nil {
 			t.Fatal("restored invalid settings")
@@ -147,5 +154,109 @@ func TestCheckpointRefusesBusyReader(t *testing.T) {
 	}
 	if !exists(path+"-wal") || !exists(path+"-shm") || qtRead(t, dir, "SELECT name FROM profiles WHERE id=11") != "new" {
 		t.Fatal("busy checkpoint damaged a live database")
+	}
+}
+
+// Preserve absence along with valid local methods, as in CrownSettings::restoreBackup.
+func TestReturnSettingsUsesCurrentConnectionMethod(t *testing.T) {
+	saved := []byte(`{"connection_method":"proxy","future":{"connection_method":"old","n":9007199254740993}}`)
+	for _, tc := range []struct{ current, want string }{
+		{"", ""}, {"{}", ""}, {`{"connection_method":"tun"}`, `"tun"`},
+		{`{"connection_method":"proxy_only","other":1}`, `"proxy_only"`},
+	} {
+		var data []byte
+		if tc.current != "" {
+			data = []byte(tc.current)
+		}
+		raw, err := returnCrownJSON(saved, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decodeCrownSettings(raw)
+		if err != nil || string(got["connection_method"]) != tc.want || got["other"] != nil ||
+			!bytes.Contains(got["future"], []byte("9007199254740993")) || !bytes.Contains(got["future"], []byte(`"old"`)) {
+			t.Fatal("local preference or portable field changed")
+		}
+	}
+	for _, current := range []string{`{"connection_method":"tun","connection_method":"proxy"}`, `{"connection_method":true}`, `{"connection_method":"future"}`, `null`} {
+		if _, err := returnCrownJSON(saved, []byte(current)); err == nil {
+			t.Fatal("ambiguous device mode accepted")
+		}
+	}
+}
+
+func TestExplicitReturnRefusesUnverifiedInputs(t *testing.T) {
+	config := makeProfile(t, tempDir(t), "upgrade")
+	s, err := Open(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rp, _, err := s.Begin(testSupport())
+	if err != nil {
+		t.Fatal(err)
+	}
+	setLive(t, config, "CREATE TABLE go_only(x); INSERT INTO go_only VALUES(9)")
+	if err := os.WriteFile(filepath.Join(config, crownSettings), []byte(`{"new":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(tempDir(t), "current.thrn")
+	if err := s.Export(export, AllParts, tempDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	choice := ReturnChoice{ExportPath: export, Confirmed: true}
+	refuse := func(p *ReturnPoint, c ReturnChoice, want error) {
+		t.Helper()
+		before := treeHash(t, config)
+		err := s.RestoreReturnPoint(p, c)
+		if err == nil || want != nil && !errors.Is(err, want) || treeHash(t, config) != before {
+			t.Fatalf("unsafe return or change on failure: %v", err)
+		}
+	}
+	refuse(nil, choice, ErrConflict)
+	refuse(rp, ReturnChoice{ExportPath: export}, nil)
+	alias := filepath.Join(filepath.Dir(export), "alias.thrn")
+	if err := os.Link(export, alias); err != nil {
+		t.Fatal(err)
+	}
+	refuse(rp, choice, ErrConflict)
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		old := freeSpace
+		defer func() { freeSpace = old }()
+		freeSpace = func(string) (uint64, error) { return 0, nil }
+		refuse(rp, choice, ErrNoSpace)
+	}()
+	func() {
+		old := failpoint
+		defer func() { failpoint = old }()
+		failpoint = func(step string) error {
+			if step == "stage:crown.json" {
+				return os.ErrPermission
+			}
+			return nil
+		}
+		if err := s.RestoreReturnPoint(rp, choice); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("stage error: %v", err)
+		}
+	}()
+	if _, err := Recover(s.Lock, s.ConfigDir); err != nil {
+		t.Fatal(err)
+	}
+	if qtRead(t, config, "SELECT x FROM go_only") != "9" {
+		t.Fatal("portable data lost on failed write")
+	}
+	if err := s.RestoreReturnPoint(rp, choice); err != nil {
+		t.Fatal(err)
+	}
+	data, err := readCrownSettings(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeCrownSettings(data)
+	if err != nil || got["connection_method"] != nil || got["new"] != nil || got["future_ui"] == nil {
+		t.Fatal("return changed absent connection method or missed portable settings")
 	}
 }

@@ -1,0 +1,274 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { Simple, Pressable, Tile } from "../simple.slint";
+
+export global TelemetryBridge {
+    in-out property <string> mode;
+    in-out property <string> delivered;
+    in-out property <int> waiting;
+    in-out property <bool> pending;
+    in-out property <string> failure-ru;
+    in-out property <string> failure-en;
+    in-out property <bool> can-refresh;
+    in-out property <bool> can-send;
+    in-out property <string> result-ru;
+    in-out property <string> result-en;
+    in-out property <string> number;
+    in-out property <string> sent;
+    in-out property <int> copy-state;
+    in-out property <int> position;
+    in-out property <int> count;
+    in-out property <bool> history-error;
+    out property <bool> history-available: mode == "enabled" || mode == "farewell"
+        || (mode == "off" && count > 0);
+    out property <bool> available: history-available || (mode == "unavailable" && can-refresh);
+    in-out property <string> entry-ru;
+    in-out property <string> entry-en;
+    in-out property <string> alert-sequence;
+    in-out property <string> alert-ru;
+    in-out property <string> alert-en;
+    in-out property <bool> alert-opened;
+    in-out property <bool> reading;
+    callback command(string);
+    callback copy();
+}
+
+component Heading inherits Text {
+    font-size: 15px; font-weight: 600; color: Simple.ink; wrap: word-wrap; accessible-role: text;
+}
+component Detail inherits Text {
+    font-size: 14px; color: Simple.muted; wrap: word-wrap; accessible-role: text;
+}
+component Group inherits Rectangle {
+    background: Simple.card; border-radius: 10px; border-width: 1px; border-color: Simple.line;
+    vertical-stretch: 0;
+    VerticalLayout { padding: 16px; spacing: 8px; @children }
+}
+component Metric inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> value;
+    spacing: 8px;
+    accessible-role: text;
+    accessible-label: root.title + ". " + root.value;
+    Detail { text: root.title; horizontal-stretch: 1; accessible-role: none; }
+    Heading { text: root.value; horizontal-alignment: right; accessible-role: none; }
+}
+
+export component TelemetryPage inherits Rectangle {
+    in property <bool> russian;
+    in property <bool> dark;
+    in property <bool> can-focus;
+    callback back();
+    private property <string> mode: TelemetryBridge.mode;
+    private property <bool> shown: root.mode == "enabled" || root.mode == "farewell";
+    private property <bool> ru: root.russian;
+    private property <length> margin: root.width < 440px ? 12px : 24px;
+    // The window can request history before this conditional page exists.
+    private property <bool> reading: TelemetryBridge.reading;
+    private property <bool> opened: TelemetryBridge.alert-opened;
+    // An alert can open history while this page is already mounted.
+    changed opened => {
+        if root.opened && root.reading {
+            scroll.content-y = 0px;
+            if root.can-focus { go-back.focus(); }
+        }
+    }
+    private property <bool> history-allowed: root.shown || root.mode == "off";
+    // A reset can drop the selection between two otherwise identical status updates.
+    private property <bool> needs-open: !TelemetryBridge.history-error
+        && TelemetryBridge.count > 0 && TelemetryBridge.position == 0;
+    private property <bool> can-open: TelemetryBridge.history-available;
+    private property <bool> has-tile: !root.reading && root.can-open;
+    private property <bool> has-detail: root.reading && root.history-allowed;
+    private property <bool> has-pager: root.has-detail && !TelemetryBridge.history-error
+        && TelemetryBridge.position > 0 && TelemetryBridge.count > 1;
+    private property <bool> has-retry: (root.mode == "unavailable" && TelemetryBridge.can-refresh)
+        || (root.has-detail && TelemetryBridge.history-error);
+
+    // Conditional controls disappear with their focus scopes. Remember ownership
+    // only while focused, so a refresh cannot move focus from another control.
+    private property <bool> tile-focused;
+    private property <bool> show-focused;
+    private property <bool> pager-focused;
+    private property <bool> retry-focused;
+    private property <bool> returning;
+    changed can-open => { if !root.can-open { root.returning = false; } }
+    private property <bool> lost-focus-target: (root.tile-focused && !root.has-tile)
+        || (root.show-focused && !(root.has-detail && root.needs-open))
+        || (root.pager-focused && !root.has-pager)
+        || (root.retry-focused && !root.has-retry);
+    changed lost-focus-target => {
+        if root.lost-focus-target {
+            root.tile-focused = false;
+            root.show-focused = false;
+            root.pager-focused = false;
+            root.retry-focused = false;
+            go-back.focus();
+        }
+    }
+
+    private property <string> history-title: root.ru ? "Изменения администратора" : "Administrator changes";
+    private property <string> result: root.ru ? TelemetryBridge.result-ru : TelemetryBridge.result-en;
+    background: Simple.surface;
+
+    init => {
+        // Direct history mirrors the initial Close focus of Qt's RemoteHistory dialog.
+        if root.reading {
+            if root.can-focus { go-back.focus(); }
+        } else if TelemetryBridge.available {
+            TelemetryBridge.command("telemetryrefresh");
+        }
+    }
+    changed reading => { scroll.content-y = 0px; }
+    scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, body.preferred-height);
+        body := VerticalLayout {
+            width: min(720px, scroll.visible-width - 2 * root.margin);
+            x: (scroll.visible-width - self.width) / 2;
+            y: 0px; height: scroll.content-height;
+            padding-top: root.margin; padding-bottom: root.margin; spacing: 12px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 10px;
+                go-back := Pressable {
+                    width: 38px; height: 38px; border-radius: 8px;
+                    background: self.hovered ? Simple.hover : transparent;
+                    label: root.ru ? "Назад" : "Back";
+                    Image { width: 20px; height: 20px; source: @image-url("../icons/back.svg"); colorize: Simple.ink; }
+                    clicked => { root.back(); }
+                }
+                Heading {
+                    font-size: 24px; vertical-alignment: center; horizontal-stretch: 1;
+                    text: root.reading ? root.history-title : root.ru ? "Телеметрия" : "Telemetry";
+                }
+            }
+            if !root.reading || !root.history-allowed: Group {
+                Heading {
+                    text: root.mode == "enabled" ? (root.ru ? "Телеметрия вашего провайдера" : "Telemetry of your provider")
+                        : root.mode == "farewell" ? (root.ru ? "Идёт прощальная отправка" : "Farewell send in progress")
+                        : root.mode == "loading" ? (root.ru ? "Получаем состояние…" : "Checking status…")
+                        : root.mode == "off" || root.mode == "unconfigured" ? (root.ru ? "Телеметрия отключена" : "Telemetry is off")
+                        : (root.ru ? "Телеметрия недоступна" : "Telemetry unavailable");
+                    accessible-live-region: polite;
+                }
+                Detail {
+                    text: root.mode == "enabled" ? (root.ru
+                        ? "По условиям подписки Crown отправляет её администратору отчёты о сбоях и ошибках подключения. Трафик и адреса серверов других подписок не передаются. Отдельного переключателя нет. Чтобы остановить сбор отчётов, удалите все подписки этого провайдера."
+                        : "Under your subscription agreement, Crown reports crashes and connection failures to your administrator. Reports exclude your traffic and server addresses from other subscriptions. There is no separate switch. Removing all subscriptions from this provider stops collection.")
+                    : root.mode == "farewell" ? (root.ru ? "Подписка удалена. После отправки оставшиеся отчёты будут удалены с этого компьютера. Новые отчёты не собираются." : "The subscription was removed. Remaining reports will be sent and then deleted from this computer. Collection has stopped.")
+                    : root.mode == "unconfigured" ? (root.ru ? "В этой сборке нет адреса для отправки отчётов. Crown ничего не собирает и не отправляет." : "This build has no reporting endpoint. Crown collects and sends no reports.")
+                    : root.mode == "off" ? (root.ru ? "Нет подписки провайдера, для которого предусмотрена отправка отчётов." : "No subscription from a participating provider is active.")
+                    : root.mode == "blocked" ? (root.ru ? "В этой версии отправка отчётов заблокирована." : "Sending reports is blocked in this version.")
+                    : root.mode == "loading" ? "" : (root.ru ? "Не удалось подтвердить состояние телеметрии." : "Could not confirm telemetry status.");
+                }
+            }
+            if !root.reading && root.shown: Group {
+                Metric {
+                    title: root.ru ? "Последняя доставка" : "Last delivery";
+                    value: TelemetryBridge.delivered == "" ? (root.ru ? "Ещё не было" : "Not yet") : TelemetryBridge.delivered;
+                }
+                Metric {
+                    title: root.ru ? "Ждут отправки" : "Waiting to be sent";
+                    value: "\{TelemetryBridge.waiting}";
+                }
+                if TelemetryBridge.failure-en != "": Detail {
+                    color: Simple.error;
+                    text: root.ru ? TelemetryBridge.failure-ru : TelemetryBridge.failure-en;
+                }
+                if TelemetryBridge.pending: Detail {
+                    text: root.ru ? "Журнал ждёт отправки и уйдёт со следующей доставкой." : "A log is queued for the next delivery.";
+                }
+            }
+            if !root.reading && root.mode == "enabled": Group {
+                Heading { text: root.ru ? "Поддержка" : "Support"; }
+                Detail {
+                    text: root.ru ? "Перед отправкой Crown очистит журнал приложения и ядра от ключей и адресов. Поддержка найдёт его по номеру." : "Crown removes keys and addresses from the app and core log before sending it. Support can find it by number.";
+                }
+                Button {
+                    text: root.ru ? "Отправить журнал" : "Send log to support";
+                    enabled: TelemetryBridge.can-send;
+                    clicked => { TelemetryBridge.command("telemetrysend"); }
+                }
+                if root.result != "" || !TelemetryBridge.can-send: Detail {
+                    text: root.result != "" ? root.result : (root.ru ? "Отправка журнала недоступна." : "Sending a log is unavailable.");
+                    accessible-live-region: polite;
+                }
+            }
+            if !root.reading && root.shown && TelemetryBridge.number != "": Tile {
+                glyph: @image-url("../icons/clip.svg"); arrow: false;
+                caption: root.ru ? "Последний журнал" : "Last log sent";
+                title: TelemetryBridge.number + "  " + TelemetryBridge.sent;
+                detail: TelemetryBridge.copy-state == 1 ? (root.ru ? "Номер скопирован" : "Number copied")
+                    : TelemetryBridge.copy-state == -1 ? (root.ru ? "Не удалось скопировать" : "Copy failed")
+                    : (root.ru ? "Скопировать номер" : "Copy number");
+                clicked => { TelemetryBridge.copy(); }
+            }
+            if root.has-tile: Tile {
+                init => {
+                    if root.returning {
+                        root.returning = false;
+                        if go-back.focused {
+                            self.focus();
+                            // The changed handler starts tracking after init.
+                            root.tile-focused = self.focused;
+                        }
+                    }
+                }
+                changed focused => { root.tile-focused = self.focused; }
+                glyph: @image-url("../icons/time.svg");
+                title: root.history-title;
+                detail: root.ru ? "Что изменил администратор подписки на этом компьютере" : "What your subscription administrator changed on this computer";
+                clicked => {
+                    if self.focused { go-back.focus(); }
+                    // Back and Escape both restore the tile only if Back still owns focus.
+                    root.returning = true;
+                    TelemetryBridge.reading = true;
+                    TelemetryBridge.command("telemetryhistory");
+                }
+            }
+            if root.has-detail: Group {
+                if root.needs-open: Button {
+                    changed has-focus => { root.show-focused = self.has-focus; }
+                    text: root.ru ? "Показать изменения" : "Show changes";
+                    clicked => { TelemetryBridge.command("telemetryhistory"); }
+                }
+                if !root.needs-open: Detail {
+                    text: TelemetryBridge.history-error ? (root.ru ? "Не удалось прочитать историю изменений" : "Could not read the history of changes")
+                        : TelemetryBridge.count == 0 ? (root.ru ? "Изменений пока нет" : "No changes yet")
+                        : root.ru ? TelemetryBridge.entry-ru : TelemetryBridge.entry-en;
+                    accessible-live-region: polite;
+                }
+                if root.has-pager: HorizontalLayout {
+                    private property <bool> focused: newer.has-focus || older.has-focus;
+                    changed focused => { root.pager-focused = self.focused; }
+                    spacing: 6px;
+                    newer := Button {
+                        changed enabled => {
+                            if !self.enabled && self.has-focus && root.has-pager && older.enabled { older.focus(); }
+                        }
+                        text: "←"; accessible-label: root.ru ? "Новее" : "Newer";
+                        enabled: TelemetryBridge.position > 1;
+                        clicked => { TelemetryBridge.command("telemetryprev"); }
+                    }
+                    Detail {
+                        text: "\{TelemetryBridge.position} / \{TelemetryBridge.count}";
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    older := Button {
+                        changed enabled => {
+                            if !self.enabled && self.has-focus && root.has-pager && newer.enabled { newer.focus(); }
+                        }
+                        text: "→"; accessible-label: root.ru ? "Старее" : "Older";
+                        enabled: TelemetryBridge.position < TelemetryBridge.count;
+                        clicked => { TelemetryBridge.command("telemetrynext"); }
+                    }
+                }
+            }
+            if root.has-retry: Button {
+                changed has-focus => { root.retry-focused = self.has-focus; }
+                text: root.ru ? "Повторить" : "Retry";
+                clicked => { TelemetryBridge.command(root.mode == "unavailable" ? "telemetryrefresh" : "telemetryhistory"); }
+            }
+        }
+    }
+}

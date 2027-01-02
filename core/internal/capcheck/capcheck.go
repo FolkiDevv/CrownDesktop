@@ -11,6 +11,7 @@ import (
 type Result struct {
 	TunDevice           *bool  `json:"tun_device"`
 	NetAdmin            *bool  `json:"net_admin"`
+	TunPrivilege        *bool  `json:"tun_privilege,omitempty"` // Linux: root or the full effective TUN capability set.
 	KillSwitchPrivilege *bool  `json:"kill_switch_privilege"`
 	Detail              string `json:"detail"`
 }

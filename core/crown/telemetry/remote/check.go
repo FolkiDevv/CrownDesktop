@@ -324,6 +324,24 @@ func values(payload *object, own map[string]bool) (Settings, []Action, string) {
 	return settings, actions, ""
 }
 
+// DesktopSettings rechecks a stored plan's settings object before use.
+// It only decodes values. Authentication and replay checks belong to the
+// sender, which also removes the phone-only parts in PlanFor.
+func DesktopSettings(raw []byte) (Settings, bool) {
+	if len(raw) > MaxWrapperField {
+		return Settings{}, false
+	}
+	object, ok := parseObject(raw)
+	if !ok {
+		return Settings{}, false
+	}
+	s, ok := parseSettings(object)
+	if !ok || s.Split != nil || s.TrafficMode != nil && *s.TrafficMode == ModeApps {
+		return Settings{}, false
+	}
+	return s, true
+}
+
 func parseSettings(value any) (Settings, bool) {
 	o, ok := value.(*object)
 	if !ok || len(o.keys) == 0 {

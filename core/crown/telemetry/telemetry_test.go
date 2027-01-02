@@ -218,7 +218,7 @@ func TestTheStateSurvivesANewProcess(t *testing.T) {
 	if err := next.RestoreState(blob); err != nil {
 		t.Fatal(err)
 	}
-	if !next.Enabled() || next.OnSince() != tm.OnSince() || len(next.Pairs()) != 1 || next.Dropped() != (Dropped{Rejected: 1}) {
+	if next.Enabled() || !next.sw.Enabled || next.OnSince() != tm.OnSince() || len(next.Pairs()) != 1 || next.Dropped() != (Dropped{Rejected: 1}) {
 		t.Fatal(next.Enabled(), next.OnSince(), next.Pairs(), next.Dropped())
 	}
 	if before, after := tm.Pending(10, MaxBytes), next.Pending(10, MaxBytes); len(after) != 2 ||
@@ -450,8 +450,8 @@ func TestEventsWaitForTheFirstSetDevice(t *testing.T) {
 	reconcile(tm, own1)
 	_, blob, _ := tm.ExportState(context.Background(), 0, 0)
 	next, _ := testTelemetry(true)
-	if err := next.RestoreState(blob); err != nil || !next.Enabled() {
-		t.Fatal(err)
+	if err := next.RestoreState(blob); err != nil || next.Enabled() || !next.sw.Enabled {
+		t.Fatal("restore must retain the saved decision without enabling", err)
 	}
 	next.Emit("connect_attempt", nil)
 	if next.Status().PendingEvents != 0 {

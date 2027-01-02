@@ -572,9 +572,34 @@ func stableManifest(take func() (map[string]treeItem, error)) (map[string]treeIt
 	return result, nil
 }
 
-// restored ends a step that failed with cause after rolling back: rollback is how putting back went. The installation
-// and the user's data must be as they were; then the stage goes. Otherwise the stage stays for Recover.
-func (a *applying) restored(stage string, cause, rollback error) error {
+// The health check can change paths while we hold the locks. Recheck the rehearsal
+// (including install/), stage and target just as on restart before writing anything back.
+func (a *applying) rollback(stage string) error {
+	if err := a.r.check(); err != nil {
+		return err
+	}
+	if ok, err := privateFolder(stage); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: missing stage %s", ErrRehearsalRoot, stage)
+	}
+	if err := realFolder(a.target); err != nil {
+		// A bundle can be absent between the two renames when a swap is unavailable.
+		if !a.r.layout.bundle || !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if a.r.layout.bundle {
+		_, err := restoreBundle(a.target, stage)
+		return err
+	}
+	_, err := rollbackMerge(a.target, stage, a.r.layout.installLayout)
+	return err
+}
+
+// Keep the stage for Recover unless both the installation and the user's data are as they were.
+func (a *applying) fail(stage string, cause error) error {
+	rollback := a.rollback(stage)
 	if rollback == nil {
 		rollback = a.sameAsBefore()
 	}
@@ -636,7 +661,6 @@ func (a *applying) merge() error {
 		return err
 	}
 	defer unlockStage()
-	layout := a.r.layout.installLayout
 	fresh := filepath.Join(stage, stageNew)
 	old := filepath.Join(stage, stageOld)
 	var added *os.File
@@ -651,8 +675,7 @@ func (a *applying) merge() error {
 			added.Close()
 			added = nil
 		}
-		_, rollback := rollbackMerge(a.target, stage, layout)
-		return a.restored(stage, cause, rollback)
+		return a.fail(stage, cause)
 	}
 	crashPoint()
 	if err := os.Mkdir(fresh, 0o755); err != nil {
@@ -713,8 +736,7 @@ func (a *applying) bundle() error {
 	fresh := filepath.Join(stage, stageNewBundle)
 	old := filepath.Join(stage, stageOldBundle)
 	fail := func(cause error) error {
-		_, rollback := restoreBundle(a.target, stage)
-		return a.restored(stage, cause, rollback)
+		return a.fail(stage, cause)
 	}
 	crashPoint()
 	if err := os.Mkdir(fresh, 0o755); err != nil {

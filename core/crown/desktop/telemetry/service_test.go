@@ -321,7 +321,7 @@ func TestFailedActionIsUnavailableAndNotRetried(t *testing.T) {
 	var journal []string
 	files := newFiles(&journal)
 	applier := &fakeApplier{journal: &journal, fail: map[string]bool{"reconnect": true}}
-	core := &fakeCore{journal: &journal, polled: make(chan struct{}, 1), changes: []sender.RemoteChange{change()}, redeliver: 2}
+	core := &fakeCore{journal: &journal, polled: make(chan struct{}, 1), changes: []sender.RemoteChange{change()}, redeliver: 2, state: []byte("claimed")}
 	run(t, newService(t, files, applier, nil), core)
 	if applier.acts["reconnect"] != 1 {
 		t.Fatalf("%d reconnects", applier.acts["reconnect"])

@@ -1,0 +1,467 @@
+import { LineEdit } from "std-widgets.slint";
+import { Settings } from "../types.slint";
+import { PagesBridge } from "bridge.slint";
+import { RoutingBridge as Routes, RouteItem } from "routes-bridge.slint";
+import { Skin, Action, Press, Radio, Box, Body, Strong, Sub, Glyph } from "controls.slint";
+
+// TrafficModeOption and the SettingsGroup shortcuts share the same frame.
+// The radio and the shortcut glyph have different insets and text origins.
+component RouteButton inherits Press {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> first;
+    in property <bool> last;
+    in property <image> icon;
+    // SFNS tracking changes with physical type size. Only the traffic options
+    // have paired Qt and Slint measurements at both macOS backing scales.
+    private property <bool> mac-option: root.choice && Platform.os == macos
+        && (1px == 1phx || 1px == 2phx);
+    label: root.title;
+    accessible-description: root.detail;
+    fill: root.checked ? Skin.raised : Skin.card;
+    edge: Skin.line;
+    border-radius: 0px;
+    border-top-left-radius: root.first ? 9px : 0px;
+    border-top-right-radius: self.border-top-left-radius;
+    border-bottom-left-radius: root.last ? 9px : 0px;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    min-height: max(48px, row.preferred-height);
+    row := HorizontalLayout {
+        padding: root.choice ? 10px : 9px;
+        padding-left: root.choice ? 14px : 16px; padding-right: 14px; spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            if root.choice: Radio { checked: root.checked; opacity: root.enabled || root.checked ? 1 : 0.55; }
+            if !root.choice: Glyph { source: root.icon; colorize: Skin.ink; width: 19px; height: 19px; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 1px; alignment: center;
+            Strong {
+                text: root.title; accessible-role: none;
+                letter-spacing: root.mac-option ? (1px == 1phx ? 0.80px : 0.37px) : 0px;
+            }
+            if root.detail != "": Sub {
+                text: root.detail; accessible-role: none;
+                letter-spacing: root.mac-option ? (1px == 1phx ? 0.96px : 0.62px) : 0px;
+                // QLabel rounds each line up. Parley rounds the paragraph.
+                private property <length> pitch: self.font-metrics.ascent - self.font-metrics.descent;
+                line-height-factor: root.mac-option && self.pitch > 0px ? ceil(self.pitch / 1px) * 1px / self.pitch : 1;
+            }
+        }
+        if !root.choice: VerticalLayout {
+            alignment: center; padding-left: 2px;
+            Glyph { source: @image-url("../icons/chevR.svg"); colorize: Skin.ink; width: 20px; height: 20px; }
+        }
+    }
+}
+
+component TrafficOption inherits RouteButton {
+    accessible-role: radio-button;
+    choice: true;
+}
+
+component Direction inherits Box {
+    in property <string> direction;
+    in property <string> label;
+    in property <bool> enabled;
+    callback choose(string);
+    horizontal-stretch: 0;
+    max-width: buttons.preferred-width;
+    opacity: root.enabled ? 1 : 0.6;
+    buttons := FlexboxLayout {
+        padding: 2px; spacing: 3px; alignment: start;
+        for name[i] in [Skin.ru ? "Напрямую" : "Direct", Skin.ru ? "Через VPN" : "Through VPN"]: Press {
+            private property <string> value: i == 0 ? "direct" : "vpn";
+            label: root.label + " · " + name;
+            choice: true; checked: root.direction == self.value; enabled: root.enabled;
+            min-height: 30px; border-radius: 6px;
+            fill: self.checked ? (Skin.dark ? #3c3235 : #e4e4ee) : transparent;
+            clicked => {if !self.checked {root.choose(self.value);}}
+            HorizontalLayout {
+                padding-left: 9px; padding-right: 9px;
+                Strong {
+                    text: name; font-size: 13px; vertical-alignment: center;
+                    horizontal-alignment: center; accessible-role: none;
+                }
+            }
+        }
+    }
+}
+
+component RouteHint inherits VerticalLayout {
+    in property <string> text;
+    padding-left: 4px; padding-right: 4px; padding-bottom: 8px;
+    Sub { text: root.text; }
+}
+
+component EmptyRow inherits VerticalLayout {
+    in property <string> text;
+    padding: 9px; padding-left: 16px; padding-right: 14px; alignment: center;
+    min-height: 48px;
+    Sub { text: root.text; }
+}
+
+component RouteLine inherits Rectangle {
+    in property <RouteItem> entry;
+    in property <bool> divider;
+    private property <bool> service: entry.kind == "service";
+    private property <bool> can-edit: Routes.editable && Routes.overrides && !Routes.confirm && !Routes.picking;
+    private property <bool> stacked: root.width < (root.service ? 480px : 560px);
+    min-height: max(48px, body.preferred-height);
+    Rectangle { y: 0px; height: 1px; background: root.divider ? Skin.line : transparent; }
+    body := VerticalLayout {
+        padding: 9px; padding-left: 16px; padding-right: 14px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            if !root.service: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 32px; height: 32px; border-radius: 8px; background: Skin.dark ? #3c3235 : #e4e4ee;
+                    Glyph {
+                        source: root.entry.kind == "domain" ? @image-url("../icons/globe.svg") : @image-url("../icons/monitor.svg");
+                        width: 18px; height: 18px; colorize: Skin.ink;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 1px;
+                Strong { text: root.entry.title; }
+                if root.entry.kind == "domain": Sub { text: Skin.ru ? "Сайт и его поддомены" : "The site and its subdomains"; }
+                if !root.entry.available: Sub { text: Skin.ru ? "Временно не действует" : "Not applied for now"; color: Skin.warn; }
+            }
+            if !root.stacked: Direction {
+                direction: root.entry.direction; label: root.entry.title;
+                enabled: root.can-edit && root.entry.available;
+                choose(d) => {Routes.edit(root.service ? "service" : "change",root.entry.key,d);}
+            }
+            if !root.service: Action {
+                icon: @image-url("../icons/x.svg"); enabled: root.can-edit;
+                label: (Skin.ru ? "Удалить правило: " : "Delete the rule: ") + root.entry.title;
+                clicked => {Routes.edit("remove",root.entry.key,"");}
+            }
+        }
+        if root.stacked: HorizontalLayout {
+            alignment: end;
+            Direction {
+                direction: root.entry.direction; label: root.entry.title;
+                enabled: root.can-edit && root.entry.available;
+                choose(d) => {Routes.edit(root.service ? "service" : "change",root.entry.key,d);}
+            }
+        }
+    }
+}
+
+component RuleGroup inherits VerticalLayout {
+    in property <bool> through;
+    in property <int> count;
+    HorizontalLayout {
+        padding-left: 4px; padding-top: 12px; padding-bottom: 6px; spacing: 5px;
+        Sub { font-weight: 600; text: root.through ? (Skin.ru ? "Через VPN" : "Through VPN") : (Skin.ru ? "Напрямую" : "Direct"); }
+        Sub { horizontal-stretch: 1; text: root.through ? (Skin.ru ? "· всегда через него" : "· always through it") :
+            (Skin.ru ? "· мимо VPN" : "· past the VPN"); }
+    }
+    Box {
+        VerticalLayout {
+            rows := VerticalLayout {
+                for rule in Routes.rules: VerticalLayout {
+                    if rule.direction == (root.through ? "vpn" : "direct"): RouteLine {
+                        entry: rule; divider: parent.y > 0px;
+                    }
+                }
+            }
+            if rows.preferred-height == 0px: EmptyRow {
+                text: root.count == 0 ? (Skin.ru ? "Пока пусто" : "Nothing here yet") :
+                    (Skin.ru ? "На этой странице правил нет" : "No rules on this page");
+            }
+        }
+    }
+}
+
+component OwnRules inherits VerticalLayout {
+    private property <string> revision: Routes.revision;
+    changed revision => {root.form = ""; root.domain = "";}
+    private property <string> form;
+    private property <string> direction: "direct";
+    private property <string> domain;
+    private property <bool> can-edit: Routes.overrides && Routes.editable && !Routes.picking && !Routes.confirm;
+    RouteHint { text: Skin.ru ? "Для программы или сайта, которых нет в списке. Свои правила важнее сервисов." :
+        "For a program or a site that is not in the list. Own rules come before services."; }
+    if root.form == "": FlexboxLayout {
+        padding: 4px; padding-top: 0px; spacing: 8px; alignment: start;
+        Action {
+            icon: @image-url("../icons/plus.svg"); text: Skin.ru ? "Добавить программу" : "Add a program";
+            tonal: true; enabled: root.can-edit;
+            clicked => {root.form = "program"; root.direction = "direct";}
+        }
+        Action {
+            icon: @image-url("../icons/plus.svg"); text: Skin.ru ? "Добавить сайт" : "Add a site";
+            tonal: true; enabled: root.can-edit;
+            clicked => {root.form = "domain"; root.direction = "direct";}
+        }
+    }
+    if root.form != "": Box {
+        VerticalLayout {
+            padding: 14px; spacing: 8px;
+            Strong { text: root.form == "domain" ? (Skin.ru ? "Добавить сайт" : "Add a site") : (Skin.ru ? "Добавить программу" : "Add a program"); }
+            if root.form == "domain": Sub { text: Skin.ru ? "Правило действует на сайт и все его поддомены." :
+                "The rule covers the site and all its subdomains."; }
+            Direction {
+                enabled: root.can-edit; direction: root.direction;
+                label: root.form == "domain" ? (Skin.ru ? "Куда направить сайт" : "Where the site goes") :
+                    (Skin.ru ? "Куда направить программу" : "Where the program goes");
+                choose(d) => {root.direction = d;}
+            }
+            if root.form == "domain": LineEdit {
+                text <=> root.domain; placeholder-text: "example.com"; accessible-label: Skin.ru ? "Сайт" : "Site";
+                init => {self.focus();}
+                accepted => {if root.can-edit { Routes.edit("domain",root.domain,root.direction); }}
+            }
+            FlexboxLayout {
+                spacing: 6px; alignment: end;
+                Action { text: Skin.ru ? "Отмена" : "Cancel"; clicked => {root.form = ""; root.domain = "";} }
+                Action {
+                    text: root.form == "domain" ? (Skin.ru ? "Добавить" : "Add") : (Skin.ru ? "Выбрать файл…" : "Choose a file…");
+                    filled: true; enabled: root.can-edit && (root.form != "domain" || root.domain != "");
+                    clicked => {Routes.edit(root.form,root.domain,root.direction);}
+                }
+            }
+        }
+    }
+    RuleGroup { through: false; count: Routes.total - Routes.vpn-count; }
+    RuleGroup { through: true; count: Routes.vpn-count; }
+    if Routes.total > Routes.rules.length: FlexboxLayout {
+        padding-top: 8px; alignment: center; spacing: 8px;
+        Action {
+            text: Skin.ru ? "Назад" : "Previous"; enabled: Routes.offset > 0;
+            clicked => { Routes.edit("offset","" + (Routes.offset - 8),""); }
+        }
+        Sub { text: (Routes.offset + 1) + "–" + (Routes.offset + Routes.rules.length) + " / " + Routes.total; }
+        Action {
+            text: Skin.ru ? "Далее" : "Next"; enabled: Routes.offset + 8 < Routes.total;
+            clicked => { Routes.edit("offset","" + (Routes.offset + 8),""); }
+        }
+    }
+}
+
+component Modes inherits VerticalLayout {
+    in property <Settings> settings;
+    in property <bool> live;
+    private property <bool> can-edit: Routes.editable && !Routes.confirm && !Routes.picking;
+    private property <bool> pending: Routes.mode == "auto" && (!root.live || Routes.finding == "" || Routes.finding == "checking");
+    private property <string> title: root.pending ?
+        (root.live ? (Skin.ru ? "Проверяем сеть…" : "Checking the network…") :
+            (Skin.ru ? "Определим режим при подключении" : "The mode is chosen when you connect")) :
+        Routes.mode == "auto" ? (Routes.finding == "whitelist" ?
+            (Skin.ru ? "Белые списки" : "Whitelists") : (Skin.ru ? "Стандартный" : "Standard")) :
+        Routes.mode == "smart" ? (Skin.ru ? "Стандартный" : "Standard") :
+        Routes.mode == "whitelist" ? (Skin.ru ? "Белые списки" : "Whitelists") :
+        Routes.mode == "custom" ? (Skin.ru ? "Своя маршрутизация" : "Custom routing") :
+        (Skin.ru ? "Прокси без исключений" : "Proxy without exceptions");
+    VerticalLayout {
+        accessible-role: groupbox; accessible-label: Skin.ru ? "Режим трафика" : "Traffic mode";
+        TrafficOption {
+            first: true; enabled: root.can-edit && Routes.auto; checked: Routes.mode == "auto";
+            title: Skin.ru ? "Интеллектуальный" : "Intelligence";
+            detail: Skin.ru ? "В обычной сети действует «Стандартный». При ограниченном доступе автоматически включаются «Белые списки»." :
+                "«Standard» on an ordinary network, «Whitelists» where they are found. Switches by itself.";
+            clicked => {if Routes.mode != "auto" { Routes.edit("mode","auto",""); }}
+        }
+        TrafficOption {
+            enabled: root.can-edit && Routes.smart; checked: Routes.mode == "smart";
+            title: Skin.ru ? "Стандартный" : "Standard";
+            detail: Skin.ru ? "Российские сайты — напрямую, остальные — через VPN." : "Russian sites go direct, the rest through the VPN.";
+            clicked => {Routes.edit("mode","smart","");}
+        }
+        TrafficOption {
+            last: !Routes.proxy && Routes.mode != "proxy";
+            enabled: root.can-edit && Routes.whitelist; checked: Routes.mode == "whitelist";
+            title: Skin.ru ? "Белые списки" : "Whitelists";
+            detail: Skin.ru ? "Всё через VPN, кроме локальной сети. Для сетей, где открываются только разрешённые сайты." :
+                "Everything through the VPN except the local network. For networks where only allowed sites open.";
+            clicked => {Routes.edit("mode","whitelist","");}
+        }
+        if Routes.proxy || Routes.mode == "proxy": TrafficOption {
+            last: true; enabled: root.can-edit && Routes.proxy; checked: Routes.mode == "proxy";
+            title: Skin.ru ? "Прокси без исключений" : "Proxy without exceptions";
+            detail: Skin.ru ? "Весь трафик прокси идёт через VPN. Сервисы и свои правила не применяются." :
+                "All proxy traffic goes through the VPN. Services and own rules do not apply.";
+            clicked => {Routes.edit("mode","proxy","");}
+        }
+    }
+    VerticalLayout {
+        padding-top: 16px; padding-bottom: 8px;
+        Strong { text: root.live ? (Skin.ru ? "Как идёт трафик" : "How traffic is routed") : (Skin.ru ? "После подключения" : "After connecting"); }
+    }
+    Box {
+        border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;
+        VerticalLayout {
+            padding: 9px; padding-left: 16px; padding-right: 14px; spacing: 1px;
+            Strong { text: Routes.mode == "" ? root.settings.method : root.title; }
+            if Routes.mode == "auto" && root.live && Routes.finding == "no_internet": Sub {
+                accessible-live-region: polite; color: Skin.warn;
+                text: Skin.ru ? "Нет доступа к интернету" : "No internet access";
+            }
+            if root.settings.routing-scope != "": Sub { text: root.settings.routing-scope; min-width: 0px; }
+            if Routes.group: Sub { text: Skin.ru ? "Действуют настройки группы" : "Group settings apply"; }
+            if Routes.dns: Sub { text: Skin.ru ? "Свой DNS" : "Custom DNS"; }
+        }
+    }
+    if Routes.overrides && !root.pending: RouteButton {
+        icon: @image-url("../icons/shield.svg"); title: Skin.ru ? "Через VPN" : "Through VPN"; detail: Routes.vpn;
+        clicked => {PagesBridge.routing-tab = 1;}
+    }
+    if Routes.overrides && !root.pending: RouteButton {
+        icon: @image-url("../icons/globe.svg"); title: Skin.ru ? "Напрямую" : "Direct"; detail: Routes.direct;
+        clicked => {PagesBridge.routing-tab = 1;}
+    }
+    RouteButton {
+        last: true;
+        icon: @image-url("../icons/sliders.svg"); title: (Skin.ru ? "Свои правила · " : "Own rules · ") + Routes.total;
+        detail: !Routes.overrides ? (Skin.ru ? "Приостановлены в этом режиме" : "Paused in this mode") :
+            Routes.vpn-count < 0 ? "" : (Skin.ru ? "Через VPN " : "Through VPN ") + Routes.vpn-count +
+            (Skin.ru ? " · напрямую " : " · direct ") + (Routes.total - Routes.vpn-count);
+        clicked => {PagesBridge.routing-tab = 2;}
+    }
+}
+
+component SavedRoutes inherits VerticalLayout {
+    in property <bool> focused;
+    spacing: 10px; padding-top: 8px;
+    Strong { text: Skin.ru ? "Сохранённые маршруты" : "Saved routes"; color: root.focused ? Skin.primary : Skin.ink; }
+    Sub {
+        text: Skin.ru ? "Правила и DNS доступны только для просмотра." :
+            "Rules and DNS settings are read-only.";
+    }
+    if Routes.saved-notice != "": Body {
+        text: Routes.saved-notice; accessible-live-region: polite;
+    }
+    for route in Routes.saved-rows: Box {
+        accessible-role: groupbox; accessible-label: route.title;
+        background: route.active ? Skin.raised : Skin.card;
+        border-color: route.active ? Skin.primary : Skin.line;
+        VerticalLayout {
+            padding: 14px; spacing: 6px;
+            Strong {
+                text: route.title + (route.active ? (Skin.ru ? " · Выбран" : " · Active") : "");
+                color: route.active ? Skin.primary : Skin.ink;
+            }
+            Body { text: route.summary; }
+            Sub { text: route.rules; }
+            if route.available: HorizontalLayout {
+                alignment: end;
+                Action {
+                    tonal: true; text: Skin.ru ? "Выбрать" : "Choose";
+                    label: (Skin.ru ? "Выбрать маршрут · " : "Choose route · ") + route.title;
+                    accessible-description: route.summary;
+                    clicked => { Routes.choose-saved(route.key); }
+                }
+            }
+        }
+    }
+}
+
+export component RoutesBody inherits VerticalLayout {
+    callback scroll-saved(string);
+    in property <Settings> settings;
+    in property <bool> live;
+    spacing: 8px;
+    if Routes.confirm && Routes.saved-page: Box {
+        VerticalLayout {
+            padding: 16px; spacing: 12px;
+            Strong { text: (Skin.ru ? "Выбрать маршрут?" : "Choose this route?") + " " + Routes.saved-title; }
+            warning := Body {
+                accessible-live-region: assertive;
+                text: Skin.ru ? "Маршрутизация трафика и настройки DNS могут измениться при следующем подключении." :
+                    "Traffic routing and DNS settings may change on your next connection.";
+            }
+            Action {
+                init => {self.focus();} text: Skin.ru ? "Отмена" : "Cancel"; outlined: true;
+                clicked => { Routes.decide(false); }
+            }
+            Action {
+                text: Skin.ru ? "Применить" : "Apply"; filled: true;
+                accessible-description: Routes.saved-title + ". " + warning.text;
+                clicked => { Routes.decide(true); }
+            }
+        }
+    }
+    if Routes.confirm && !Routes.saved-page: Box {
+        VerticalLayout {
+            padding: 16px; spacing: 12px;
+            Strong { text: Routes.confirm-detection ? (Skin.ru ? "Включить интеллектуальный режим?" : "Enable Intelligence?") :
+                Routes.confirm-live ? (Skin.ru ? "Перейти в стандартный режим?" : "Switch to Standard?") :
+                (Skin.ru ? "Переподключиться?" : "Reconnect?"); }
+            if Routes.confirm-detection: Body {
+                text: Skin.ru ? "Во время подключения Crown проверяет сеть напрямую, в обход VPN. При обнаружении белых списков сервисы и свои правила приостанавливаются." :
+                    "During a connection, Crown checks the network directly, outside the VPN. When it detects whitelists, it pauses service and custom rules.";
+            }
+            if Routes.confirm-live: Body {
+                text: Skin.ru ? "Режим изменится без переподключения. Если ядро не подтвердит изменение, подключение прервётся." :
+                    "The mode changes without reconnecting. If the core cannot confirm the change, Crown will disconnect.";
+            }
+            if Routes.reconnect && !Routes.confirm-live: Body {
+                accessible-live-region: assertive;
+                text: Skin.ru ? "Crown отключится, сохранит настройки и подключится заново. Если произойдёт ошибка, VPN может остаться выключенным." :
+                    "Crown will disconnect, save the change and reconnect. If this fails, the VPN may stay disconnected.";
+            }
+            Action { init => {self.focus();} text: Skin.ru ? "Отмена" : "Cancel"; outlined: true; clicked => {Routes.decide(false);} }
+            Action { text: !Routes.reconnect || Routes.confirm-live ? (Skin.ru ? "Применить" : "Apply") :
+                (Skin.ru ? "Применить и переподключиться" : "Apply and reconnect"); filled: true; clicked => {Routes.decide(true);} }
+        }
+    }
+    if !Routes.confirm: VerticalLayout {
+        spacing: 8px;
+        if Routes.error != "": Body {
+            color: Skin.warn; accessible-live-region: polite;
+            text: Routes.error == "invalid" ? (Skin.ru ? "Проверьте адрес сайта или файл программы." : "Check the site address or program file.") :
+                Routes.error == "changed" ? (Skin.ru ? "Настройки изменились. Проверьте их ещё раз." : "Settings changed. Review them again.") :
+                Routes.error == "unsupported" ? (Skin.ru ? "Этот маршрут недоступен." : "This route is unavailable.") :
+                Routes.error == "picker" ? (Skin.ru ? "Не удалось открыть выбор файла." : "Could not open the file picker.") :
+                (Skin.ru ? "Не удалось применить настройки маршрутизации." : "Could not apply routing settings.");
+        }
+        if Routes.saved-page: list := FocusScope {
+            accessible-role: groupbox;
+            accessible-label: Skin.ru ? "Сохранённые маршруты" : "Saved routes";
+            key-pressed(ev) => {
+                if ev.text == Key.Home || ev.text == Key.End || ev.text == Key.PageUp ||
+                    ev.text == Key.PageDown || ev.text == Key.UpArrow || ev.text == Key.DownArrow {
+                    root.scroll-saved(ev.text);
+                    return accept;
+                }
+                return reject;
+            }
+            SavedRoutes { focused: list.has-focus; }
+        }
+        if !Routes.saved-page && (!Routes.overrides || !Routes.editable): VerticalLayout {
+            padding-top: 4px; padding-bottom: 4px;
+            Rectangle {
+                border-radius: 16px; background: Skin.warning-bg;
+                HorizontalLayout {
+                    padding: 12px; padding-left: 14px; padding-right: 14px; spacing: 12px;
+                    VerticalLayout { alignment: start; Glyph { source: @image-url("../icons/info.svg"); colorize: Skin.warning-fg; } }
+                    Body {
+                        horizontal-stretch: 1; color: Skin.warning-fg;
+                        text: Routes.mode == "whitelist" || (Routes.mode == "auto" && Routes.finding == "whitelist") ?
+                            (Skin.ru ? "Действуют белые списки. Всё, кроме локальной сети, идёт через VPN. Сервисы и свои правила приостановлены." :
+                                "Whitelist rules are active. All traffic except local network traffic goes through the VPN. Service and custom rules are paused.") :
+                            !Routes.editable ? (Skin.ru ? "Маршрутизацию сейчас нельзя изменить." : "Routing cannot be edited right now.") :
+                            !Routes.smart ? (Skin.ru ? "На этом подключении сервисы и свои правила недоступны." : "Service and custom rules are unavailable on this connection.") :
+                            (Skin.ru ? "Чтобы применять сервисы и свои правила, выберите «Стандартный»." : "Select «Standard» to apply services and own rules.");
+                    }
+                }
+            }
+        }
+        if !Routes.saved-page && PagesBridge.routing-tab == 0: Modes { settings: root.settings; live: root.live; }
+        if !Routes.saved-page && PagesBridge.routing-tab == 1: VerticalLayout {
+            opacity: Routes.overrides ? 1 : 0.72;
+            RouteHint { text: Skin.ru ? "Готовые правила для популярных сервисов и игр." : "Ready-made rules for popular services and games."; }
+            Box {
+                VerticalLayout {
+                    for service[i] in Routes.services: RouteLine { entry: service; divider: i > 0; }
+                    if Routes.services.length == 0: EmptyRow { text: Skin.ru ? "Нет доступных сервисов" : "No available services"; }
+                }
+            }
+        }
+        if !Routes.saved-page && PagesBridge.routing-tab == 2: OwnRules { opacity: Routes.overrides ? 1 : 0.72; }
+    }
+}

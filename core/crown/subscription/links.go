@@ -57,13 +57,22 @@ func (e Entry) Placeholder() bool { return e.Reason == ReasonPlaceholder }
 // ParseBody reads a subscription body or an import text: a list of share links, plain or as one base64 blob. Lines that
 // are no link (comments, metadata) are skipped. Clash YAML and sing-box JSON can contain URLs in other fields.
 func ParseBody(body []byte) []Entry {
-	text := decodeBody(body)
+	return parseBody(body, false)
+}
+
+// Local classification must not salvage part of a damaged document.
+func parseBody(body []byte, local bool) []Entry {
+	text, _ := decodeBody(body)
+	return parseEntries(text, local)
+}
+
+func parseEntries(text string, local bool) []Entry {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return nil
 	}
 	if looksLikeDocument(trimmed) {
-		if entries, ok := parseDocument(trimmed); ok {
+		if entries, ok := parseDocument(trimmed, local); ok {
 			return entries
 		}
 		if !strings.Contains(trimmed, "://") {
@@ -88,8 +97,12 @@ func ParseBody(body []byte) []Entry {
 	return out
 }
 
-// decodeBody turns a base64 blob into text; anything else is returned as it is.
-func decodeBody(body []byte) string {
+// decodeBody reports whether the existing whole-body base64 check succeeded.
+func decodeBody(body []byte) (string, bool) {
+	// Invalid bytes in JSON must reach the per-outbound check unchanged.
+	if isJSONDocument(bytes.TrimSpace(body)) {
+		return string(body), false
+	}
 	if !utf8.Valid(body) {
 		body = bytes.ToValidUTF8(body, []byte("\uFFFD"))
 	}
@@ -101,12 +114,16 @@ func decodeBody(body []byte) string {
 		return r
 	}, text)
 	if compact == "" || strings.Contains(compact, "://") {
-		return text
+		return text, false
 	}
 	if data, err := decodeBase64(compact); err == nil && utf8.Valid(data) && bytes.Contains(data, []byte("://")) {
-		return string(data)
+		return string(data), true
 	}
-	return text
+	return text, false
+}
+
+func isJSONDocument(data []byte) bool {
+	return len(data) > 0 && (data[0] == '{' || data[0] == '[')
 }
 
 func looksLikeDocument(text string) bool {

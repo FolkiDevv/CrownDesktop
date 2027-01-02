@@ -1,0 +1,512 @@
+import { UpdateSettings } from "updates.slint";
+import { HotkeySettings } from "hotkeys.slint";
+import { ExperienceSettings } from "experience.slint";
+import { StartupSettings } from "../startup_settings/startup.slint";
+import { ProtectionBridge as Protection } from "protection-bridge.slint";
+import { ProtectionSettings, ProtectionNotice, ProtectionConfirm } from "protection.slint";
+import { RoutesBody } from "routes.slint";
+import { RoutingBridge } from "routes-bridge.slint";
+import { TelemetryBridge } from "../telemetry_page/telemetry.slint";
+import { ScrollView, ComboBox } from "std-widgets.slint";
+import { Settings, Labels, Fact } from "../types.slint";
+import { PagesBridge } from "bridge.slint";
+import { Skin, Action, Tile, Choice, Box, Title, Body, Strong, Sub, Pair, Glyph } from "controls.slint";
+
+// Do not display a changed port or schedule until the owner commits it.
+component CommitCombo inherits ComboBox {
+    in property <int> confirmed;
+    callback request(int);
+    init => {self.current-index = self.confirmed;}
+    changed confirmed => {self.current-index = self.confirmed;}
+    selected => {
+        if self.current-index != self.confirmed {root.request(self.current-index);}
+        self.current-index = self.confirmed;
+    }
+}
+
+component Tab inherits Action {
+    in property <int> index;
+    in property <int> active;
+    tab: true; checked: root.active == root.index; choice: true;
+    keyboard-ring-only: true;
+    accessible-role: tab;
+}
+
+component Tabs inherits FocusScope {
+    in property <bool> routing;
+    in-out property <int> active;
+    height: strip.preferred-height;
+    private property <string> third: root.routing ? (Skin.ru ? "Свои правила" : "Own rules") : (Skin.ru ? "Поддержка" : "Support");
+    callback focus-fourth();
+    private property <int> count: root.routing ? 3 : 4;
+    public function focus-support() { third-tab.focus(); }
+    function switch-to(index:int) {
+        root.active = index;
+        if index == 0 { first.focus(); }
+        if index == 1 { second.focus(); }
+        if index == 2 { third-tab.focus(); }
+        if index == 3 { root.focus-fourth(); }
+    }
+    key-pressed(ev) => {
+        if ev.text == Key.RightArrow || ev.text == Key.DownArrow {
+            root.switch-to(mod(root.active + 1,root.count)); return accept;
+        }
+        if ev.text == Key.LeftArrow || ev.text == Key.UpArrow {
+            root.switch-to(mod(root.active + root.count - 1,root.count)); return accept;
+        }
+        return reject;
+    }
+    strip := FlexboxLayout {
+        spacing: 10px; alignment: start;
+        first := Tab {
+            index: 0; active: root.active;
+            text: root.routing ? (Skin.ru ? "Режим" : "Mode") : (Skin.ru ? "Подключение" : "Connection");
+            clicked => {root.active = 0;}
+        }
+        second := Tab {
+            index: 1; active: root.active;
+            text: root.routing ? (Skin.ru ? "Сервисы" : "Services") : (Skin.ru ? "Приложение" : "Application");
+            clicked => {root.active = 1;}
+        }
+        third-tab := Tab {
+            index: 2; active: root.active; text: root.third;
+            clicked => {root.active = 2;}
+        }
+        // An invisible fourth item still occupies a row when the strip wraps.
+        @children
+    }
+}
+
+export component RoutingPage inherits ScrollView {
+    in property <bool> compact;
+    private property <length> inset: root.compact ? 12px : 22px;
+    private property <length> margin: root.compact ? 12px : 20px;
+    // Overlay scrollbars leave visible-width unchanged. Reserve the gutter only once.
+    private property <bool> overflow-y: root.content-height > root.visible-height;
+    private property <length> gutter;
+    init => { root.gutter = root.overflow-y ? 12px : 0px; }
+    changed overflow-y => { root.gutter = root.overflow-y ? 12px : 0px; }
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, body.preferred-height);
+    in property <Settings> settings;
+    in property <bool> live;
+    private property <int> tab: PagesBridge.routing-tab;
+    private property <bool> confirming: RoutingBridge.confirm;
+    changed confirming => {if root.confirming {self.content-y = 0px;}}
+    changed tab => {self.content-y = 0px; RoutingBridge.decide(false);}
+    body := VerticalLayout {
+        x: root.inset; y: 0px; height: root.content-height;
+        width: min(960px, max(0px, min(root.visible-width, root.width - root.gutter) - 2 * root.inset));
+        alignment: start; padding-top: root.margin; padding-bottom: root.margin;
+        Title { text: Skin.ru ? "Маршрутизация" : "Routing"; }
+        if !RoutingBridge.saved-page: VerticalLayout {
+            padding-top: 6px; padding-bottom: 8px;
+            Tabs { routing: true; active <=> PagesBridge.routing-tab; }
+        }
+        RoutesBody {
+            settings: root.settings; live: root.live;
+            scroll-saved(key) => {
+                let bottom = min(0px, root.visible-height - root.content-height);
+                let step = max(40px, root.visible-height - 40px);
+                let delta = key == Key.UpArrow ? 40px : key == Key.DownArrow ? -40px :
+                    key == Key.PageUp ? step : -step;
+                root.content-y = key == Key.Home ? 0px : key == Key.End ? bottom :
+                    max(bottom, min(0px, root.content-y + delta));
+            }
+        }
+    }
+}
+
+component CopyOption inherits FocusScope {
+    in property <string> label;
+    callback activate();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activate(); }
+    key-pressed(ev) => {
+        if ev.text == Key.Return || ev.text == Key.Space {
+            if !ev.repeat { root.activate(); }
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        background: root.has-focus ? (Skin.dark ? #3c3235 : #e4e4ee) : transparent;
+        HorizontalLayout {
+            padding: 9px; padding-left: 16px; padding-right: 22px;
+            Body { text: root.label; font-size: 14px; wrap: no-wrap; accessible-role: none; }
+        }
+        TouchArea {
+            moved => { root.focus(); }
+            clicked => { root.activate(); }
+        }
+    }
+}
+
+// Keep the address and copy control together unless their measured widths
+// exceed the row. SettingsRow reserves 220px for the title and description.
+component ProxyAddress inherits Box {
+    in property <string> title;
+    in property <string> address;
+    callback command(string);
+    in property <length> viewport-bottom;
+    function select-copy(action: string) {
+        menu.close();
+        if root.address != "" { root.command(action); }
+    }
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
+    VerticalLayout {
+        padding: 9px; padding-left: 16px; padding-right: 14px; spacing: 8px;
+        line := Rectangle {
+            property <length> trailing: value.preferred-width + 8px + copy.preferred-width;
+            property <bool> stacked: self.width < 220px + 14px + self.trailing;
+            property <bool> split: self.width < self.trailing;
+            property <length> trailing-height: self.split ? value.height + 8px + copy.height : max(value.height, copy.height);
+            height: self.stacked ? summary.height + 10px + self.trailing-height : max(summary.height, self.trailing-height);
+            summary := VerticalLayout {
+                x: 0px; y: line.stacked ? 0px : (line.height - self.height) / 2;
+                width: line.stacked ? line.width : line.width - line.trailing - 14px;
+                height: self.preferred-height;
+                spacing: 1px;
+                Strong { text: root.title; }
+                Sub {
+                    text: Skin.ru ? "HTTP и SOCKS5, пока включён VPN. Укажите его в настройках нужной программы" :
+                        "HTTP and SOCKS5, while the VPN is on. Enter it in the settings of the program you need";
+                }
+            }
+            value := TextInput {
+                text: root.address; read-only: true;
+                accessible-label: root.title;
+                color: Skin.ink; font-family: "monospace"; font-size: 14px;
+                width: min(line.width, self.preferred-width); height: self.preferred-height;
+                x: line.split ? line.width - self.width : line.width - line.trailing;
+                y: line.split ? summary.height + 10px : copy.y + (copy.height - self.height) / 2;
+            }
+            copy := Action {
+                width: self.preferred-width; height: self.preferred-height;
+                x: line.width - self.width;
+                y: line.stacked ? line.height - self.height : (line.height - self.height) / 2;
+                text: Skin.ru ? "Скопировать" : "Copy";
+                label: Skin.ru ? "Скопировать ссылку на прокси" : "Copy a link to the proxy";
+                // Slint restores the previously focused item on every close,
+                // including outside clicks and dismissal by Escape.
+                clicked => { copy.focus(); menu.show(); }
+            }
+            menu := PopupWindow {
+                x: copy.x + copy.width - self.width;
+                y: copy.absolute-position.y + copy.height + self.height > root.viewport-bottom ?
+                    copy.y - self.height : copy.y + copy.height;
+                close-policy: close-on-click-outside;
+                forward-focus: http;
+                FocusScope {
+                    capture-key-pressed(ev) => {
+                        if ev.text == Key.Escape { menu.close(); return accept; }
+                        if ev.text == Key.Home { http.focus(); return accept; }
+                        if ev.text == Key.End { address.focus(); return accept; }
+                        if ev.text == Key.UpArrow || (ev.text == Key.Tab && ev.modifiers.shift) {
+                            if http.has-focus { address.focus(); }
+                            else if socks.has-focus { http.focus(); }
+                            else { socks.focus(); }
+                            return accept;
+                        }
+                        if ev.text == Key.DownArrow || ev.text == Key.Tab {
+                            if http.has-focus { socks.focus(); }
+                            else if socks.has-focus { address.focus(); }
+                            else { http.focus(); }
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    Rectangle {
+                        background: Skin.hover; border-color: Skin.line;
+                        border-width: 1px; border-radius: 12px;
+                        VerticalLayout {
+                            padding: 1px; padding-top: 7px; padding-bottom: 7px;
+                            http := CopyOption {
+                                label: Skin.ru ? "Ссылка HTTP" : "HTTP link";
+                                activate => { root.select-copy("copyhttp"); }
+                            }
+                            socks := CopyOption {
+                                label: Skin.ru ? "Ссылка SOCKS5" : "SOCKS5 link";
+                                activate => { root.select-copy("copysocks"); }
+                            }
+                            address := CopyOption {
+                                label: Skin.ru ? "Адрес без схемы" : "Address without a scheme";
+                                activate => { root.select-copy("copyaddress"); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ConnectionTab inherits VerticalLayout {
+    in property <length> viewport-bottom;
+    in property <Settings> settings;
+    in property <Labels> t;
+    in property <bool> editable;
+    // The switch action names the destination, never the active method.
+    in property <string> switch-action;
+    callback command(string);
+    if Protection.error != "": ProtectionNotice {}
+    Strong { text: Skin.ru ? "Способ подключения" : "Connection method"; }
+    VerticalLayout {
+        padding-top: 8px;
+        Choice {
+            method: true;
+            first: true; checked: Protection.tun;
+            enabled: Protection.editable && Protection.tun-available && !Protection.tun && !Protection.kill;
+            title: Skin.ru ? "Весь компьютер (TUN)" : "Whole computer (TUN)";
+            detail: (Skin.ru ? "+ Игры и звонки работают без настройки каждой программы.\n" :
+                "+ Games and calls work without configuring each app.\n") +
+                (!Protection.tun-available ? (Skin.ru ? "TUN сейчас недоступен." : "TUN is currently unavailable.") :
+                    Protection.grant == "granted" ? (Skin.ru ? "− Правила маршрутизации затрагивают все программы." : "− Routing rules apply to all apps.") :
+                    (Skin.ru ? "− Для настройки TUN могут понадобиться права администратора." : "− Setting up TUN may require administrator rights."));
+            clicked => {Protection.change("tun","true");}
+        }
+        Choice {
+            method: true;
+            title: Skin.ru ? "Системный прокси" : "System proxy";
+            detail: Skin.ru ? "+ Браузеры подключаются без прав администратора.\n− Игры и голосовые звонки могут идти напрямую." :
+                "+ Browsers can connect without administrator rights.\n− Games and voice calls may bypass the VPN.";
+            checked: !Protection.tun && root.switch-action == "manual";
+            enabled: root.editable && !Protection.tun && !Protection.kill && root.switch-action == "system";
+            clicked => {root.command("system");}
+        }
+        Choice {
+            method: true;
+            last: root.settings.address == "";
+            title: Skin.ru ? "Только прокси" : "Proxy only";
+            detail: Skin.ru ? "+ Можно выбрать отдельные программы, не меняя настройки системы.\n− Адрес прокси нужно указать в каждой программе вручную." :
+                "+ Choose individual apps without changing system settings.\n− Enter the proxy address in each app manually.";
+            checked: !Protection.tun && (root.switch-action == "system" || (root.switch-action == "" && root.settings.method != "" && Protection.revision == ""));
+            enabled: !Protection.kill && (Protection.tun ? Protection.editable && Protection.tun-available : root.editable && root.switch-action == "manual");
+            clicked => {if Protection.tun {Protection.change("tun","false");} else {root.command("manual");}}
+        }
+        if root.settings.address != "": ProxyAddress {
+            viewport-bottom: root.viewport-bottom;
+            title: root.t.address; address: root.settings.address;
+            command(cmd) => {root.command(cmd);}
+        }
+    }
+    if !root.editable && root.switch-action != "": Sub {
+        text: Skin.ru ? "Чтобы изменить настройки, отключитесь и дождитесь завершения операции." :
+            "Disconnect and wait for the current operation to finish before changing settings.";
+    }
+    if Protection.kill: Sub { text: Skin.ru ? "Чтобы сменить способ подключения, отключите блокировку при обрыве." :
+        "To change the connection method, turn off the kill switch."; }
+    StartupSettings {command(s) => {root.command(s);}}
+    VerticalLayout {
+        padding-top: 8px; spacing: 8px;
+        if root.settings.address != "": VerticalLayout {
+            spacing: 8px;
+            Strong { text: Skin.ru ? "Локальный прокси" : "Local proxy"; }
+            Box {
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    if PagesBridge.port >= 2080 && PagesBridge.port <= 2095: HorizontalLayout {
+                        spacing: 12px;
+                        Sub { text: Skin.ru ? "Порт" : "Port"; vertical-alignment: center; horizontal-stretch: 1; }
+                        CommitCombo {
+                            model: ["2080","2081","2082","2083","2084","2085","2086","2087","2088","2089","2090","2091","2092","2093","2094","2095"];
+                            accessible-label: Skin.ru ? "Порт прокси" : "Proxy port";
+                            confirmed: PagesBridge.port - 2080;
+                            enabled: PagesBridge.editable && root.editable;
+                            request(i) => { PagesBridge.setting("port",i + 2080); }
+                        }
+                    }
+                    Sub { text: root.settings.scope; }
+                    if PagesBridge.default-route: Sub {
+                        color: Skin.warn;
+                        text: Skin.ru ? "Прокси без пароля. Любая программа на этом компьютере может использовать VPN и узнать его выходной адрес." :
+                            "Proxy without a password. Any app on this computer can use the VPN and see its exit address.";
+                    }
+                }
+            }
+        }
+        if root.settings.permissions != "": Strong { text: root.t.permissions; }
+        if root.settings.permissions != "": Sub { text: root.settings.permissions; }
+        if Protection.revision != "": ProtectionSettings {}
+    }
+}
+
+component ApplicationTab inherits VerticalLayout {
+    in property <int> language-index;
+    in property <Labels> t;
+    callback command(string);
+    callback set-language(int);
+    spacing: 8px;
+    Strong { text: Skin.ru ? "Общие" : "General"; }
+    Box {
+        VerticalLayout {
+            padding: 14px; spacing: 10px;
+            Strong { text: Skin.ru ? "Тема" : "Theme"; }
+            Sub { text: Skin.ru ? "Малиновая палитра Crown" : "Crown’s crimson palette"; }
+            FlexboxLayout {
+                spacing: 4px; alignment: start;
+                for item[i] in ["system","light","dark"]: Action {
+                    choice: true; checked: PagesBridge.theme == item;
+                    tonal: self.checked; enabled: PagesBridge.theme != "";
+                    text: i == 0 ? (Skin.ru ? "Как в системе" : "As in the system") :
+                        i == 1 ? (Skin.ru ? "Светлая" : "Light") : (Skin.ru ? "Тёмная" : "Dark");
+                    clicked => {root.command("theme:" + item);}
+                }
+            }
+            Strong { text: root.t.language-title; }
+            FlexboxLayout {
+                spacing: 4px; alignment: start;
+                for lang[i] in ["auto","ru","en"]: Action {
+                    choice: true; checked: PagesBridge.language != "" ? PagesBridge.language == lang : root.language-index == i - 1;
+                    tonal: self.checked; enabled: i != 0 || PagesBridge.language != "";
+                    text: i == 0 ? (Skin.ru ? "Авто" : "Auto") : i == 1 ? "Русский" : "English";
+                    clicked => {
+                        if PagesBridge.language == "" { root.set-language(i - 1); }
+                        else { root.command("language:" + lang); }
+                    }
+                }
+            }
+        }
+    }
+    if PagesBridge.hotkey-revision != "" || PagesBridge.hotkey-error == "read": HotkeySettings {}
+    if PagesBridge.update-status != "": UpdateSettings {
+        command(s) => { root.command(s); }
+    }
+    if PagesBridge.hours >= 0: Strong { text: Skin.ru ? "Подписки" : "Subscriptions"; }
+    if PagesBridge.hours >= 0: Box {
+        VerticalLayout {
+            padding: 14px; spacing: 8px;
+            Strong { text: Skin.ru ? "Автообновление подписок" : "Update subscriptions automatically"; }
+            Sub { text: Skin.ru ? "Только при отключённом VPN" : "Only when disconnected"; }
+            CommitCombo {
+                model: Skin.ru ? ["Выключено","Каждый час","Каждые 6 часов","Каждые 12 часов","Раз в сутки"] :
+                    ["Off","Every hour","Every 6 hours","Every 12 hours","Once a day"];
+                enabled: PagesBridge.editable;
+                accessible-label: Skin.ru ? "Интервал обновления" : "Refresh interval";
+                confirmed: PagesBridge.hours == 24 ? 4 : PagesBridge.hours == 12 ? 3 : PagesBridge.hours == 6 ? 2 : PagesBridge.hours;
+                request(i) => {PagesBridge.setting("refresh_hours", [0,1,6,12,24][i]);}
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits ScrollView {
+    content-width: self.visible-width;
+    in property <Settings> settings;
+    in property <Labels> t;
+    in property <bool> editable;
+    in property <string> switch-action;
+    in property <string> switch-note;
+    in property <int> language-index;
+    in property <[Fact]> facts;
+    callback command(string);
+    callback set-language(int);
+    callback navigate(int);
+    callback focus-page();
+    callback open-history();
+    in property <bool> dialog-open;
+    in-out property <bool> restore-history;
+    private property <int> tab: PagesBridge.settings-tab;
+    init => {
+        if root.restore-history && root.tab == 2 && !root.dialog-open {
+            if !TelemetryBridge.history-available {
+                root.restore-history = false;
+                tabs.focus-support();
+            }
+        } else {
+            root.restore-history = false;
+            root.focus-page();
+        }
+    }
+    private property <string> confirming: Protection.confirm;
+    changed confirming => {if root.confirming != "" {self.content-y = 0px;}}
+    changed tab => {root.restore-history = false; self.content-y = 0px; Protection.decide(false);}
+    VerticalLayout {
+        x: 0px; y: 0px; width: root.visible-width;
+        alignment: start;
+        Title { text: root.t.settings; }
+        VerticalLayout {
+            padding-top: 6px; padding-bottom: 8px;
+            tabs := Tabs {
+                active <=> PagesBridge.settings-tab;
+                focus-fourth => { advanced.focus(); }
+                advanced := Tab {
+                    index: 3; active: PagesBridge.settings-tab;
+                    text: Skin.ru ? "Расширенные" : "Advanced";
+                    clicked => { PagesBridge.settings-tab = 3; }
+                }
+            }
+        }
+        if PagesBridge.settings-tab == 0 && Protection.confirm != "": ProtectionConfirm {}
+        if PagesBridge.settings-tab == 0 && Protection.confirm == "": ConnectionTab {
+            viewport-bottom: root.absolute-position.y + root.visible-height;
+            settings: root.settings; t: root.t; editable: root.editable;
+            switch-action: root.switch-action;
+            command(cmd) => {root.command(cmd);}
+        }
+        if PagesBridge.settings-tab == 1: ApplicationTab {
+            t: root.t; language-index: root.language-index;
+            command(cmd) => {root.command(cmd);}
+            set-language(index) => {root.set-language(index);}
+        }
+        if PagesBridge.settings-tab == 2: VerticalLayout {
+            padding-top: 10px;
+            Tile {
+                icon: @image-url("../icons/wrench.svg"); emphasis: true;
+                keyboard-ring-only: true;
+                title: Skin.ru ? "Что-то не работает?" : "Something does not work?";
+                detail: Skin.ru ? "«Починка» найдёт причину и исправит, что сможет" : "«Repair» finds the cause and fixes what it can";
+                clicked => {root.navigate(5);}
+            }
+            VerticalLayout {
+                padding-top: 12px; spacing: 8px;
+                Strong { text: Skin.ru ? "Журнал для поддержки" : "Logs for support"; }
+                if TelemetryBridge.available: Tile {
+                    icon: @image-url("../icons/pulse.svg"); title: Skin.ru ? "Телеметрия" : "Telemetry";
+                    keyboard-ring-only: true;
+                    clicked => {root.navigate(6);}
+                }
+                if TelemetryBridge.history-available: Tile {
+                    icon: @image-url("../icons/time.svg");
+                    title: Skin.ru ? "Изменения администратора" : "Administrator changes";
+                    keyboard-ring-only: true;
+                    init => {
+                        if root.restore-history {
+                            root.restore-history = false;
+                            if !root.dialog-open { self.focus(); }
+                        }
+                    }
+                    clicked => {root.open-history();}
+                }
+                Tile {
+                    settings-row: true; keyboard-ring-only: true;
+                    title: Skin.ru ? "Сохранить журнал" : "Save the log";
+                    // Export::Log contains session state changes, not native logs.
+                    detail: Skin.ru ? "В файл, чтобы передать поддержке самому · Только статусы связи и проверок за этот сеанс" :
+                        "To a file, to give it to support yourself · This session’s connection and local check states only";
+                    enabled: !PagesBridge.saving; clicked => {PagesBridge.save-log();}
+                }
+                if PagesBridge.support-saved != "": Sub {
+                    accessible-live-region: polite;
+                    text: PagesBridge.support-saved == "saved" ? (Skin.ru ? "Журнал сохранён" : "Log saved") :
+                        PagesBridge.support-saved == "exists" ? (Skin.ru ? "Файл уже существует. Выберите другое имя." : "This file already exists. Choose a new name.") :
+                        (Skin.ru ? "Не удалось сохранить журнал" : "Could not save the log");
+                }
+            }
+        }
+        if PagesBridge.settings-tab == 3: VerticalLayout {
+            spacing: 8px;
+            Tile {
+                icon: @image-url("../icons/route.svg"); title: Skin.ru ? "Маршрутизация" : "Routing";
+                detail: root.settings.scope; clicked => {PagesBridge.routing-tab = 0; root.navigate(4);}
+            }
+            Tile {
+                icon: @image-url("../icons/sliders.svg"); title: Skin.ru ? "Свои правила" : "Own rules";
+                clicked => {PagesBridge.routing-tab = 2; root.navigate(4);}
+            }
+            ExperienceSettings {}
+        }
+    }
+}

@@ -50,10 +50,7 @@ type goFrame struct {
 	hasPC    bool
 }
 
-// FromCoreStderr is the crash event of a crashed core from the tail of its stderr: go_panic for a "panic:" line,
-// go_fatal for a "fatal error:" line. The runtime's line is the last such line before the traceback's first goroutine:
-// a log line before it that starts the same way does not count. A tail with neither is not a crash (false).
-func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, bool) {
+func panicLines(tail []byte) ([]string, int, string) {
 	lines := strings.Split(strings.ReplaceAll(string(tail), "\r\n", "\n"), "\n")
 	start := -1
 	kind := ""
@@ -66,6 +63,14 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 			break
 		}
 	}
+	return lines, start, kind
+}
+
+// FromCoreStderr is the crash event of a crashed core from the tail of its stderr: go_panic for a "panic:" line,
+// go_fatal for a "fatal error:" line. The runtime's line is the last such line before the traceback's first goroutine:
+// a log line before it that starts the same way does not count. A tail with neither is not a crash (false).
+func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, bool) {
+	lines, start, kind := panicLines(tail)
 	if start < 0 {
 		return Crash{}, false
 	}
@@ -120,20 +125,27 @@ func FromCoreStderr(tail []byte, exitCode int, uptime time.Duration) (Crash, boo
 			fields.Frames = append(fields.Frames, out)
 		}
 	}
-	id := exitID(ProcessCore, strconv.Itoa(exitCode), strconv.FormatInt(uptimeS, 10), string(tail))
+	if start == 1 && priorLine.MatchString(lines[0]) && string(SafeCoreTail(tail, exitCode, uptimeS)) == string(tail) {
+		fields.legacyID = strings.TrimPrefix(lines[0], priorPrefix)
+	}
+	id := coreID(tail, exitCode, uptimeS)
 	return Crash{ID: id, Process: ProcessCore, Happened: happened, Fields: fields}, true
 }
 
-// PanicText is the panic field of a "panic: …" line (TelemetryExits.panicText): a runtime error is fixed text and goes
-// whole; an own panic value is redacted (no addresses, hosts, UUIDs or paths) and cut to 200 characters.
+// PanicText keeps the runtime's longer diagnostic limit. Any panic value
+// can start with "runtime error: ", so redact free text before cutting it.
 func PanicText(line string) string {
 	value := strings.TrimPrefix(strings.TrimSpace(line), "panic: ")
 	value = recoveredRe.ReplaceAllString(value, "")
 	// A failed type assertion is the runtime's text too, when it has Go type names only: they are no hosts.
-	if strings.HasPrefix(value, "runtime error: ") || conversionRe.MatchString(value) {
+	if conversionRe.MatchString(value) {
 		return cut(value, maxPanicLine)
 	}
-	return cut(Redact(value), maxPanicValue)
+	limit := maxPanicValue
+	if strings.HasPrefix(value, "runtime error: ") {
+		limit = maxPanicLine
+	}
+	return cut(Redact(value), limit)
 }
 
 // baseOf is the crashed core's module base: the entry of runtime.goexit in the traceback minus its offset in this

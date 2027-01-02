@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -91,6 +92,8 @@ type WindowsGrant struct {
 }
 
 type grantRecord struct {
+	GUI         string `json:"gui"`
+	SID         string `json:"sid"`
 	Core        string `json:"core"`
 	Size        *int64 `json:"size"`
 	MTime       *int64 `json:"mtime"`
@@ -98,25 +101,29 @@ type grantRecord struct {
 	CronetMTime *int64 `json:"cronet_mtime"`
 }
 
-func value(p *int64) int64 {
-	if p == nil {
-		return -1
-	}
-	return *p
+const grantRecordLimit = 64 << 10
+
+// A task name and matching file stamps alone cannot authenticate a grant.
+type windowsGrantVerifier interface {
+	verifyGrant(context.Context, WindowsInstall) (GrantStatus, error)
 }
 
-// Check repeats CoreElevation's evaluation: the task and grant.json both present, the protected copy in place, and the
-// recorded size and time of the install's core (and libcronet.dll) unchanged.
-func (g *WindowsGrant) Check(context.Context) (GrantStatus, error) {
+func (g *WindowsGrant) Check(ctx context.Context) (GrantStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return GrantUnsupported, err
+	}
 	dir := g.Install.GrantDir()
-	if dir == "" {
-		return GrantMissing, nil
+	if dir == "" || g.Install.GUI == "" || g.Install.Core == "" || g.System == nil {
+		return GrantUnsupported, ErrUnsupported
 	}
 	task, err := g.System.TaskExists(g.Install.TaskName())
 	if err != nil {
-		return GrantMissing, err
+		return GrantUnsupported, err
 	}
 	data, readErr := g.System.ReadFile(filepath.Join(dir, "grant.json"))
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		return GrantUnsupported, readErr
+	}
 	recorded := readErr == nil
 	if !task && !recorded {
 		return GrantMissing, nil
@@ -125,34 +132,33 @@ func (g *WindowsGrant) Check(context.Context) (GrantStatus, error) {
 		return GrantStale, nil
 	}
 	var record grantRecord
-	if len(data) > 64*1024 || json.Unmarshal(data, &record) != nil {
+	if len(data) > grantRecordLimit || json.Unmarshal(data, &record) != nil ||
+		record.SID != g.Install.SID || !strings.EqualFold(record.GUI, g.Install.GUI) ||
+		!strings.EqualFold(record.Core, g.Install.Core) {
 		return GrantStale, nil
 	}
 	core, ok := g.System.Stamp(g.Install.Core)
+	if !ok || core.Size <= 0 || record.Size == nil || *record.Size != core.Size ||
+		record.MTime == nil || *record.MTime != core.MTime {
+		return GrantStale, nil
+	}
+	if copy, ok := g.System.Stamp(filepath.Join(dir, "ThroneCore.exe")); !ok || copy.Size != core.Size {
+		return GrantStale, nil
+	}
+	dll, present := g.System.Stamp(filepath.Join(filepath.Dir(g.Install.Core), "libcronet.dll"))
+	protected, copied := g.System.Stamp(filepath.Join(dir, "libcronet.dll"))
+	if present != copied || present != (record.CronetSize != nil) || present != (record.CronetMTime != nil) {
+		return GrantStale, nil
+	}
+	if present && (dll.Size <= 0 || protected.Size != dll.Size ||
+		*record.CronetSize != dll.Size || *record.CronetMTime != dll.MTime) {
+		return GrantStale, nil
+	}
+	verifier, ok := g.System.(windowsGrantVerifier)
 	if !ok {
-		return GrantStale, nil
+		return GrantUnsupported, ErrUnsupported
 	}
-	if _, copied := g.System.Stamp(filepath.Join(dir, "ThroneCore.exe")); !copied {
-		return GrantStale, nil
-	}
-	cronet := FileStamp{-1, -1}
-	cronetPath := filepath.Join(filepath.Dir(g.Install.Core), "libcronet.dll")
-	stamp, hasCronet := g.System.Stamp(cronetPath)
-	if hasCronet {
-		cronet = stamp
-	}
-	current := value(record.Size) == core.Size && value(record.MTime) == core.MTime &&
-		strings.EqualFold(filepath.Clean(record.Core), filepath.Clean(g.Install.Core)) &&
-		value(record.CronetSize) == cronet.Size && value(record.CronetMTime) == cronet.MTime
-	if hasCronet {
-		if _, ok := g.System.Stamp(filepath.Join(dir, "libcronet.dll")); !ok {
-			current = false
-		}
-	}
-	if !current {
-		return GrantStale, nil
-	}
-	return GrantGranted, nil
+	return verifier.verifyGrant(ctx, g.Install)
 }
 
 func (g *WindowsGrant) Request(ctx context.Context) error {
@@ -181,8 +187,8 @@ func RunCoreCheck(runner Runner, core string) CoreCheck {
 	}
 }
 
-// UnixGrant reads the installed core's own report: Linux needs /dev/net/tun and CAP_NET_ADMIN (file capabilities or
-// root), macOS a root core (setuid root, as Throne installs it).
+// UnixGrant reads the installed core's own report. Linux needs an accessible TUN device,
+// NET_ADMIN and the core's full TUN privilege check. macOS needs a root core.
 type UnixGrant struct {
 	GOOS   string
 	Core   string
@@ -197,10 +203,13 @@ func (u *UnixGrant) Check(ctx context.Context) (GrantStatus, error) {
 	}
 	switch u.GOOS {
 	case "linux":
-		if check.TunDevice != nil && *check.TunDevice && check.NetAdmin != nil && *check.NetAdmin {
+		if check.TunDevice == nil || !*check.TunDevice || check.NetAdmin == nil || check.TunPrivilege == nil {
+			return GrantUnsupported, nil
+		}
+		if *check.NetAdmin && *check.TunPrivilege {
 			return GrantGranted, nil
 		}
-		// Privileged, yet still no device or capability: no grant can fix that.
+		// An elevated core is still missing required capabilities.
 		if check.Euid == 0 || check.Setuid {
 			return GrantUnsupported, nil
 		}

@@ -1,0 +1,105 @@
+import { PagesBridge } from "bridge.slint";
+import { Skin, Action, Strong, Sub, Box } from "controls.slint";
+
+export component BatchBar inherits Box {
+    private property <string> handle;
+    private property <string> revision;
+    private property <string> total;
+    private property <string> skipped;
+    private property <int> epoch;
+    private property <bool> current: root.handle != "" && root.handle == PagesBridge.batch-start
+        && root.revision == PagesBridge.card-revision && root.total == PagesBridge.batch-total
+        && root.skipped == PagesBridge.batch-skipped && root.epoch == PagesBridge.batch-epoch;
+    private property <bool> asking: confirmation.is-open;
+    changed current => { if !root.current && root.asking { confirmation.close(); } }
+    changed asking => { if !root.asking { root.handle = ""; } }
+
+    VerticalLayout {
+        padding: 12px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Strong {
+                min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
+                text: PagesBridge.batch-status; accessible-live-region: polite;
+            }
+            if PagesBridge.batch-cancel == "": Action {
+                icon: @image-url("../icons/refresh.svg"); outlined: true;
+                text: Skin.ru ? "Обновить все" : "Update all";
+                label: Skin.ru ? "Обновить все подписки" : "Update all subscriptions";
+                accessible-description: PagesBridge.batch-counts;
+                enabled: PagesBridge.batch-start != "";
+                clicked => {
+                    root.handle = PagesBridge.batch-start;
+                    root.revision = PagesBridge.card-revision;
+                    root.total = PagesBridge.batch-total;
+                    root.skipped = PagesBridge.batch-skipped;
+                    root.epoch = PagesBridge.batch-epoch;
+                    if root.current { self.focus(); confirmation.show(); }
+                }
+            }
+            if PagesBridge.batch-cancel != "": Action {
+                icon: @image-url("../icons/x.svg"); outlined: true;
+                text: Skin.ru ? "Отменить" : "Cancel";
+                label: Skin.ru ? "Отменить обновление подписок" : "Cancel subscription updates";
+                accessible-description: PagesBridge.batch-counts;
+                clicked => {
+                    PagesBridge.batch("cancel_all", PagesBridge.batch-cancel, PagesBridge.card-revision,
+                        PagesBridge.batch-total, PagesBridge.batch-epoch);
+                }
+            }
+        }
+        if PagesBridge.batch-counts != "": Sub {
+            text: PagesBridge.batch-counts; accessible-live-region: polite;
+        }
+        if PagesBridge.batch-missing: Sub {
+            text: Skin.ru ? "Не все ошибки отмечены. После завершения проверьте подписки и обновите нужные по одной." :
+                "Some failures aren’t marked. After the update, check subscriptions and retry individually.";
+            accessible-live-region: polite;
+        }
+    }
+
+    confirmation := PopupWindow {
+        width: min(root.width, 390px); x: (root.width - self.width) / 2; y: 0px;
+        close-policy: close-on-click-outside;
+        forward-focus: no;
+        FocusScope {
+            capture-key-pressed(ev) => {
+                if ev.text == Key.Escape { confirmation.close(); return accept; }
+                return reject;
+            }
+            Box {
+                border-radius: 16px;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    question := Strong {
+                        text: Skin.ru ? "Обновить все подписки?" : "Update all subscriptions?";
+                        accessible-live-region: polite;
+                    }
+                    details := Sub {
+                        text: (Skin.ru ? "К обновлению " : "Eligible ") + root.total +
+                            (Skin.ru ? " · Будет пропущено " : " · Will skip ") + root.skipped;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        no := Action {
+                            text: Skin.ru ? "Нет" : "No"; outlined: true;
+                            accessible-description: question.text + " " + details.text;
+                            clicked => { confirmation.close(); }
+                        }
+                        Action {
+                            text: Skin.ru ? "Да" : "Yes"; filled: true;
+                            accessible-description: question.text + " " + details.text;
+                            enabled: root.current;
+                            clicked => {
+                                if root.current && root.asking {
+                                    PagesBridge.batch("refresh_all",root.handle,root.revision,root.total,root.epoch);
+                                }
+                                confirmation.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

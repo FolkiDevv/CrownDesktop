@@ -2,6 +2,8 @@
 
 CrownDesktop — синхронизируемый форк [throneproj/Throne](https://github.com/throneproj/Throne). Изменения апстрима вливаются в наш `dev` merge-коммитом через PR. Rebase не делаем: история `dev` не переписывается, а следующий merge находит общую базу сам. Почему так — `docs/adr/0001-synced-fork-of-throne.md`.
 
+Для работы после отказа от Qt владелец выбрал [новый порядок синхронизации](../design/migration/retirement.md). До отказа от Qt сохраняем полное слияние в `dev` через PR.
+
 ## Когда сливать
 
 - Перед каждым релизом CrownDesktop (PR `dev → main`).

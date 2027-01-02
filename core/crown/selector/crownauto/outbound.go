@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing/common"
@@ -254,6 +256,9 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 	default:
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
+	if N.NetworkName(network) == N.NetworkUDP && o.refusesQUIC(ctx, destination) {
+		return refusedFlow{destination}, nil
+	}
 	var conn net.Conn
 	tag, err := o.dial(ctx, N.NetworkName(network), nil, func(detour adapter.Outbound) (io.Closer, error) {
 		var err error
@@ -265,17 +270,73 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 	}
 	// The traffic of a plain server is watched for silence; a UDP «connection» (udp_connect) closes with its server
 	// like a TCP one.
-	conn = &trackedConn{Conn: conn, track: o.runner.traffic.add(tag, network == N.NetworkUDP)}
+	if N.NetworkName(network) == N.NetworkUDP {
+		conn = &trackedConn{Conn: conn, track: o.runner.traffic.watch(&track{udp: true, quic: isQUIC(ctx, destination)}, tag)}
+	} else {
+		to, host, own := site(ctx, destination)
+		tracked := &trackedConn{Conn: conn}
+		if !own {
+			tracked.host, host = host, "" // until the application shows it
+		}
+		tracked.track = o.runner.traffic.open(o.Tag(), tag, to, host)
+		conn = tracked
+	}
 	return o.runner.connsOf(o.Tag(), tag).NewConn(conn, false), nil
 }
 
+// site is the address of a connection to destination, by the name the router knows it by (the one the application asked
+// for, or the one sniffed) when there is one, and that name when it may be the one of a TLS site: the host a check may ask,
+// once the application showed it (trackedConn.look). own: a connection of the core itself, to a DNS server. It comes with
+// the name that server is asked for, so it goes by its address, which is no secret.
+func site(ctx context.Context, destination M.Socksaddr) (to, host string, own bool) {
+	metadata := adapter.ContextFrom(ctx)
+	own = metadata == nil || !metadata.Destination.IsValid()
+	switch {
+	case destination.IsDomain() || own:
+		host = destination.AddrString()
+	case metadata.Destination.IsDomain() || metadata.Destination.Addr.Unmap() == destination.Addr.Unmap(): // else another hop
+		host = metadata.Domain
+	}
+	if host == "" {
+		return destination.String(), "", own
+	}
+	to = M.ParseSocksaddrHostPort(host, destination.Port).String()
+	hop := !own && destination.IsDomain() && !strings.EqualFold(host, metadata.Destination.Fqdn) && !strings.EqualFold(host, metadata.Domain)
+	if destination.Port != 443 || hop {
+		host = ""
+	}
+	return to, host, own
+}
+
+// refusesQUIC reports whether destination is a QUIC one and QUIC does not pass through the server for UDP. That is no
+// failure of the server and no reason to look for another one: the application takes TCP, which works. What the router
+// knows to be something else than QUIC, or looked at and did not recognise (WireGuard, a game), has a chance yet.
+func (o *Outbound) refusesQUIC(ctx context.Context, destination M.Socksaddr) bool {
+	if metadata := adapter.ContextFrom(ctx); metadata != nil && metadata.Protocol == "" && metadata.SniffError != nil {
+		return false
+	}
+	return isQUIC(ctx, destination) && o.runner.traffic.withoutQUIC(o.runner.pick(o, true, nil, false))
+}
+
+// isQUIC: a UDP flow to destination may be QUIC.
+func isQUIC(ctx context.Context, destination M.Socksaddr) bool {
+	if destination.Port != quicPort {
+		return false
+	}
+	metadata := adapter.ContextFrom(ctx)
+	return metadata == nil || metadata.Protocol == "" || metadata.Protocol == C.ProtocolQUIC
+}
+
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	if o.refusesQUIC(ctx, destination) {
+		return refusedFlow{destination}, nil
+	}
 	tag, conn, err := o.openPacket(ctx, destination, "")
 	if err != nil {
 		return nil, err
 	}
 	flow := &udpFlow{group: o, ctx: ctx, destination: destination, conn: conn, server: tag,
-		track: o.runner.traffic.add(tag, true)}
+		track: o.runner.traffic.watch(&track{udp: true, quic: isQUIC(ctx, destination)}, tag)}
 	o.runner.addFlow(o.Tag(), tag, flow)
 	return flow, nil
 }

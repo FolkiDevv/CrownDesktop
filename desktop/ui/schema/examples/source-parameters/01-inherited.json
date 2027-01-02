@@ -1,0 +1,22 @@
+{
+  "pages": {
+    "disabled": false,
+    "refresh_hours": 0,
+    "source_id": 1,
+    "source_parameters": {
+      "token": "55c1d3443b9fb460d3ca67183d9e7818",
+      "custom_agent": false,
+      "interval_hours": 0,
+      "provider_hours": 0
+    }
+  },
+  "source": {
+    "host": "127.0.0.1",
+    "records": 1,
+    "updated": "2026-12-28 10:41",
+    "id": 1,
+    "position": 1,
+    "count": 1,
+    "action": "refresh"
+  }
+}

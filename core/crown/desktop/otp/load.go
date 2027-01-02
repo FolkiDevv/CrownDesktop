@@ -47,13 +47,19 @@ func load(ctx context.Context, tx *sql.Tx, profileID int64) (binding, error) {
 	if profileID < 0 || profileID > math.MaxInt32 || tx == nil {
 		return binding{}, ErrUnbound
 	}
+	// SQLite preserves BLOBs even in a TEXT column. Read the stored bytes
+	// just as validation does, then resolve Qt protocol aliases in Go.
+	var typ sql.NullString
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT outbound_json FROM profiles WHERE id=? AND type='openvpn'`, profileID).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT type, outbound_json FROM profiles WHERE id=?`, profileID).Scan(&typ, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return binding{}, ErrUnbound
 	}
 	if err != nil {
 		return binding{}, storeError(ctx)
+	}
+	if id, _ := launchplan.Canonical(typ.String); id != "openvpn" {
+		return binding{}, ErrUnbound
 	}
 	// Qt exports these exact names. Refuse duplicate keys and never match
 	// OTP_PROFILE_ID case-insensitively or turn an absent/null ID into zero.
@@ -63,7 +69,10 @@ func load(ctx context.Context, tx *sql.Tx, profileID int64) (binding, error) {
 		OTP  *int32 `json:"otp_profile_id"`
 		launchplan.OpenVPNAuth
 	}
-	if json.Unmarshal(raw, &p) != nil || (p.Type != "openvpn" && p.Type != "openvpn-client") {
+	if json.Unmarshal(raw, &p) != nil {
+		return binding{}, errors.New("otp: malformed OpenVPN profile")
+	}
+	if id, _ := launchplan.Canonical(p.Type); id != "openvpn" {
 		return binding{}, errors.New("otp: malformed OpenVPN profile")
 	}
 	if p.OTP == nil || *p.OTP < 0 {

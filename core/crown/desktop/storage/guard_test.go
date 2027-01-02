@@ -192,6 +192,10 @@ func TestPlanReturnSeesChangedValues(t *testing.T) {
 	cases := map[string][]string{
 		"column":       {"ALTER TABLE profiles ADD COLUMN go_only TEXT"},
 		"schema":       {"PRAGMA user_version = 99"},
+		"downgrade":    {"PRAGMA user_version = -1"},
+		"lost column":  {"ALTER TABLE profiles DROP COLUMN name"},
+		"lost table":   {"DROP TABLE groups_order"},
+		"counter rows": {"INSERT INTO entity_ids SELECT * FROM entity_ids"},
 		"unknown type": {"INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (50,'go-future','x',1,'{}')", "UPDATE entity_ids SET profile_last_id=50"},
 		"ids behind":   {"INSERT INTO profiles (id,type,name,gid,outbound_json) VALUES (60,'socks','x',1,'{}')"},
 	}
@@ -360,5 +364,295 @@ func TestReturnPointKeepsDeviceAndSendsNothingTwice(t *testing.T) {
 	bad := &ReturnPoint{Dir: rp.Dir, Files: map[string]string{"../outside": "x"}}
 	if err := s.RestoreReturnPoint(bad, ReturnChoice{ExportPath: export, Confirmed: true}); err == nil {
 		t.Fatal("a return point path out of the directory was accepted")
+	}
+}
+
+// prepareReturnDatabase only sees isolated copies, including in these tests.
+func returnCopy(t *testing.T, edits string) string {
+	t.Helper()
+	dir := makeProfile(t, tempDir(t), "subscriptions")
+	if edits != "" {
+		setLive(t, dir, edits)
+	}
+	dst := filepath.Join(tempDir(t), "private #1.db")
+	if _, err := SnapshotDatabase(filepath.Join(dir, "crown.db"), dst); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+const returnOTPFixture = `
+ CREATE TABLE otp_profiles(id INTEGER PRIMARY KEY,secret TEXT,algorithm INTEGER,type INTEGER,digits INTEGER,period INTEGER,counter INTEGER,updated_at INTEGER);
+ INSERT INTO otp_profiles VALUES(0,'fixture',0,1,6,30,4,0),(9,'gone',0,0,6,30,0,0);
+ UPDATE profiles SET type=CAST('openvpn-client' AS BLOB),outbound_json=CAST('{"type":"openvpn","otp_profile_id":0}' AS BLOB) WHERE id=12;
+`
+
+func TestPrepareReturnDatabase(t *testing.T) {
+	saved := returnCopy(t, returnOTPFixture+`UPDATE entity_ids SET group_last_id=80;`)
+	current := returnCopy(t, returnOTPFixture+`
+ UPDATE settings SET value='current' WHERE key='device_id';
+ DELETE FROM settings WHERE key='remember_enable';
+ INSERT INTO settings VALUES('device_name',x'00FF10');
+ UPDATE settings SET value='portable' WHERE key='future_setting';
+ UPDATE otp_profiles SET counter=11,updated_at=100 WHERE id=0;
+ DELETE FROM otp_profiles WHERE id=9;
+ INSERT INTO otp_profiles VALUES(10,'new',1,0,6,30,0,0);
+ UPDATE entity_ids SET profile_last_id=40,route_profile_last_id=0;
+ UPDATE profiles SET name='portable' WHERE id=11;
+ `)
+	before, err := fileSHA256(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareReturnDatabase(saved, current); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := fileSHA256(current); err != nil || before != after {
+		t.Fatal("current changed")
+	}
+	db, err := openSQLite(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ok bool
+	if err := db.QueryRow(`SELECT
+  (SELECT value FROM settings WHERE key='device_id')='current'
+  AND NOT EXISTS(SELECT 1 FROM settings WHERE key='remember_enable')
+  AND (SELECT typeof(value)='blob' AND hex(value)='00FF10' FROM settings WHERE key='device_name')
+  AND (SELECT value FROM settings WHERE key='future_setting')='keep me'
+  AND (SELECT name FROM profiles WHERE id=11)='North'
+  AND (SELECT counter=11 AND updated_at=100 FROM otp_profiles WHERE id=0)
+  AND NOT EXISTS(SELECT 1 FROM otp_profiles WHERE id=9)
+  AND (SELECT secret FROM otp_profiles WHERE id=10)='new'
+  AND (SELECT profile_last_id=40 AND group_last_id=80 AND route_profile_last_id=6 AND otp_profile_last_id=10 FROM entity_ids)
+ `).Scan(&ok); err != nil || !ok {
+		t.Fatal("inconsistent return", err)
+	}
+}
+
+func TestPrepareReturnRemember(t *testing.T) {
+	for _, tc := range []struct{ name, edit, expected string }{
+		{"same", "", "11"},
+		{"other", "UPDATE settings SET value='12' WHERE key='remember_id'", "-1"},
+		{"gone", "DELETE FROM settings WHERE key='remember_id'", "-1"},
+		{"endpoint", "UPDATE profiles SET outbound_json='{}' WHERE id=11", "-1"},
+		{"replaced", "UPDATE profiles SET created_at=9 WHERE id=11", "-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saved := returnCopy(t, "")
+			current := returnCopy(t, "UPDATE settings SET value='true' WHERE key='remember_enable';"+tc.edit)
+			if err := prepareReturnDatabase(saved, current); err != nil {
+				t.Fatal(err)
+			}
+			db, err := openSQLite(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var ok bool
+			if err := db.QueryRow(`SELECT (SELECT value FROM settings WHERE key='remember_enable')='true' AND
+  (SELECT value FROM settings WHERE key='remember_id')=?`, tc.expected).Scan(&ok); err != nil || !ok {
+				t.Fatal("unsafe automatic selection", err)
+			}
+		})
+	}
+}
+
+func TestPrepareReturnConflicts(t *testing.T) {
+	for _, tc := range []struct{ name, saved, current string }{
+		{"removed entry", "", "DELETE FROM otp_profiles WHERE id=0"},
+		{"replaced entry", "", "UPDATE otp_profiles SET secret='private' WHERE id=0"},
+		{"changed algorithm", "", "UPDATE otp_profiles SET algorithm=1 WHERE id=0"},
+		{"counter rollback", "", "UPDATE otp_profiles SET counter=3 WHERE id=0"},
+		{"missing row", "", "DELETE FROM profiles WHERE id=12"},
+		{"rebound", "", "UPDATE profiles SET outbound_json='{}' WHERE id=12"},
+		{"duplicate ID field", `UPDATE profiles SET outbound_json='{"otp_profile_id":0,"otp_profile_id":-1}' WHERE id=12`, ""},
+		{"null ID", `UPDATE profiles SET outbound_json='{"otp_profile_id":null}' WHERE id=12`, ""},
+		{"missing table", "", "DROP TABLE otp_profiles"},
+		{"unknown OTP field", "", "ALTER TABLE otp_profiles ADD COLUMN external TEXT"},
+		{"unknown setting field", "", "ALTER TABLE settings ADD COLUMN scope INTEGER"},
+		{"device key bytes", "", "UPDATE settings SET key=CAST(key AS BLOB) WHERE key='device_id'"},
+		{"ambiguous counters", "", "INSERT INTO entity_ids DEFAULT VALUES"},
+		{"out of range", "", "UPDATE entity_ids SET group_last_id=2147483648"},
+		{"fractional", "", "UPDATE entity_ids SET profile_last_id=5.5"},
+		{"trigger", "CREATE TRIGGER hostile AFTER UPDATE ON entity_ids BEGIN DELETE FROM profiles; END", ""},
+		{"view", "ALTER TABLE settings RENAME TO originals; CREATE VIEW settings AS SELECT * FROM originals", ""},
+		{"late conflict", "", "UPDATE settings SET value='invalid' WHERE key='remember_enable'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saved := returnCopy(t, returnOTPFixture+tc.saved)
+			current := returnCopy(t, returnOTPFixture+"UPDATE entity_ids SET group_last_id=72;"+tc.current)
+			a, err := fileSHA256(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := fileSHA256(current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := prepareReturnDatabase(saved, current); !errors.Is(err, ErrConflict) {
+				t.Fatal("ambiguous return accepted")
+			}
+			if h, err := fileSHA256(saved); err != nil || a != h {
+				t.Fatal("saved changed on refusal")
+			}
+			if h, err := fileSHA256(current); err != nil || b != h {
+				t.Fatal("current changed on refusal")
+			}
+		})
+	}
+}
+
+func TestPrepareReturnQtOTP(t *testing.T) {
+	const schema = `
+ CREATE TABLE otp_profiles(id INTEGER PRIMARY KEY,name TEXT,issuer TEXT,secret TEXT,algorithm INTEGER,type INTEGER,digits INTEGER,period INTEGER,
+ counter INTEGER,sort_order INTEGER,created_at INTEGER,updated_at INTEGER);
+ INSERT INTO otp_profiles VALUES(2,'name','issuer','fixture',0,1,6,30,3,1,8,8);
+ UPDATE profiles SET type='openconnect',outbound_json='{"type":"openconnect","otp_profile_id":2}' WHERE id=11;
+ CREATE TABLE ip_lists(id INTEGER PRIMARY KEY);
+ CREATE TABLE ip_scans(id INTEGER PRIMARY KEY);`
+	saved := returnCopy(t, schema+"INSERT INTO ip_lists VALUES(17);")
+	current := returnCopy(t, schema+"UPDATE otp_profiles SET counter=21,name='new',updated_at=12;INSERT INTO ip_scans VALUES(34);")
+	if err := prepareReturnDatabase(saved, saved); !errors.Is(err, ErrConflict) {
+		t.Fatal("same file accepted")
+	}
+	if err := prepareReturnDatabase(saved, current); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openSQLite(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ok bool
+	if err := db.QueryRow(`SELECT
+  (SELECT counter=21 AND name='new' AND updated_at=12 FROM otp_profiles WHERE id=2)
+  AND (SELECT ip_scan_last_id=34 AND ip_list_last_id=17 FROM entity_ids)`).Scan(&ok); err != nil || !ok {
+		t.Fatal("lost Qt fields", err)
+	}
+}
+
+// Matching the selected row is insufficient: a return may change what that
+// row connects through. Only the unrelated table forces an explicit choice.
+func TestReturnChecksRememberedPath(t *testing.T) {
+	const changeHop = `UPDATE profiles SET outbound_json='{"type":"socks","server":"192.0.2.90","server_port":1080}' WHERE id=12`
+	const changeDNS = `UPDATE settings SET value='192.0.2.91' WHERE key='direct_dns'`
+	const globalRoute = `UPDATE groups SET route_id=-1 WHERE id=1;`
+	const nested = `
+		UPDATE profiles SET type='chain', outbound_json='{"type":"chain","list":[13,14]}' WHERE id=11;
+		INSERT INTO profiles(id,type,name,gid,outbound_json) VALUES
+			(13,'chain','Inner',1,'{"type":"chain","list":[12,15]}'),
+			(14,'socks','Outer exit',1,'{"type":"socks","server":"192.0.2.14","server_port":1080}'),
+			(15,'socks','Inner exit',1,'{"type":"socks","server":"192.0.2.15","server_port":1080}');
+		UPDATE groups SET profiles_json='[11,13,14,15]' WHERE id=1;
+		UPDATE entity_ids SET profile_last_id=15;`
+
+	for _, tc := range []struct {
+		name, setup, edit string
+		disable, mode     bool
+		want              string
+	}{
+		{name: "unchanged", want: "11"},
+		{name: "disabled", edit: changeDNS, disable: true, want: "11"},
+		{name: "nested chain", setup: nested, edit: changeHop, want: "-1"},
+		{name: "front hop", setup: "UPDATE groups SET front_proxy_id=12 WHERE id=1", edit: changeHop, want: "-1"},
+		{name: "landing hop", setup: "UPDATE groups SET landing_proxy_id=12 WHERE id=1", edit: changeHop, want: "-1"},
+		{name: "new front", edit: "UPDATE groups SET front_proxy_id=12 WHERE id=1", want: "-1"},
+		{name: "group route", edit: "UPDATE groups SET route_id=5 WHERE id=1", want: "-1"},
+		{name: "global route", setup: globalRoute, edit: "UPDATE settings SET value='6' WHERE key='current_route_id'", want: "-1"},
+		{name: "route rule", setup: globalRoute, edit: `UPDATE route_rules SET ip_cidr_json='["192.0.2.99/32"]' WHERE route_profile_id=5 AND rule_order=0`, want: "-1"},
+		{name: "rule outbound", setup: globalRoute + "UPDATE route_rules SET outbound_id=12 WHERE route_profile_id=5 AND rule_order=0", edit: changeHop, want: "-1"},
+		{name: "default outbound", setup: "UPDATE route_profiles SET default_outbound_id=12 WHERE id=6", edit: changeHop, want: "-1"},
+		{name: "endpoint", setup: "UPDATE route_profiles SET endpoint_profile_ids='[12]' WHERE id=6", edit: `UPDATE profiles SET endpoint_json='{"server":"192.0.2.55"}' WHERE id=12`, want: "-1"},
+		{name: "inner endpoint", setup: "UPDATE route_profiles SET inner_hop_endpoint_ids='[12]' WHERE id=6", edit: changeHop, want: "-1"},
+		{name: "direct DNS", edit: changeDNS, want: "-1"},
+		{name: "remote DNS", edit: "UPDATE settings SET value='192.0.2.92' WHERE key='remote_dns'", want: "-1"},
+		{name: "traffic mode", mode: true, want: "-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := makeProfile(t, tempDir(t), "subscriptions")
+			setLive(t, config, "UPDATE settings SET value='true' WHERE key='remember_enable';"+tc.setup)
+			s, err := Open(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			rp, report, err := s.Begin(testSupport())
+			if err != nil || report.DB == nil || report.DB.ActiveProfile != 11 {
+				t.Fatalf("invalid starting profile: %v %+v", err, report)
+			}
+			setLive(t, config, "CREATE TABLE crown_go_only (x)")
+			if tc.edit != "" {
+				db, err := openSQLite(filepath.Join(config, "crown.db"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := db.Exec(tc.edit)
+				closeErr := db.Close()
+				if err != nil || closeErr != nil {
+					t.Fatalf("fixture edit: %v %v", err, closeErr)
+				}
+				if n, err := result.RowsAffected(); err != nil || n != 1 {
+					t.Fatalf("edited %d rows: %v", n, err)
+				}
+			}
+			if tc.disable {
+				setLive(t, config, "UPDATE settings SET value='false' WHERE key='remember_enable'")
+			}
+			if tc.mode {
+				current, err := readCrownSettings(config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err := MergeCrownJSON(current, []byte(`{"traffic_mode":"smart"}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(config, crownSettings), next, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := s.PlanReturn(rp, tempDir(t))
+			if err != nil || plan.Compatible || !strings.Contains(strings.Join(plan.Incompatible, ","), "crown_go_only") {
+				t.Fatalf("not an explicit incompatible return: %+v %v", plan, err)
+			}
+			path := filepath.Join(tempDir(t), "current.thrn")
+			if err := s.Export(path, AllParts, tempDir(t)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.RestoreReturnPoint(rp, ReturnChoice{ExportPath: path, Confirmed: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := Open(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			if qtRead(t, config, "SELECT count(*) FROM sqlite_master WHERE name='crown_go_only'") != "0" {
+				t.Fatal("portable data was not restored")
+			}
+			current, err := readCrownSettings(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fields, err := decodeCrownSettings(current)
+			if err != nil || string(fields["traffic_mode"]) != `"custom"` {
+				t.Fatalf("saved traffic mode not restored: %v", err)
+			}
+			enabled := "true"
+			if tc.disable {
+				enabled = "false"
+			}
+			if got := qtRead(t, config, "SELECT value FROM settings WHERE key='remember_enable'"); got != enabled {
+				t.Fatalf("device preference = %q, want %q", got, enabled)
+			}
+			if got := qtRead(t, config, "SELECT value FROM settings WHERE key='remember_id'"); got != tc.want {
+				t.Errorf("remember_id = %q after return, want %q", got, tc.want)
+			}
+		})
 	}
 }

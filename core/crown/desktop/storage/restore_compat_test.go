@@ -117,13 +117,23 @@ func TestRestoreUnknownRouteConditions(t *testing.T) {
 }
 
 func TestRestoreOTPBindingOwnership(t *testing.T) {
+	for _, typ := range []string{"openvpn", "openvpn-client", "openconnect"} {
+		for _, storage := range []string{"TEXT", "BLOB"} {
+			t.Run(typ+"/"+storage, func(t *testing.T) {
+				testRestoreOTPBindingOwnership(t, typ, storage)
+			})
+		}
+	}
+}
+
+func testRestoreOTPBindingOwnership(t *testing.T, typ, storage string) {
 	src := makeProfile(t, tempDir(t), "upgrade")
 	dst := makeProfile(t, tempDir(t), "upgrade")
 	for _, dir := range []string{src, dst} {
 		setLive(t, dir, `CREATE TABLE otp_profiles(id INTEGER PRIMARY KEY,secret TEXT,algorithm INTEGER,type INTEGER,digits INTEGER,period INTEGER,counter INTEGER,updated_at INTEGER);
 			INSERT INTO otp_profiles VALUES(0,'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',0,1,6,30,4,0);
 			UPDATE settings SET value='-1' WHERE key='remember_id';
-			UPDATE profiles SET type='openvpn', outbound_json='{"type":"openvpn","username":"u","password":"private{otp}","otp_profile_id":0}'`)
+			UPDATE profiles SET type=CAST('`+typ+`' AS `+storage+`), outbound_json='{"type":"`+typ+`","username":"u","password":"private{otp}","otp_profile_id":0}'`)
 	}
 	setLive(t, src, "UPDATE profiles SET name='Imported'; UPDATE otp_profiles SET secret='JBSWY3DPEHPK3PXP', counter=7")
 	for _, parts := range []Parts{{Profiles: true}, {OTP: true}} {
@@ -135,6 +145,7 @@ func TestRestoreOTPBindingOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	if qtRead(t, dst, "SELECT name FROM profiles") != "Imported" ||
+		qtRead(t, dst, "SELECT upper(typeof(type)) FROM profiles") != storage ||
 		qtRead(t, dst, "SELECT counter FROM otp_profiles WHERE id=0") != "7" ||
 		qtRead(t, dst, "SELECT outbound_json FROM profiles") != qtRead(t, src, "SELECT outbound_json FROM profiles") {
 		t.Fatal("paired restore lost the binding or advanced the counter")
@@ -144,7 +155,7 @@ func TestRestoreOTPBindingOwnership(t *testing.T) {
 	if err := restoreFixture(t, dst, src, Parts{Profiles: true, OTP: true}); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("missing OTP table: %v", err)
 	}
-	setLive(t, src, `UPDATE profiles SET outbound_json='{"type":"openvpn"}'`)
+	setLive(t, src, `UPDATE profiles SET outbound_json='{"type":"`+typ+`"}'`)
 	if err := restoreFixture(t, dst, src, Parts{Profiles: true}); err != nil {
 		t.Fatal(err)
 	}

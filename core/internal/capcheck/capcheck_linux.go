@@ -26,21 +26,18 @@ func Report() Result {
 		result.TunDevice = flag(true)
 	}
 
-	if netAdmin, err := hasNetAdmin(); err != nil {
+	root := os.Geteuid() == 0
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	err := unix.Capget(&header, &data[0])
+	result.setPrivileges(root, data, err)
+	if err != nil {
 		fail("cannot read the core's capabilities: %v", err)
-	} else {
-		result.NetAdmin = flag(netAdmin)
-		if !netAdmin {
-			fail("the core does not have CAP_NET_ADMIN")
-		}
+	} else if !*result.NetAdmin {
+		fail("the core does not have CAP_NET_ADMIN")
 	}
-
-	switch {
-	case os.Geteuid() != 0:
-		result.KillSwitchPrivilege = flag(false)
+	if !root {
 		fail("the kill switch needs the core to run as root (a setuid-root core); capabilities alone are not enough")
-	case result.NetAdmin != nil:
-		result.KillSwitchPrivilege = flag(*result.NetAdmin)
 	}
 	return result
 }
@@ -60,13 +57,40 @@ func openTun() error {
 	}
 }
 
-func hasNetAdmin() (bool, error) {
-	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var data [2]unix.CapUserData
-	if err := unix.Capget(&header, &data[0]); err != nil {
-		return false, err
+// sing-box's service unit set: tun/nftables/sysctl, raw sockets, ports < 1024 and find_process on other users' sockets.
+var tunCapabilities = []int{
+	unix.CAP_NET_ADMIN,
+	unix.CAP_NET_RAW,
+	unix.CAP_NET_BIND_SERVICE,
+	unix.CAP_SYS_PTRACE,
+	unix.CAP_DAC_READ_SEARCH,
+}
+
+// --check and IsPrivileged use the same snapshot. Root still needs NET_ADMIN for the kill switch.
+func (r *Result) setPrivileges(root bool, data [2]unix.CapUserData, err error) {
+	if root {
+		r.TunPrivilege = flag(true)
+	} else {
+		r.KillSwitchPrivilege = flag(false)
 	}
-	return data[unix.CAP_NET_ADMIN/32].Effective&(1<<(unix.CAP_NET_ADMIN%32)) != 0, nil
+	if err != nil {
+		return
+	}
+	has := func(capability int) bool {
+		return data[capability/32].Effective&(1<<uint(capability%32)) != 0
+	}
+	r.NetAdmin = flag(has(unix.CAP_NET_ADMIN))
+	if root {
+		r.KillSwitchPrivilege = flag(*r.NetAdmin)
+		return
+	}
+	for _, capability := range tunCapabilities {
+		if !has(capability) {
+			r.TunPrivilege = flag(false)
+			return
+		}
+	}
+	r.TunPrivilege = flag(true)
 }
 
 // nfnetlink refuses every request without CAP_NET_ADMIN, so a permission error says nothing about the kernel.

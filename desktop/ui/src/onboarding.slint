@@ -1,0 +1,222 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Simple, Pressable } from "simple.slint";
+import { Method, Labels, Settings } from "types.slint";
+
+component TextButton inherits Pressable {
+    in property <bool> filled;
+    background: root.filled ? Simple.primary : root.hovered ? Simple.selected : transparent;
+    height: 38px; border-radius: 19px;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; alignment: center;
+        Text {
+            text: root.label; font-size: 14px; font-weight: 600;
+            color: root.filled ? Simple.on-primary : Simple.primary;
+            vertical-alignment: center; accessible-role: none;
+        }
+    }
+}
+
+component Tip inherits Text {
+    font-size: 14px; color: Simple.muted; wrap: word-wrap;
+}
+
+component MethodCard inherits Pressable {
+    in property <Method> method;
+    in property <bool> compact;
+    in property <bool> selected;
+    label: root.method.title;
+    accessible-description: root.method.summary;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    border-radius: 18px; border-color: Simple.primary; border-width: root.selected ? 2px : 0px;
+    background: root.selected ? Simple.card : root.hovered ? Simple.hover : Simple.dark ? #261d20 : #f3f1f7;
+    opacity: root.enabled ? 1 : 0.65;
+    VerticalLayout {
+        padding: 16px; padding-top: root.compact ? 12px : 16px; padding-bottom: root.compact ? 12px : 16px;
+        spacing: root.compact ? 6px : 8px; alignment: start;
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                height: 20px; width: 20px; border-radius: 10px; border-width: 2px;
+                border-color: root.selected ? Simple.primary : Simple.outline;
+                if root.selected: Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Simple.primary; }
+            }
+            Text {
+                text: root.method.title; font-size: 15px; color: Simple.ink; font-weight: 600;
+                horizontal-stretch: 1; wrap: word-wrap;
+            }
+        }
+        Tip { text: root.method.summary; }
+        for pro in root.method.pros: HorizontalLayout {
+            spacing: 8px;
+            Image { source: @image-url("icons/check.svg"); width: 16px; height: 16px; colorize: Simple.good; }
+            Tip { text: pro; horizontal-stretch: 1; }
+        }
+        for con in root.method.cons: HorizontalLayout {
+            spacing: 8px;
+            Image { source: @image-url("icons/minus.svg"); width: 16px; height: 16px; colorize: Simple.warning; }
+            Tip { text: con; horizontal-stretch: 1; }
+        }
+    }
+}
+
+export component Onboarding inherits Rectangle {
+    in property <Labels> t;
+    in property <bool> russian;
+    in property <bool> supports-switch;
+    in property <bool> can-switch;
+    in property <bool> tun;
+    in property <bool> tun-available;
+    in property <Method> tun-method;
+    in property <bool> system-proxy;
+    in property <bool> method-step;
+    // Keep this component mounted so a modal cannot discard a pending choice.
+    in property <bool> interrupted;
+    changed interrupted => {
+        if !root.interrupted && primary.enabled { primary.focus(); }
+    }
+    in property <Method> system;
+    in property <Method> proxy;
+    in property <Settings> settings;
+    callback finish(string);
+    callback command(string);
+    private property <bool> ru: root.russian;
+    private property <int> current: root.tun ? 0 : root.system-proxy ? 1 : 2;
+    private property <int> chosen: root.current;
+    private property <bool> review-tun: root.method-step && root.chosen == 0 && !root.tun;
+    private property <bool> wide: scroll.visible-width >= 744px;
+    private property <bool> compact: root.method-step && !root.wide;
+    private property <length> action-gap: root.compact ? 14px : 18px;
+    private property <[Method]> choices: [
+        {title: root.tun-method.title, summary: root.tun-method.summary,
+         pros: root.tun-method.pros, cons: root.tun || root.tun-available ? root.tun-method.cons :
+            [ru ? "Недоступно в этой сборке" : "Unavailable in this build"]},
+        root.system, root.proxy
+    ];
+    changed method-step => {
+        scroll.content-y = 0px;
+        root.chosen = root.current;
+    }
+    changed current => { root.chosen = root.current; }
+    // Only Back requests focus. Consume it once when the active layout creates its cards.
+    private property <bool> returning;
+    function take-back-focus(idx: int, available: bool) -> bool {
+        if !root.returning || idx != root.current { return false; }
+        root.returning = false;
+        if root.interrupted { return false; }
+        if !available { primary.focus(); }
+        return available;
+    }
+    function reveal(top: length, size: length) {
+        let offset = top - scroll.absolute-position.y;
+        let delta = min(0px, offset - 6px) + max(0px, offset + size + 6px - scroll.visible-height);
+        scroll.content-y = clamp(scroll.content-y - delta, min(0px, scroll.visible-height - scroll.content-height), 0px);
+    }
+    function advance() {
+        // Only Settings can confirm a new TUN method. Never apply a stale choice.
+        if root.review-tun {
+            if root.tun-available { root.finish("settings"); }
+            return;
+        }
+        if root.method-step && root.can-switch && root.chosen != root.current {
+            root.command(root.chosen == 1 ? "system" : "manual");
+        }
+        root.finish("next");
+    }
+    // Keep actions just below short pages and reserve space for them on long pages.
+    scroll := ScrollView {
+        x: 0px; y: 0px; width: root.width;
+        height: max(0px, root.height - actions.height - root.action-gap - (root.compact ? 16px : 24px));
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, body.preferred-height);
+        body := VerticalLayout {
+            width: min(root.method-step ? 880px : 640px, scroll.visible-width - 44px);
+            height: self.preferred-height;
+            x: (scroll.visible-width - self.width) / 2; y: 0px;
+            padding-top: 24px;
+            alignment: start; spacing: 8px;
+            Tip { text: root.method-step ? root.t.step-method : root.t.step-traffic; font-size: 13px; }
+            Text {
+                text: root.method-step ? root.t.method-title : root.t.traffic-title;
+                color: Simple.ink; font-size: 25px; font-weight: 600; wrap: word-wrap; accessible-live-region: polite;
+            }
+            if root.method-step: Tip {
+                text: root.supports-switch ? (root.ru ? "Выберите способ. Его можно в любой момент изменить в настройках." :
+                    "Choose a method. You can change it in the settings at any time.") : root.t.method-body;
+            }
+            if root.method-step && root.wide: HorizontalLayout {
+                spacing: 10px; padding-top: 8px;
+                for m[i] in root.choices: MethodCard {
+                    width: (body.width - 20px) / 3;
+                    method: m; selected: i == root.chosen;
+                    enabled: !root.interrupted && (i == 0 ? root.tun-available : root.can-switch || self.selected);
+                    init => { if root.take-back-focus(i, self.enabled) { self.focus(); } }
+                    changed focused => { if self.focused { root.reveal(self.absolute-position.y, self.height); } }
+                    clicked => { root.chosen = i; }
+                }
+            }
+            if root.method-step && !root.wide: VerticalLayout {
+                spacing: 10px; padding-top: 8px;
+                for m[i] in root.choices: MethodCard {
+                    compact: true;
+                    method: m; selected: i == root.chosen;
+                    enabled: !root.interrupted && (i == 0 ? root.tun-available : root.can-switch || self.selected);
+                    init => { if root.take-back-focus(i, self.enabled) { self.focus(); } }
+                    changed focused => { if self.focused { root.reveal(self.absolute-position.y, self.height); } }
+                    clicked => { root.chosen = i; }
+                }
+            }
+            if !root.method-step: VerticalLayout {
+                spacing: 12px;
+                Tip { text: root.settings.scope; }
+                if !root.tun && !root.system-proxy && root.settings.address != "": Tip { text: root.t.traffic-body; }
+                if !root.tun && !root.system-proxy && root.settings.address != "": LineEdit {
+                    text: root.settings.address; read-only: true; accessible-label: root.t.address;
+                }
+                if !root.tun: VerticalLayout { spacing: 12px; for i in 2: Rectangle {
+                    background: Simple.card; border-radius: 10px; border-color: Simple.line; border-width: 1px;
+                    HorizontalLayout {
+                        padding: 16px; spacing: 10px;
+                        Tip {
+                            horizontal-stretch: 1;
+                            text: i == 0 ? (root.ru ? "Программы с настройкой прокси" : "Apps using the proxy") :
+                                (root.ru ? "Остальные программы" : "Other apps");
+                        }
+                        Text {
+                            text: i == 0 ? (root.ru ? "Через VPN" : "Through the VPN") : (root.ru ? "Напрямую" : "Directly");
+                            font-size: 13px; font-weight: 600; color: i == 0 ? Simple.primary : Simple.muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                }
+                Tip { text: root.settings.permissions; }
+            }
+            if !root.method-step && scroll.visible-width < 520px: TextButton {
+                enabled: !root.interrupted;
+                label: root.ru ? "Открыть «Маршрутизацию»" : "Open «Routing»"; clicked => { root.finish("routing"); }
+            }
+        }
+    }
+    actions := HorizontalLayout {
+        x: body.x; y: min(body.height, scroll.visible-height) + root.action-gap;
+        width: body.width; height: primary.height;
+        spacing: 8px; alignment: end;
+        if !root.method-step: TextButton {
+            enabled: !root.interrupted;
+            label: root.t.back;
+            clicked => { root.returning = true; root.finish("back"); }
+        }
+        if !root.method-step && scroll.visible-width >= 520px: TextButton {
+            enabled: !root.interrupted;
+            label: root.ru ? "Открыть «Маршрутизацию»" : "Open «Routing»"; clicked => { root.finish("routing"); }
+        }
+        primary := TextButton {
+            label: root.review-tun ? (root.ru ? "Открыть настройки" : "Open Settings") :
+                root.method-step ? root.t.next : root.t.done;
+            enabled: !root.interrupted && (!root.review-tun || root.tun-available);
+            filled: true; filled-pill-focus: true; clicked => { root.advance(); }
+            init => { if self.enabled { self.focus(); } }
+        }
+    }
+}

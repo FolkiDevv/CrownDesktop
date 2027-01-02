@@ -40,23 +40,60 @@ func sibling(dir, name string) *exec.Cmd {
 }
 
 type child struct {
-	process *os.Process
-	done    chan struct{}
+	process  *os.Process
+	done     chan struct{}
+	watch    *coreCrashWatch
+	exitCode int // Read only after done closes. Zero also covers no process state.
 }
 
 func start(cmd *exec.Cmd) (*child, error) {
+	return startWatching(cmd, nil)
+}
+
+// Never replace an existing stderr owner. Only a watched process needs
+// a deadline for descendants that keep the stderr pipe open after exit.
+func attachCoreWatch(cmd *exec.Cmd, watch *coreCrashWatch) *coreCrashWatch {
+	if watch == nil {
+		return nil
+	}
+	if cmd.Stderr != nil {
+		watch.stop()
+		return nil
+	}
+	cmd.Stderr = watch
+	cmd.WaitDelay = 250 * time.Millisecond
+	return watch
+}
+
+func startWatching(cmd *exec.Cmd, watch *coreCrashWatch) (*child, error) {
+	watch = attachCoreWatch(cmd, watch)
 	if err := cmd.Start(); err != nil {
+		watch.stop()
 		return nil, err
 	}
-	ch := &child{cmd.Process, make(chan struct{})}
-	go func() { _ = cmd.Wait(); close(ch.done) }()
+	ch := &child{process: cmd.Process, done: make(chan struct{}), watch: watch}
+	go func() {
+		_ = cmd.Wait()
+		if cmd.ProcessState != nil {
+			ch.exitCode = cmd.ProcessState.ExitCode()
+			watch.finish(int32(ch.exitCode))
+		} else {
+			watch.stop()
+		}
+		close(ch.done)
+	}()
 	return ch, nil
 }
 
 func (ch *child) stop() {
+	ch.stopAfter(time.Second)
+}
+
+func (ch *child) stopAfter(grace time.Duration) {
+	ch.watch.stop()
 	select {
 	case <-ch.done:
-	case <-time.After(time.Second):
+	case <-time.After(grace):
 		_ = ch.process.Kill()
 		<-ch.done
 	}
@@ -64,11 +101,18 @@ func (ch *child) stop() {
 
 type core struct {
 	*child
-	conn net.Conn
+	conn     net.Conn
+	plainTun bool
 }
 
 func (c *core) close() {
+	c.watch.stop()
 	c.conn.Close()
+	if runtime.GOOS == "linux" && c.plainTun {
+		// exitCore starts its five-second deadline only after observing EOF.
+		c.stopAfter(6 * time.Second)
+		return
+	}
 	c.stop()
 }
 
@@ -77,18 +121,37 @@ func startCore(dir, private string) (*core, error) {
 }
 
 func startCoreContext(ctx context.Context, dir, private string) (*core, error) {
+	return startCoreIdentity(ctx, dir, private, false)
+}
+
+// Only the protected launcher may opt in after verifying the guard.
+// Never inherit the coordinator's own THRONE_GUARD setting.
+func startCoreIdentity(ctx context.Context, dir, private string, guarded bool) (*core, error) {
+	return startCoreWithWatch(ctx, dir, private, guarded, nil)
+}
+
+func startCoreWithWatch(ctx context.Context, dir, private string, guarded bool, watch *coreCrashWatch) (*core, error) {
+	if guarded {
+		watch.stop()
+		watch = nil
+	}
 	if err := ctx.Err(); err != nil {
+		watch.stop()
 		return nil, err
 	}
 	name := address(private, rand.Text())
 	ln, err := listen(name)
 	if err != nil {
+		watch.stop()
 		return nil, err
 	}
 	defer ln.Close()
 	cmd := sibling(dir, "ThroneCore")
+	if guarded {
+		cmd.Env = append(cmd.Env, "THRONE_GUARD=1")
+	}
 	cmd.Env = append(cmd.Env, "THRONE_CORE_SOCKET="+name)
-	ch, err := start(cmd)
+	ch, err := startWatching(cmd, watch)
 	if err != nil {
 		return nil, err
 	}
@@ -118,8 +181,8 @@ func startCoreContext(ctx context.Context, dir, private string) (*core, error) {
 	select {
 	case conn := <-accepted:
 		if conn != nil {
-			c := &core{ch, conn}
-			interrupt := context.AfterFunc(ctx, func() { _ = conn.Close() })
+			c := &core{child: ch, conn: conn}
+			interrupt := context.AfterFunc(ctx, func() { ch.watch.stop(); _ = conn.Close() })
 			privileged, err := privileges(conn, ch.process.Pid)
 			if !interrupt() || ctx.Err() != nil {
 				c.close()

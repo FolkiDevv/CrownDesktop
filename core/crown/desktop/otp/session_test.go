@@ -245,3 +245,35 @@ func TestConcurrentPromptsShareCounter(t *testing.T) {
 		t.Fatal("a prompt or step was spent twice")
 	}
 }
+
+func TestOpenVPNStoredTypes(t *testing.T) {
+	for _, typ := range []string{"openvpn", "openvpn-client", "openconnect"} {
+		for _, storage := range []string{"TEXT", "BLOB"} {
+			t.Run(typ+"/"+storage, func(t *testing.T) {
+				db := fixture(t, hotp)
+				exec(t, db, "UPDATE profiles SET type=CAST(? AS "+storage+")", typ)
+				tx, err := db.Begin()
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = CheckOpenVPN(t.Context(), tx, 7)
+				if rollback := tx.Rollback(); rollback != nil {
+					t.Fatal(rollback)
+				}
+				if typ == "openconnect" {
+					if !errors.Is(err, ErrUnbound) {
+						t.Fatal("OpenConnect is not an OpenVPN binding")
+					}
+				} else {
+					if err != nil {
+						t.Fatal(err)
+					}
+					prepare(t, db)
+				}
+				if counter(t, db) != 0 {
+					t.Fatal("checking or preparing issued a code")
+				}
+			})
+		}
+	}
+}

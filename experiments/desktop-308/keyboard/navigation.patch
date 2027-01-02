@@ -1,0 +1,105 @@
+diff --git a/desktop/ui/src/ui.rs b/desktop/ui/src/ui.rs
+index f0e9452..38cd9ab 100644
+--- a/desktop/ui/src/ui.rs
++++ b/desktop/ui/src/ui.rs
+@@ -26,6 +26,7 @@ slint::slint! {
+         title: string, provider: string, host: string, count-label: string, entries: string,
+         traffic: string, usage: string, expiry: string, until: string, last: string, time: string,
+         message: string, button: string, prev: string, next: string, can-refresh: bool, can-stop: bool,
++        prev-to-first: bool, next-to-last: bool,
+     }
+
+     export struct RepairPanel { title: string, hint: string, check: string, fix: string, running: bool, show-report: string, report: string }
+@@ -241,6 +242,13 @@ slint::slint! {
+         callback onboarding(string);
+         forward-focus: keys;
+
++        // A conditional page can destroy its focused button. Give the
++        // shortcut handler a target until the next Tab or pointer action.
++        private property <bool> dialog-open: root.s.pending != "" || root.step != 0;
++        function focus-page() {
++            if !root.dialog-open { keys.focus(); }
++        }
++
+         keys := FocusScope {
+             // Derive the form from the viewport, never the viewport from the form.
+             x: 0px; y: 0px; width: root.width; height: root.height;
+@@ -390,6 +398,7 @@ slint::slint! {
+                         }
+
+                         if root.page == 0 && !root.s.welcome && !root.adding: VerticalLayout {
++                            init => { root.focus-page(); }
+                             spacing: 12px;
+                             Text {
+                                 text: root.s.heading; font-size: 30px; font-weight: 600; color: Palette.foreground;
+@@ -456,6 +465,7 @@ slint::slint! {
+                         }
+
+                         if root.page == 1 && root.source.title == "": VerticalLayout {
++                            init => { root.focus-page(); }
+                             spacing: 10px;
+                             HorizontalLayout {
+                                 spacing: 8px;
+@@ -482,6 +492,7 @@ slint::slint! {
+                         }
+
+                         if root.page == 1 && root.source.title != "": ScrollView {
++                            init => { root.focus-page(); }
+                             VerticalLayout {
+                                 spacing: 12px;
+                                 alignment: start;
+@@ -508,11 +519,17 @@ slint::slint! {
+                                     alignment: start;
+                                     if root.source.prev != "": Button {
+                                         text: root.source.prev;
+-                                        clicked => { root.command("prevsource"); }
++                                        clicked => {
++                                            if root.source.prev-to-first { root.focus-page(); }
++                                            root.command("prevsource");
++                                        }
+                                     }
+                                     if root.source.next != "": Button {
+                                         text: root.source.next;
+-                                        clicked => { root.command("nextsource"); }
++                                        clicked => {
++                                            if root.source.next-to-last { root.focus-page(); }
++                                            root.command("nextsource");
++                                        }
+                                     }
+                                     if root.source.button != "": Button {
+                                         text: root.source.button;
+@@ -525,6 +542,7 @@ slint::slint! {
+                         }
+
+                         if root.page == 2: ScrollView {
++                            init => { root.focus-page(); }
+                             VerticalLayout {
+                                 spacing: 10px;
+                                 alignment: start;
+diff --git a/desktop/ui/src/catalog.rs b/desktop/ui/src/catalog.rs
+index 0f9047e..2520097 100644
+--- a/desktop/ui/src/catalog.rs
++++ b/desktop/ui/src/catalog.rs
+@@ -568,9 +568,11 @@ impl Inbox {
+         let active = matches!(v.action, Availability::Running | Availability::Stopping);
+         if !active && v.position > 1 {
+             panel.prev = tr("Назад", "Previous").into();
++            panel.prev_to_first = v.position == 2;
+         }
+         if !active && v.position < v.count {
+             panel.next = tr("Далее", "Next").into();
++            panel.next_to_last = v.position == v.count - 1;
+         }
+         panel.can_refresh = v.action == Availability::Refresh;
+         panel.can_stop = v.action == Availability::Running;
+diff --git a/desktop/ui/src/shots.rs b/desktop/ui/src/shots.rs
+index 6c45d9e..9fc709a 100644
+--- a/desktop/ui/src/shots.rs
++++ b/desktop/ui/src/shots.rs
+@@ -239,3 +239,6 @@ fn png(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+     chunk(&mut out, b"IEND", &[]);
+     out
+ }
++
++#[path = "keyboard.rs"]
++mod keyboard;

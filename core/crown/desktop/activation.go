@@ -83,6 +83,9 @@ func forward(f *os.File, dir, action string) error {
 		if err = c.SetDeadline(time.Now().Add(3 * timeout)); err != nil {
 			return err
 		}
+		if action == "SHOW" {
+			allowUIForeground(pid)
+		}
 		if _, err = io.WriteString(c, action+"\n"); err != nil {
 			return err
 		}
@@ -113,12 +116,18 @@ type activation struct {
 }
 
 func (o *owner) accept(actions chan<- activation) {
+	o.acceptWithGuard(actions, nil)
+}
+
+func (o *owner) acceptWithGuard(actions chan<- activation, guard *welcomeGuard) {
 	defer close(actions)
 	for {
 		c, err := o.Accept()
 		if err != nil {
 			return
 		}
+		// Revoke before even parsing the activation or waiting on the owner.
+		guard.revoke()
 		activate(c, actions)
 		c.Close()
 	}

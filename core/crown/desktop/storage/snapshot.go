@@ -101,17 +101,29 @@ type Snapshot struct {
 // copied together, never the main file alone; SQLite then reads the copies and VACUUM INTO writes one file. Qt's
 // files are only read. A change during the copy fails with ErrSourceChanged: take the lock first so nobody writes.
 func SnapshotDatabase(srcDB, dstPath string) (*Snapshot, error) {
+	return snapshotDatabase(srcDB, dstPath, "")
+}
+
+// A nonempty workDir belongs to the caller, which removes it after the
+// operation. Otherwise keep scratch beside the destination for this call.
+func snapshotDatabase(srcDB, dstPath, workDir string) (*Snapshot, error) {
 	if !exists(srcDB) {
 		return nil, fmt.Errorf("storage: %s is not a regular file", srcDB)
 	}
 	if exists(dstPath) {
 		return nil, fmt.Errorf("storage: %s already exists", dstPath)
 	}
-	work, err := os.MkdirTemp(filepath.Dir(dstPath), ".snapshot-")
+	parent := workDir
+	if parent == "" {
+		parent = filepath.Dir(dstPath)
+	}
+	work, err := os.MkdirTemp(parent, ".snapshot-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(work)
+	if workDir == "" {
+		defer os.RemoveAll(work)
+	}
 
 	names := []string{"", "-wal", "-journal"}
 	before := map[string]fileStamp{}
@@ -136,9 +148,24 @@ func SnapshotDatabase(srcDB, dstPath string) (*Snapshot, error) {
 		}
 	}
 
+	if err := finishSnapshot(srcDB, copyDB, dstPath); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}
+
+// Only open the private working copy, with any WAL or hot journal beside it.
+func finishSnapshot(srcDB, copyDB, dstPath string) error {
 	db, err := openSQLite(copyDB)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	// VACUUM INTO accepts an empty file. Reserve it exclusively with the
+	// same private mode as the other backup entries. SQLite's default
+	// creation mode can otherwise expose the snapshot to other users.
+	if err := writeSynced(dstPath, nil); err != nil {
+		db.Close()
+		return err
 	}
 	_, err = db.Exec("VACUUM INTO ?", dstPath)
 	if cerr := db.Close(); err == nil {
@@ -146,12 +173,9 @@ func SnapshotDatabase(srcDB, dstPath string) (*Snapshot, error) {
 	}
 	if err != nil {
 		os.Remove(dstPath)
-		return nil, fmt.Errorf("storage: snapshot of %s: %w", srcDB, err)
+		return fmt.Errorf("storage: snapshot of %s: %w", srcDB, err)
 	}
-	if err := syncFile(dstPath); err != nil {
-		return nil, err
-	}
-	return snap, nil
+	return syncFile(dstPath)
 }
 
 func syncFile(path string) error {

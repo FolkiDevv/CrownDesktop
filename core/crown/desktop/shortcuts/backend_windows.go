@@ -40,6 +40,9 @@ type windowsSlot struct {
 	param  uintptr
 }
 
+// Supported checks backend availability without registering a key.
+func Supported() bool { return true }
+
 func openBackend() (backend, error) {
 	// A dedicated thread has no UI or foreign modal loops. Let the runtime
 	// retire it when the owner goroutine exits, including any queued messages.

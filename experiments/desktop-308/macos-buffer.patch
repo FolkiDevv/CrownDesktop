@@ -1,0 +1,264 @@
+--- a/desktop/ui/Cargo.lock
++++ b/desktop/ui/Cargo.lock
+@@ -3860,8 +3860,6 @@
+ [[package]]
+ name = "softbuffer"
+ version = "0.4.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
+ dependencies = [
+  "as-raw-xcb-connection",
+  "bytemuck",
+--- a/desktop/ui/Cargo.toml
++++ b/desktop/ui/Cargo.toml
+@@ -28,3 +28,6 @@
+
+ [profile.release]
+ strip = "symbols"
++
++[patch.crates-io]
++softbuffer = { path = "../../softbuffer" }
+--- a/softbuffer/src/backends/cg.rs
++++ b/softbuffer/src/backends/cg.rs
+@@ -5,7 +5,7 @@
+ use objc2::rc::Retained;
+ use objc2::runtime::{AnyObject, Bool};
+ use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadMarker, Message};
+-use objc2_core_foundation::{CFRetained, CGPoint};
++use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+ use objc2_core_graphics::{
+     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
+     CGImageByteOrderInfo, CGImageComponentInfo, CGImagePixelFormatInfo,
+@@ -108,6 +108,9 @@
+     width: usize,
+     /// The height of the underlying buffer.
+     height: usize,
++    // The layer holds the immutable image submitted for that range of rows.
++    bands: Vec<SendCALayer>,
++    saved: Vec<u32>,
+     window_handle: W,
+     _display: PhantomData<D>,
+ }
+@@ -243,6 +246,8 @@
+             width,
+             height,
+             _display: PhantomData,
++            bands: Vec::new(),
++            saved: Vec::new(),
+             window_handle: window_src,
+         })
+     }
+@@ -253,14 +258,22 @@
+     }
+
+     fn resize(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<(), SoftBufferError> {
++        if self.width != width.get() as usize || self.height != height.get() as usize {
++            // Do not retain a maximized allocation when the window shrinks.
++            self.saved = Vec::new();
++        }
+         self.width = width.get() as usize;
+         self.height = height.get() as usize;
+         Ok(())
+     }
+
+     fn buffer_mut(&mut self) -> Result<BufferImpl<'_, D, W>, SoftBufferError> {
++        let mut pixels = std::mem::take(&mut self.saved);
++        let age = u8::from(!pixels.is_empty());
++        pixels.resize(self.width * self.height, 0);
+         Ok(BufferImpl {
+-            buffer: util::PixelBuffer(vec![0; self.width * self.height]),
++            age,
++            buffer: util::PixelBuffer(pixels),
+             imp: self,
+         })
+     }
+@@ -270,6 +283,7 @@
+ pub struct BufferImpl<'a, D, W> {
+     imp: &'a mut CGImpl<D, W>,
+     buffer: util::PixelBuffer,
++    age: u8,
+ }
+
+ impl<D: HasDisplayHandle, W: HasWindowHandle> BufferInterface for BufferImpl<'_, D, W> {
+@@ -292,10 +306,14 @@
+     }
+
+     fn age(&self) -> u8 {
+-        0
++        self.age
+     }
+
+     fn present(self) -> Result<(), SoftBufferError> {
++        self.present_with_damage(&[])
++    }
++
++    fn present_with_damage(self, damage: &[Rect]) -> Result<(), SoftBufferError> {
+         unsafe extern "C-unwind" fn release(
+             _info: *mut c_void,
+             data: NonNull<c_void>,
+@@ -307,61 +325,114 @@
+             drop(unsafe { Box::from_raw(slice) })
+         }
+
+-        let data_provider = {
+-            let len = self.buffer.len() * size_of::<u32>();
+-            let buffer: *mut [u32] = Box::into_raw(self.buffer.0.into_boxed_slice());
+-            // Convert slice pointer to thin pointer.
+-            let data_ptr = buffer.cast::<c_void>();
+-
+-            // SAFETY: The data pointer and length are valid.
+-            // The info pointer can safely be NULL, we don't use it in the `release` callback.
+-            unsafe {
+-                CGDataProvider::with_data(ptr::null_mut(), data_ptr, len, Some(release)).unwrap()
++        // Slint and Core Animation both use physical pixels for image data.
++        // At 2x a strip spans 16 points, including a possible short final strip.
++        const ROWS: usize = 32;
++        let mut updates = Vec::new();
++        let width = self.imp.width;
++        let height = self.imp.height;
++        let scale = self.imp.layer.contentsScale();
++        // Flips in the NSView hierarchy can cancel the softbuffer layer's own flip.
++        let top_down = self.imp.layer.contentsAreFlipped();
++        let bounds = self.imp.layer.bounds();
++        let bands = &mut self.imp.bands;
++        for (i, pixels) in self.buffer.chunks(ROWS * width).enumerate() {
++            let count = pixels.len() / width;
++            let offset = i * ROWS;
++            let y = if top_down {
++                offset as f64 / scale
++            } else {
++                bounds.size.height - (offset + count) as f64 / scale
++            };
++            let frame = CGRect::new(
++                CGPoint::new(bounds.origin.x, bounds.origin.y + y),
++                CGSize::new(width as f64 / scale, count as f64 / scale),
++            );
++            // Empty damage means a full presentation. Never reuse bands across
++            // an unpresented buffer, resize, or geometry change.
++            if self.age == 1
++                && !damage.is_empty()
++                && bands
++                    .get(i)
++                    .is_some_and(|band| band.contentsScale() == scale && band.frame() == frame)
++                && !damage.iter().any(|r| {
++                    let start = r.y as usize;
++                    start < offset + count && offset < start.saturating_add(r.height.get() as usize)
++                })
++            {
++                continue;
+             }
+-        };
+-
+-        // `CGBitmapInfo` consists of a combination of `CGImageAlphaInfo`, `CGImageComponentInfo`
+-        // `CGImageByteOrderInfo` and `CGImagePixelFormatInfo` (see e.g. `CGBitmapInfoMake`).
+-        //
+-        // TODO: Use `CGBitmapInfo::new` once the next version of objc2-core-graphics is released.
+-        let bitmap_info = CGBitmapInfo(
+-            CGImageAlphaInfo::NoneSkipFirst.0
+-                | CGImageComponentInfo::Integer.0
+-                | CGImageByteOrderInfo::Order32Little.0
+-                | CGImagePixelFormatInfo::Packed.0,
+-        );
+-
+-        let image = unsafe {
+-            CGImage::new(
+-                self.imp.width,
+-                self.imp.height,
+-                8,
+-                32,
+-                self.imp.width * 4,
+-                Some(&self.imp.color_space),
+-                bitmap_info,
+-                Some(&data_provider),
+-                ptr::null(),
+-                false,
+-                CGColorRenderingIntent::RenderingIntentDefault,
+-            )
+-        }
+-        .unwrap();
+-
+-        // The CALayer has a default action associated with a change in the layer contents, causing
+-        // a quarter second fade transition to happen every time a new buffer is applied. This can
+-        // be avoided by wrapping the operation in a transaction and disabling all actions.
++
++            // The provider outlives present(), so give it a snapshot of just
++            // this strip. Slint can immediately draw on the CPU buffer again.
++            let data_provider = {
++                let len = std::mem::size_of_val(pixels);
++                let buffer = Box::into_raw(Box::<[u32]>::from(pixels));
++                // SAFETY: buffer is valid for len bytes. The provider owns it
++                // until release reconstructs the original Box.
++                unsafe {
++                    CGDataProvider::with_data(ptr::null_mut(), buffer.cast(), len, Some(release))
++                }
++                .ok_or_else(|| {
++                    // SAFETY: no provider took ownership of the allocation.
++                    drop(unsafe { Box::from_raw(buffer) });
++                    SoftBufferError::PlatformError(
++                        Some("CGDataProvider creation failed".into()),
++                        None,
++                    )
++                })?
++            };
++            // `CGBitmapInfo` consists of a combination of `CGImageAlphaInfo`, `CGImageComponentInfo`
++            // `CGImageByteOrderInfo` and `CGImagePixelFormatInfo` (see e.g. `CGBitmapInfoMake`).
++            //
++            // TODO: Use `CGBitmapInfo::new` once the next version of objc2-core-graphics is released.
++            let bitmap_info = CGBitmapInfo(
++                CGImageAlphaInfo::NoneSkipFirst.0
++                    | CGImageComponentInfo::Integer.0
++                    | CGImageByteOrderInfo::Order32Little.0
++                    | CGImagePixelFormatInfo::Packed.0,
++            );
++
++            let image = unsafe {
++                CGImage::new(
++                    self.imp.width,
++                    count,
++                    8,
++                    32,
++                    self.imp.width * 4,
++                    Some(&self.imp.color_space),
++                    bitmap_info,
++                    Some(&data_provider),
++                    ptr::null(),
++                    false,
++                    CGColorRenderingIntent::RenderingIntentDefault,
++                )
++            }
++            .ok_or_else(|| {
++                SoftBufferError::PlatformError(Some("CGImage creation failed".into()), None)
++            })?;
++            updates.push((i, frame, image));
++        }
++        // Keep the old contents intact until every replacement is ready.
+         CATransaction::begin();
+         CATransaction::setDisableActions(true);
+-
+-        // SAFETY: The contents is `CGImage`, which is a valid class for `contents`.
+-        unsafe { self.imp.layer.setContents(Some(image.as_ref())) };
+-
++        for (i, frame, image) in updates {
++            if i == bands.len() {
++                let band = CALayer::new();
++                self.imp.layer.addSublayer(&band);
++                bands.push(SendCALayer(band));
++            }
++            let band = &bands[i];
++            band.setContentsScale(scale);
++            band.setFrame(frame);
++            // SAFETY: the contents is a valid CGImage.
++            unsafe { band.setContents(Some(image.as_ref())) };
++        }
++        for band in bands.drain(height.div_ceil(ROWS)..) {
++            band.removeFromSuperlayer();
++        }
++        self.imp.saved = self.buffer.0;
+         CATransaction::commit();
+         Ok(())
+-    }
+-
+-    fn present_with_damage(self, _damage: &[Rect]) -> Result<(), SoftBufferError> {
+-        self.present()
+     }
+ }

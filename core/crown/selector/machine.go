@@ -283,8 +283,21 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 				}
 			}
 			if !e.Since.IsZero() && m.countsBad(since) && (s.state == Working || s.state == Recovering) {
-				m.trafficStalled(s, since, e.UDP)
+				m.trafficStalled(s, since, e)
 			}
+		}
+	case ConnRetried:
+		if s := m.byTag[e.Server]; s != nil {
+			s.suspicion.silence(m.now, e.Brought)
+			m.suspect(s, true)
+		}
+	case SiteSilent:
+		m.siteSilent(e)
+	case SiteChecked:
+		m.siteChecked(e)
+	case DownloadChecked:
+		if s := m.byTag[e.Server]; s != nil {
+			m.downloadChecked(s, e.Found, e.Started)
 		}
 	case UDPChecked:
 		if s := m.byTag[e.Server]; s != nil {
@@ -295,11 +308,11 @@ func (m *Machine) Handle(now time.Time, ev Event) []Action {
 		m.forgive()
 		m.down = true
 		for _, p := range m.policies {
-			p.ep = nil
+			p.ep, p.held = nil, nil
 		}
 		// The Crown core reports the loss late: the bad results of the moments before it are the network's.
 		for _, s := range m.servers {
-			s.tcpStalls, s.udpStalls = stallHistory{}, stallHistory{}
+			s.tcpStalls, s.udpStalls, s.suspicion = stallHistory{}, stallHistory{}, suspicion{}
 			if from := s.state; s.takeBack(m.now, m.p.LossWindow) && s.state != from {
 				m.changed(s)
 			}
@@ -397,6 +410,11 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 		if !s.udpCheck.IsZero() {
 			consider(s.udpCheck.Add(m.p.UDPTimeout + probeGrace))
 		}
+		if c := s.suspicion; !c.check.IsZero() {
+			consider(c.check.Add(m.p.DownloadTimeout + probeGrace))
+		} else if !c.at.IsZero() {
+			consider(c.due())
+		}
 	}
 	if m.down {
 		return at, ok
@@ -422,6 +440,9 @@ func (m *Machine) Next() (at time.Time, ok bool) {
 	}
 	for _, p := range m.policies {
 		p.timers(consider)
+		if p.site.host != "" {
+			consider(p.site.due())
+		}
 	}
 	return at, ok
 }
@@ -585,6 +606,9 @@ func (m *Machine) expire() {
 	for _, s := range m.servers {
 		if !s.udpCheck.IsZero() && !m.now.Before(s.udpCheck.Add(m.p.UDPTimeout+probeGrace)) {
 			s.udpCheck = time.Time{}
+		}
+		if c := s.suspicion.check; !c.IsZero() && !m.now.Before(c.Add(m.p.DownloadTimeout+probeGrace)) {
+			m.downloadChecked(s, DownloadUnknown, c)
 		}
 	}
 }
@@ -763,6 +787,13 @@ func (m *Machine) plan() {
 	slices.SortStableFunc(wants, func(a, b want) int { return int(b.class) - int(a.class) })
 	var waved []*episode
 	for _, w := range wants {
+		// Nor does it wait for one when it compares servers: it would take a lower tier meanwhile.
+		// Another policy that waits for that check waits for the new one then.
+		var instead *probe
+		if ep := w.episode; ep != nil && ep.stalls && w.server.probe != nil && w.server.probe.started.Before(ep.at) {
+			instead = w.server.probe
+			m.cancel(instead)
+		}
 		if w.server.probe == nil {
 			// While nobody answers, the background checks (the retries of the failed servers) take half the cap at most:
 			// the rest is for the rounds, which check the selected server and the first servers of each tier.
@@ -774,6 +805,13 @@ func (m *Machine) plan() {
 				continue
 			}
 			m.start(w.server, w.class, w.extra)
+			for _, p := range m.policies {
+				for _, ep := range []*episode{p.ep, p.held} {
+					if instead != nil && ep != nil && ep.tried[w.server] == instead {
+						ep.tried[w.server] = w.server.probe
+					}
+				}
+			}
 		} else if w.class == urgent && !w.extra {
 			w.server.probe.extra = false // a wave wants it now
 		}
@@ -794,6 +832,8 @@ func (m *Machine) plan() {
 		ep.extras = nil
 	}
 	m.planUDP()
+	m.planDownloads()
+	m.planSites()
 }
 
 // slot reports whether a check of class c may start now.

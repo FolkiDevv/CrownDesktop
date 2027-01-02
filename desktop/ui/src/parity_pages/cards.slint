@@ -1,0 +1,296 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { PagesBridge } from "bridge.slint";
+import { Skin, Press, Action, Strong, Sub, Box, Glyph, Body } from "controls.slint";
+
+export component Rename inherits VerticalLayout {
+    in property <string> handle;
+    in property <string> name;
+    private property <string> draft;
+    private property <string> target;
+    private property <string> revision;
+    private property <bool> editing: root.target != "" && root.target == root.handle
+        && PagesBridge.card-edit && root.revision == PagesBridge.card-revision;
+    private property <bool> valid: PagesBridge.valid-name(root.draft);
+    changed editing => { if !root.editing { root.draft = ""; root.target = ""; } }
+    function save() {
+        if root.editing && root.valid {
+            PagesBridge.card("rename",root.target,root.revision,root.draft);
+            root.target = "";
+        }
+    }
+    spacing: 8px;
+    if !root.editing: Action {
+        icon: @image-url("../icons/edit.svg"); outlined: true;
+        text: Skin.ru ? "Переименовать" : "Rename";
+        enabled: PagesBridge.card-edit && root.handle != "";
+        clicked => {
+            root.draft = root.name;
+            root.revision = PagesBridge.card-revision;
+            root.target = root.handle;
+        }
+    }
+    if root.editing: Box {
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            Strong { text: Skin.ru ? "Имя в Crown" : "Display name in Crown"; }
+            LineEdit {
+                init => {self.focus();}
+                accessible-label: Skin.ru ? "Новое имя" : "New name";
+                text <=> root.draft; accepted => {root.save();}
+            }
+            if !root.valid: Sub {
+                accessible-live-region: polite;
+                text: Skin.ru ? "Введите короткое имя без ссылок и специальных символов." :
+                    "Enter a short name without links or special characters.";
+            }
+            FlexboxLayout {
+                spacing: 6px; alignment: end;
+                Action { text: Skin.ru ? "Отмена" : "Cancel"; clicked => {root.target = "";} }
+                Action { text: Skin.ru ? "Сохранить" : "Save"; filled: true; enabled: root.valid; clicked => {root.save();} }
+            }
+        }
+    }
+}
+
+export component PingText inherits Sub {
+    in property <string> handle;
+    text: root.handle == "" || root.handle != PagesBridge.ping-id ? "" :
+        PagesBridge.ping-state == "checking" ? (Skin.ru ? "Проверяем…" : "Checking…") :
+        PagesBridge.ping-state == "measured" ? PagesBridge.ping-value + (Skin.ru ? " мс" : " ms") :
+        PagesBridge.ping-state == "no_answer" ? (Skin.ru ? "Нет ответа" : "No answer") :
+        PagesBridge.ping-state == "unknown" ? (Skin.ru ? "Нет данных" : "No result") : "";
+    font-size: 13px; wrap: no-wrap; overflow: elide; vertical-alignment: center;
+    accessible-live-region: polite;
+}
+
+export component CardIcon inherits Press {
+    in property <image> icon;
+    width: 40px; height: 40px; border-radius: 20px;
+    background: root.hovered ? (Skin.dark ? #3c3235 : #e4e4ee) : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    Glyph { width: 20px; height: 20px; colorize: Skin.sub; source: root.icon; }
+}
+
+// The disabled rows retain the original Qt order. They are never action targets.
+component MenuOption inherits FocusScope {
+    in property <string> label;
+    in property <image> icon;
+    callback activate();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled {root.activate();} }
+    key-pressed(ev) => {
+        if ev.text == Key.Return || ev.text == Key.Space {
+            if root.enabled && !ev.repeat { root.activate(); }
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        background: root.has-focus ? (Skin.dark ? #3c3235 : #e4e4ee) : transparent;
+        opacity: root.enabled ? 1 : 0.65;
+        HorizontalLayout {
+            padding: 9px; padding-left: 16px; padding-right: 22px; spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Glyph {
+                    width: 16px; height: 16px; source: root.icon;
+                    colorize: root.enabled ? Skin.ink : Skin.sub;
+                }
+            }
+            Body {
+                text: root.label; font-size: 14px; wrap: no-wrap;
+                color: root.enabled ? Skin.ink : Skin.sub; accessible-role: none;
+            }
+        }
+        TouchArea {
+            enabled: root.enabled;
+            moved => {root.focus();}
+            clicked => {root.activate();}
+        }
+    }
+}
+
+export component ServerMenu inherits CardIcon {
+    in property <string> handle;
+    in property <string> name;
+    in property <bool> personal;
+    in property <bool> selected;
+    in property <length> viewport-bottom;
+    callback manage(string);
+    private property <string> revision;
+    private property <string> target;
+    private property <bool> current: root.revision == PagesBridge.card-revision && root.target == root.handle;
+    private property <bool> editable: root.personal && PagesBridge.card-edit;
+    private property <bool> ping: root.handle == PagesBridge.ping-id && PagesBridge.ping-state != "checking";
+    changed current => { if !root.current { menu.close(); } }
+    icon: @image-url("../icons/more.svg");
+    label: (Skin.ru ? "Действия с сервером " : "Server actions for ") + root.name;
+    clicked => {
+        root.revision = PagesBridge.card-revision;
+        root.target = root.handle;
+        root.focus();
+        menu.show();
+    }
+    function choose(action: string) {
+        menu.close();
+        if !root.current {return;}
+        if action == "ping" {PagesBridge.card("ping",root.target,root.revision,"");}
+        else {root.manage(action);}
+    }
+    menu := PopupWindow {
+        x: root.width - self.width;
+        y: root.absolute-position.y + root.height + self.height > root.viewport-bottom ?
+            max(-root.absolute-position.y, -self.height) : root.height;
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+        keys := FocusScope {
+            function first() {
+                if connect.enabled {connect.focus();}
+                else if ping.enabled {ping.focus();}
+                else if rename.enabled {rename.focus();}
+            }
+            function last() {
+                if remove.enabled {remove.focus();}
+                else if rename.enabled {rename.focus();}
+                else {self.first();}
+            }
+            changed has-focus => { if self.has-focus {self.first();} }
+            capture-key-pressed(ev) => {
+                if ev.text == Key.Escape { menu.close(); return accept; }
+                if ev.text == Key.Home { self.first(); return accept; }
+                if ev.text == Key.End { self.last(); return accept; }
+                if ev.text == Key.UpArrow || (ev.text == Key.Tab && ev.modifiers.shift) {
+                    if remove.has-focus && rename.enabled {rename.focus();}
+                    else if rename.has-focus && ping.enabled {ping.focus();}
+                    else if (rename.has-focus || ping.has-focus) && connect.enabled {connect.focus();}
+                    else {self.last();}
+                    return accept;
+                }
+                if ev.text == Key.DownArrow || ev.text == Key.Tab {
+                    if connect.has-focus && ping.enabled {ping.focus();}
+                    else if (connect.has-focus || ping.has-focus) && rename.enabled {rename.focus();}
+                    else if rename.has-focus && remove.enabled {remove.focus();}
+                    else {self.first();}
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: Skin.hover; border-width: 1px; border-color: Skin.line; border-radius: 12px;
+                VerticalLayout {
+                    padding: 1px; padding-top: 7px; padding-bottom: 7px;
+                    connect := MenuOption {
+                        icon: @image-url("../icons/power.svg"); label: Skin.ru ? "Подключить" : "Connect";
+                        enabled: root.personal && PagesBridge.card-prepare && (!root.selected || PagesBridge.card-connect == root.handle);
+                        activate => {root.choose("connect");}
+                    }
+                    ping := MenuOption {
+                        icon: @image-url("../icons/pulse.svg"); label: Skin.ru ? "Проверить пинг" : "Check the ping";
+                        enabled: root.ping; activate => {root.choose("ping");}
+                        accessible-description: root.ping ? "" : (Skin.ru ?
+                            "Для проверки нужно подключение к этому серверу с включённой проверкой связи." :
+                            "Requires a connection to this server with connection checks enabled.");
+                    }
+                    MenuOption {
+                        icon: @image-url("../icons/sliders.svg"); label: Skin.ru ? "Изменить параметры" : "Edit the parameters";
+                        enabled: false;
+                    }
+                    rename := MenuOption {
+                        icon: @image-url("../icons/edit.svg"); label: Skin.ru ? "Переименовать" : "Rename";
+                        enabled: root.editable; activate => {root.choose("rename");}
+                    }
+                    MenuOption {
+                        icon: @image-url("../icons/share.svg"); label: Skin.ru ? "Поделиться ссылкой" : "Share link";
+                        enabled: false;
+                    }
+                    VerticalLayout {
+                        padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+                        Rectangle { height: 1px; background: Skin.line; }
+                    }
+                    remove := MenuOption {
+                        icon: @image-url("../icons/trash.svg"); label: Skin.ru ? "Удалить" : "Delete";
+                        enabled: root.editable && (root.selected ? PagesBridge.card-remove-selected : PagesBridge.card-remove);
+                        activate => {root.choose("remove");}
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ServerDialog inherits FocusScope {
+    in property <string> action;
+    in property <string> handle;
+    in property <string> name;
+    in property <string> revision;
+    in property <bool> selected;
+    in property <bool> can-connect;
+    in-out property <string> draft;
+    callback close();
+    private property <bool> rename: action == "rename";
+    private property <bool> remove: action == "remove";
+    private property <bool> ready: PagesBridge.card-edit && (root.rename ?
+        PagesBridge.valid-name(root.draft) && root.draft != root.name :
+        root.remove ? (root.selected ? PagesBridge.card-remove-selected : PagesBridge.card-remove) :
+        root.action == "connect" && root.can-connect && PagesBridge.card-connect == root.handle);
+    function apply() {
+        if !root.ready {return;}
+        root.close();
+        PagesBridge.card(root.action,root.handle,root.action == "connect" ? PagesBridge.card-revision : root.revision,root.draft);
+    }
+    capture-key-pressed(ev) => {
+        if ev.text == Key.Escape { root.close(); return accept; }
+        return reject;
+    }
+    VerticalLayout {
+        padding: 16px; spacing: 12px;
+        Strong {
+            font-size: 18px;
+            text: root.rename ? (Skin.ru ? "Переименовать сервер" : "Rename the server") :
+                root.remove ? (Skin.ru ? "Удалить сервер?" : "Delete the server?") :
+                (Skin.ru ? "Подключиться к серверу?" : "Connect to the server?");
+        }
+        if !root.rename: Body { text: root.name; overflow: elide; wrap: no-wrap; }
+        if root.rename: edit := LineEdit {
+            // The menu restores focus when it closes. Let that finish before
+            // focusing the editor in the newly opened popup, once per dialog.
+            private property <bool> initial-focus: true;
+            Timer {
+                interval: 1ms; running: edit.initial-focus;
+                triggered => {
+                    edit.initial-focus = false;
+                    if root.rename && root.revision == PagesBridge.card-revision { edit.focus(); }
+                }
+            }
+            accessible-label: Skin.ru ? "Новое имя" : "New name";
+            text <=> root.draft; accepted => {root.apply();}
+        }
+        if root.rename && !PagesBridge.valid-name(root.draft): Sub {
+            text: Skin.ru ? "Введите короткое имя без ссылок и специальных символов." :
+                "Enter a short name without links or special characters.";
+        }
+        if root.remove && root.selected: Sub {
+            text: Skin.ru ? "После удаления будет выбрано «Авто»." : "Deleting this server selects Auto.";
+        }
+        if root.action == "connect": Sub {
+            text: root.ready ? PagesBridge.card-method :
+                (Skin.ru ? "Выбор сервера ещё не подтверждён." : "Server selection has not been confirmed.");
+            accessible-live-region: polite;
+        }
+        FlexboxLayout {
+            spacing: 8px; alignment: end;
+            Action {
+                init => {if !root.rename {self.focus();}}
+                text: Skin.ru ? "Отмена" : "Cancel"; clicked => { root.close(); }
+            }
+            Action {
+                filled: true; enabled: root.ready;
+                text: root.rename ? (Skin.ru ? "Сохранить" : "Save") :
+                    root.remove ? (Skin.ru ? "Удалить" : "Delete") : (Skin.ru ? "Подключить" : "Connect");
+                clicked => {root.apply();}
+            }
+        }
+    }
+}

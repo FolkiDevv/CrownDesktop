@@ -30,16 +30,18 @@ const (
 type FailureKind string
 
 const (
-	FailNetwork       FailureKind = "network"
-	FailTimeout       FailureKind = "timeout"
-	FailStatus        FailureKind = "status"
-	FailTooLarge      FailureKind = "too-large"
-	FailIncomplete    FailureKind = "incomplete"
-	FailRedirect      FailureKind = "redirect"
-	FailWebPage       FailureKind = "web-page"
-	FailProxyRequired FailureKind = "proxy-required"
-	FailCanceled      FailureKind = "canceled"
-	FailNotLocal      FailureKind = "not-local"
+	FailNetwork        FailureKind = "network"
+	FailTimeout        FailureKind = "timeout"
+	FailStatus         FailureKind = "status"
+	FailDeviceBlocked  FailureKind = "device-blocked"
+	FailDeviceRequired FailureKind = "device-required"
+	FailTooLarge       FailureKind = "too-large"
+	FailIncomplete     FailureKind = "incomplete"
+	FailRedirect       FailureKind = "redirect"
+	FailWebPage        FailureKind = "web-page"
+	FailProxyRequired  FailureKind = "proxy-required"
+	FailCanceled       FailureKind = "canceled"
+	FailNotLocal       FailureKind = "not-local"
 )
 
 // FetchError is a failed fetch. Its text names the kind and the HTTP status only: never the URL, which holds the token,
@@ -57,7 +59,7 @@ func (e *FetchError) Error() string {
 	return "subscription: " + string(e.Kind)
 }
 
-// Unwrap gives errors.Is the cause (context.Canceled, context.DeadlineExceeded). The cause has no URL in it.
+// Unwrap exposes only a context error or a fixed device refusal, never the URL.
 func (e *FetchError) Unwrap() error { return e.cause }
 
 // Info is what a subscription answer says about itself in its headers.
@@ -74,7 +76,7 @@ type Info struct {
 	Announce      string `json:"announce,omitempty"`
 	WebPageURL    string `json:"web_page_url,omitempty"`
 	SupportURL    string `json:"support_url,omitempty"`
-	// DeviceLimit: the panel says this device is over its limit (x-hwid-max-devices-reached, x-hwid-limit).
+	// DeviceLimit is reported by the panel in a header or its 403 message.
 	DeviceLimit bool `json:"device_limit,omitempty"`
 }
 
@@ -91,14 +93,23 @@ type Answer struct {
 type Request struct {
 	URL       string
 	UserAgent string
-	// Identity are the HWID headers (x-hwid, x-device-os, x-ver-os, x-device-model). They go to the subscription's own
-	// host only: a redirect to another host gets none of them.
+	// Identity holds the HWID headers (x-hwid, x-device-os, x-ver-os, x-device-model).
+	// They are removed for the rest of the fetch on the first cross-origin redirect.
 	Identity http.Header
 }
 
 // Fetcher makes subscription requests. Its zero value fetches directly, follows redirects within http(s) and never
-// from https to http, and forwards the identity headers only to the subscription's own host.
+// from https to http, and sends identity headers only while redirects stay on the initial origin.
 type Fetcher struct {
+	// RestrictUserAgent switches to DefaultUserAgent after the first
+	// cross-origin redirect, including on later returns to the subscription URL.
+	RestrictUserAgent bool
+	// OnIntervalComment receives a positive fallback on this fetch only.
+	// The caller must wait for an accepted update before using it.
+	OnIntervalComment func(hours int)
+	// OnUserInfoComment receives quota and expiry only when no valid
+	// Subscription-Userinfo header was found. Apply only on acceptance.
+	OnUserInfoComment func(Info)
 	// Proxy chooses the proxy of a request; nil: direct. The environment's proxy is never used.
 	Proxy func(*http.Request) (*url.URL, error)
 	// RequireProxy refuses any request Proxy would send directly: with Kill Switch or a required proxy no attempt
@@ -152,7 +163,7 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Answer, error) {
 	}
 	defer transport.CloseIdleConnections()
 
-	var redirectRefused bool
+	var redirectRefused, leftOrigin bool
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
@@ -171,9 +182,15 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Answer, error) {
 			}
 			// The previous URL can carry a subscription token, even on a same-host redirect.
 			next.Header.Del("Referer")
-			if !sameHost(start, next.URL) {
+			// net/http recopies the initial headers on every redirect, even
+			// when a chain returns to the subscription after leaving its origin.
+			if leftOrigin || !sameHeaderOrigin(start, next.URL) {
+				leftOrigin = true
 				for name := range req.Identity {
 					next.Header.Del(name)
+				}
+				if f.RestrictUserAgent {
+					next.Header.Set("User-Agent", DefaultUserAgent)
 				}
 			}
 			return nil
@@ -207,10 +224,33 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Answer, error) {
 	}
 	defer resp.Body.Close()
 	answer := &Answer{Status: resp.StatusCode, Host: displayHost(resp.Request.URL)}
-	answer.Info = parseInfo(resp.Header)
+	// A refused device can receive a plausible server list with HTTP 200.
+	// Neither the list nor its metadata belongs to the subscription.
+	if deviceFlag(resp.Header, "X-Hwid-Blocked") {
+		return answer, deviceRefusal(resp.StatusCode, FailDeviceBlocked)
+	}
+	if deviceFlag(resp.Header, "X-Hwid-Not-Supported") ||
+		resp.StatusCode >= 400 && resp.StatusCode < 500 && deviceFlag(resp.Header, "X-Hwid-Active") {
+		return answer, deviceRefusal(resp.StatusCode, FailDeviceRequired)
+	}
+	var userInfoSeen bool
+	answer.Info, userInfoSeen = parseInfo(resp.Header, f.OnUserInfoComment != nil)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// A 403 of a panel still says why in its headers (device limit): the caller gets both.
+		// Some panels signal a refusal only in the 403 body.
+		if resp.StatusCode == http.StatusForbidden && !answer.Info.DeviceLimit {
+			required, limited := deviceMessage(resp, maxBytes, cancel)
+			if required {
+				answer.Info = Info{}
+				return answer, deviceRefusal(resp.StatusCode, FailDeviceRequired)
+			}
+			answer.Info.DeviceLimit = limited
+		}
 		return answer, &FetchError{Kind: FailStatus, Status: resp.StatusCode}
+	}
+	// We request the whole list. A range or delta can parse as a usable
+	// subset and silently remove the remaining servers, even with a 200.
+	if resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusIMUsed || rangeFields(resp.Header) {
+		return answer, &FetchError{Kind: FailIncomplete, Status: resp.StatusCode}
 	}
 	if resp.ContentLength > maxBytes {
 		return answer, &FetchError{Kind: FailTooLarge}
@@ -225,11 +265,100 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Answer, error) {
 	if int64(len(body)) > maxBytes {
 		return answer, &FetchError{Kind: FailTooLarge}
 	}
+	// Trailers are populated only at EOF. Check before parsing any entries.
+	if rangeFields(resp.Trailer) {
+		return answer, &FetchError{Kind: FailIncomplete, Status: resp.StatusCode}
+	}
 	if looksLikeWebPage(body) {
 		return answer, &FetchError{Kind: FailWebPage}
 	}
-	answer.Entries = ParseBody(body)
+	text, encoded := decodeBody(body)
+	answer.Entries = parseEntries(text, false)
+	interval, userInfo := f.OnIntervalComment, f.OnUserInfoComment
+	if answer.Info.IntervalHours != 0 {
+		interval = nil
+	}
+	if userInfoSeen {
+		userInfo = nil
+	}
+	if (interval != nil || userInfo != nil) && !answer.Info.DeviceLimit && len(answer.Entries) != 0 {
+		metadataComments(body, text, encoded, interval, userInfo)
+	}
 	return answer, nil
+}
+
+func deviceFlag(h http.Header, name string) bool {
+	for _, value := range h.Values(name) {
+		flag := strings.TrimSpace(value)
+		if flag == "1" || strings.EqualFold(flag, "true") {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	errDeviceBlocked  = errors.New("subscription: device blocked")
+	errDeviceRequired = errors.New("subscription: device ID required")
+)
+
+// Preserve the existing status failure for HTTP errors. The owner can
+// distinguish a refusal without retaining the panel's response.
+func deviceRefusal(status int, kind FailureKind) *FetchError {
+	if status >= 200 && status <= 299 {
+		return &FetchError{Kind: kind, Status: status}
+	}
+	cause := errDeviceRequired
+	if kind == FailDeviceBlocked {
+		cause = errDeviceBlocked
+	}
+	return &FetchError{Kind: FailStatus, Status: status, cause: cause}
+}
+
+// Match a bounded prefix without keeping panel text or parsing it as a list.
+// A slow error body must not consume the full subscription request timeout.
+func deviceMessage(resp *http.Response, maxBytes int64, cancel context.CancelFunc) (required, limited bool) {
+	const needID = "HWID header required"
+	const limitReached = "Device limit reached"
+	limit := min(maxBytes, 4<<10)
+	if resp.ContentLength >= 0 {
+		limit = min(limit, resp.ContentLength)
+	}
+	if limit < int64(min(len(needID), len(limitReached))) {
+		return false, false
+	}
+	timer := time.AfterFunc(250*time.Millisecond, cancel)
+	defer timer.Stop()
+	prefix := make([]byte, limit)
+	defer clear(prefix)
+	for n := 0; n < len(prefix); {
+		read, err := resp.Body.Read(prefix[n:])
+		n += read
+		if bytes.Contains(prefix[:n], []byte(needID)) {
+			return true, false
+		}
+		if bytes.Contains(prefix[:n], []byte(limitReached)) {
+			return false, true
+		}
+		if err != nil || read == 0 {
+			break
+		}
+	}
+	return false, false
+}
+
+func rangeFields(h http.Header) bool {
+	// Even an empty Content-Range is not evidence of a complete response.
+	if len(h.Values("Content-Range")) != 0 {
+		return true
+	}
+	for _, value := range h.Values("Content-Type") {
+		media, _, _ := strings.Cut(value, ";")
+		if strings.EqualFold(strings.TrimSpace(media), "multipart/byteranges") {
+			return true
+		}
+	}
+	return false
 }
 
 var errRedirect = errors.New("subscription: redirect refused")
@@ -275,8 +404,27 @@ func classify(ctx context.Context, err error) error {
 	return &FetchError{Kind: FailNetwork}
 }
 
-func sameHost(a, b *url.URL) bool {
-	return strings.EqualFold(a.Hostname(), b.Hostname())
+// Only header forwarding treats an omitted default port as equivalent.
+// The stand's redirect gate below retains its exact authority check.
+func sameHeaderOrigin(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	// Avoid folding distinct Unicode hostnames or IPv6 zone identifiers.
+	x, y := a.Hostname(), b.Hostname()
+	if x != y && (!isASCII(x) || !isASCII(y) || strings.Contains(x, "%") || !strings.EqualFold(x, y)) {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return strings.TrimLeft(p, "0")
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	return port(a) == port(b)
 }
 
 func sameOrigin(a, b *url.URL) bool {
@@ -330,6 +478,62 @@ func ParseUserInfo(header string, info *Info) bool {
 	return seen
 }
 
+// Scan only complete leading comments in the first 16 KiB of input.
+// Never decode a prefix independently of the accepted whole body.
+func metadataComments(body []byte, text string, encoded bool, interval func(int), userInfo func(Info)) {
+	const limit = 16 << 10
+	end := limit
+	if encoded && len(body) > limit {
+		// The decoder already validated the alphabet. Count only complete
+		// groups of four encoded bytes, excluding whitespace and padding.
+		n := 0
+		for _, b := range body[:limit] {
+			if b > ' ' && b < 0x80 && b != '=' {
+				n++
+			}
+		}
+		end = n / 4 * 3
+	}
+	if len(text) > end {
+		text = text[:strings.LastIndexAny(text[:end], "\r\n")+1]
+	}
+	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\r' || r == '\n' }) {
+		line = strings.TrimLeft(line, " \t\r\v\f\u00a0\ufeff")
+		if line == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "#"):
+			line = line[1:]
+		case strings.HasPrefix(line, "//"):
+			line = line[2:]
+		default:
+			return
+		}
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		switch {
+		case interval != nil && strings.EqualFold(key, "profile-update-interval"):
+			if hours := ParseInterval(value); hours > 0 {
+				interval(hours)
+				interval = nil
+			}
+		case userInfo != nil && strings.EqualFold(key, "subscription-userinfo"):
+			var info Info
+			if ParseUserInfo(value, &info) {
+				userInfo(info)
+				userInfo = nil
+			}
+		}
+		if interval == nil && userInfo == nil {
+			return
+		}
+	}
+}
+
 // ParseInterval reads profile-update-interval: hours, with h/d/s suffixes tolerated, from 1 hour to 366 days.
 func ParseInterval(raw string) int {
 	s := strings.ToLower(strings.Trim(strings.TrimSpace(raw), `"'`))
@@ -367,9 +571,17 @@ func decodeHeaderValue(raw string) string {
 // maxAnnounce bounds an announcement as the Qt notices do.
 const maxAnnounce = 2000
 
-func parseInfo(h http.Header) Info {
+func parseInfo(h http.Header, repeatedUserInfo bool) (Info, bool) {
 	var info Info
-	ParseUserInfo(h.Get("Subscription-Userinfo"), &info)
+	// Keep the first valid field as a unit. Even expire=0 suppresses the
+	// body fallback. Legacy callers read only the first header as before.
+	var userInfoSeen bool
+	for _, value := range h.Values("Subscription-Userinfo") {
+		userInfoSeen = ParseUserInfo(value, &info)
+		if userInfoSeen || !repeatedUserInfo {
+			break
+		}
+	}
 	interval := h.Get("Profile-Update-Interval")
 	if interval == "" {
 		interval = h.Get("X-Profile-Update-Interval")
@@ -383,12 +595,8 @@ func parseInfo(h http.Header) Info {
 	info.Announce = string(announce)
 	info.WebPageURL = ProviderURL(h.Get("Profile-Web-Page-Url"))
 	info.SupportURL = ProviderURL(h.Get("Support-Url"))
-	for _, name := range []string{"X-Hwid-Max-Devices-Reached", "X-Hwid-Limit"} {
-		if strings.EqualFold(strings.TrimSpace(h.Get(name)), "true") {
-			info.DeviceLimit = true
-		}
-	}
-	return info
+	info.DeviceLimit = deviceFlag(h, "X-Hwid-Max-Devices-Reached") || deviceFlag(h, "X-Hwid-Limit")
+	return info, userInfoSeen
 }
 
 // ErrNoServer: the subscription has no server Crown can run.

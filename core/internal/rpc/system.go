@@ -11,7 +11,10 @@ import (
 
 func (s *server) IsPrivileged(ctx context.Context, _ *gen.EmptyReq) (*gen.IsPrivilegedResponse, error) {
 	report := capcheck.Report()
-	hasPrivilege := os.Geteuid() == 0 || hasTunCapabilities()
+	hasPrivilege := os.Geteuid() == 0
+	if report.TunPrivilege != nil {
+		hasPrivilege = *report.TunPrivilege
+	}
 	killSwitchPrivilege := report.KillSwitchPrivilege
 	detail := report.Detail
 	if runtime.GOOS == "windows" {

@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	crownapi "ThroneCore/crown/api"
@@ -22,9 +23,38 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
+type exitState struct {
+	started atomic.Bool
+	done    chan struct{}
+}
+
+var coreExit = &exitState{done: make(chan struct{})}
+
+// StopForExit shares one Stop across all exit paths. The caller enforces the process deadline.
+func StopForExit() <-chan struct{} {
+	return coreExit.begin(func() {
+		_, _ = globalServer.Stop(context.Background(), &gen.EmptyReq{})
+	})
+}
+
+func (e *exitState) begin(stop func()) <-chan struct{} {
+	// Mark before waiting on lifecycleMu so even a queued Start cannot overtake shutdown.
+	if e.started.CompareAndSwap(false, true) {
+		go func() {
+			stop()
+			close(e.done)
+		}()
+	}
+	return e.done
+}
+
 func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.ErrorResp, _ error) {
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
+
+	if coreExit.started.Load() {
+		return &gen.ErrorResp{Error: To("core is shutting down")}, nil
+	}
 
 	// Crown: what CrownPrepareStart asked of this Start (core/crown/api), used up even by a refused Start; nil runs the
 	// config as it is.
@@ -173,6 +203,11 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.Err
 func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (out *gen.ErrorResp, _ error) {
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
+
+	// A racing RPC Stop may already have torn down this session.
+	if coreExit.started.Load() && currentBox() == nil {
+		return &gen.ErrorResp{}, nil
+	}
 
 	var err error
 

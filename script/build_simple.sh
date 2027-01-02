@@ -1,6 +1,6 @@
 #!/bin/bash
 # Crown: builds the simple test build (FolkiDevv/CrownDesktop#300, #309) for this machine's platform into a folder
-# of its own: the Go coordinator Crown (core/cmd/crown-simple), the Rust and Slint window CrownUI (desktop/ui) and
+# of its own: the Go coordinator Crown (core/cmd/crown-library), the Rust and Slint window CrownUI (desktop/ui) and
 # the production core ThroneCore (script/build_go.sh with core-patches/). Never published: the zip's name is not a
 # release asset's (docs/agents/release.md), no channel or version file points at it, and the core carries no
 # telemetry build values. Qt's build, its workflows and its release stay as they are.
@@ -16,6 +16,7 @@
 # Prebuilt parts, for CI and repeated local builds:
 #   CROWN_SIMPLE_CORE=<folder>          ThroneCore and its libcronet from a script/build_go.sh run for this target
 #   CROWN_SIMPLE_COORDINATOR=<file>     Crown from script/simple/build_coordinator.sh for this target
+#   CROWN_SIMPLE_LIBRARY=0              build the older stand coordinator instead of the full private preview
 # Without them the core is built here with script/build_go.sh (its toolchain: Go, protoc, on Linux the Chromium
 # toolchain of crown-build.yml) and the coordinator with build_coordinator.sh. CrownUI is always built here, with the
 # Rust of desktop/ui/rust-toolchain.toml, from desktop/ui: its .cargo/config.toml links the Windows CRT statically.
@@ -54,7 +55,7 @@ if [ -n "${CROWN_SIMPLE_COORDINATOR:-}" ]; then
     COORDINATOR="$CROWN_SIMPLE_COORDINATOR"
 else
     COORDINATOR="$OUT/coordinator/Crown$EXE"
-    bash "$HERE/simple/build_coordinator.sh" "$TARGET" "$COORDINATOR"
+    CROWN_SIMPLE_LIBRARY="${CROWN_SIMPLE_LIBRARY:-1}" bash "$HERE/simple/build_coordinator.sh" "$TARGET" "$COORDINATOR"
 fi
 [ -s "$COORDINATOR" ] || simple_fail "no coordinator at $COORDINATOR"
 
@@ -143,7 +144,8 @@ case "$GOOS" in
         if command -v zip > /dev/null; then (cd "$STAGE" && zip -qry -X "$ZIP" "$ROOT"); fi
         ;;
     darwin)
-        ditto -c -k --sequesterRsrc --keepParent "$STAGE/$ROOT" "$ZIP"
+        # Keep the signed app alone at the archive root, without AppleDouble sidecars.
+        ditto -c -k --norsrc --keepParent "$STAGE/$ROOT" "$ZIP"
         ;;
 esac
 if [ -f "$ZIP" ]; then
